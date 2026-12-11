@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MIT
+# Compiler settings for KayEngine targets, as INTERFACE libraries that each target links PRIVATE:
+#   kay-warnings        the project warning set, plus -Werror / /WX when KAY_WARNINGS_AS_ERRORS is ON
+#   kay-sanitizers      AddressSanitizer + UndefinedBehaviorSanitizer when KAY_SANITIZERS is ON (GCC/Clang)
+#   kay-engine-options  both of the above plus no exceptions and no RTTI. Engine code only: the tests keep
+#                       exceptions and RTTI because doctest needs them.
+include_guard(GLOBAL)
+
+add_library(kay-warnings INTERFACE)
+if(MSVC)
+    target_compile_options(kay-warnings INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor)
+    if(KAY_WARNINGS_AS_ERRORS)
+        target_compile_options(kay-warnings INTERFACE /WX)
+    endif()
+else()
+    target_compile_options(kay-warnings INTERFACE
+        -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast
+        -Wnon-virtual-dtor -Woverloaded-virtual -Wcast-align -Wdouble-promotion -Wformat=2
+        -Wimplicit-fallthrough
+        # GCC only: Clang does not implement these.
+        $<$<CXX_COMPILER_ID:GNU>:-Wduplicated-cond>
+        $<$<CXX_COMPILER_ID:GNU>:-Wduplicated-branches>
+        $<$<CXX_COMPILER_ID:GNU>:-Wlogical-op>)
+    if(KAY_WARNINGS_AS_ERRORS)
+        target_compile_options(kay-warnings INTERFACE -Werror)
+    endif()
+endif()
+
+add_library(kay-sanitizers INTERFACE)
+if(KAY_SANITIZERS)
+    if(MSVC)
+        message(WARNING "KAY_SANITIZERS is supported only with GCC and Clang; ignored for this compiler.")
+    else()
+        # The sanitizer runtimes must be linked too, so the same flags go to the compiler and the linker.
+        set(_kaySanitizerFlags -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_compile_options(kay-sanitizers INTERFACE ${_kaySanitizerFlags})
+        target_link_options(kay-sanitizers INTERFACE ${_kaySanitizerFlags})
+        unset(_kaySanitizerFlags)
+    endif()
+endif()
+
+add_library(kay-engine-options INTERFACE)
+target_link_libraries(kay-engine-options INTERFACE kay-warnings kay-sanitizers)
+if(MSVC)
+    target_compile_options(kay-engine-options INTERFACE /EHs-c- /GR-)
+    target_compile_definitions(kay-engine-options INTERFACE _HAS_EXCEPTIONS=0)
+else()
+    target_compile_options(kay-engine-options INTERFACE -fno-exceptions -fno-rtti)
+endif()
+if(WIN32)
+    target_compile_definitions(kay-engine-options INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()

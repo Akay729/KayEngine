@@ -1,8 +1,8 @@
 # KayEngine
 
-KayEngine è un engine grafico proprietario per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
+KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: progettazione.** Il repository contiene solo documentazione. Non c'è ancora codice da compilare o eseguire.
+> **Stato: tappa M0 completata.** Ci sono le basi dell'engine: build, log, assert, handle, finestra, input, compilazione degli shader e test. La sandbox apre una finestra, ma non disegna ancora nulla con Vulkan (arriva in M1).
 
 ## Obiettivi tecnici
 
@@ -72,10 +72,33 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 
 - [x] Scegliere lo stack e scrivere `ARCHITECTURE.md`
 - [x] Scegliere la GPU di riferimento (RTX 4060)
-- [ ] M0: progetto CMake, finestra, compilazione degli shader
+- [x] M0: progetto CMake, finestra, compilazione degli shader
+- [ ] M1: device Vulkan, swapchain, frame in volo
+
+## Compilare
+
+Servono Linux (provato su Fedora 44) o Windows (non ancora provato), un compilatore C++20, CMake 3.28 o superiore, Ninja, SDL3 e Slang 2026.24. Su Fedora:
+
+```sh
+sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools
+```
+
+`slangc` si scarica dalle [release di Slang](https://github.com/shader-slang/slang/releases): le istruzioni sono in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora). CMake lo cerca nel `PATH`, in `$SLANG_ROOT/bin`, `$VULKAN_SDK/bin` e `~/.local/opt/slang/bin`. Se SDL3 non è installato, CMake lo scarica e lo compila da solo.
+
+```sh
+cmake --workflow --preset debug              # configura, compila e lancia i test
+./build/debug/bin/kay-sandbox                # apre la sandbox; Esc per uscire
+```
+
+Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug) e `release`. Le build finiscono in `build/<preset>/`.
+
+## Licenza
+
+Il codice è distribuito con licenza [MIT](LICENSE).
 
 ## Documentazione
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): stack, moduli, fondamenta Vulkan, tappe e decisioni prese
+- [CLAUDE.md](CLAUDE.md): comandi e convenzioni del codice, per chi lavora sul progetto con Claude Code
 
 Il documento di ricerca *Engine grafico: tecnologie Frostbite e Fox Engine* contiene l'analisi dei due engine, le tecniche scelte e scartate con i motivi e le fonti. Non fa parte del repository.

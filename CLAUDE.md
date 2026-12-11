@@ -1,0 +1,53 @@
+# KayEngine: istruzioni per Claude
+
+Engine C++20/Vulkan per giochi al chiuso. Le decisioni, lo stato e le tappe sono in [ARCHITECTURE.md](ARCHITECTURE.md): leggilo prima di lavorare e aggiorna la sezione "Stato" a fine sessione.
+
+## Comandi
+
+```sh
+cmake --workflow --preset debug          # configura, compila e lancia i test (anche: profile, release)
+cmake --build --preset debug             # solo compilazione
+ctest --preset debug                     # solo test
+./build/debug/bin/kay-sandbox            # esegue la sandbox (--frames N per uscire da sola)
+clang-format -i <file>                   # formattazione (.clang-format nella radice)
+```
+
+- `slangc` (versione fissata in `cmake/KayShaders.cmake`) è cercato anche in `~/.local/opt/slang/bin`.
+- Su questa macchina la RAM è poca: compila con `--parallel 2`.
+- Gli shader compilati finiscono in `build/<preset>/bin/shaders/`. Ogni modifica a uno shader viene validata con `spirv-val`.
+
+## Struttura e dipendenze
+
+| Cartella | Contenuto |
+| --- | --- |
+| `engine/<modulo>/include/kay/<modulo>/` | header pubblici (`#include "kay/core/Log.h"`) |
+| `engine/<modulo>/src/` | implementazione |
+| `shaders/` | sorgenti Slang; `shaders/common/` contiene moduli importati con `import common.x;` |
+| `sandbox/` | eseguibile di prova |
+| `tests/` | test doctest, una cartella per modulo |
+| `cmake/` | opzioni del compilatore, dipendenze, compilazione shader |
+
+- Un modulo dipende solo da quelli precedenti nella tabella dei moduli di ARCHITECTURE.md.
+- SDL si usa solo in `platform`, Vulkan solo in `rhi`. Gli header pubblici di `platform` non includono SDL.
+- `render` non conosce `scene`; `assets` non conosce la GPU.
+
+## Convenzioni del codice
+
+- C++20 senza eccezioni e senza RTTI nel codice dell'engine (i test le usano, per doctest). Usa solo chiamate della libreria standard che non lanciano eccezioni: per `std::filesystem` sempre gli overload con `std::error_code`.
+- Warning trattati come errori nei preset: risolvi la causa, non nascondere il warning.
+- Nomi: tipi `PascalCase`, funzioni e variabili `camelCase`, membri `m_camelCase`, costanti `kPascalCase`, macro `KAY_MAIUSCOLO`. File con il nome del tipo principale.
+- Namespace: `kay` per core, `kay::<modulo>` per gli altri.
+- Tipi a larghezza fissa da `kay/core/Types.h` (`u32`, `f32`, ...).
+- Errori: `KAY_ASSERT` per gli errori di programmazione; `std::optional` o `bool` e un log di errore per i fallimenti recuperabili; `kay::panic` per quelli irrecuperabili.
+- Niente stato globale modificabile. Unica eccezione: la configurazione del log in `Log.cpp`.
+- Identificatori, commenti e messaggi in inglese; documentazione in italiano.
+- Ogni file sorgente inizia con `// SPDX-License-Identifier: MIT` (`#` nei file CMake).
+- Shader: matrici per colonne in memoria, si scrive `mul(M, v)`; i nomi degli entry point restano nello SPIR-V.
+
+## Come lavorare
+
+- Un compito per sessione, con un criterio di "fatto" verificabile: compila senza warning, i test passano, la sandbox gira, zero messaggi dei validation layer (da M1).
+- Ogni nuovo pass di rendering ha un costo misurato in ms e si può spegnere.
+- Non aggiungere dipendenze senza chiedere.
+- Non fare commit senza una richiesta esplicita. Prima di ogni commit controlla `git status` e i file in stage.
+- La cartella `Docs/` è locale e ignorata da git: non aggiungerla mai al repository.

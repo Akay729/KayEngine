@@ -31,7 +31,7 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, TA
 
 **Rimandati di proposito:** Jolt (fisica), miniaudio (audio), meshoptimizer e KTX2 (cooker), Tracy (profiler), EnTT (ECS). Nessuno di questi serve per la v0.1 e tutti si aggiungono senza cambiare l'architettura.
 
-Vietato nel codice dell'engine: eccezioni, RTTI, stato globale modificabile. Non si aggiungono dipendenze senza discuterne.
+Vietato nel codice dell'engine: eccezioni, RTTI, stato globale modificabile. L'unica eccezione è la configurazione del log (livello e destinazioni), protetta da mutex. Non si aggiungono dipendenze senza discuterne.
 
 ### Preparare la macchina (Fedora)
 
@@ -65,8 +65,10 @@ sudo dnf install cmake clang-tools-extra vulkan-validation-layers spirv-tools re
 - `bake` ed `editor` arrivano dopo la v0.1.
 
 ```text
-engine/{core,platform,rhi,assets,scene,render}/   codice, un target CMake per modulo
-shaders/    sorgenti .slang
+engine/<modulo>/include/kay/<modulo>/   header pubblici, un target CMake per modulo
+engine/<modulo>/src/                    implementazione
+shaders/    sorgenti .slang; shaders/common/ per i moduli importati
+cmake/      opzioni del compilatore, dipendenze, compilazione shader
 sandbox/    eseguibile
 tests/      test con doctest
 content/    scena di prova
@@ -168,6 +170,7 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-11 | Licenza MIT, repository pubblico | Codice riutilizzabile da chiunque, con l'unico obbligo di citare la licenza |
 | 2026-12-11 | RTX 4060 come GPU di riferimento | Fascia media diffusa; budget di 16,6 ms a 1440p e 8 GB di memoria video |
 | 2026-12-10 | Vulkan 1.3 minimo, non 1.4 | Copre più hardware e driver senza rinunciare a nulla di necessario |
 | 2026-12-10 | Slang invece di HLSL con DXC | Puntatori e moduli; genera anche DXIL, quindi un backend D3D12 resta possibile |
@@ -178,7 +181,14 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 ## 9. Stato
 
-- **Fatto:** scelta dello stack e architettura della v0.1.
-- **Prossimo passo:** M0.
-- **Da decidere:** scena di prova (una stanza esportata da Blender in glTF); licenza.
-- **Da verificare:** lo stack non è ancora stato compilato insieme; lo fanno M0, M1 e M2.
+- **Fatto:** M0. Build Debug e Release senza warning, 32 test superati, sandbox funzionante su Wayland e senza display, shader Slang validati da `spirv-val`.
+- **Prossimo passo:** M1.
+- **Da decidere:** scena di prova (una stanza esportata da Blender in glTF).
+- **Da verificare:** volk, vk-bootstrap e VMA non sono ancora stati compilati; lo fanno M1 e M2.
+
+**Note per M1 e oltre**
+
+- `Window::presentSolidColor` è provvisoria: su Wayland una finestra compare solo dopo aver ricevuto un'immagine, e in M0 nulla la disegna. In M1 si elimina, quando la swapchain Vulkan presenta i frame e la finestra si crea con `SDL_WINDOW_VULKAN`.
+- Su Wayland la riduzione a icona può non generare `SDL_EVENT_WINDOW_MINIMIZED`, perché il protocollo xdg-shell non ha questo stato. La swapchain non deve contare su `isMinimized()`: va gestito anche il caso di una superficie di dimensione zero o non disponibile.
+- Windows (non ancora provato): potrebbe servire `SDL_SetMainReady()` prima di `SDL_Init`. I generatori multi-config, come Visual Studio, non sono gestiti: gli shader non dipendono dalla configurazione. I preset usano Ninja.
+- `KAY_SANITIZERS=ON` richiede le librerie runtime dei sanitizer: su Fedora `sudo dnf install libasan libubsan`.

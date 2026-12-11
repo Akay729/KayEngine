@@ -1,0 +1,7 @@
+{
+  "cmake.useCMakePresets": "always",
+  "clangd.arguments": [
+    "--compile-commands-dir=${workspaceFolder}/build/debug",
+    "--header-insertion=never"
+  ]
+}
