@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappa M0 completata.** Ci sono le basi dell'engine: build, log, assert, handle, finestra, input, compilazione degli shader e test. La sandbox apre una finestra, ma non disegna ancora nulla con Vulkan (arriva in M1).
+> **Stato: tappa M1 completata.** Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo. La sandbox colora lo sfondo con Vulkan; nella prossima tappa, M2, disegnerà un cubo con texture.
 
 ## Obiettivi tecnici
 
@@ -73,7 +73,8 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 - [x] Scegliere lo stack e scrivere `ARCHITECTURE.md`
 - [x] Scegliere la GPU di riferimento (RTX 4060)
 - [x] M0: progetto CMake, finestra, compilazione degli shader
-- [ ] M1: device Vulkan, swapchain, frame in volo
+- [x] M1: device Vulkan, swapchain, frame in volo
+- [ ] M2: buffer, texture, bindless, pipeline, camera
 
 ## Compilare
 
@@ -85,12 +86,14 @@ sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader 
 
 `slangc` si scarica dalle [release di Slang](https://github.com/shader-slang/slang/releases): le istruzioni sono in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora). CMake lo cerca nel `PATH`, in `$SLANG_ROOT/bin`, `$VULKAN_SDK/bin` e `~/.local/opt/slang/bin`. Se SDL3 non è installato, CMake lo scarica e lo compila da solo. Gli header Vulkan, volk e vk-bootstrap vengono sempre scaricati alla versione fissata: il Vulkan SDK non serve.
 
-I test creano un device Vulkan: basta anche un driver software come llvmpipe di Mesa. Nelle build Debug la validation è attiva, e ogni suo messaggio fa fallire test e sandbox.
+I test creano un device Vulkan e aprono le finestre con il driver `offscreen` di SDL, quindi non serve un display: basta anche un driver software come llvmpipe di Mesa. Nelle build Debug la validation è attiva, e ogni suo messaggio fa fallire test e sandbox.
 
 ```sh
 cmake --workflow --preset debug              # configura, compila e lancia i test
 ./build/debug/bin/kay-sandbox                # apre la sandbox; Esc per uscire
 ```
+
+La sandbox accetta `--frames N`, per uscire da sola dopo N frame, e `--no-vsync`; `--help` elenca le opzioni.
 
 Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug) e `release`. Le build finiscono in `build/<preset>/`.
 

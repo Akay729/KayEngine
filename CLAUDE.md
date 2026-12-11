@@ -15,6 +15,9 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 - `slangc` (versione fissata in `cmake/KayShaders.cmake`) è cercato anche in `~/.local/opt/slang/bin`.
 - Su questa macchina la RAM è poca: compila con `--parallel 2`.
 - Gli shader compilati finiscono in `build/<preset>/bin/shaders/`. Ogni modifica a uno shader viene validata con `spirv-val`.
+- La sandbox accetta anche `--no-vsync` ed esce con codice 1 se la validation ha segnalato messaggi. Senza display si lancia con `SDL_VIDEO_DRIVER=offscreen`: il driver `dummy` non supporta Vulkan.
+- I test aprono le finestre con il driver SDL `offscreen`; con `SDL_VIDEO_DRIVER=wayland` (o `x11`) girano su finestre vere. Servono un driver Vulkan (basta llvmpipe) e i validation layer.
+- Sanitizer: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Per i programmi lanciati a mano imposta `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`, altrimenti LeakSanitizer segnala perdite dei driver Mesa (ctest la imposta da solo).
 
 ## Struttura e dipendenze
 
@@ -30,6 +33,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 - Un modulo dipende solo da quelli precedenti nella tabella dei moduli di ARCHITECTURE.md.
 - SDL si usa solo in `platform`, Vulkan solo in `rhi`. Gli header pubblici di `platform` non includono SDL.
 - `render` non conosce `scene`; `assets` non conosce la GPU.
+- Un solo `rhi::Device` alla volta per processo, anche nei test: volk tiene i puntatori alle funzioni Vulkan in variabili globali.
 
 ## Convenzioni del codice
 
@@ -46,7 +50,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 
 ## Come lavorare
 
-- Un compito per sessione, con un criterio di "fatto" verificabile: compila senza warning, i test passano, la sandbox gira, zero messaggi dei validation layer (da M1).
+- Un compito per sessione, con un criterio di "fatto" verificabile: compila senza warning, i test passano, la sandbox gira, zero messaggi dei validation layer (test e sandbox falliscono da soli se ce ne sono).
 - Ogni nuovo pass di rendering ha un costo misurato in ms e si può spegnere.
 - Non aggiungere dipendenze senza chiedere.
 - Non fare commit senza una richiesta esplicita. Prima di ogni commit controlla `git status` e i file in stage.
