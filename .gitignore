@@ -1,0 +1,39 @@
+# Documenti di ricerca: restano solo in locale, mai nel repository
+/Docs/
+
+# Build (CMake con preset: build/<preset>/)
+/build/
+/out/
+CMakeUserPresets.json
+compile_commands.json
+
+# Shader compilati e cache generate a runtime
+*.spv
+*.spv.d
+pipeline_cache.bin
+imgui.ini
+
+# Contenuti cotti dal cooker (dalla v0.2): si rigenerano dai sorgenti
+/content/.cooked/
+
+# Catture e profiling
+*.rdc
+*.tracy
+
+# Strumenti locali
+.cache/
+.clangd
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+
+# Editor e sistema
+*.swp
+*~
+.directory
+.DS_Store
+Thumbs.db
+
+# Impostazioni locali di Claude Code
+.claude/settings.local.json

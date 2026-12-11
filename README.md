@@ -1,0 +1,81 @@
+# KayEngine
+
+KayEngine è un engine grafico proprietario per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
+
+> **Stato: progettazione.** Il repository contiene solo documentazione. Non c'è ancora codice da compilare o eseguire.
+
+## Obiettivi tecnici
+
+Le scelte operative, con versioni e motivi, sono in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Aspetto | Scelta |
+| --- | --- |
+| Linguaggio | C++20 |
+| API grafica | Vulkan 1.3 o superiore, shader in Slang; Direct3D 12 solo se servirà per una piattaforma specifica |
+| Piattaforme | PC e console della generazione attuale |
+| Prestazioni | 60 fps (16,6 ms per frame) a 1440p nativi, senza upscaler, su una RTX 4060 |
+| Renderer | Deferred con luci clustered; forward per i trasparenti |
+| Illuminazione | Lightmap e sonde, calcolate nell'editor da un path tracer su GPU |
+
+Una tecnica entra nell'engine solo se:
+
+1. ha un costo misurabile in millisecondi sulla GPU di riferimento;
+2. ha una versione di qualità più bassa per l'hardware debole;
+3. si può spegnere senza rompere il resto del frame.
+
+## Pipeline di rendering
+
+Questa è la pipeline finale; la prima release ne usa una [versione ridotta](ARCHITECTURE.md#5-rendering-della-v01). I passi di un frame, in ordine:
+
+1. Culling per stanze sulla CPU (portali e celle)
+2. Culling GPU sui meshlet (frustum e Hi-Z)
+3. Depth pre-pass e velocity
+4. Shadow map in cache
+5. G-buffer
+6. **Illuminazione deferred**: lightmap, sonde, luci dinamiche e riflessi
+7. Trasparenti e particelle (forward)
+8. TAA
+9. Post-processing in HDR
+10. Tonemapping e LUT
+11. UI e presentazione
+
+Clustering delle luci, GTAO con ombre di contatto, nebbia volumetrica e SSR stocastico girano in async compute: partono dopo il depth pre-pass e confluiscono nel passo 6.
+
+## Moduli previsti
+
+| Modulo | Responsabilità | Dipende da |
+| --- | --- | --- |
+| `core` | log, assert, handle, file, tempo | nessuno |
+| `platform` | finestra, input | `core` |
+| `rhi` | astrazione Vulkan, bindless | `core`, `platform` |
+| `assets` | importazione di modelli e immagini | `core` |
+| `scene` | trasformazioni, istanze, luci, camera | `core` |
+| `render` | render graph, pass, materiali | `core`, `rhi`, `assets` |
+| `bake` | lightmap, sonde, riflessi (dopo la v0.1) | `render`, `scene` |
+| `editor` | strumenti (dopo la v0.1) | tutti |
+
+Un modulo può dipendere solo da quelli che lo precedono nella tabella.
+
+## Roadmap
+
+Le fasi non hanno date: ognuna si chiude quando raggiunge il suo criterio di uscita, e solo allora inizia la successiva.
+
+| Fase | Contenuto | Criterio di uscita |
+| --- | --- | --- |
+| 1 · Base | RHI Vulkan bindless, render graph, PBR e camera fisica, portali e celle, baker delle lightmap, sonde di irradianza e riflessi, luci clustered, TAA e risoluzione dinamica | Una stanza di prova con luce precalcolata gira a 60 fps a 1440p nativi su GPU media |
+| 2 · Qualità | Culling GPU sui meshlet, ombre in cache e di contatto, SSR stocastico, GTAO, luci ad area, nebbia volumetrica, post-processing e DOF, subsurface scattering | Un livello intero a 1440p nativi sta nel budget, con ogni pass misurato |
+| 3 · Rifinitura | Particelle GPU, lens flare, preset per GPU deboli, upscaler; virtual texturing e ray tracing su PC sono opzionali | Prestazioni verificate su tutte le piattaforme |
+
+### Prima release (v0.1)
+
+Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PBR, luci dinamiche e un'ombra. È il primo passo della fase 1, diviso in [sette tappe](ARCHITECTURE.md#6-tappe-della-v01).
+
+- [x] Scegliere lo stack e scrivere `ARCHITECTURE.md`
+- [x] Scegliere la GPU di riferimento (RTX 4060)
+- [ ] M0: progetto CMake, finestra, compilazione degli shader
+
+## Documentazione
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): stack, moduli, fondamenta Vulkan, tappe e decisioni prese
+
+Il documento di ricerca *Engine grafico: tecnologie Frostbite e Fox Engine* contiene l'analisi dei due engine, le tecniche scelte e scartate con i motivi e le fonti. Non fa parte del repository.
