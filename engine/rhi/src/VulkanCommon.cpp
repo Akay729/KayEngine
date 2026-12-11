@@ -65,4 +65,45 @@ std::string_view toString(VkResult result)
     }
 }
 
+std::string_view toString(VkFormat format)
+{
+    // Only the formats a swapchain is likely to use; the engine picks among the first two.
+    switch (format)
+    {
+        case VK_FORMAT_B8G8R8A8_SRGB:
+            return "B8G8R8A8_SRGB";
+        case VK_FORMAT_R8G8B8A8_SRGB:
+            return "R8G8B8A8_SRGB";
+        case VK_FORMAT_B8G8R8A8_UNORM:
+            return "B8G8R8A8_UNORM";
+        case VK_FORMAT_R8G8B8A8_UNORM:
+            return "R8G8B8A8_UNORM";
+        case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+            return "A2B10G10R10_UNORM_PACK32";
+        case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
+            return "A2R10G10B10_UNORM_PACK32";
+        case VK_FORMAT_R16G16B16A16_SFLOAT:
+            return "R16G16B16A16_SFLOAT";
+        default:
+            return "unrecognized VkFormat";
+    }
+}
+
+std::string_view toString(VkPresentModeKHR mode)
+{
+    switch (mode)
+    {
+        case VK_PRESENT_MODE_IMMEDIATE_KHR:
+            return "immediate";
+        case VK_PRESENT_MODE_MAILBOX_KHR:
+            return "mailbox";
+        case VK_PRESENT_MODE_FIFO_KHR:
+            return "fifo";
+        case VK_PRESENT_MODE_FIFO_RELAXED_KHR:
+            return "fifo relaxed";
+        default:
+            return "unrecognized VkPresentModeKHR";
+    }
+}
+
 } // namespace kay::rhi

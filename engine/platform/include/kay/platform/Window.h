@@ -2,6 +2,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -31,8 +32,9 @@ struct WindowDesc
     bool resizable = true;
 };
 
-// An OS window. Platform::pumpEvents keeps its state (close request, size, minimized) up to date.
-// Main thread only (SDL requirement). Destroy every Window before the Platform that created it.
+// An OS window that Vulkan can present to. Platform::pumpEvents keeps its state (close request, size,
+// minimized) up to date. Main thread only (SDL requirement). Destroy every Window before the Platform that
+// created it.
 class Window
 {
 public:
@@ -58,12 +60,22 @@ public:
     [[nodiscard]] u32 id() const;
     // Sets the title bar text (UTF-8).
     void setTitle(std::string_view title);
+    // Asks for a new size in window coordinates. The window system may adjust or ignore the request (a tiling
+    // compositor, a maximized window); the resulting pixel size arrives through Platform::pumpEvents.
+    void setSize(u32 width, u32 height);
     // Hides and confines the cursor and reports relative motion only; returns false (and logs) on failure.
     bool setRelativeMouseMode(bool enabled);
-    // TEMPORARY (M0 only): fills the window with a solid color through SDL's software window surface.
-    // Wayland shows a window only after a buffer has been committed, and nothing renders yet. Removed in M1
-    // when the Vulkan swapchain presents.
-    bool presentSolidColor(f32 red, f32 green, f32 blue);
+
+    // Vulkan bridge, used by rhi. The types are opaque so that platform's public headers never include
+    // Vulkan.
+    //
+    // Instance extensions the window system needs for presenting: VK_KHR_surface plus the platform's own.
+    // Empty (and logged) on failure. The names stay valid while the window exists.
+    [[nodiscard]] std::span<const char* const> vulkanInstanceExtensions() const;
+    // Creates a VkSurfaceKHR for this window. `vkInstance` is the VkInstance, created with the extensions
+    // above; the result is the VkSurfaceKHR handle, nullopt (and logged) on failure. The caller owns the
+    // surface and must destroy it before this window.
+    [[nodiscard]] std::optional<u64> createVulkanSurface(void* vkInstance) const;
 
 private:
     Window() = default;
@@ -75,7 +87,6 @@ private:
     bool m_closeRequested = false;
     bool m_minimized = false;
     bool m_resized = false;
-    bool m_presentErrorLogged = false;
 };
 
 } // namespace kay::platform

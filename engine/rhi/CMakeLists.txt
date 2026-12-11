@@ -14,8 +14,9 @@ target_sources(kay-rhi
             include/kay/rhi/Device.h)
 
 # Vulkan is PRIVATE: rhi is the only module that uses Vulkan, and its public headers do not include it.
+# platform is PUBLIC because Device.h takes a platform::Window.
 target_link_libraries(kay-rhi
-    PUBLIC kay::core
+    PUBLIC kay::core kay::platform
     PRIVATE volk::volk vk-bootstrap::vk-bootstrap kay-engine-options)
 # volk declares every Vulkan function as a pointer variable, so the prototypes in the Khronos headers must stay
 # hidden whatever the include order.

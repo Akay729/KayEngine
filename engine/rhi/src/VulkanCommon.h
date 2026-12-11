@@ -14,8 +14,10 @@
 namespace kay::rhi
 {
 
-// Name of a VkResult for logs, e.g. "VK_ERROR_DEVICE_LOST".
+// Names for logs, e.g. "VK_ERROR_DEVICE_LOST", "B8G8R8A8_SRGB", "fifo".
 [[nodiscard]] std::string_view toString(VkResult result);
+[[nodiscard]] std::string_view toString(VkFormat format);
+[[nodiscard]] std::string_view toString(VkPresentModeKHR mode);
 
 // The parts of a version packed by VK_MAKE_API_VERSION. The Khronos macros use C casts, which the warning
 // flags reject.

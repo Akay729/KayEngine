@@ -22,6 +22,9 @@ struct PlatformDesc
     std::string appName = "KayEngine";
     std::string appVersion = KAY_VERSION_STRING;
     std::string appIdentifier = "kayengine";
+    // SDL video driver, e.g. "offscreen" to run without a display (tests). Empty: SDL picks one. The
+    // SDL_VIDEO_DRIVER environment variable takes precedence either way.
+    std::string videoDriver;
 };
 
 // Owns the SDL video subsystem. Create one per process, before any Window, and destroy it after every Window.

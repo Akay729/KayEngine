@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "kay/core/Types.h"
+#include "kay/platform/Window.h"
 
 namespace kay::rhi
 {
@@ -39,6 +40,11 @@ struct GpuInfo
 struct DeviceDesc
 {
     std::string applicationName = "KayEngine";
+    // Window to present to; it must outlive the device. nullptr creates a headless device, without a frame
+    // loop (tests, tools).
+    platform::Window* window = nullptr;
+    // On: present in step with the display (FIFO). Off: the lowest-latency mode the window system offers.
+    bool vsync = true;
     // Khronos validation layer, with synchronization validation. Every warning and error it reports is logged
     // and counted (see validationMessageCount). On by default in Debug builds; when the layer is not
     // installed the device is created without it, after a warning.
@@ -49,7 +55,8 @@ struct DeviceDesc
 #endif
 };
 
-// The Vulkan instance, the selected GPU and its graphics queue.
+// The Vulkan instance, the selected GPU, its graphics queue and, with a window, the swapchain and the frames
+// in flight.
 //
 // One Device at a time per process: volk keeps the Vulkan function pointers in process-wide variables, loaded
 // for the most recently created device. Main thread only for now.
@@ -74,6 +81,22 @@ public:
     [[nodiscard]] u32 validationMessageCount() const;
     // Blocks until the GPU has finished all submitted work.
     void waitIdle();
+
+    // Frame loop, for a device created with a window.
+    //
+    // beginFrame waits until a frame slot is free and acquires the next swapchain image. It rebuilds the
+    // swapchain first when `drawableSize` (Window::pixelSize) has changed or the window system asked for it.
+    // It returns false when there is nothing to draw into this time, for example while the window has zero
+    // size: skip the frame and call beginFrame again on the next iteration. After true, record the frame and
+    // call endFrame.
+    [[nodiscard]] bool beginFrame(platform::Extent2D drawableSize);
+    // M1 stand-in for the render graph: clears the swapchain image to a color in linear space.
+    void clearBackbuffer(f32 red, f32 green, f32 blue);
+    // Submits the frame and presents it.
+    void endFrame();
+    // Size of the swapchain images; zero before the first frame. It can differ from the drawable size when
+    // the window system imposes its own.
+    [[nodiscard]] platform::Extent2D backbufferSize() const;
 
 private:
     struct Impl;

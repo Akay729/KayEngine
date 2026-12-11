@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-// KayEngine sandbox: checks that the compiled shaders are in place, opens a window and runs the main loop.
+// KayEngine sandbox: checks that the compiled shaders are in place, opens a window and runs the main loop,
+// which clears the window with Vulkan every frame.
 
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -42,17 +44,21 @@ using kay::platform::WindowDesc;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
 
-constexpr const char* kUsage = "Usage: kay-sandbox [--frames N] [--help]\n"
-                               "\n"
-                               "  --frames N  exit with code 0 after N frames (for automated smoke tests)\n"
-                               "  --help      show this help and exit\n";
+constexpr const char* kUsage =
+    "Usage: kay-sandbox [--frames N] [--no-vsync] [--help]\n"
+    "\n"
+    "  --frames N  exit after N frames; exit code 1 if Vulkan reported validation messages\n"
+    "  --no-vsync  present as fast as possible instead of in step with the display\n"
+    "  --help      show this help and exit\n";
 
-// Placeholder frame pacing (about 60 Hz) until M1 presents through a vsync'd swapchain.
-constexpr std::chrono::milliseconds kFrameSleep{16};
+// Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
+// spin. Drawn frames need no pause: presenting with vsync paces the loop.
+constexpr std::chrono::milliseconds kIdleSleep{16};
 
 struct Options
 {
     u64 frameLimit = std::numeric_limits<u64>::max(); // default: run until the window closes
+    bool vsync = true;
     bool showHelp = false;
 };
 
@@ -80,6 +86,11 @@ struct Options
         {
             options.showHelp = true;
             return options;
+        }
+        if (argument == "--no-vsync")
+        {
+            options.vsync = false;
+            continue;
         }
         if (argument == "--frames")
         {
@@ -168,8 +179,11 @@ struct Options
         return 1; // Window::create has already logged why
     }
 
+    // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
     DeviceDesc deviceDesc;
     deviceDesc.applicationName = "KayEngine Sandbox";
+    deviceDesc.window = &*window;
+    deviceDesc.vsync = options.vsync;
     std::optional<Device> device = Device::create(deviceDesc);
     if (!device)
     {
@@ -177,8 +191,10 @@ struct Options
     }
 
     Input input;
+    kay::Stopwatch clock;
     kay::Stopwatch titleStopwatch;
     u64 frameCount = 0;
+    u64 drawnFrames = 0;
     u32 framesSinceTitleUpdate = 0;
 
     while (!window->shouldClose() && frameCount < options.frameLimit)
@@ -195,15 +211,32 @@ struct Options
             kay::logDebug("Window resized to {}x{} pixels", size.width, size.height);
         }
 
-        if (!window->isMinimized())
+        // A minimized window may still report its old size (Wayland has no minimized state), so beginFrame
+        // also decides on its own whether there is anything to draw into.
+        const bool drawing = !window->isMinimized() && device->beginFrame(window->pixelSize());
+        if (drawing)
         {
-            // Brighter while Space is held: a visible check that keyboard input reaches the loop.
-            const f32 brightness = input.isKeyDown(Key::Space) ? 2.5f : 1.0f;
-            window->presentSolidColor(0.08f * brightness, 0.10f * brightness, 0.14f * brightness);
+            // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
+            // check that keyboard input reaches the loop. Linear values: the sRGB swapchain encodes them.
+            const auto phase = static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
+            const f32 brightness = input.isKeyDown(Key::Space) ? 3.0f : 1.0f;
+            const f32 red = brightness * (0.02f + 0.015f * (1.0f + std::sin(phase)));
+            const f32 green = brightness * (0.02f + 0.015f * (1.0f + std::sin(phase + 2.1f)));
+            const f32 blue = brightness * (0.04f + 0.015f * (1.0f + std::sin(phase + 4.2f)));
+            device->clearBackbuffer(red, green, blue);
+            device->endFrame();
+            ++drawnFrames;
+        }
+        else
+        {
+            std::this_thread::sleep_for(kIdleSleep);
         }
 
         ++frameCount;
-        ++framesSinceTitleUpdate;
+        if (drawing)
+        {
+            ++framesSinceTitleUpdate;
+        }
         const f64 elapsed = titleStopwatch.elapsedSeconds();
         if (elapsed >= 1.0)
         {
@@ -212,11 +245,9 @@ struct Options
             framesSinceTitleUpdate = 0;
             titleStopwatch.reset();
         }
-
-        std::this_thread::sleep_for(kFrameSleep);
     }
 
-    kay::logInfo("Exiting after {} frames", frameCount);
+    kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
     device->waitIdle();
     // Validation messages fail the run, so an automated smoke test (--frames N) catches them.
     if (const u32 messages = device->validationMessageCount(); messages > 0)

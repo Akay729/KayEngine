@@ -2,9 +2,13 @@
 #include "kay/rhi/Device.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +18,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
+#include "kay/platform/Window.h"
 
 namespace kay::rhi
 {
@@ -24,6 +29,14 @@ namespace
 // core.
 constexpr u32 kRequiredApiMajor = 1;
 constexpr u32 kRequiredApiMinor = 3;
+
+// Frames the CPU may record while the GPU still works on earlier ones (ARCHITECTURE.md §4).
+constexpr u32 kFramesInFlight = 2;
+// Swapchain images to ask for: one on screen, one waiting for its turn, one being drawn.
+constexpr u32 kDesiredSwapchainImages = 3;
+// Longest wait for a swapchain image. A compositor that stops handing images back (for a hidden window, say)
+// must not freeze the main loop: after this long the frame is skipped and events keep flowing.
+constexpr u64 kAcquireTimeoutNs = 100'000'000;
 
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
 
@@ -38,12 +51,42 @@ constexpr VkBool32 kLayerSettingTrue = VK_TRUE;
            (major == kRequiredApiMajor && apiVersionMinor(version) >= kRequiredApiMinor);
 }
 
+// Logs a failed Vulkan call. Returns true when `result` is VK_SUCCESS.
+[[nodiscard]] bool succeeded(VkResult result, std::string_view call)
+{
+    if (result == VK_SUCCESS)
+    {
+        return true;
+    }
+    logError("{} failed: {}", call, toString(result));
+    return false;
+}
+
 // Copies a fixed-size, NUL-terminated string from a Vulkan structure, stopping at the end of the array if the
 // terminator is missing.
 template <usize N>
 [[nodiscard]] std::string fixedString(const char (&text)[N])
 {
     return std::string(text, std::find(text, text + N, '\0'));
+}
+
+// True when the loader or a driver offers the instance extension. Layer extensions are left out on purpose:
+// they exist only while their layer is enabled.
+[[nodiscard]] bool hasLoaderInstanceExtension(std::string_view name)
+{
+    u32 count = 0;
+    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS)
+    {
+        return false;
+    }
+    std::vector<VkExtensionProperties> extensions(count);
+    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data()) != VK_SUCCESS)
+    {
+        return false;
+    }
+    extensions.resize(count);
+    return std::any_of(extensions.begin(), extensions.end(), [name](const VkExtensionProperties& extension)
+                       { return fixedString(extension.extensionName) == name; });
 }
 
 [[nodiscard]] GpuType toGpuType(VkPhysicalDeviceType type)
@@ -110,17 +153,29 @@ template <usize N>
 }
 
 // The engine records and submits everything on one queue (ARCHITECTURE.md §4): the first family that supports
-// both graphics and compute.
-[[nodiscard]] std::optional<u32> findGraphicsQueueFamily(const vkb::PhysicalDevice& gpu)
+// graphics and compute and, when there is a surface, can present to it.
+[[nodiscard]] std::optional<u32> findQueueFamily(const vkb::PhysicalDevice& gpu, VkSurfaceKHR surface)
 {
     const std::vector<VkQueueFamilyProperties> families = gpu.get_queue_families();
     for (usize index = 0; index < families.size(); ++index)
     {
         constexpr VkQueueFlags kRequired = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
-        if ((families[index].queueFlags & kRequired) == kRequired && families[index].queueCount > 0)
+        if ((families[index].queueFlags & kRequired) != kRequired || families[index].queueCount == 0)
         {
-            return static_cast<u32>(index);
+            continue;
         }
+        const auto family = static_cast<u32>(index);
+        if (surface != VK_NULL_HANDLE)
+        {
+            VkBool32 canPresent = VK_FALSE;
+            const VkResult result =
+                vkGetPhysicalDeviceSurfaceSupportKHR(gpu.physical_device, family, surface, &canPresent);
+            if (result != VK_SUCCESS || canPresent == VK_FALSE)
+            {
+                continue;
+            }
+        }
+        return family;
     }
     return std::nullopt;
 }
@@ -149,6 +204,33 @@ template <usize N>
     }
     info.deviceLocalMemory = largestDeviceLocalHeap(gpu.memory_properties);
     return info;
+}
+
+// Layout transition of a whole single-mip color image, with explicit stages and accesses (synchronization2).
+void transitionColorImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout oldLayout,
+                          VkImageLayout newLayout, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                          VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+{
+    VkImageMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = srcStage;
+    barrier.srcAccessMask = srcAccess;
+    barrier.dstStageMask = dstStage;
+    barrier.dstAccessMask = dstAccess;
+    barrier.oldLayout = oldLayout;
+    barrier.newLayout = newLayout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(commandBuffer, &dependency);
 }
 
 // Receives the validation layer's and the loader's messages, on whatever thread made the Vulkan call.
@@ -204,6 +286,17 @@ std::string_view toString(GpuType type)
 
 struct Device::Impl
 {
+    // Per-frame resources, reused every kFramesInFlight frames.
+    struct FrameSlot
+    {
+        VkCommandPool commandPool = VK_NULL_HANDLE;
+        VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+        // Signalled when the acquired swapchain image is ready to be drawn; this slot's submit waits for it.
+        VkSemaphore imageAcquired = VK_NULL_HANDLE;
+        // Frame timeline value reached when this slot's last submission has finished; 0 = never submitted.
+        u64 completionValue = 0;
+    };
+
     Impl() = default;
     ~Impl();
     Impl(const Impl&) = delete;
@@ -212,9 +305,16 @@ struct Device::Impl
     Impl& operator=(Impl&&) = delete;
 
     [[nodiscard]] bool createInstance(const DeviceDesc& desc);
+    [[nodiscard]] bool createSurface(const platform::Window& window);
     [[nodiscard]] bool createDevice();
+    [[nodiscard]] bool createFrameResources();
+    // Builds the swapchain for `drawableSize`, replacing the current one. False when there is nothing to
+    // present to right now (zero-sized surface) or on failure (logged); the next beginFrame tries again.
+    [[nodiscard]] bool rebuildSwapchain(platform::Extent2D drawableSize);
+    void destroySwapchainImages();
 
     vkb::Instance instance;
+    VkSurfaceKHR surface = VK_NULL_HANDLE; // null for a headless device
     vkb::Device device;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     u32 graphicsQueueFamily = 0;
@@ -223,6 +323,25 @@ struct Device::Impl
     // Incremented by onDebugMessage, which may run on any thread. Its address is the messenger's user data,
     // so Impl never moves (Device holds it through a pointer).
     std::atomic<u32> validationMessages{0};
+
+    bool vsync = true;
+    vkb::Swapchain swapchain;
+    std::vector<VkImage> swapchainImages;
+    std::vector<VkImageView> swapchainViews;
+    // One per swapchain image: signalled by the submit that draws the image, waited on by its present. Per
+    // image and not per frame slot, because only re-acquiring an image proves that its previous present no
+    // longer waits on the semaphore.
+    std::vector<VkSemaphore> renderFinished;
+    platform::Extent2D requestedExtent; // drawable size the current swapchain was built for
+    bool swapchainOutdated = false;     // the window system asked for a new swapchain
+
+    std::array<FrameSlot, kFramesInFlight> frames{};
+    // Timeline semaphore that counts finished frames: it reaches n when the n-th submitted frame is done.
+    VkSemaphore frameTimeline = VK_NULL_HANDLE;
+    u64 submittedFrames = 0;
+    u32 frameSlot = 0;  // index into frames for the current frame
+    u32 imageIndex = 0; // swapchain image acquired for the current frame
+    bool frameInProgress = false;
 };
 
 Device::Impl::~Impl()
@@ -235,7 +354,23 @@ Device::Impl::~Impl()
         {
             logError("vkDeviceWaitIdle failed during shutdown: {}", toString(result));
         }
+        destroySwapchainImages();
+        if (swapchain.swapchain != VK_NULL_HANDLE)
+        {
+            vkb::destroy_swapchain(swapchain);
+        }
+        // Destroying a null handle is a no-op, so partly created slots need no special case.
+        for (FrameSlot& slot : frames)
+        {
+            vkDestroySemaphore(device.device, slot.imageAcquired, nullptr);
+            vkDestroyCommandPool(device.device, slot.commandPool, nullptr);
+        }
+        vkDestroySemaphore(device.device, frameTimeline, nullptr);
         vkb::destroy_device(device);
+    }
+    if (surface != VK_NULL_HANDLE)
+    {
+        vkDestroySurfaceKHR(instance.instance, surface, nullptr);
     }
     if (instance.instance != VK_NULL_HANDLE)
     {
@@ -257,8 +392,29 @@ bool Device::Impl::createInstance(const DeviceDesc& desc)
         .set_engine_name("KayEngine")
         .require_api_version(kRequiredApiMajor, kRequiredApiMinor, 0)
         // Headless as far as vk-bootstrap knows: otherwise it enables its own guess of the window-system
-        // extensions, and the window will provide the exact list instead.
+        // extensions. The window provides the exact list instead.
         .set_headless(true);
+
+    if (desc.window != nullptr)
+    {
+        const std::span<const char* const> extensions = desc.window->vulkanInstanceExtensions();
+        if (extensions.empty())
+        {
+            return false; // the window has logged why
+        }
+        builder.enable_extensions(extensions.size(), extensions.data());
+    }
+
+    // vk-bootstrap loads the surface and debug-messenger entry points from the first instance of the process
+    // and reuses them for every later instance. Had the first instance left these extensions off, the
+    // pointers would stay null and a later device with a window or with validation would call them. So every
+    // instance enables both when the loader offers them: the first one then provides valid pointers, and the
+    // loader's entry points work with any instance.
+    if (desc.window == nullptr && hasLoaderInstanceExtension(VK_KHR_SURFACE_EXTENSION_NAME))
+    {
+        builder.enable_extension(VK_KHR_SURFACE_EXTENSION_NAME); // a window's list already contains it
+    }
+    const bool loaderHasDebugUtils = hasLoaderInstanceExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 
     if (desc.enableValidation)
     {
@@ -286,6 +442,10 @@ bool Device::Impl::createInstance(const DeviceDesc& desc)
                     "(on Fedora: sudo dnf install vulkan-validation-layers)");
         }
     }
+    if (!validationEnabled && loaderHasDebugUtils)
+    {
+        builder.enable_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME); // with validation, vk-bootstrap adds it
+    }
 
     vkb::Result<vkb::Instance> built = builder.build();
     if (!built)
@@ -298,6 +458,18 @@ bool Device::Impl::createInstance(const DeviceDesc& desc)
     // Instance-level functions only: device functions are loaded straight from the device in createDevice,
     // which skips the loader's dispatch.
     volkLoadInstanceOnly(instance.instance);
+    return true;
+}
+
+bool Device::Impl::createSurface(const platform::Window& window)
+{
+    // The bridge takes the VkInstance as void* and returns the VkSurfaceKHR as u64 (see Window.h).
+    const std::optional<u64> handle = window.createVulkanSurface(instance.instance);
+    if (!handle)
+    {
+        return false; // the window has logged why
+    }
+    surface = std::bit_cast<VkSurfaceKHR>(*handle);
     return true;
 }
 
@@ -341,6 +513,12 @@ bool Device::Impl::createDevice()
         .set_required_features_11(features11)
         .set_required_features_12(features12)
         .set_required_features_13(features13);
+    if (surface != VK_NULL_HANDLE)
+    {
+        // The instance is headless for vk-bootstrap (see createInstance), so presenting must be asked for.
+        // This also makes the device enable VK_KHR_swapchain.
+        selector.set_surface(surface).require_present(true);
+    }
 
     vkb::Result<std::vector<vkb::PhysicalDevice>> candidates = selector.select_devices();
     if (!candidates)
@@ -358,10 +536,11 @@ bool Device::Impl::createDevice()
     u32 chosenFamily = 0;
     for (const vkb::PhysicalDevice& candidate : candidates.value())
     {
-        const std::optional<u32> family = findGraphicsQueueFamily(candidate);
+        const std::optional<u32> family = findQueueFamily(candidate, surface);
         if (!family)
         {
-            logDebug("GPU {} skipped: no queue family with graphics and compute", candidate.name);
+            logDebug("GPU {} skipped: no queue family with graphics, compute and presentation",
+                     candidate.name);
             continue;
         }
         logDebug("GPU candidate: {} ({})", candidate.name,
@@ -374,7 +553,7 @@ bool Device::Impl::createDevice()
     }
     if (chosen == nullptr)
     {
-        logError("No GPU has a queue family with graphics and compute");
+        logError("No GPU has a queue family with graphics, compute and presentation");
         return false;
     }
 
@@ -397,6 +576,171 @@ bool Device::Impl::createDevice()
     vkGetDeviceQueue(device.device, graphicsQueueFamily, 0, &graphicsQueue);
     gpuInfo = describeGpu(*chosen);
     return true;
+}
+
+bool Device::Impl::createFrameResources()
+{
+    VkSemaphoreTypeCreateInfo timelineType{};
+    timelineType.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+    timelineType.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    timelineType.initialValue = 0;
+    VkSemaphoreCreateInfo timelineInfo{};
+    timelineInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    timelineInfo.pNext = &timelineType;
+    if (!succeeded(vkCreateSemaphore(device.device, &timelineInfo, nullptr, &frameTimeline),
+                   "vkCreateSemaphore (frame timeline)"))
+    {
+        return false;
+    }
+
+    for (FrameSlot& slot : frames)
+    {
+        VkCommandPoolCreateInfo poolInfo{};
+        poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        // Reset as a whole every time the slot comes round again.
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        poolInfo.queueFamilyIndex = graphicsQueueFamily;
+        if (!succeeded(vkCreateCommandPool(device.device, &poolInfo, nullptr, &slot.commandPool),
+                       "vkCreateCommandPool"))
+        {
+            return false;
+        }
+
+        VkCommandBufferAllocateInfo allocateInfo{};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        allocateInfo.commandPool = slot.commandPool;
+        allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocateInfo.commandBufferCount = 1;
+        if (!succeeded(vkAllocateCommandBuffers(device.device, &allocateInfo, &slot.commandBuffer),
+                       "vkAllocateCommandBuffers"))
+        {
+            return false;
+        }
+
+        VkSemaphoreCreateInfo binaryInfo{};
+        binaryInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        if (!succeeded(vkCreateSemaphore(device.device, &binaryInfo, nullptr, &slot.imageAcquired),
+                       "vkCreateSemaphore (image acquired)"))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
+{
+    // Until a new swapchain exists, every beginFrame tries again.
+    swapchainOutdated = true;
+
+    VkSurfaceCapabilitiesKHR capabilities{};
+    if (!succeeded(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device.physical_device.physical_device, surface,
+                                                             &capabilities),
+                   "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"))
+    {
+        return false;
+    }
+    // Some window systems report a zero extent while the window is minimized, and a swapchain cannot be
+    // empty.
+    if (capabilities.currentExtent.width == 0 || capabilities.currentExtent.height == 0)
+    {
+        return false;
+    }
+
+    // Rare (the window was resized), so waiting for the GPU is simpler than tracking which frames still use
+    // the old images.
+    if (!succeeded(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle"))
+    {
+        return false;
+    }
+
+    vkb::SwapchainBuilder builder(device.physical_device.physical_device, device.device, surface,
+                                  graphicsQueueFamily, graphicsQueueFamily);
+    builder.set_old_swapchain(swapchain)
+        .set_desired_extent(drawableSize.width, drawableSize.height)
+        // Shaders write linear color; the sRGB format encodes it on store (ARCHITECTURE.md §4).
+        .set_desired_format(VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+        .add_fallback_format(VkSurfaceFormatKHR{VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+        .set_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+        .set_desired_min_image_count(kDesiredSwapchainImages);
+    if (vsync)
+    {
+        builder.set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR);
+    }
+    else
+    {
+        // Mailbox does not tear; immediate may. FIFO is the only mode every implementation has.
+        builder.set_desired_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
+            .add_fallback_present_mode(VK_PRESENT_MODE_IMMEDIATE_KHR)
+            .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR);
+    }
+    vkb::Result<vkb::Swapchain> built = builder.build();
+
+    // Creating a swapchain retires the old one even when creation fails, so the old one goes either way.
+    destroySwapchainImages();
+    if (swapchain.swapchain != VK_NULL_HANDLE)
+    {
+        vkb::destroy_swapchain(swapchain);
+        swapchain = vkb::Swapchain{};
+    }
+    if (!built)
+    {
+        logError("Cannot create the swapchain: {} ({})", built.error().message(),
+                 toString(built.vk_result()));
+        return false;
+    }
+    swapchain = built.value();
+
+    vkb::Result<std::vector<VkImage>> images = swapchain.get_images();
+    vkb::Result<std::vector<VkImageView>> views = swapchain.get_image_views();
+    if (!images || !views)
+    {
+        logError("Cannot get the swapchain images: {}", (!images ? images.error() : views.error()).message());
+        if (views)
+        {
+            swapchainViews = views.value(); // so that destroySwapchainImages releases them
+        }
+        return false;
+    }
+    swapchainImages = images.value();
+    swapchainViews = views.value();
+
+    renderFinished.reserve(swapchainImages.size());
+    for (usize i = 0; i < swapchainImages.size(); ++i)
+    {
+        VkSemaphoreCreateInfo semaphoreInfo{};
+        semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        VkSemaphore semaphore = VK_NULL_HANDLE;
+        if (!succeeded(vkCreateSemaphore(device.device, &semaphoreInfo, nullptr, &semaphore),
+                       "vkCreateSemaphore (render finished)"))
+        {
+            return false;
+        }
+        renderFinished.push_back(semaphore);
+    }
+
+    requestedExtent = drawableSize;
+    swapchainOutdated = false;
+    logDebug("Swapchain: {}x{}, {} images, {}, present mode {}", swapchain.extent.width,
+             swapchain.extent.height, swapchainImages.size(), toString(swapchain.image_format),
+             toString(swapchain.present_mode));
+    return true;
+}
+
+void Device::Impl::destroySwapchainImages()
+{
+    // The images belong to the swapchain; the views and the semaphores belong to the device.
+    for (VkImageView view : swapchainViews)
+    {
+        vkDestroyImageView(device.device, view, nullptr);
+    }
+    for (VkSemaphore semaphore : renderFinished)
+    {
+        vkDestroySemaphore(device.device, semaphore, nullptr);
+    }
+    swapchainImages.clear();
+    swapchainViews.clear();
+    renderFinished.clear();
 }
 
 std::optional<Device> Device::create(const DeviceDesc& desc)
@@ -423,9 +767,23 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     }
 
     auto impl = std::make_unique<Impl>();
-    if (!impl->createInstance(desc) || !impl->createDevice())
+    impl->vsync = desc.vsync;
+    // Each step logs why it failed; ~Impl releases whatever the earlier steps created.
+    if (!impl->createInstance(desc))
     {
-        return std::nullopt; // the failing step has logged why; ~Impl releases what was created
+        return std::nullopt;
+    }
+    if (desc.window != nullptr && !impl->createSurface(*desc.window))
+    {
+        return std::nullopt;
+    }
+    if (!impl->createDevice())
+    {
+        return std::nullopt;
+    }
+    if (impl->surface != VK_NULL_HANDLE && !impl->createFrameResources())
+    {
+        return std::nullopt;
     }
 
     const GpuInfo& gpu = impl->gpuInfo;
@@ -469,6 +827,204 @@ void Device::waitIdle()
     {
         logError("vkDeviceWaitIdle failed: {}", toString(result));
     }
+}
+
+bool Device::beginFrame(platform::Extent2D drawableSize)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(impl.surface != VK_NULL_HANDLE, "beginFrame needs a device created with a window");
+    KAY_ASSERT_MSG(!impl.frameInProgress, "beginFrame called again before endFrame");
+
+    // Zero while the window is minimized on some systems, or before it is first shown.
+    if (drawableSize.width == 0 || drawableSize.height == 0)
+    {
+        return false;
+    }
+    if (impl.swapchain.swapchain == VK_NULL_HANDLE || impl.swapchainOutdated ||
+        drawableSize != impl.requestedExtent)
+    {
+        if (!impl.rebuildSwapchain(drawableSize))
+        {
+            return false;
+        }
+    }
+
+    // The slot's command pool and semaphore are free again once its previous frame has finished on the GPU.
+    Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    if (slot.completionValue > 0)
+    {
+        VkSemaphoreWaitInfo waitInfo{};
+        waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+        waitInfo.semaphoreCount = 1;
+        waitInfo.pSemaphores = &impl.frameTimeline;
+        waitInfo.pValues = &slot.completionValue;
+        const VkResult waited =
+            vkWaitSemaphores(impl.device.device, &waitInfo, std::numeric_limits<u64>::max());
+        if (waited != VK_SUCCESS)
+        {
+            panic("Waiting for frame {} failed: {}", slot.completionValue, toString(waited));
+        }
+    }
+
+    const VkResult acquired =
+        vkAcquireNextImageKHR(impl.device.device, impl.swapchain.swapchain, kAcquireTimeoutNs,
+                              slot.imageAcquired, VK_NULL_HANDLE, &impl.imageIndex);
+    switch (acquired)
+    {
+        case VK_SUCCESS:
+            break;
+        case VK_SUBOPTIMAL_KHR:
+            // The image is acquired and can still be presented; the swapchain is rebuilt for the next frame.
+            impl.swapchainOutdated = true;
+            break;
+        case VK_ERROR_OUT_OF_DATE_KHR:
+            // No image was acquired, so the semaphore stays unsignalled and nothing needs undoing.
+            impl.swapchainOutdated = true;
+            return false;
+        case VK_TIMEOUT:
+        case VK_NOT_READY:
+            // The window system is holding every image, typically because the window is hidden.
+            logTrace("No swapchain image available yet ({})", toString(acquired));
+            return false;
+        default:
+            panic("vkAcquireNextImageKHR failed: {}", toString(acquired));
+    }
+
+    if (const VkResult reset = vkResetCommandPool(impl.device.device, slot.commandPool, 0);
+        reset != VK_SUCCESS)
+    {
+        panic("vkResetCommandPool failed: {}", toString(reset));
+    }
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (const VkResult begun = vkBeginCommandBuffer(slot.commandBuffer, &beginInfo); begun != VK_SUCCESS)
+    {
+        panic("vkBeginCommandBuffer failed: {}", toString(begun));
+    }
+
+    // The previous contents of the image are not needed, hence UNDEFINED. The source stage is the stage at
+    // which the submit waits for imageAcquired: that chains this transition after the acquire.
+    transitionColorImage(slot.commandBuffer, impl.swapchainImages[impl.imageIndex], VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
+                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    impl.frameInProgress = true;
+    return true;
+}
+
+void Device::clearBackbuffer(f32 red, f32 green, f32 blue)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(impl.frameInProgress, "clearBackbuffer must be called between beginFrame and endFrame");
+
+    VkRenderingAttachmentInfo color{};
+    color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView = impl.swapchainViews[impl.imageIndex];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.clearValue.color.float32[0] = red;
+    color.clearValue.color.float32[1] = green;
+    color.clearValue.color.float32[2] = blue;
+    color.clearValue.color.float32[3] = 1.0f;
+
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea.extent = impl.swapchain.extent;
+    rendering.layerCount = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments = &color;
+
+    // An empty rendering scope: the load operation alone does the clear.
+    const VkCommandBuffer commandBuffer = impl.frames[impl.frameSlot].commandBuffer;
+    vkCmdBeginRendering(commandBuffer, &rendering);
+    vkCmdEndRendering(commandBuffer);
+}
+
+void Device::endFrame()
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(impl.frameInProgress, "endFrame called without a successful beginFrame");
+    Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+
+    // Hand the image to the presentation engine. No later command uses it: the submit's semaphore signal,
+    // which covers all commands, orders the transition before the present.
+    transitionColorImage(slot.commandBuffer, impl.swapchainImages[impl.imageIndex],
+                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+    if (const VkResult ended = vkEndCommandBuffer(slot.commandBuffer); ended != VK_SUCCESS)
+    {
+        panic("vkEndCommandBuffer failed: {}", toString(ended));
+    }
+
+    const u64 frameValue = impl.submittedFrames + 1;
+    VkSemaphoreSubmitInfo waitInfo{};
+    waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    waitInfo.semaphore = slot.imageAcquired;
+    waitInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+    std::array<VkSemaphoreSubmitInfo, 2> signalInfos{};
+    signalInfos[0].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signalInfos[0].semaphore = impl.renderFinished[impl.imageIndex];
+    signalInfos[0].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    signalInfos[1].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signalInfos[1].semaphore = impl.frameTimeline;
+    signalInfos[1].value = frameValue;
+    signalInfos[1].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    VkCommandBufferSubmitInfo commandInfo{};
+    commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    commandInfo.commandBuffer = slot.commandBuffer;
+
+    VkSubmitInfo2 submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit.waitSemaphoreInfoCount = 1;
+    submit.pWaitSemaphoreInfos = &waitInfo;
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &commandInfo;
+    submit.signalSemaphoreInfoCount = static_cast<u32>(signalInfos.size());
+    submit.pSignalSemaphoreInfos = signalInfos.data();
+    if (const VkResult submitted = vkQueueSubmit2(impl.graphicsQueue, 1, &submit, VK_NULL_HANDLE);
+        submitted != VK_SUCCESS)
+    {
+        panic("vkQueueSubmit2 failed: {}", toString(submitted));
+    }
+    impl.submittedFrames = frameValue;
+    slot.completionValue = frameValue;
+
+    VkPresentInfoKHR present{};
+    present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    present.waitSemaphoreCount = 1;
+    present.pWaitSemaphores = &impl.renderFinished[impl.imageIndex];
+    present.swapchainCount = 1;
+    present.pSwapchains = &impl.swapchain.swapchain;
+    present.pImageIndices = &impl.imageIndex;
+    const VkResult presented = vkQueuePresentKHR(impl.graphicsQueue, &present);
+    if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_SUBOPTIMAL_KHR)
+    {
+        // The present still waits on its semaphore, so the frame is complete; the next one gets a new
+        // swapchain.
+        impl.swapchainOutdated = true;
+    }
+    else if (presented != VK_SUCCESS)
+    {
+        panic("vkQueuePresentKHR failed: {}", toString(presented));
+    }
+
+    impl.frameSlot = (impl.frameSlot + 1) % kFramesInFlight;
+    impl.frameInProgress = false;
+}
+
+platform::Extent2D Device::backbufferSize() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return platform::Extent2D{m_impl->swapchain.extent.width, m_impl->swapchain.extent.height};
 }
 
 } // namespace kay::rhi

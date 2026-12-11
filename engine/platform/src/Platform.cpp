@@ -12,6 +12,7 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
@@ -113,6 +114,19 @@ std::optional<Platform> Platform::create(const PlatformDesc& desc)
     if (!SDL_SetAppMetadata(desc.appName.c_str(), desc.appVersion.c_str(), desc.appIdentifier.c_str()))
     {
         logWarn("SDL_SetAppMetadata failed: {}", SDL_GetError());
+    }
+
+    // A normal-priority hint, so the SDL_VIDEO_DRIVER environment variable still wins: tests that ask for the
+    // offscreen driver can be pointed at a real display without recompiling. Reset when empty, so a hint left
+    // by an earlier Platform in the same process does not leak into this one.
+    if (desc.videoDriver.empty())
+    {
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    }
+    else if (!SDL_SetHint(SDL_HINT_VIDEO_DRIVER, desc.videoDriver.c_str()))
+    {
+        // Expected when the environment variable is set: SDL reports that it takes priority.
+        logDebug("Video driver '{}' not requested: {}", desc.videoDriver, SDL_GetError());
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO))

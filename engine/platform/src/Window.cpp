@@ -2,16 +2,18 @@
 #include "kay/platform/Window.h"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_mouse.h>
-#include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_video.h>
+#include <SDL3/SDL_vulkan.h>
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
@@ -41,27 +43,14 @@ namespace
     return Extent2D{static_cast<u32>(std::max(width, 0)), static_cast<u32>(std::max(height, 0))};
 }
 
-// Maps a [0, 1] channel to 8 bits with rounding. NaN maps to 0: converting NaN to an integer is undefined.
-[[nodiscard]] u8 toColorByte(f32 value)
-{
-    if (!(value > 0.0f))
-    {
-        return 0;
-    }
-    if (value >= 1.0f)
-    {
-        return 255;
-    }
-    return static_cast<u8>(value * 255.0f + 0.5f);
-}
-
 } // namespace
 
 // The Platform parameter only proves that SDL video is initialized; nothing else is needed from it.
 std::optional<Window> Window::create(Platform& /*platform*/, const WindowDesc& desc)
 {
-    // No SDL_WINDOW_VULKAN yet: M0 presents through the software window surface (see presentSolidColor).
-    SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    // Every window is a Vulkan window: rhi presents to it through a swapchain. The flag also makes SDL load
+    // the Vulkan loader, which vulkanInstanceExtensions() needs.
+    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (desc.resizable)
     {
         flags |= SDL_WINDOW_RESIZABLE;
@@ -103,8 +92,7 @@ Window::~Window()
 Window::Window(Window&& other) noexcept
     : m_window(std::exchange(other.m_window, nullptr)), m_id(std::exchange(other.m_id, 0u)),
       m_pixelSize(other.m_pixelSize), m_closeRequested(other.m_closeRequested),
-      m_minimized(other.m_minimized), m_resized(other.m_resized),
-      m_presentErrorLogged(other.m_presentErrorLogged)
+      m_minimized(other.m_minimized), m_resized(other.m_resized)
 {
 }
 
@@ -122,7 +110,6 @@ Window& Window::operator=(Window&& other) noexcept
         m_closeRequested = other.m_closeRequested;
         m_minimized = other.m_minimized;
         m_resized = other.m_resized;
-        m_presentErrorLogged = other.m_presentErrorLogged;
     }
     return *this;
 }
@@ -178,26 +165,41 @@ bool Window::setRelativeMouseMode(bool enabled)
     return true;
 }
 
-bool Window::presentSolidColor(f32 red, f32 green, f32 blue)
+void Window::setSize(u32 width, u32 height)
 {
     KAY_ASSERT(m_window != nullptr);
-
-    // Fetched every frame: SDL invalidates the window surface when the window is resized.
-    SDL_Surface* const surface = SDL_GetWindowSurface(m_window);
-    bool presented = false;
-    if (surface != nullptr)
+    if (!SDL_SetWindowSize(m_window, toSdlSize(width), toSdlSize(height)))
     {
-        const u32 color = SDL_MapSurfaceRGB(surface, toColorByte(red), toColorByte(green), toColorByte(blue));
-        presented = SDL_FillSurfaceRect(surface, nullptr, color) && SDL_UpdateWindowSurface(m_window);
+        logWarn("SDL_SetWindowSize({}, {}) failed: {}", width, height, SDL_GetError());
     }
+}
 
-    // Logged only once: this runs every frame and the cause does not change from one frame to the next.
-    if (!presented && !m_presentErrorLogged)
+std::span<const char* const> Window::vulkanInstanceExtensions() const
+{
+    KAY_ASSERT(m_window != nullptr);
+    Uint32 count = 0;
+    const char* const* const names = SDL_Vulkan_GetInstanceExtensions(&count);
+    if (names == nullptr)
     {
-        logError("Window::presentSolidColor failed: {}", SDL_GetError());
-        m_presentErrorLogged = true;
+        logError("SDL_Vulkan_GetInstanceExtensions failed: {}", SDL_GetError());
+        return {};
     }
-    return presented;
+    return {names, count};
+}
+
+std::optional<u64> Window::createVulkanSurface(void* vkInstance) const
+{
+    KAY_ASSERT(m_window != nullptr);
+    KAY_ASSERT(vkInstance != nullptr);
+    // SDL_vulkan.h declares the two handle types itself, so no Vulkan header is needed here. VkSurfaceKHR is
+    // a pointer on 64-bit targets and a uint64_t elsewhere: bit_cast fits both.
+    VkSurfaceKHR surface{};
+    if (!SDL_Vulkan_CreateSurface(m_window, static_cast<VkInstance>(vkInstance), nullptr, &surface))
+    {
+        logError("SDL_Vulkan_CreateSurface failed: {}", SDL_GetError());
+        return std::nullopt;
+    }
+    return std::bit_cast<u64>(surface);
 }
 
 } // namespace kay::platform
