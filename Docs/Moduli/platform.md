@@ -1,0 +1,126 @@
+# platform
+
+> **Stato: pronto.** Finestra, tastiera e mouse funzionano su Linux, con Wayland, X11 e senza display. Mancano il gamepad e l'input di testo; Windows non è ancora provato.
+
+| | |
+| --- | --- |
+| Target CMake | `kay::platform` (porta con sé `kay::core`) |
+| Header | `#include "kay/platform/<Nome>.h"` |
+| Namespace | `kay::platform` |
+| Dipende da | `core` |
+
+## A cosa serve
+
+Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tiene lo stato di tastiera e mouse. È l'unico modulo che usa SDL3, e i suoi header pubblici non includono SDL: il tuo codice non lo vede mai.
+
+## Cosa fa già
+
+| Classe | Compito |
+| --- | --- |
+| `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, sa dove si trova l'eseguibile |
+| `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel, ridimensionamento, riduzione a icona, titolo, cattura del mouse |
+| `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina |
+
+## Come si usa
+
+### Creare piattaforma e finestra
+
+```cpp
+#include "kay/platform/Input.h"
+#include "kay/platform/Platform.h"
+#include "kay/platform/Window.h"
+
+using namespace kay::platform;
+
+PlatformDesc platformDesc;
+platformDesc.appName = "Il mio gioco";
+std::optional<Platform> platform = Platform::create(platformDesc);
+if (!platform)
+{
+    return 1; // il motivo è già nel log
+}
+WindowDesc windowDesc;
+windowDesc.title = "Il mio gioco";
+std::optional<Window> window = Window::create(*platform, windowDesc);
+if (!window)
+{
+    return 1;
+}
+```
+
+Assegna i campi uno per uno, come qui: con `-Wextra` un inizializzatore designato parziale, come `PlatformDesc{.appName = "..."}`, dà un avviso, e nei preset dell'engine gli avvisi sono errori.
+
+| Campo di `PlatformDesc` | Default | Significato |
+| --- | --- | --- |
+| `appName`, `appVersion` | `"KayEngine"`, la versione dell'engine | Nome e versione dell'applicazione |
+| `appIdentifier` | `"kayengine"` | Identificativo con cui il desktop riconosce l'applicazione |
+| `videoDriver` | vuoto | Driver video di SDL. Vuoto: sceglie SDL; `"offscreen"`: niente display. La variabile d'ambiente `SDL_VIDEO_DRIVER` ha sempre la precedenza |
+
+| Campo di `WindowDesc` | Default | Significato |
+| --- | --- | --- |
+| `title` | `"KayEngine"` | Titolo della finestra |
+| `width`, `height` | 1280×720 | Dimensione in coordinate della finestra, non in pixel |
+| `resizable` | `true` | Se l'utente può ridimensionarla |
+
+### Il ciclo degli eventi
+
+```cpp
+Input input;
+while (!window->shouldClose())
+{
+    platform->pumpEvents(*window, input); // una volta per frame, prima di leggere l'input
+
+    if (input.wasKeyPressed(Key::Escape))
+    {
+        window->requestClose();
+    }
+    if (input.isKeyDown(Key::W))
+    {
+        // avanti
+    }
+    const kay::f32 turn = input.mouseDeltaX();
+    // ... aggiorna e disegna ...
+}
+```
+
+`pumpEvents` cancella i dati del frame precedente in `input`, poi applica alla finestra e all'input tutti gli eventi arrivati.
+
+### La finestra
+
+- `shouldClose()` diventa vero quando l'utente chiude la finestra; `requestClose()` fa lo stesso dal codice.
+- `pixelSize()` è la dimensione in pixel della superficie in cui si disegna. Su uno schermo HiDPI può essere più grande di quella chiesta in `WindowDesc`, che è in coordinate della finestra.
+- `consumeResized()` restituisce `true` una sola volta dopo ogni cambio della dimensione in pixel.
+- `isMinimized()` è vero mentre la finestra è ridotta a icona. **Su Wayland può restare falso** anche a finestra ridotta, perché il protocollo non ha questo stato: per decidere se disegnare non basta, e infatti se ne occupa anche `rhi::Device::beginFrame` (vedi [rhi](rhi.md)).
+- `setTitle(testo)` cambia il titolo (UTF-8).
+- `setSize(larghezza, altezza)` chiede una nuova dimensione, in coordinate della finestra. Il sistema può modificarla o ignorarla, per esempio se la finestra è massimizzata; la nuova dimensione in pixel arriva con gli eventi.
+- `setRelativeMouseMode(true)` nasconde il cursore, lo blocca nella finestra e riporta solo il movimento: serve per una camera in prima persona. Restituisce `false` se non riesce.
+- `vulkanInstanceExtensions()` e `createVulkanSurface()` servono a `rhi`: il tuo codice non ne ha bisogno.
+
+`Platform` offre anche `basePath()`, la cartella dell'eseguibile, dove si trovano gli shader compilati, e `videoDriver()`, il nome del driver video in uso (`"wayland"`, `"x11"`, `"offscreen"`, ...).
+
+### Tastiera e mouse
+
+- I tasti indicano posizioni fisiche, con i nomi della tastiera americana: `Key::W` è il tasto in quella posizione qualunque sia il layout, e su una tastiera francese corrisponde alla Z. Va bene per muoversi e per le scorciatoie; per scrivere testo servirà un'altra funzione, che non c'è ancora.
+- `isKeyDown` vale per tutto il tempo in cui il tasto resta premuto; `wasKeyPressed` e `wasKeyReleased` solo nel frame in cui il tasto cambia stato. Se un tasto viene premuto e rilasciato nello stesso frame, si vedono entrambe le cose.
+- La ripetizione automatica dei tasti viene ignorata: tenere premuto un tasto dà una sola pressione.
+- I pulsanti del mouse (`MouseButton::Left`, `Middle`, `Right`, `X1`, `X2`) funzionano allo stesso modo, con `isMouseButtonDown`, `wasMouseButtonPressed` e `wasMouseButtonReleased`.
+- `mouseX()` e `mouseY()` danno l'ultima posizione del cursore, in coordinate della finestra. `mouseDeltaX()` e `mouseDeltaY()` danno il movimento del frame, anche con il mouse catturato. `wheelDelta()` dà il giro della rotellina verticale nel frame, positivo allontanandola da sé.
+- Quando la finestra perde il focus, tasti e pulsanti risultano rilasciati in quel frame: un personaggio non continua a camminare da solo.
+- `Input` non dipende da SDL: nei test lo si alimenta direttamente con `onKey`, `onMouseButton`, `onMouseMove` e `onMouseWheel`.
+
+## Regole
+
+- Una sola `Platform` per processo, creata prima di ogni finestra e distrutta dopo l'ultima. Dichiarala per prima: le variabili locali si distruggono in ordine inverso.
+- Tutto si chiama dal thread principale, come richiede SDL.
+- Un device Vulkan creato su una finestra va distrutto prima di essa: dichiara il `rhi::Device` dopo la `Window`.
+- `pumpEvents` gestisce una sola finestra.
+
+## Cosa manca
+
+| Funzione | Quando | Note |
+| --- | --- | --- |
+| Gamepad | Non pianificato | SDL3 li gestisce già: manca l'API in `Input` |
+| Input di testo | Non pianificato | Servirà all'editor e ai campi di testo dell'interfaccia |
+| Più finestre | Non pianificato | `pumpEvents` lavora con una finestra |
+| Schermo intero | Non pianificato | |
+| Windows | Port | Non ancora provato; potrebbe servire `SDL_SetMainReady()` |

@@ -1,0 +1,28 @@
+# Prototipazione
+
+> **Stato: assente e non pianificato.** Non esiste uno strato che permetta di provare un'idea di gioco in poche righe: oggi bisogna usare direttamente i moduli dell'engine, come fa la [sandbox](sandbox.md).
+
+## Cosa dovrà fare
+
+Offrire uno strato sopra l'engine per costruire prototipi in fretta, senza conoscere Vulkan o il render graph:
+
+- **Scheletro dell'applicazione:** crea piattaforma, finestra e device, gestisce il ciclo, il ridimensionamento e la riduzione a icona. Il prototipo scrive solo cosa fare all'avvio, a ogni aggiornamento (con il tempo trascorso) e alla chiusura.
+- **Forme pronte:** cubo, sfera e piano con un materiale semplice, senza bisogno di file glTF.
+- **Camera libera pronta**, da muovere con mouse e tastiera.
+- **Disegno di debug:** linee, box, sfere e frecce visibili per un frame, per vedere posizioni, raggi e volumi.
+- **Parametri modificabili a schermo**, con l'interfaccia di debug di M3.
+- **Iterazione veloce:** ricaricare shader e contenuti senza riavviare; più avanti, forse, anche la logica di gioco.
+
+## Cosa c'è già
+
+Nessuno strato dedicato, ma alcuni pezzi si usano già:
+
+- la [sandbox](sandbox.md), con il suo programma minimo, da copiare come punto di partenza;
+- `Input`, per tastiera e mouse ([platform](platform.md));
+- `Stopwatch` per il tempo trascorso, il log e `HandlePool` per gli oggetti ([core](core.md)).
+
+## Da decidere
+
+- Se farlo, e in quale release. Le basi utili arrivano con M2 (camera) e M3 (interfaccia di debug).
+- Il suo posto nella tabella dei moduli: starebbe sopra `render` e `scene`, come la sandbox.
+- Il linguaggio della logica di gioco: solo C++, C++ ricaricato a programma avviato, oppure un linguaggio di scripting. Le ultime due strade aggiungono dipendenze o complessità.

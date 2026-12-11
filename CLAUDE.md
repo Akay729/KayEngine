@@ -54,4 +54,4 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 - Ogni nuovo pass di rendering ha un costo misurato in ms e si può spegnere.
 - Non aggiungere dipendenze senza chiedere.
 - Non fare commit senza una richiesta esplicita. Prima di ogni commit controlla `git status` e i file in stage.
-- La cartella `Docs/` è locale e ignorata da git: non aggiungerla mai al repository.
+- La cartella `Docs/` è locale e ignorata da git, tranne `Docs/Moduli/`: lì c'è una scheda per modulo, per chi usa l'engine, da aggiornare quando un modulo nasce o cambia. Gli altri file di `Docs/` (documenti di ricerca) non vanno mai nel repository.

@@ -1,5 +1,7 @@
-# Documenti di ricerca: restano solo in locale, mai nel repository
-/Docs/
+# Documenti di ricerca: restano solo in locale, mai nel repository.
+# Fa eccezione Docs/Moduli/, con le schede dei moduli per chi usa l'engine.
+/Docs/*
+!/Docs/Moduli/
 
 # Build (CMake con preset: build/<preset>/)
 /build/

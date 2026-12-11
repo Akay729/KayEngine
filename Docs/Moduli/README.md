@@ -1,0 +1,54 @@
+# Moduli di KayEngine
+
+Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
+
+Aggiornate all'11 dicembre 2026, con la tappa M1 chiusa (versione 0.0.1). Fino alla v1.0 le API possono cambiare a ogni tappa.
+
+## Stato
+
+| Modulo | Stato | Cosa offre oggi | Prossimo passo |
+| --- | --- | --- | --- |
+| [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo | Job system (v0.2) |
+| [platform](platform.md) | Pronto | Finestra, tastiera e mouse | Gamepad, non ancora pianificato |
+| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, sfondo a tinta unita | Buffer, texture, bindless, pipeline (M2) |
+| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione | Uso nelle pipeline (M2) |
+| [assets](assets.md) | Assente | — | Caricamento glTF (M4) |
+| [scene](scene.md) | Assente | — | Trasformazioni, istanze, luci, camera (M4) |
+| [render](render.md) | Assente | — | Render graph e tempi GPU (M3) |
+| [sandbox](sandbox.md) | Funzionante | Programma di esempio che colora lo sfondo | Cubo con texture (M2) |
+| [bake](bake.md) | Assente | — | Lightmap e sonde (v0.3) |
+| [editor](editor.md) | Assente | — | Dopo la v0.1, senza data |
+| [fisica](fisica.md) | Assente | — | Jolt (v0.2) |
+| [audio](audio.md) | Assente | — | miniaudio (v0.2) |
+| [animazioni](animazioni.md) | Assente | — | Non pianificato |
+| [prototipazione](prototipazione.md) | Assente | — | Non pianificato |
+
+- **Pronto:** fa ciò che promette ed è coperto da test.
+- **Parziale:** funziona, ma copre solo una parte del suo compito.
+- **Funzionante:** vale per la sandbox, che è un programma di esempio e non una libreria.
+- **Assente:** non c'è codice; la scheda dice cosa dovrà fare e cosa esiste già che lo aiuta.
+
+Non hanno una scheda perché nessuna tappa li prevede: rete, intelligenza artificiale e navigazione, interfaccia di gioco, salvataggi, localizzazione.
+
+## Come si collegano
+
+Ogni modulo usa solo quelli che lo precedono:
+
+- `core` non dipende da nessuno;
+- `platform` usa `core` ed è l'unico modulo che usa SDL;
+- `rhi` usa `core` e `platform` ed è l'unico che usa Vulkan;
+- `assets` e `scene` useranno solo `core`;
+- `render` userà `core`, `rhi` e `assets`, ma non `scene`: a ogni frame il programma gli passerà una descrizione semplice di ciò che deve disegnare;
+- il tuo programma, come la sandbox, li usa tutti.
+
+## Per iniziare
+
+1. Compila e lancia i test con `cmake --workflow --preset debug`. I requisiti sono nel [README](../../README.md#compilare).
+2. Avvia la sandbox: `./build/debug/bin/kay-sandbox`.
+3. Leggi la scheda [sandbox](sandbox.md): contiene il programma minimo e spiega come aggiungerne uno tuo.
+
+## Schema delle schede
+
+Ogni scheda ha la stessa struttura: stato, a cosa serve, cosa fa già, come si usa con esempi, regole, cosa manca. Le schede dei moduli assenti dicono cosa dovranno fare, quando arrivano e cosa resta da decidere.
+
+A ogni tappa chiusa si aggiornano le schede dei moduli toccati e la tabella qui sopra.
