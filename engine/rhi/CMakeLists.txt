@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+add_library(kay-rhi STATIC)
+add_library(kay::rhi ALIAS kay-rhi)
+
+target_sources(kay-rhi
+    PRIVATE
+        src/Device.cpp
+        src/VulkanCommon.cpp
+        src/VulkanCommon.h
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS include
+        FILES
+            include/kay/rhi/Device.h)
+
+# Vulkan is PRIVATE: rhi is the only module that uses Vulkan, and its public headers do not include it.
+target_link_libraries(kay-rhi
+    PUBLIC kay::core
+    PRIVATE volk::volk vk-bootstrap::vk-bootstrap kay-engine-options)
+# volk declares every Vulkan function as a pointer variable, so the prototypes in the Khronos headers must stay
+# hidden whatever the include order.
+target_compile_definitions(kay-rhi PRIVATE VK_NO_PROTOTYPES)

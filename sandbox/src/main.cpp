@@ -22,6 +22,7 @@
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
+#include "kay/rhi/Device.h"
 
 namespace
 {
@@ -38,6 +39,8 @@ using kay::platform::Platform;
 using kay::platform::PlatformDesc;
 using kay::platform::Window;
 using kay::platform::WindowDesc;
+using kay::rhi::Device;
+using kay::rhi::DeviceDesc;
 
 constexpr const char* kUsage = "Usage: kay-sandbox [--frames N] [--help]\n"
                                "\n"
@@ -165,6 +168,14 @@ struct Options
         return 1; // Window::create has already logged why
     }
 
+    DeviceDesc deviceDesc;
+    deviceDesc.applicationName = "KayEngine Sandbox";
+    std::optional<Device> device = Device::create(deviceDesc);
+    if (!device)
+    {
+        return 1; // Device::create has already logged why
+    }
+
     Input input;
     kay::Stopwatch titleStopwatch;
     u64 frameCount = 0;
@@ -206,6 +217,13 @@ struct Options
     }
 
     kay::logInfo("Exiting after {} frames", frameCount);
+    device->waitIdle();
+    // Validation messages fail the run, so an automated smoke test (--frames N) catches them.
+    if (const u32 messages = device->validationMessageCount(); messages > 0)
+    {
+        kay::logError("Vulkan reported {} validation messages: see the log above", messages);
+        return 1;
+    }
     return 0;
 }
 

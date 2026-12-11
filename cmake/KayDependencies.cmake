@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Third-party dependencies, pinned by URL and SHA256 (no package manager):
-#   SDL3     the installed package when it is compatible, otherwise built from the pinned source archive
-#   doctest  always fetched, and only when KAY_BUILD_TESTS is ON
-# Consumers link SDL3::SDL3 and doctest::doctest.
+#   SDL3            the installed package when it is compatible, otherwise built from the pinned source archive
+#   Vulkan-Headers  always fetched: the build never depends on the system's Vulkan headers or SDK
+#   volk            loads the Vulkan loader at run time, so nothing links libvulkan
+#   vk-bootstrap    instance, device and swapchain creation
+#   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
+# Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap and doctest::doctest.
 include_guard(GLOBAL)
 include(FetchContent)
 
@@ -28,6 +31,41 @@ if(SDL3_FOUND)
 else()
     set(KAY_SDL3_SOURCE "fetched")
 endif()
+
+# Vulkan. The three archives come from the same SDK release (1.4.363), so headers, volk's function list and
+# vk-bootstrap's feature structures always agree.
+set(VULKAN_HEADERS_ENABLE_TESTS OFF)
+set(VULKAN_HEADERS_ENABLE_INSTALL OFF)
+# The C++ module of Vulkan-Hpp is not used, and the engine turns C++ module scanning off.
+set(VULKAN_HEADERS_ENABLE_MODULE OFF)
+FetchContent_Declare(VulkanHeaders
+    URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.363.tar.gz
+    URL_HASH SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68
+    SYSTEM
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(VulkanHeaders)
+
+# volk would look for Vulkan headers on its own (FindVulkan, $VULKAN_SDK) and could pick a different version:
+# it gets the pinned headers through Vulkan::Headers instead.
+set(VOLK_PULL_IN_VULKAN OFF)
+set(VOLK_INSTALL OFF)
+FetchContent_Declare(volk
+    URL https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz
+    URL_HASH SHA256=1547d8d74395d4048fb3f4a6313da56db626e89b55db238d0d7e8944c8a645f3
+    SYSTEM
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(volk)
+target_link_libraries(volk PUBLIC Vulkan::Headers)
+
+# vk-bootstrap finds the Vulkan::Headers target declared above.
+set(VK_BOOTSTRAP_TEST OFF)
+set(VK_BOOTSTRAP_INSTALL OFF)
+FetchContent_Declare(vkbootstrap
+    URL https://github.com/charles-lunarg/vk-bootstrap/archive/refs/tags/v1.4.363.tar.gz
+    URL_HASH SHA256=11927b43a5c5d64646982b273d6436d2243acaa2da8834f7ba382060431155fe
+    SYSTEM
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(vkbootstrap)
 
 if(KAY_BUILD_TESTS)
     set(DOCTEST_NO_INSTALL ON)

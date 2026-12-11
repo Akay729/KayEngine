@@ -170,6 +170,8 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-11 | Un solo `rhi::Device` per processo alla volta; il loader Vulkan resta caricato fino all'uscita | volk tiene i puntatori alle funzioni Vulkan in variabili globali, e vk-bootstrap conserva per tutto il processo quelli della prima istanza |
+| 2026-12-11 | Ogni messaggio della validation fa fallire test e sandbox | Il criterio "zero messaggi" di ogni tappa diventa un controllo automatico |
 | 2026-12-11 | Licenza MIT, repository pubblico | Codice riutilizzabile da chiunque, con l'unico obbligo di citare la licenza |
 | 2026-12-11 | RTX 4060 come GPU di riferimento | Fascia media diffusa; budget di 16,6 ms a 1440p e 8 GB di memoria video |
 | 2026-12-10 | Vulkan 1.3 minimo, non 1.4 | Copre più hardware e driver senza rinunciare a nulla di necessario |
@@ -182,13 +184,13 @@ Non rimetterle in discussione senza un motivo nuovo.
 ## 9. Stato
 
 - **Fatto:** M0. Build Debug e Release senza warning, 32 test superati, sandbox funzionante su Wayland e senza display, shader Slang validati da `spirv-val`.
-- **Prossimo passo:** M1.
+- **In corso:** M1. Fatto il primo passo: modulo `rhi` con istanza, scelta della GPU e device, validation con controllo della sincronizzazione; ogni messaggio della validation fa fallire test e sandbox. Restano swapchain, frame in volo e sfondo colorato.
 - **Da decidere:** scena di prova (una stanza esportata da Blender in glTF).
-- **Da verificare:** volk, vk-bootstrap e VMA non sono ancora stati compilati; lo fanno M1 e M2.
+- **Da verificare:** VMA non è ancora stata compilata; arriva in M2.
 
 **Note per M1 e oltre**
 
 - `Window::presentSolidColor` è provvisoria: su Wayland una finestra compare solo dopo aver ricevuto un'immagine, e in M0 nulla la disegna. In M1 si elimina, quando la swapchain Vulkan presenta i frame e la finestra si crea con `SDL_WINDOW_VULKAN`.
 - Su Wayland la riduzione a icona può non generare `SDL_EVENT_WINDOW_MINIMIZED`, perché il protocollo xdg-shell non ha questo stato. La swapchain non deve contare su `isMinimized()`: va gestito anche il caso di una superficie di dimensione zero o non disponibile.
 - Windows (non ancora provato): potrebbe servire `SDL_SetMainReady()` prima di `SDL_Init`. I generatori multi-config, come Visual Studio, non sono gestiti: gli shader non dipendono dalla configurazione. I preset usano Ninja.
-- `KAY_SANITIZERS=ON` richiede le librerie runtime dei sanitizer: su Fedora `sudo dnf install libasan libubsan`.
+- `KAY_SANITIZERS=ON` attiva ASan e UBSan e richiede le librerie runtime dei sanitizer: su Fedora `sudo dnf install libasan libubsan`. Build: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Provato in M0: test e sandbox puliti, con un'eccezione. Su Wayland LeakSanitizer segnala 128 byte persi dentro il driver Mesa, quando `SDL_GetWindowSurface` in `presentSolidColor` carica EGL. Un programma che usa solo SDL perde gli stessi byte, quindi il problema non è nel nostro codice, e sparisce quando in M1 si toglie `presentSolidColor`. Anche i driver Vulkan di Mesa lasciano memoria allocata una volta sola, che diventa irraggiungibile quando il loader li scarica alla distruzione dell'istanza; un programma C che usa solo il loader dà lo stesso risultato. La variabile `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1` tiene caricati i driver e fa sparire queste segnalazioni: ctest la imposta da solo nelle build con i sanitizer, per i programmi lanciati a mano va impostata.

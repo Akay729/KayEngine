@@ -77,13 +77,15 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 
 ## Compilare
 
-Servono Linux (provato su Fedora 44) o Windows (non ancora provato), un compilatore C++20, CMake 3.28 o superiore, Ninja, SDL3 e Slang 2026.24. Su Fedora:
+Servono Linux (provato su Fedora 44) o Windows (non ancora provato), un compilatore C++20, CMake 3.28 o superiore, Ninja, SDL3, Slang 2026.24 e un driver Vulkan 1.3. Su Fedora:
 
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools
+sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader vulkan-validation-layers
 ```
 
-`slangc` si scarica dalle [release di Slang](https://github.com/shader-slang/slang/releases): le istruzioni sono in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora). CMake lo cerca nel `PATH`, in `$SLANG_ROOT/bin`, `$VULKAN_SDK/bin` e `~/.local/opt/slang/bin`. Se SDL3 non è installato, CMake lo scarica e lo compila da solo.
+`slangc` si scarica dalle [release di Slang](https://github.com/shader-slang/slang/releases): le istruzioni sono in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora). CMake lo cerca nel `PATH`, in `$SLANG_ROOT/bin`, `$VULKAN_SDK/bin` e `~/.local/opt/slang/bin`. Se SDL3 non è installato, CMake lo scarica e lo compila da solo. Gli header Vulkan, volk e vk-bootstrap vengono sempre scaricati alla versione fissata: il Vulkan SDK non serve.
+
+I test creano un device Vulkan: basta anche un driver software come llvmpipe di Mesa. Nelle build Debug la validation è attiva, e ogni suo messaggio fa fallire test e sandbox.
 
 ```sh
 cmake --workflow --preset debug              # configura, compila e lancia i test
