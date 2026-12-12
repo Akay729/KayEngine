@@ -1,11 +1,12 @@
 # KayEngine — Architettura
 
-Ultimo aggiornamento: 11 dicembre 2026. Le ragioni di lungo periodo (tecniche scelte e scartate, fonti) sono nel documento di ricerca *Engine grafico: tecnologie Frostbite e Fox Engine*, che non fa parte del repository. Qui ci sono solo le decisioni operative.
+Ultimo aggiornamento: 12 dicembre 2026. Le ragioni di lungo periodo (tecniche scelte e scartate, fonti) sono nel documento di ricerca *Engine grafico: tecnologie Frostbite e Fox Engine*, che non fa parte del repository. Qui ci sono solo le decisioni operative.
 
 ## 1. Obiettivo
 
 - **Engine:** giochi al chiuso, qualità Battlefront II / MGS V, luce precalcolata, niente ray tracing a runtime.
 - **Prestazioni finali:** 60 fps a 1440p nativi (16,6 ms) sulla GPU di riferimento: **RTX 4060** (8 GB).
+- **Leggerezza e scalabilità:** l'engine deve restare molto più leggero degli engine generalisti e girare anche su hardware vecchio o debole. Il requisito minimo di oggi è la classe della Radeon 610M integrata, con circa 1,7 GiB di memoria video e 7 GB di RAM (vedi la sezione 5). Ogni tecnica ha quindi una versione più economica, o si può spegnere, e il costo di memoria e banda conta quanto quello in millisecondi.
 - **Prima release (v0.1):** una stanza caricata da file glTF, esplorabile con una camera libera, con materiali PBR, luci dinamiche, un'ombra e il costo di ogni pass a schermo.
 
 La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, TAA, luci clustered, multithreading e async compute. La sezione 7 dice quando arrivano.
@@ -35,8 +36,10 @@ Vietato nel codice dell'engine: eccezioni, RTTI, stato globale modificabile. L'u
 
 ### Preparare la macchina (Fedora)
 
+Per compilare e lanciare i test bastano i pacchetti elencati nel [README](README.md#compilare). Per lavorare sul progetto servono anche formattazione, RenderDoc e i runtime dei sanitizer; questo comando installa tutto:
+
 ```sh
-sudo dnf install cmake clang-tools-extra vulkan-validation-layers spirv-tools renderdoc
+sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader vulkan-validation-layers clang-tools-extra renderdoc libasan libubsan
 ```
 
 - `slangc` si prende dalle [release di Slang](https://github.com/shader-slang/slang/releases). Il pacchetto Fedora `slang` è un altro progetto (S-Lang). Si installa così:
@@ -134,13 +137,19 @@ Il grafo misura da solo il tempo GPU di ogni pass: la regola "ogni tecnica ha un
 
 Il renderer è deferred da subito, anche se per poche luci basterebbe un forward: passarci dopo obbligherebbe a riscrivere materiali e illuminazione. Le luci clustered sostituiranno soltanto il ciclo del pass 3.
 
-### Macchina di sviluppo e budget
+### Macchine di sviluppo e budget
 
-La macchina attuale ha una Radeon 610M integrata, con circa 1,7 GiB di memoria video utilizzabile e 7 GB di RAM in totale. Espone tutte le funzioni richieste, ma è molto più lenta della GPU di riferimento.
+Il progetto si prova su due macchine. Entrambe espongono tutte le funzioni richieste dalla sezione 4.
 
-- **Sulla 610M** si verificano correttezza e regressioni. Obiettivo: 30 fps a 1280×720, *da rivedere dopo le prime misure*.
-- **I 60 fps a 1440p** si possono verificare solo su una RTX 4060, che servirà entro la v0.4.
-- **Texture della v0.1:** massimo 1024×1024, perché non sono ancora compresse.
+| Ruolo | Macchina | Cosa si verifica |
+| --- | --- | --- |
+| Riferimento (dal 12 dicembre 2026) | Desktop con RTX 4060 8 GB (driver NVIDIA 620), Ryzen 7 2700, 16 GB di RAM, Fedora 44 con KDE Plasma su Wayland, due monitor 2560×1440 (144 Hz e 75 Hz) | Budget finale: 60 fps a 1440p nativi |
+| Minimo | PC con Radeon 610M integrata (RADV), circa 1,7 GiB di memoria video utilizzabile, 7 GB di RAM in totale | Correttezza e regressioni; obiettivo 30 fps a 1280×720, *da rivedere dopo le prime misure* |
+
+- **Texture della v0.1:** massimo 1024×1024, perché non sono ancora compresse. Il limite viene dalla macchina minima e resta anche ora che c'è la 4060.
+- **Banda verso la GPU:** sulla macchina di riferimento la scheda lavora in PCIe 3.0 x8, perché scheda madre B450 e Ryzen 2700 non arrivano alla 4.0: circa 8 GB/s teorici, metà di quanto la 4060 supporterebbe. Gli upload vanno dimensionati su questa banda.
+- **Resizable BAR spenta:** la CPU vede solo 256 MiB della memoria video. Il percorso di upload di M2 deve funzionare senza ReBAR, cioè con buffer di staging e copie, perché molte macchine vecchie non ce l'hanno; la memoria video scrivibile dalla CPU si potrà usare solo come ottimizzazione, se presente.
+- Sulle macchine con poca RAM, come quella minima, si compila con `--parallel 2`.
 
 ## 6. Tappe della v0.1
 
@@ -170,6 +179,8 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-12 | L'hardware vecchio resta un obiettivo: la classe della Radeon 610M è il requisito minimo, la RTX 4060 il riferimento per il budget finale | L'engine deve restare leggero e scalare verso il basso; chi lo usa deve poter far girare test e giochi anche su macchine obsolete |
+| 2026-12-12 | Nessuna dipendenza dalla Resizable BAR | Molte GPU e schede madri non la offrono, inclusa la macchina di riferimento |
 | 2026-12-11 | Un solo `rhi::Device` per processo alla volta; il loader Vulkan resta caricato fino all'uscita; ogni istanza abilita `VK_KHR_surface` e `VK_EXT_debug_utils` | volk tiene i puntatori alle funzioni Vulkan in variabili globali, e vk-bootstrap conserva per tutto il processo quelli della prima istanza: se questa non abilitasse le due estensioni, un device successivo con finestra o validation chiamerebbe puntatori nulli |
 | 2026-12-11 | Ogni messaggio della validation fa fallire test e sandbox | Il criterio "zero messaggi" di ogni tappa diventa un controllo automatico |
 | 2026-12-11 | Licenza MIT, repository pubblico | Codice riutilizzabile da chiunque, con l'unico obbligo di citare la licenza |
@@ -187,9 +198,24 @@ Non rimetterle in discussione senza un motivo nuovo.
   - M0: build, `core`, `platform`, compilazione degli shader con validazione di `spirv-val`, primi test.
   - M1: modulo `rhi` con device Vulkan e validation (anche della sincronizzazione), swapchain sRGB, due frame in volo sincronizzati da una timeline semaphore, sfondo colorato con il dynamic rendering. Ridimensionare e ridurre a icona non danno errori né messaggi di validation, provato su Wayland (KWin), X11 e senza display.
   - Build Debug e Release senza warning; 42 test superati, anche con ASan e UBSan.
+  - Il 12 dicembre 2026 M1 è stata riverificata sulla RTX 4060 (driver NVIDIA 620.85.02): build `debug`, `profile` e `release` senza warning, test superati, sandbox pulita su Wayland e su X11 con `--frames 300`. Prima, M1 era stata provata solo con RADV (Radeon 610M) e llvmpipe.
 - **Prossima tappa:** M2, con buffer, texture, bindless, pipeline e camera.
 - **Da decidere:** scena di prova (una stanza esportata da Blender in glTF).
-- **Da verificare:** VMA non è ancora stata compilata; arriva in M2.
+- **Da verificare:**
+  - VMA non è ancora stata compilata; arriva in M2.
+  - Sulla RTX 4060 mancano ancora la build con i sanitizer e la prova a mano di ridimensionamento e riduzione a icona.
+  - Su Wayland la sandbox ha fatto circa 83 fps invece di 144: forse la finestra si è aperta sul monitor a 75 Hz. Da controllare su entrambi i monitor.
+- **Da fare in M2:** il percorso di upload su GPU non deve dare per scontata la Resizable BAR (sezione 5).
+
+**Problemi noti**
+
+- **Avvisi del loader Vulkan.** Il conteggio dei messaggi di `rhi` include anche gli avvisi del loader, non solo quelli della validation: un problema dell'ambiente fa quindi fallire i test come un errore dell'engine. Il caso visto il 12 dicembre 2026: un vecchio installer `.run` di NVIDIA aveva lasciato manifest dei layer in `/etc/vulkan/`, doppioni di quelli del pacchetto in `/usr/share/vulkan/`. Il loader li scartava con l'avviso "Removing layer ... because it is a duplicate" e 8 test di `rhi` fallivano con "2 messages". Per capire se la causa è l'ambiente, si rilanciano i test limitando il loader ai manifest dei pacchetti; se così passano, la colpa è dei file rimasti:
+  ```sh
+  VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.x86_64.json VK_IMPLICIT_LAYER_PATH=/usr/share/vulkan/implicit_layer.d ctest --preset debug
+  ```
+  La soluzione è rimuovere i resti dell'installer, non l'engine. In futuro i messaggi del loader verranno indicati a parte nel log.
+- **Validation layer assente.** Se il pacchetto `vulkan-validation-layers` manca, la build Debug scrive un avviso e prosegue senza validation: i test passano, ma non controllano nulla. Prima di chiudere una tappa, verifica nel log che la validation sia attiva.
+- `vulkaninfo` sui driver NVIDIA stampa due avvisi del loader su `vkGetPhysicalDeviceDisplay…PropertiesKHR`: riguardano l'estensione `VK_KHR_display`, che l'engine non usa, e sono innocui.
 
 **Note tecniche**
 

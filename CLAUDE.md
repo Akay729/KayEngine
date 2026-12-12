@@ -13,7 +13,8 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 ```
 
 - `slangc` (versione fissata in `cmake/KayShaders.cmake`) è cercato anche in `~/.local/opt/slang/bin`.
-- Su questa macchina la RAM è poca: compila con `--parallel 2`.
+- Sulle macchine con poca RAM (per esempio la macchina con la Radeon 610M, 7 GB) compila con `--parallel 2`; sul desktop con la RTX 4060 non serve. Le due macchine sono descritte in ARCHITECTURE.md §5.
+- Se i test di `rhi` falliscono con messaggi del loader e non della validation, guarda "Problemi noti" in ARCHITECTURE.md §9: di solito è un problema dell'ambiente.
 - Gli shader compilati finiscono in `build/<preset>/bin/shaders/`. Ogni modifica a uno shader viene validata con `spirv-val`.
 - La sandbox accetta anche `--no-vsync` ed esce con codice 1 se la validation ha segnalato messaggi. Senza display si lancia con `SDL_VIDEO_DRIVER=offscreen`: il driver `dummy` non supporta Vulkan.
 - I test aprono le finestre con il driver SDL `offscreen`; con `SDL_VIDEO_DRIVER=wayland` (o `x11`) girano su finestre vere. Servono un driver Vulkan (basta llvmpipe) e i validation layer.

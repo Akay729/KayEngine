@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappa M1 completata.** Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo. La sandbox colora lo sfondo con Vulkan; nella prossima tappa, M2, disegnerà un cubo con texture.
+> **Stato: tappa M1 completata** (aggiornato al 12 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo. La sandbox colora lo sfondo con Vulkan. Provato su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe. Nella prossima tappa, M2, disegnerà un cubo con texture. Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -14,10 +14,11 @@ Le scelte operative, con versioni e motivi, sono in [ARCHITECTURE.md](ARCHITECTU
 | API grafica | Vulkan 1.3 o superiore, shader in Slang; Direct3D 12 solo se servirà per una piattaforma specifica |
 | Piattaforme | PC e console della generazione attuale |
 | Prestazioni | 60 fps (16,6 ms per frame) a 1440p nativi, senza upscaler, su una RTX 4060 |
+| Hardware minimo | Deve girare anche su macchine vecchie o deboli; oggi il minimo è una GPU integrata come la Radeon 610M |
 | Renderer | Deferred con luci clustered; forward per i trasparenti |
 | Illuminazione | Lightmap e sonde, calcolate nell'editor da un path tracer su GPU |
 
-Una tecnica entra nell'engine solo se:
+KayEngine vuole essere molto più leggero degli engine generalisti: niente costi senza un motivo misurabile. Una tecnica entra nell'engine solo se:
 
 1. ha un costo misurabile in millisecondi sulla GPU di riferimento;
 2. ha una versione di qualità più bassa per l'hardware debole;
@@ -78,11 +79,13 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 
 ## Compilare
 
-Servono Linux (provato su Fedora 44) o Windows (non ancora provato), un compilatore C++20, CMake 3.28 o superiore, Ninja, SDL3, Slang 2026.24 e un driver Vulkan 1.3. Su Fedora:
+Servono Linux (provato su Fedora 44, con GPU NVIDIA, AMD e llvmpipe) o Windows (non ancora provato), un compilatore C++20, CMake 3.28 o superiore, Ninja, SDL3, Slang 2026.24 e un driver Vulkan 1.3. Su Fedora:
 
 ```sh
 sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader vulkan-validation-layers
 ```
+
+Per lavorare sul progetto (formattazione, RenderDoc, sanitizer) servono altri pacchetti: il comando completo è in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora).
 
 `slangc` si scarica dalle [release di Slang](https://github.com/shader-slang/slang/releases): le istruzioni sono in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora). CMake lo cerca nel `PATH`, in `$SLANG_ROOT/bin`, `$VULKAN_SDK/bin` e `~/.local/opt/slang/bin`. Se SDL3 non è installato, CMake lo scarica e lo compila da solo. Gli header Vulkan, volk e vk-bootstrap vengono sempre scaricati alla versione fissata: il Vulkan SDK non serve.
 

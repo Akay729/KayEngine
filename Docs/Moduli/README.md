@@ -2,7 +2,7 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate all'11 dicembre 2026, con la tappa M1 chiusa (versione 0.0.1). Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 12 dicembre 2026, con la tappa M1 chiusa (versione 0.0.1). Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 

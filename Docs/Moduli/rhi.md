@@ -81,7 +81,9 @@ device->waitIdle();
 
 `validationMessageCount()` dice quanti avvisi ed errori ha segnalato la validation. Una tappa è chiusa solo se resta a zero: se non lo è, i test falliscono e la sandbox esce con codice 1. Il messaggio completo, con il nome della regola violata, è nel log.
 
-Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con RADV (Radeon 610M) e con llvmpipe di Mesa.
+Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa.
+
+Il conteggio include anche gli avvisi del loader Vulkan, che di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Se manca il pacchetto dei validation layer, il device parte senza validation e lo segnala solo con un avviso nel log.
 
 ## Regole
 
