@@ -12,6 +12,8 @@ add_executable(kay-tests
     math/MathTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
+    render/RenderGraphGpuTests.cpp
+    render/RenderGraphTests.cpp
     rhi/BufferTests.cpp
     rhi/DeviceTests.cpp
     rhi/DrawTests.cpp
@@ -25,15 +27,15 @@ add_executable(kay-tests
 # The tests take the warnings and the sanitizers but not kay-engine-options: they keep exceptions and RTTI,
 # which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not reach this target.
 target_link_libraries(kay-tests
-    PRIVATE kay::core kay::math kay::platform kay::rhi kay::assets kay::scene doctest::doctest kay-warnings
-            kay-sanitizers)
+    PRIVATE kay::core kay::math kay::platform kay::rhi kay::assets kay::scene kay::render doctest::doctest
+            kay-warnings kay-sanitizers)
 # Shared test helpers (ScopedLogLevel.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders
     OUTPUT_DIR "${kay_test_shader_dir}"
-    SOURCES shaders/draw_test.slang shaders/timer_test.slang)
+    SOURCES shaders/draw_test.slang shaders/graph_test.slang shaders/timer_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', and of this folder, whose data/
 # subfolders hold the test files.

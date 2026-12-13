@@ -142,6 +142,7 @@ struct CommandRecording
     // The bindless set is bound once per command buffer for each bind point.
     bool graphicsSetBound = false;
     bool computeSetBound = false;
+    u32 openDebugLabels = 0; // beginDebugLabel calls not yet ended
 };
 
 // Vulkan objects released by the engine but possibly still in use by frames in flight.
@@ -227,7 +228,8 @@ struct Device::Impl
     // Frames the GPU has finished.
     [[nodiscard]] u64 completedFrameValue() const;
     // Queues the objects for destruction, or destroys them now when no frame can still use them. Sets
-    // objects.frameValue.
+    // objects.frameValue. Inside submitImmediate the objects wait in immediateReleases until its commands
+    // have run.
     void releaseLater(PendingDestruction objects);
     void destroyNow(const PendingDestruction& objects);
     // Destroys the pending objects whose frames have finished on the GPU.
@@ -360,6 +362,9 @@ struct Device::Impl
     CommandRecording recording;
     // submitImmediate is running its function: the immediate command buffer holds the caller's commands.
     bool insideSubmitImmediate = false;
+    // Objects released while submitImmediate records: its commands may use them, so they go to releaseLater
+    // once the commands have run.
+    std::vector<PendingDestruction> immediateReleases;
 };
 
 } // namespace kay::rhi

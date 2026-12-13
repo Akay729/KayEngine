@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Command recording: CommandList with its GPU timers, the frame's command list and submitImmediate. See
-// DeviceImpl.h for the state.
+// Command recording: CommandList with its barriers, GPU timers and debug labels, the frame's command list and
+// submitImmediate. See DeviceImpl.h for the state.
 #include "kay/rhi/CommandList.h"
 
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -17,6 +18,45 @@ namespace kay::rhi
 {
 namespace
 {
+
+// Image barriers recorded by one vkCmdPipelineBarrier2 call at most; CommandList::barriers splits longer
+// lists.
+constexpr usize kBarrierBatchSize = 16;
+
+// The work that used a texture last, in the layout it left the texture in: a barrier out of that layout waits
+// for these stages and makes these writes available.
+struct SourceScope
+{
+    VkPipelineStageFlags2 stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkAccessFlags2 access = VK_ACCESS_2_NONE;
+};
+
+[[nodiscard]] SourceScope sourceScope(VkImageLayout layout)
+{
+    switch (layout)
+    {
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+            // Only reads: waiting for them is enough, there is nothing to make available.
+            return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE};
+        case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+            // Loads, blending and stores all happen in the color output stage.
+            return {VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+            // Depth loads and clears happen in the early fragment tests, stores in the late ones.
+            return {VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+        case VK_IMAGE_LAYOUT_GENERAL:
+            return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+        case VK_IMAGE_LAYOUT_UNDEFINED:
+            // Never written. Waiting for all earlier work costs little once per texture, and also covers
+            // memory that belonged to a destroyed texture.
+            return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE};
+        default:
+            // Layouts rhi uses only inside its own calls (copies, presentation): wait for everything.
+            return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT};
+    }
+}
 
 // Where a TextureState puts a texture, and what the texture needs for it.
 struct StateInfo
@@ -91,18 +131,103 @@ void Device::Impl::checkDraw() const
                    "draw with a pipeline made for other target formats than the rendering's");
 }
 
-void CommandList::transition(TextureHandle texture, TextureState state)
+void CommandList::barriers(std::span<const TextureBarrier> textures)
 {
     Device::Impl& impl = *m_device;
     const VkCommandBuffer commands = impl.recordingCommands();
     KAY_ASSERT_MSG(!impl.recording.insideRendering,
-                   "transition inside a rendering: call it before beginRendering");
-    TextureRecord* record = impl.liveTexture(texture);
-    KAY_ASSERT_MSG(record != nullptr, "transition: invalid or stale texture handle");
-    const StateInfo info = stateInfo(state);
-    KAY_ASSERT_MSG(hasUsage(record->usage, info.usage),
-                   "transition: the texture has no usage for the {} state", info.name);
-    impl.transitionTexture(commands, *record, info.layout, info.stages, info.access);
+                   "barriers inside a rendering: call them before beginRendering");
+    KAY_ASSERT_MSG(
+        [textures]
+        {
+            for (usize i = 0; i < textures.size(); ++i)
+            {
+                for (usize j = i + 1; j < textures.size(); ++j)
+                {
+                    if (textures[i].texture == textures[j].texture)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }(),
+        "barriers: the same texture twice in one call");
+
+    std::array<VkImageMemoryBarrier2, kBarrierBatchSize> batch{};
+    u32 batchCount = 0;
+    const auto recordBatch = [&]()
+    {
+        VkDependencyInfo dependency{};
+        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dependency.imageMemoryBarrierCount = batchCount;
+        dependency.pImageMemoryBarriers = batch.data();
+        vkCmdPipelineBarrier2(commands, &dependency);
+        batchCount = 0;
+    };
+    for (const TextureBarrier& barrier : textures)
+    {
+        TextureRecord* record = impl.liveTexture(barrier.texture);
+        KAY_ASSERT_MSG(record != nullptr, "barriers: invalid or stale texture handle");
+        const StateInfo info = stateInfo(barrier.state);
+        KAY_ASSERT_MSG(hasUsage(record->usage, info.usage),
+                       "barriers: the texture has no usage for the {} state", info.name);
+        const SourceScope source = sourceScope(record->layout);
+        VkImageMemoryBarrier2& image = batch[batchCount];
+        image = VkImageMemoryBarrier2{};
+        image.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+        image.srcStageMask = source.stages;
+        image.srcAccessMask = source.access;
+        image.dstStageMask = info.stages;
+        image.dstAccessMask = info.access;
+        // From the undefined layout the GPU need not preserve the contents. The source scope stays: the new
+        // writes must still come after the old accesses.
+        image.oldLayout = barrier.discard ? VK_IMAGE_LAYOUT_UNDEFINED : record->layout;
+        image.newLayout = info.layout;
+        image.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        image.image = record->image;
+        image.subresourceRange.aspectMask = record->aspect;
+        image.subresourceRange.baseMipLevel = 0;
+        image.subresourceRange.levelCount = record->mipLevels;
+        image.subresourceRange.baseArrayLayer = 0;
+        image.subresourceRange.layerCount = 1;
+        record->layout = info.layout;
+        ++batchCount;
+        if (batchCount == kBarrierBatchSize)
+        {
+            recordBatch();
+        }
+    }
+    if (batchCount > 0)
+    {
+        recordBatch();
+    }
+}
+
+void CommandList::transition(TextureHandle texture, TextureState state)
+{
+    const TextureBarrier barrier{texture, state, false};
+    barriers(std::span(&barrier, 1));
+}
+
+std::optional<TextureState> CommandList::textureState(TextureHandle texture) const
+{
+    const TextureRecord* record = m_device->liveTexture(texture);
+    KAY_ASSERT_MSG(record != nullptr, "textureState: invalid or stale texture handle");
+    switch (record->layout)
+    {
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+            return TextureState::ShaderRead;
+        case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+            return TextureState::ColorAttachment;
+        case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+            return TextureState::DepthAttachment;
+        case VK_IMAGE_LAYOUT_GENERAL:
+            return TextureState::Storage;
+        default:
+            return std::nullopt;
+    }
 }
 
 void CommandList::beginRendering(const RenderingDesc& desc)
@@ -294,8 +419,10 @@ void CommandList::beginTimer(std::string_view name)
 {
     Device::Impl& impl = *m_device;
     const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(impl.frameInProgress && !impl.insideSubmitImmediate,
-                   "GPU timers are available only in frames, not in submitImmediate");
+    if (impl.insideSubmitImmediate)
+    {
+        return; // no frame to report the time to
+    }
     Device::Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
     KAY_ASSERT_MSG(slot.timerCount < kMaxGpuTimers, "beginTimer: more than {} GPU timers in a frame",
                    kMaxGpuTimers);
@@ -317,8 +444,10 @@ void CommandList::endTimer()
 {
     Device::Impl& impl = *m_device;
     const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(impl.frameInProgress && !impl.insideSubmitImmediate,
-                   "GPU timers are available only in frames, not in submitImmediate");
+    if (impl.insideSubmitImmediate)
+    {
+        return;
+    }
     Device::Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
     KAY_ASSERT_MSG(slot.openTimerCount > 0, "endTimer without beginTimer");
     --slot.openTimerCount;
@@ -328,6 +457,38 @@ void CommandList::endTimer()
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
                              timerBeginQuery(timer) + 1);
     }
+}
+
+void CommandList::beginDebugLabel(std::string_view name)
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    ++impl.recording.openDebugLabels;
+    if (!impl.debugUtilsEnabled || vkCmdBeginDebugUtilsLabelEXT == nullptr)
+    {
+        return;
+    }
+    // Vulkan takes a null-terminated name.
+    std::array<char, 128> text{};
+    name.copy(text.data(), text.size() - 1);
+    VkDebugUtilsLabelEXT label{};
+    label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+    label.pLabelName = text.data();
+    vkCmdBeginDebugUtilsLabelEXT(commands, &label);
+}
+
+void CommandList::endDebugLabel()
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    KAY_ASSERT_MSG(impl.recording.openDebugLabels > 0, "endDebugLabel without beginDebugLabel");
+    --impl.recording.openDebugLabels;
+    // The same condition as in beginDebugLabel, which does not change while the device lives.
+    if (!impl.debugUtilsEnabled || vkCmdEndDebugUtilsLabelEXT == nullptr)
+    {
+        return;
+    }
+    vkCmdEndDebugUtilsLabelEXT(commands);
 }
 
 CommandList Device::commandList()
@@ -358,9 +519,17 @@ bool Device::submitImmediate(const std::function<void(CommandList&)>& record)
     CommandList commands(impl);
     record(commands);
     KAY_ASSERT_MSG(!impl.recording.insideRendering, "submitImmediate: a rendering was not ended");
+    KAY_ASSERT_MSG(impl.recording.openDebugLabels == 0, "submitImmediate: a debug label was not ended");
     impl.insideSubmitImmediate = false;
     impl.recording = CommandRecording{};
     impl.submitImmediateCommandsAndWait();
+    // The commands have run: what `record` destroyed can go, as soon as the frames in flight are done with
+    // it.
+    for (const PendingDestruction& objects : impl.immediateReleases)
+    {
+        impl.releaseLater(objects);
+    }
+    impl.immediateReleases.clear();
     return true;
 }
 

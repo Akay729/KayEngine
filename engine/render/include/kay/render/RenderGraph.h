@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <array>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kay/core/Handle.h"
+#include "kay/core/Types.h"
+#include "kay/rhi/CommandList.h"
+#include "kay/rhi/Pipeline.h"
+#include "kay/rhi/Texture.h"
+
+namespace kay::render
+{
+
+class RenderGraph;
+class TexturePool;
+
+struct GraphTextureTag;
+// A texture of a RenderGraph, imported or temporary. Valid in the graph that returned it until the graph's
+// next clear: using it afterwards is a programming error (assert).
+using GraphTexture = Handle<GraphTextureTag>;
+
+// A temporary texture: it exists only while the graph executes, and comes from a TexturePool.
+struct TransientTextureDesc
+{
+    u32 width = 0;
+    u32 height = 0;
+    rhi::Format format = rhi::Format::Rgba16Float;
+    // Usages beyond those of the passes, which the graph works out on its own: for example CopySource, to
+    // read the texture back in a test.
+    rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
+    std::string debugName; // shown by RenderDoc and in validation messages
+};
+
+// A barrier computed by RenderGraph::compile: before a pass, or after the last one.
+struct GraphBarrier
+{
+    GraphTexture texture;
+    rhi::TextureState state = rhi::TextureState::ShaderRead; // the state after the barrier
+    bool discard = false;                                    // see rhi::TextureBarrier
+
+    friend bool operator==(const GraphBarrier&, const GraphBarrier&) = default;
+};
+
+// Declares what a pass uses; RenderGraph::addPass returns it. The calls chain, and execute ends the chain. It
+// works on the last pass added only, and a texture can appear once per pass.
+class PassBuilder
+{
+public:
+    // The pass samples the texture in shaders (ShaderRead state).
+    PassBuilder& read(GraphTexture texture);
+    // The pass writes the texture as a storage texture in shaders, and may read it too (Storage state).
+    PassBuilder& write(GraphTexture texture);
+    // The pass draws into the texture, its next color target (at most rhi::kMaxColorTargets). Clear and
+    // DontCare drop the previous contents. The clear color is linear.
+    PassBuilder& colorAttachment(GraphTexture texture, rhi::LoadOp load = rhi::LoadOp::Load,
+                                 std::array<f32, 4> clearColor = {0.0f, 0.0f, 0.0f, 1.0f});
+    // The pass tests and writes the texture as its depth target. The default clear value is the far plane of
+    // the reversed Z.
+    PassBuilder& depthAttachment(GraphTexture texture, rhi::LoadOp load = rhi::LoadOp::Load,
+                                 f32 clearDepth = 0.0f);
+    // The function that records the pass's commands. With attachments it runs inside a rendering into them,
+    // which the graph begins and ends; without, outside renderings (compute). A pass with no function only
+    // clears its attachments.
+    void execute(std::function<void(rhi::CommandList&)> function);
+
+private:
+    friend class RenderGraph;
+    PassBuilder(RenderGraph& graph, u32 pass) : m_graph(&graph), m_pass(pass) {}
+
+    RenderGraph* m_graph;
+    u32 m_pass;
+};
+
+// The GPU work of a frame as a list of passes, each declaring the textures it reads and writes. The graph
+// records the barriers between the passes and takes the temporary textures from a TexturePool; the passes run
+// in the order they were added. Each pass gets a GPU timer (CommandList::beginTimer) and a debug label with
+// its name. Every frame:
+//
+//     graph.clear();
+//     const GraphTexture backbuffer =
+//         graph.importTexture(device.backbuffer(), rhi::TextureState::ColorAttachment, "Backbuffer");
+//     const GraphTexture depth = graph.createTexture({width, height, rhi::Format::D32Float, {}, "Depth"});
+//     graph.addPass("Cube")
+//         .colorAttachment(backbuffer, rhi::LoadOp::Clear, background)
+//         .depthAttachment(depth, rhi::LoadOp::Clear)
+//         .execute([&](rhi::CommandList& commands) { /* bind a pipeline, draw */ });
+//     if (!graph.execute(pool, commands)) { /* a temporary texture could not be created */ }
+//
+// Keep the graph between frames: clear keeps its memory. Misuse is a programming error (assert), for example
+// reading a temporary texture before a pass has written it, or using one texture twice in a pass.
+class RenderGraph
+{
+public:
+    RenderGraph() = default;
+    RenderGraph(const RenderGraph&) = delete;
+    RenderGraph& operator=(const RenderGraph&) = delete;
+    RenderGraph(RenderGraph&&) noexcept = default;
+    RenderGraph& operator=(RenderGraph&&) noexcept = default;
+    ~RenderGraph() = default;
+
+    // Brings in a texture that lives outside the graph, such as the backbuffer or a texture kept between
+    // frames. `state` is the state it is in when the graph executes (CommandList::textureState), and the
+    // graph leaves it in that state at the end. In a state that can be written (ColorAttachment,
+    // DepthAttachment, Storage) the work before the graph may have written it, so its first use waits for
+    // that work.
+    [[nodiscard]] GraphTexture importTexture(rhi::TextureHandle texture, rhi::TextureState state,
+                                             std::string_view name);
+    // Declares a temporary texture, with one mip level. Its contents are undefined until a pass writes them:
+    // its first use must be a write, or an attachment that does not Load. Its usages are those of the passes,
+    // plus desc.extraUsage. A temporary texture that no pass uses gets no texture.
+    [[nodiscard]] GraphTexture createTexture(const TransientTextureDesc& desc);
+    // Adds a pass, which runs after the ones added before it.
+    [[nodiscard]] PassBuilder addPass(std::string_view name);
+
+    // Works out the barriers and the usages. execute calls it when the graph has changed since the last
+    // call; call it directly to inspect the result.
+    void compile();
+    // After compile: the barriers recorded before pass `pass` (numbered from 0 in the order of addPass), and
+    // after the last pass, those that bring the imported textures back to their state.
+    [[nodiscard]] std::span<const GraphBarrier> barriersBefore(u32 pass) const;
+    [[nodiscard]] std::span<const GraphBarrier> finalBarriers() const;
+    // After compile: the usages the passes need; a temporary texture is created with them and its
+    // extraUsage.
+    [[nodiscard]] rhi::TextureUsage textureUsage(GraphTexture texture) const;
+
+    // Records the passes into `commands`, in a frame (Device::commandList) or in Device::submitImmediate.
+    // The GPU timers work in frames only. It takes the temporary textures from `pool` first: when one cannot
+    // be created, it records nothing and returns false (logged).
+    [[nodiscard]] bool execute(TexturePool& pool, rhi::CommandList& commands);
+    // The rhi texture behind a graph texture, for the pass functions (for example for Device::textureIndex).
+    // A temporary texture has one from the start of execute: after execute returns, the pool may give it to
+    // another graph.
+    [[nodiscard]] rhi::TextureHandle texture(GraphTexture texture) const;
+
+    // Forgets the passes and the textures, keeping the memory. The GraphTexture values returned so far
+    // become stale.
+    void clear();
+
+    [[nodiscard]] u32 passCount() const { return static_cast<u32>(m_passes.size()); }
+    [[nodiscard]] u32 textureCount() const { return static_cast<u32>(m_textures.size()); }
+
+private:
+    friend class PassBuilder;
+
+    // How a pass uses a texture.
+    enum class Access : u8
+    {
+        Read,
+        Write,
+        ColorAttachment,
+        DepthAttachment,
+    };
+
+    struct TextureUse
+    {
+        GraphTexture texture;
+        Access access = Access::Read;
+        rhi::LoadOp load = rhi::LoadOp::Load; // attachments only
+    };
+
+    struct TextureEntry
+    {
+        std::string name;
+        rhi::TextureHandle imported; // invalid for a temporary texture
+        rhi::TextureState importState = rhi::TextureState::ShaderRead;
+        u32 width = 0; // the size and format of a temporary texture
+        u32 height = 0;
+        rhi::Format format = rhi::Format::Undefined;
+        rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
+        rhi::TextureUsage usage = rhi::TextureUsage::None; // computed by compile
+        bool used = false;                                 // by a pass; computed by compile
+        rhi::TextureHandle physical;                       // set by execute
+    };
+
+    struct ColorAttachmentUse
+    {
+        GraphTexture texture;
+        rhi::LoadOp load = rhi::LoadOp::Load;
+        std::array<f32, 4> clearColor{};
+    };
+
+    struct DepthAttachmentUse
+    {
+        GraphTexture texture; // invalid: no depth target
+        rhi::LoadOp load = rhi::LoadOp::Load;
+        f32 clearDepth = 0.0f;
+    };
+
+    struct Pass
+    {
+        std::string name;
+        u32 firstUse = 0; // into m_uses
+        u32 useCount = 0;
+        std::array<ColorAttachmentUse, rhi::kMaxColorTargets> colors{};
+        u32 colorCount = 0;
+        DepthAttachmentUse depth;
+        std::function<void(rhi::CommandList&)> function;
+        u32 firstBarrier = 0; // into m_barriers, set by compile
+        u32 barrierCount = 0;
+    };
+
+    // What compile knows about a texture while it walks the passes.
+    struct TrackedState
+    {
+        std::optional<rhi::TextureState> state; // nullopt: undefined contents
+        bool written = false;                   // the last use may have written it
+    };
+
+    // Asserts that `texture` belongs to this graph and is not stale; returns its entry.
+    [[nodiscard]] TextureEntry& entry(GraphTexture texture);
+    [[nodiscard]] const TextureEntry& entry(GraphTexture texture) const;
+    // Adds a use to the last pass (PassBuilder).
+    void addUse(u32 pass, GraphTexture texture, Access access, rhi::LoadOp load);
+    // Records `barriers` into `commands`, with the rhi textures behind them.
+    void recordBarriers(rhi::CommandList& commands, std::span<const GraphBarrier> barriers);
+
+    std::vector<TextureEntry> m_textures;
+    std::vector<Pass> m_passes;
+    std::vector<TextureUse> m_uses;
+    std::vector<GraphBarrier> m_barriers;
+    u32 m_firstFinalBarrier = 0;
+    std::vector<TrackedState> m_tracked;               // compile's working memory
+    std::vector<rhi::TextureBarrier> m_recordBarriers; // recordBarriers's working memory
+    u32 m_generation = 1;                              // of the GraphTexture values; changes at every clear
+    bool m_compiled = false;
+};
+
+} // namespace kay::render

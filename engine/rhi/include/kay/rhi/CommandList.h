@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -17,14 +18,25 @@
 namespace kay::rhi
 {
 
-// What a texture is about to be used for. CommandList::transition moves a texture into a state; each state
-// needs the matching usage (TextureUsage).
+// What a texture is about to be used for. A barrier (CommandList::barriers, CommandList::transition) moves a
+// texture into a state; each state needs the matching usage (TextureUsage).
 enum class TextureState : u8
 {
     ShaderRead,      // sampled by shaders (Sampled)
     ColorAttachment, // drawn into as a color target (ColorAttachment)
     DepthAttachment, // the depth target, tested and written (DepthAttachment)
     Storage,         // read and written by shaders as a storage texture (Storage)
+};
+
+// One texture's move into a new state, recorded together with others by CommandList::barriers.
+struct TextureBarrier
+{
+    TextureHandle texture;
+    TextureState state = TextureState::ShaderRead; // the state after the barrier
+    // The current contents are not needed: the GPU may drop them instead of carrying them into the new state,
+    // which saves work on some GPUs. For a target about to be cleared or drawn over entirely. The barrier
+    // still waits for the work that used the texture before.
+    bool discard = false;
 };
 
 // What happens to a target's contents when a rendering begins.
@@ -68,16 +80,26 @@ enum class IndexType : u8
 // Device::submitImmediate. A small handle to the device, cheap to copy; it records only while its frame or
 // its submitImmediate lasts.
 //
-// Transitions are explicit until the render graph computes them (M3): a texture must be moved into the right
-// state before it is drawn into, read or written. The swapchain image is already in the ColorAttachment state
-// when beginFrame returns. Misuse is a programming error (assert): drawing outside a rendering, without a
-// pipeline, with targets the pipeline was not made for, or into a texture in the wrong state.
+// Barriers are explicit: a texture must be moved into the right state before it is drawn into, read or
+// written, and again after it has been written and before it is used once more. The render graph
+// (kay/render/RenderGraph.h) computes them from what each pass declares. The swapchain image is already in
+// the ColorAttachment state when beginFrame returns. Misuse is a programming error (assert): drawing outside
+// a rendering, without a pipeline, with targets the pipeline was not made for, or into a texture in the wrong
+// state.
 class CommandList
 {
 public:
-    // Records a barrier after which the texture is in `state`: everything recorded before has finished with
-    // it. Outside renderings only.
+    // Records the barriers, all in one command. After them each texture is in its new state: the work
+    // recorded before that used the texture has finished with it, and that work's writes are visible. rhi
+    // knows the state each texture is in, so a barrier waits only for the stages of that state, for example
+    // only for the color output after ColorAttachment. Each texture at most once per call; outside renderings
+    // only.
+    void barriers(std::span<const TextureBarrier> textures);
+    // One barrier that keeps the contents.
     void transition(TextureHandle texture, TextureState state);
+    // The state the commands recorded so far leave the texture in; nullopt while its contents are undefined
+    // (nothing has moved it into a state yet).
+    [[nodiscard]] std::optional<TextureState> textureState(TextureHandle texture) const;
 
     // Starts drawing into the targets, which must be in the ColorAttachment or DepthAttachment state, have
     // one mip level and the same size. The viewport and the scissor cover the whole targets; the viewport has
@@ -108,12 +130,18 @@ public:
 
     // GPU timers: beginTimer starts timing the GPU work recorded until the matching endTimer, and the result
     // arrives in Device::frameTimings once the GPU has finished the frame. Timers nest, can start and end
-    // inside or outside renderings, and must all end before endFrame. Frames only (not submitImmediate), at
-    // most kMaxGpuTimers per frame. Each timestamp waits for all the work recorded before it, so consecutive
-    // timers do not overlap. When the GPU cannot time its work (Device::gpuTimersSupported) they record
-    // nothing.
+    // inside or outside renderings, and must all end before endFrame; at most kMaxGpuTimers per frame. Each
+    // timestamp waits for all the work recorded before it, so consecutive timers do not overlap. They record
+    // nothing in submitImmediate, which has no frame to report to, and when the GPU cannot time its work
+    // (Device::gpuTimersSupported).
     void beginTimer(std::string_view name);
     void endTimer();
+
+    // Debug labels: a named region of commands, shown by RenderDoc and in validation messages. Labels nest;
+    // each one must end in the frame or submitImmediate where it began. They record nothing when Vulkan's
+    // debug utilities are not available. Names longer than 127 bytes are cut.
+    void beginDebugLabel(std::string_view name);
+    void endDebugLabel();
 
 private:
     friend class Device;

@@ -1104,8 +1104,10 @@ void Device::endFrame()
     KAY_ASSERT_MSG(!impl.recording.insideRendering, "endFrame called inside a rendering: call endRendering");
     Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
     KAY_ASSERT_MSG(slot.openTimerCount == 0, "endFrame with a GPU timer still open: call endTimer");
+    KAY_ASSERT_MSG(impl.recording.openDebugLabels == 0,
+                   "endFrame with a debug label still open: call endDebugLabel");
     TextureRecord& backbufferRecord = *impl.textures.get(impl.swapchainTextures[impl.imageIndex]);
-    // The backbuffer's only usage is ColorAttachment, so transition cannot have moved it anywhere else.
+    // The backbuffer's only usage is ColorAttachment, so no barrier can have moved it anywhere else.
     KAY_ASSERT(backbufferRecord.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     // Data uploaded while recording the frame must be on the GPU before the frame's commands run: the upload
     // is submitted first.

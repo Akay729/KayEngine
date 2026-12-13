@@ -58,6 +58,7 @@ using kay::rhi::GraphicsPipelineDesc;
 using kay::rhi::LoadOp;
 using kay::rhi::PipelineHandle;
 using kay::rhi::RenderingDesc;
+using kay::rhi::TextureBarrier;
 using kay::rhi::TextureDesc;
 using kay::rhi::TextureHandle;
 using kay::rhi::TextureState;
@@ -386,6 +387,70 @@ TEST_CASE("rhi::CommandList: with reversed Z the nearer rectangle wins in any or
         wrongDepths += value == 0.75f ? 0u : 1u;
     }
     CHECK(wrongDepths == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: barriers move textures together, and textureState follows them")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle color = createTexture(
+        *device, Format::Rgba8Unorm,
+        TextureUsage::ColorAttachment | TextureUsage::Sampled | TextureUsage::CopySource, "test: color");
+    const TextureHandle storage = createTexture(
+        *device, Format::Rgba16Float, TextureUsage::Storage | TextureUsage::Sampled, "test: storage");
+    const PipelineHandle pipeline =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::None, false);
+    const TextureHandle scratch =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment, "test: destroyed inside");
+    REQUIRE(color.isValid());
+    REQUIRE(storage.isValid());
+    REQUIRE(pipeline.isValid());
+    REQUIRE(scratch.isValid());
+
+    RectConstants rect; // the whole target
+    rect.color = {0.2f, 0.4f, 0.6f, 1.0f};
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            CHECK_FALSE(commands.textureState(color).has_value());
+            CHECK_FALSE(commands.textureState(storage).has_value());
+            // Debug labels work in submitImmediate too; timers record nothing there.
+            commands.beginDebugLabel("test: draw");
+            commands.beginTimer("test: not timed");
+            const std::array<TextureBarrier, 2> toWrite = {
+                TextureBarrier{color, TextureState::ColorAttachment, true},
+                TextureBarrier{storage, TextureState::Storage, true}};
+            commands.barriers(toWrite);
+            CHECK(commands.textureState(color) == TextureState::ColorAttachment);
+            CHECK(commands.textureState(storage) == TextureState::Storage);
+            RenderingDesc rendering;
+            rendering.colorTargets[0] = ColorTarget{color, LoadOp::DontCare, kClearColor};
+            commands.beginRendering(rendering);
+            commands.bindPipeline(pipeline);
+            drawRect(commands, rect);
+            commands.endRendering();
+            commands.endTimer();
+            commands.endDebugLabel();
+            // Without discard the barrier keeps the pixels just drawn.
+            const std::array<TextureBarrier, 2> toRead = {TextureBarrier{color, TextureState::ShaderRead},
+                                                          TextureBarrier{storage, TextureState::ShaderRead}};
+            commands.barriers(toRead);
+            CHECK(commands.textureState(color) == TextureState::ShaderRead);
+            CHECK(commands.textureState(storage) == TextureState::ShaderRead);
+
+            // A texture destroyed here is still used by the commands above: it goes once they have run.
+            commands.transition(scratch, TextureState::ColorAttachment);
+            device->destroyTexture(scratch);
+            CHECK_FALSE(device->isAlive(scratch));
+        }));
+
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(color, 0);
+    REQUIRE(pixels.has_value());
+    std::string first;
+    CHECK(countWrongPixels(*pixels, [](u32, u32) { return Rgba8{51, 102, 153, 255}; }, first) == 0u);
     checkNoMessages(*device);
 }
 

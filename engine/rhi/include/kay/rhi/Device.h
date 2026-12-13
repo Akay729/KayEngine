@@ -224,8 +224,8 @@ public:
 
     // Records commands with `record`, submits them and waits for the GPU to finish them. The uploads recorded
     // before run first. For tests, tools and one-off work while loading: not between beginFrame and endFrame,
-    // and `record` must not upload, read back or destroy anything. False (logged) when the commands cannot be
-    // recorded.
+    // and `record` must not upload or read back. What `record` destroys goes once the commands have run (and
+    // the frames in flight are done with it). False (logged) when the commands cannot be recorded.
     [[nodiscard]] bool submitImmediate(const std::function<void(CommandList&)>& record);
 
     // Video memory used by the engine, and its budget.

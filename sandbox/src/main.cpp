@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// KayEngine sandbox: opens a window and draws a textured cube with Vulkan, with a depth buffer, over a
-// background that slowly changes color. A free camera explores it with mouse and keyboard. The title shows
-// the frame rate, the frame rate the machine could reach and the CPU and GPU time of a frame.
+// KayEngine sandbox: opens a window and draws a textured cube, with a depth buffer, over a background that
+// slowly changes color. The frame goes through the render graph: one pass, "Cube". A free camera explores the
+// scene with mouse and keyboard. The title shows the frame rate, the frame rate the machine could reach and
+// the CPU and GPU time of a frame.
 
 #include <algorithm>
 #include <array>
@@ -32,6 +33,8 @@
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
+#include "kay/render/RenderGraph.h"
+#include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Camera.h"
@@ -53,6 +56,9 @@ using kay::platform::Platform;
 using kay::platform::PlatformDesc;
 using kay::platform::Window;
 using kay::platform::WindowDesc;
+using kay::render::GraphTexture;
+using kay::render::RenderGraph;
+using kay::render::TexturePool;
 using kay::rhi::BufferHandle;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
@@ -249,26 +255,6 @@ struct Cube
     return cube;
 }
 
-// The depth buffer follows the size of the backbuffer: recreated when it changes.
-[[nodiscard]] bool updateDepthBuffer(Device& device, TextureHandle& depth, Extent2D& depthSize)
-{
-    const Extent2D size = device.backbufferSize();
-    if (depth && size == depthSize)
-    {
-        return true;
-    }
-    device.destroyTexture(depth); // goes when the frames in flight that use it have finished
-    kay::rhi::TextureDesc desc;
-    desc.width = size.width;
-    desc.height = size.height;
-    desc.format = Format::D32Float;
-    desc.usage = kay::rhi::TextureUsage::DepthAttachment;
-    desc.debugName = "Depth";
-    depth = device.createTexture(desc);
-    depthSize = size;
-    return depth.isValid();
-}
-
 // The frame rate the CPU and the GPU could sustain without waiting for the display: the slower of the two
 // sets the pace. 0 when there is no time to go by.
 [[nodiscard]] f64 possibleFps(f64 cpuMilliseconds, f64 gpuMilliseconds)
@@ -415,6 +401,10 @@ struct TimeSums
     {
         return 1; // the device has already logged why
     }
+    // The frame's passes, rebuilt every frame, and their temporary textures (the depth buffer), kept between
+    // frames. The pool is declared after the device, so it goes first.
+    RenderGraph graph;
+    TexturePool texturePool(*device);
 
     // The camera starts where it sees the front, right and top faces of the cube.
     Camera camera;
@@ -429,8 +419,6 @@ struct TimeSums
     // frameStopwatch measures the interval since the previous drawn frame, with no skipped frame in between.
     bool frameIntervalValid = false;
     kay::Stopwatch stepStopwatch;
-    TextureHandle depth;
-    Extent2D depthSize;
     u64 frameCount = 0;
     u64 drawnFrames = 0;
     u32 framesSinceTitleUpdate = 0;
@@ -476,10 +464,6 @@ struct TimeSums
         const bool drawing = device->beginFrame(window->pixelSize());
         if (drawing)
         {
-            if (!updateDepthBuffer(*device, depth, depthSize))
-            {
-                return 1;
-            }
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
             // check that keyboard input reaches the loop. Linear values: the sRGB swapchain encodes them.
             const auto phase = static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
@@ -497,21 +481,29 @@ struct TimeSums
             constants.vertices = device->bufferAddress(cube->vertices);
             constants.albedoTexture = device->textureIndex(cube->albedo);
 
+            // The depth buffer is a temporary texture of the graph: the pool keeps it between frames and
+            // replaces it when the size changes. The graph also times the pass and labels it for RenderDoc.
+            graph.clear();
+            const GraphTexture backbuffer = graph.importTexture(
+                device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
+            const GraphTexture depth =
+                graph.createTexture({size.width, size.height, Format::D32Float, {}, "Depth"});
+            graph.addPass("Cube")
+                .colorAttachment(backbuffer, kay::rhi::LoadOp::Clear, background)
+                .depthAttachment(depth, kay::rhi::LoadOp::Clear)
+                .execute(
+                    [&cube, &constants](CommandList& commands)
+                    {
+                        commands.bindPipeline(cube->pipeline);
+                        commands.pushConstants(constants);
+                        commands.bindIndexBuffer(cube->indices);
+                        commands.drawIndexed(cube->indexCount);
+                    });
             CommandList commands = device->commandList();
-            commands.beginTimer("Cube");
-            // Every frame: the depth buffer is shared by the frames in flight, and the barrier also orders
-            // this frame's depth writes after the previous frame's.
-            commands.transition(depth, kay::rhi::TextureState::DepthAttachment);
-            kay::rhi::RenderingDesc rendering;
-            rendering.colorTargets[0] = {device->backbuffer(), kay::rhi::LoadOp::Clear, background};
-            rendering.depthTarget = {depth, kay::rhi::LoadOp::Clear, 0.0f};
-            commands.beginRendering(rendering);
-            commands.bindPipeline(cube->pipeline);
-            commands.pushConstants(constants);
-            commands.bindIndexBuffer(cube->indices);
-            commands.drawIndexed(cube->indexCount);
-            commands.endRendering();
-            commands.endTimer();
+            if (!graph.execute(texturePool, commands))
+            {
+                return 1; // the graph has already logged why
+            }
             device->endFrame();
 
             // A pause, such as a minimized window, is not a frame time: the interval counts only when no

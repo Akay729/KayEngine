@@ -225,6 +225,11 @@ u64 Device::Impl::completedFrameValue() const
 
 void Device::Impl::releaseLater(PendingDestruction objects)
 {
+    if (insideSubmitImmediate)
+    {
+        immediateReleases.push_back(objects);
+        return;
+    }
     objects.frameValue = retireFrameValue();
     if (objects.frameValue <= completedFrameValue())
     {
@@ -277,8 +282,7 @@ void Device::Impl::collectGarbage()
 
 bool Device::Impl::beginImmediateCommands()
 {
-    KAY_ASSERT_MSG(!insideSubmitImmediate,
-                   "uploads, readbacks and destruction cannot be recorded inside submitImmediate");
+    KAY_ASSERT_MSG(!insideSubmitImmediate, "uploads and readbacks cannot be recorded inside submitImmediate");
     if (immediateRecording)
     {
         return true;
@@ -338,8 +342,7 @@ bool Device::Impl::beginImmediateCommands()
 void Device::Impl::submitImmediateCommandsAndWait()
 {
     KAY_ASSERT(immediateRecording);
-    KAY_ASSERT_MSG(!insideSubmitImmediate,
-                   "uploads, readbacks and destruction cannot be recorded inside submitImmediate");
+    KAY_ASSERT_MSG(!insideSubmitImmediate, "uploads and readbacks cannot be recorded inside submitImmediate");
 
     // Everything these commands wrote becomes visible to every later command on the queue, the frames'
     // included, and to the host once the fence is signalled (readback).
@@ -540,8 +543,9 @@ void Device::destroyBuffer(BufferHandle buffer)
     {
         return;
     }
-    // A recorded upload may still copy into the buffer: those copies must run before it goes.
-    if (impl.immediateRecording)
+    // A recorded upload may still copy into the buffer: those copies must run before it goes. Inside
+    // submitImmediate there are none (it submits them first), and the buffer waits for its commands.
+    if (impl.immediateRecording && !impl.insideSubmitImmediate)
     {
         impl.submitImmediateCommandsAndWait();
     }

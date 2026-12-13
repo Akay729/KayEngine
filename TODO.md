@@ -36,7 +36,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M2.3 Pipeline, comandi di disegno e cubo | fatto |
 | | M2.4 Matematica, camera e controlli | fatto |
 | M3 | M3.1 Tempi della GPU e della CPU | fatto |
-| | M3.2 Render graph | da fare |
+| | M3.2 Render graph | fatto |
 | | M3.3 ImGui | da fare |
 | | M3.4 Pannello di debug, impostazioni e F5 | da fare |
 | M4 | M4.1 Caricamento glTF | da fare |
@@ -530,18 +530,111 @@ Resta per dopo:
 
 ### M3.2 · Render graph, prima versione
 
-**Stato:** da fare
+**Stato:** fatto (13 dicembre 2026)
 
-- Nasce il modulo `render` (target `kay::render`), con `RenderGraph` come in ARCHITECTURE.md §5: `addPass(nome).read(...).write(...).colorAttachment(...).depthAttachment(...).execute(funzione)`.
-- Il grafo fa due cose:
-  - calcola le barriere dagli usi dichiarati;
-  - gestisce le texture temporanee, create da una cache per descrizione e riusate tra i frame.
+**Obiettivo.** Nasce il modulo `render` (target `kay::render`) con `RenderGraph`, come in ARCHITECTURE.md §5: `addPass(nome).read(...).write(...).colorAttachment(...).depthAttachment(...).execute(funzione)`. Il grafo calcola le barriere dagli usi dichiarati e gestisce le texture temporanee; i pass girano nell'ordine in cui sono dichiarati. Il cubo della sandbox passa dal grafo.
 
-  I pass girano nell'ordine in cui sono dichiarati.
-- Risorse importate: la swapchain e le texture persistenti.
-- Ogni pass ha in automatico un timer della GPU (M3.1) e un'etichetta di debug (`vkCmdBeginDebugUtilsLabelEXT`, visibile in RenderDoc).
-- Il calcolo delle barriere è logica pura: si prova senza GPU, con sequenze di letture e scritture.
-- Il cubo passa dal grafo: un pass "Cube" scrive colore e profondità.
+**Leggi prima:** `engine/rhi/include/kay/rhi/CommandList.h` (`TextureState`, `transition`, timer), `engine/rhi/src/CommandList.cpp` (`stateInfo`), `Device::Impl::transitionTexture` in `engine/rhi/src/DeviceTexture.cpp`, `TextureRecord::layout` in `engine/rhi/src/DeviceImpl.h`, il ciclo dei frame in `sandbox/src/main.cpp` (`updateDepthBuffer` e il pass del cubo).
+
+**Decisioni già prese**
+
+- **Barriere in `rhi`.** Nuovo `CommandList::barriers(span<TextureBarrier>)`, dove `TextureBarrier` è `{texture, stato nuovo, discard}`: registra più barriere in un solo `vkCmdPipelineBarrier2`. L'origine di ogni barriera la calcola `rhi` dal layout in cui la texture si trova (lo traccia già, `TextureRecord::layout`): aspetta solo gli stadi di quello stato e rende visibili solo le sue scritture. Per esempio, da ColorAttachment aspetta l'uscita del colore, e da ShaderRead basta l'attesa, senza memoria da rendere visibile. Oggi `transition` aspetta tutto il lavoro precedente; diventa una barriera sola di `barriers`.
+- `discard`: il contenuto non serve più (target da pulire o da coprire interamente). La barriera parte dal layout indefinito e la GPU non deve conservare i dati, ma aspetta comunque il lavoro precedente: serve contro le scritture sovrapposte.
+- `CommandList::textureState(texture)`: lo stato in cui la lasciano i comandi registrati finora. Il grafo lo usa per controllare, con un assert, lo stato dichiarato delle texture importate.
+- **Etichette di debug in `rhi`.** `CommandList::beginDebugLabel(nome)` ed `endDebugLabel()`, con `vkCmdBeginDebugUtilsLabelEXT`; senza `VK_EXT_debug_utils` non fanno nulla. Le etichette aperte vanno chiuse prima di `endFrame` e della fine di `submitImmediate` (assert).
+- **Timer in `submitImmediate`.** In M3.1 erano un errore (assert); ora non registrano nulla. Così un grafo gira uguale in un frame e in `submitImmediate`, che i test usano senza finestra.
+- **Texture del grafo.** `GraphTexture` è un `Handle` con la generazione del grafo, che cresce a ogni `clear()`: una `GraphTexture` di un frame precedente fa scattare un assert.
+  - `importTexture(texture, stato, nome)`: la texture è in quello stato quando il grafo esegue, e il grafo ve la riporta alla fine. Se lo stato è scrivibile (ColorAttachment, DepthAttachment, Storage), il grafo assume che il lavoro precedente l'abbia scritta, quindi il primo uso ha sempre una barriera.
+  - `createTexture(desc)`: texture temporanea (larghezza, altezza, formato, usi in più, nome). Gli usi li ricava il grafo da come i pass la usano. Il primo uso deve scriverla: leggerla o caricarla con `LoadOp::Load` prima è un errore (assert).
+- **Regole delle barriere** (`RenderGraph::compile`, logica pura):
+  - nessuna barriera solo tra due letture nello stesso stato;
+  - in tutti gli altri casi una barriera: cambio di stato, lettura dopo scrittura, scrittura dopo lettura, scrittura dopo scrittura;
+  - `discard` al primo uso di una temporanea e per gli attachment con `Clear` o `DontCare`;
+  - alla fine del grafo le importate tornano al loro stato;
+  - la stessa texture due volte nello stesso pass è un errore (assert), come più di 4 attachment di colore.
+- **Esecuzione.** `RenderGraph::execute(pool, commands)` prima prende le texture temporanee dal pool (se una non si crea, non registra nulla e restituisce false). Poi, per ogni pass: etichetta di debug, timer, barriere, `beginRendering` se il pass ha attachment, la funzione del pass, `endRendering`, fine del timer e dell'etichetta. Infine le barriere finali. `RenderGraph::texture(t)` dà la texture vera dentro le funzioni dei pass.
+- **`TexturePool`.** Tiene le texture temporanee tra un'esecuzione e l'altra.
+  - Le riusa se hanno uguali dimensioni, formato e usi; tra quelle adatte preferisce la texture creata con lo stesso nome, così RenderDoc mostra nomi giusti.
+  - Dentro un'esecuzione ogni temporanea ha la sua texture: niente aliasing in questa versione.
+  - Distrugge le texture che le ultime 3 esecuzioni non hanno usato, per esempio quelle della vecchia dimensione dopo un resize.
+  - Va distrutto prima del device.
+- Riuso tra frame in volo: una temporanea del frame N può servire al frame N+1 mentre la GPU lavora ancora al frame N. È corretto, perché la barriera del primo uso aspetta il lavoro precedente sulla stessa coda; la sandbox fa già così con il depth buffer.
+
+**Lavoro**
+
+- [x] `rhi`: `TextureBarrier`, `CommandList::barriers`, `transition` riscritto sopra, `textureState`, etichette di debug, timer muti in `submitImmediate`.
+- [x] Modulo `render`: `RenderGraph`, `PassBuilder`, `TexturePool`; CMake (`engine/render/`, dopo `scene` in `engine/CMakeLists.txt`).
+- [x] Sandbox: il cubo passa dal grafo. La backbuffer è importata in ColorAttachment, la profondità è una temporanea `D32Float`, e il pass "Cube" pulisce colore e profondità. Sparisce `updateDepthBuffer`.
+
+**Test**
+
+- `tests/render/RenderGraphTests.cpp`, logica pura senza GPU:
+  - lettura dopo scrittura, lettura dopo lettura, scrittura dopo lettura, scrittura dopo scrittura (`Load` contro `Clear`);
+  - storage;
+  - texture importate e barriere finali;
+  - usi ricavati per le temporanee;
+  - `clear`.
+- Con la GPU, senza finestra (`submitImmediate`):
+  - un pass "Paint" disegna in una temporanea e un pass "Copy" la legge e la copia in una texture importata; la lettura dei pixel torna e la sync validation non dà messaggi;
+  - il pool riusa la stessa texture tra due esecuzioni, ne crea una nuova quando cambia la dimensione e distrugge la vecchia dopo 3 esecuzioni.
+- In un frame (`PresentFixture`): i timer dei pass arrivano in `frameTimings` con i nomi dei pass.
+- Shader dei test: `tests/shaders/graph_test.slang`.
+
+**Fatto quando:** build e test verdi, anche con llvmpipe, con `SDL_VIDEO_DRIVER=wayland` e con i sanitizer; zero messaggi; la sandbox disegna il cubo attraverso il grafo, con e senza vsync.
+
+**Documenti:**
+
+- schede: `render.md` (da "Assente" a "Parziale"), `rhi.md` (barriere, etichette, timer), `sandbox.md`, `Docs/Moduli/README.md`;
+- ARCHITECTURE.md §5 (render graph), §8 (decisioni) e §9; la tabella dei moduli di §3 descriveva già `render`;
+- README.md e il Quadro.
+
+**Commit:** `M3.2: render graph, prima versione`
+
+**Note di lavoro**
+
+Fatto il 13 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M. Sandbox provata su Wayland e su X11, con e senza vsync, con `KAY_GPU=llvmpipe`, senza display, con `KAY_VRAM_BUDGET_MB=1740`, con i sanitizer, in `release` e ridimensionando la finestra su X11 con `wmctrl`: zero messaggi. Dopo quattro resize restano vive due texture, la scacchiera e l'ultima profondità: il pool distrugge quelle vecchie.
+
+Dove sta il codice:
+
+- `rhi`, API pubblica in `kay/rhi/CommandList.h`: `TextureBarrier`, `CommandList::barriers`, `transition` (ora una barriera sola di `barriers`), `textureState`, `beginDebugLabel` ed `endDebugLabel`.
+- `rhi`, privato: `sourceScope` in `CommandList.cpp` ricava l'origine della barriera dal layout della texture. `CommandRecording::openDebugLabels` conta le etichette aperte. `Impl::immediateReleases`, con `releaseLater` in `DeviceMemory.cpp`, rimanda le distruzioni chieste dentro `submitImmediate`.
+- `render`, in `engine/render/`:
+  - `RenderGraph.h` e `.cpp`: `GraphTexture`, `TransientTextureDesc`, `GraphBarrier`, `PassBuilder`, `RenderGraph` con `compile` (le regole delle barriere) ed `execute`;
+  - `TexturePool.h` e `.cpp`: il pool delle temporanee.
+- Test:
+  - `tests/render/RenderGraphTests.cpp`: 6 casi senza GPU, con handle inventati;
+  - `tests/render/RenderGraphGpuTests.cpp`: 3 casi sulla GPU (compute, copia e rettangolo con la rilettura dei pixel; il pool; i timer dei pass in un frame), con lo shader `tests/shaders/graph_test.slang`;
+  - in `tests/rhi/DrawTests.cpp` un caso per `barriers`, `textureState`, etichette e timer in `submitImmediate`, e una texture distrutta dentro `submitImmediate` mentre i comandi la usano.
+  I test di `render` includono `rhi/PresentFixture.h`.
+- Sandbox: `RenderGraph` e `TexturePool` dichiarati dopo il device; il pass "Cube" nel ciclo dei frame. `updateDepthBuffer` non c'è più.
+
+Scelte prese durante il lavoro:
+
+- L'origine delle barriere la calcola `rhi` dal layout che già traccia, non il grafo: `TextureBarrier` non ha uno stato "prima". Il grafo decide solo se una barriera serve e se scarta il contenuto, e chi usa `rhi` direttamente ottiene barriere precise senza fare nulla.
+- Con `discard` la barriera parte dal layout indefinito ma mantiene l'origine: due scritture una dopo l'altra vanno ordinate comunque, e la sync validation lo verifica.
+- Le importate in uno stato scrivibile contano come già scritte, così il primo uso ha sempre una barriera. Costo: la swapchain riceve due barriere a frame, quella di `beginFrame` e quella del primo pass. Si può togliere rimandando la prima al primo uso; è annotato in `rhi.md`, "Cosa manca".
+- La distruzione dentro `submitImmediate` era un assert per buffer e texture. Per le pipeline, invece, era immediata mentre il command buffer le usava ancora, un errore nascosto. Il pool ne ha bisogno: nei test senza finestra il grafo gira dentro `submitImmediate`, e il pool distrugge lì le texture inutilizzate. Ora tutto aspetta la fine dei comandi (decisione in ARCHITECTURE.md §8).
+- Timer ed etichetta di un pass comprendono le sue barriere; le barriere finali stanno fuori da ogni pass.
+- Una temporanea che nessun pass usa non riceve una texture: altrimenti il pool proverebbe a crearla senza usi.
+- Importare due volte la stessa texture nello stesso grafo è un assert: i due ingressi seguirebbero lo stato ognuno per conto suo.
+
+Misure sulla RTX 4060, finestra 1280×720, su Wayland:
+
+| Preset e vsync | Frame | CPU | GPU | fps a schermo | fps possibili |
+| --- | --- | --- | --- | --- | --- |
+| `debug`, vsync a 144 Hz | 6,92 ms | 0,38 ms | 0,01 ms | 145 | 2630 |
+| `debug`, senza vsync | 0,41 ms | 0,27 ms | 0,01 ms | 2430 | 3670 |
+| `release`, senza vsync | 0,11 ms | 0,05 ms | 0,01 ms | 8600–9200 | 18100–20600 |
+
+Rispetto a M3.1 il tempo della CPU non cambia in modo misurabile. In `release` gli fps possibili sono un po' più bassi (20700–22700 in M3.1): il tempo della CPU passa da 0,044–0,048 a 0,049–0,055 ms, cioè pochi microsecondi per frame per costruire ed eseguire il grafo (nomi, funzioni dei pass, vettori), al limite della variabilità tra un'esecuzione e l'altra. Con llvmpipe la GPU impiega 1,9 ms, come prima.
+
+Test: 10 casi nuovi. In tutto 96 casi più 7 che cambiano l'ambiente, 1981 asserzioni, 10 voci di ctest.
+
+Resta per dopo:
+
+- Le etichette di debug sono provate solo indirettamente (i comandi passano la validation): manca una cattura con RenderDoc che le mostri.
+- Una barriera in meno sulla swapchain, aliasing delle temporanee, stati più fini, temporanee con mipmap e buffer nel grafo: elencati nelle schede `render.md` e `rhi.md`, "Cosa manca".
+- La prova sulla Radeon 610M.
 
 ### M3.3 · ImGui
 

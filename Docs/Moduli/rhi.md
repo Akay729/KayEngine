@@ -1,6 +1,6 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Manca il blending (M3.3).
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Manca il blending (M3.3).
 
 | | |
 | --- | --- |
@@ -11,7 +11,7 @@
 
 ## A cosa serve
 
-`rhi` (*render hardware interface*) è lo strato sottile sopra Vulkan: sceglie la GPU, crea le risorse e le manda il lavoro. È l'unico modulo che usa Vulkan, e i suoi header non lo includono: fuori da `rhi` non esistono `VkImage` o `VkBuffer`: buffer e texture si usano tramite handle. Nella v0.1 lo userà soprattutto [render](render.md); oggi lo usa direttamente la sandbox.
+`rhi` (*render hardware interface*) è lo strato sottile sopra Vulkan: sceglie la GPU, crea le risorse e le manda il lavoro. È l'unico modulo che usa Vulkan, e i suoi header non lo includono: fuori da `rhi` non esistono `VkImage` o `VkBuffer`: buffer e texture si usano tramite handle. Lo usa soprattutto [render](render.md), il cui render graph registra barriere e rendering al posto di chi disegna; la sandbox lo usa anche direttamente, per creare risorse e pipeline.
 
 ## Cosa fa già
 
@@ -21,13 +21,14 @@
 - **Frame in volo:** due. La CPU prepara un frame mentre la GPU disegna il precedente; una timeline semaphore li tiene in ordine.
 - **Memoria e buffer:** la memoria si alloca con Vulkan Memory Allocator 3.5.0. I buffer si usano tramite handle e gli shader li leggono tramite il loro indirizzo GPU, senza descriptor.
 - **Caricamento:** i dati passano da un buffer di staging da 32 MiB; quelli più grandi vengono divisi in pezzi da soli.
-- **Distruzione differita:** un buffer o una texture distrutti restano in memoria finché la GPU non ha finito i frame che possono usarli.
+- **Distruzione differita:** un buffer, una texture o una pipeline distrutti restano in memoria finché la GPU non ha finito i frame che possono usarli, e i comandi di `submitImmediate` se la distruzione arriva lì dentro.
 - **Memoria video:** `memoryStats()` dice quanta ne usa l'engine e qual è il budget, quello del driver o uno simulato con `KAY_VRAM_BUDGET_MB` per provare i limiti della GPU minima.
 - **Texture:** 2D, con mipmap, nei formati della v0.1; si caricano un livello alla volta, sempre attraverso il buffer di staging, e si rileggono.
 - **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
 - **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
-- **Disegno:** una `CommandList` registra transizioni delle texture, rendering (con il dynamic rendering), push constant, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`.
+- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture.
+- **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
 
@@ -276,6 +277,8 @@ if (device->beginFrame(window->pixelSize()))
 }
 ```
 
+Con il render graph di [render](render.md) barriere, `beginRendering` ed `endRendering` li registra il grafo: chi scrive un pass dichiara solo cosa legge e cosa scrive.
+
 - `device->commandList()` dà i comandi del frame, tra `beginFrame` ed `endFrame`. È un piccolo riferimento al device: si copia e si passa alle funzioni, ma vale solo fino a `endFrame`.
 - `device->backbuffer()` è l'immagine della swapchain del frame, una texture già nello stato `ColorAttachment`; `endFrame` la presenta. Va chiesta a ogni frame. Le pipeline che disegnano lì usano `backbufferFormat()`, noto fin dalla creazione del device.
 - `beginRendering` riceve fino a 4 target di colore e uno di profondità. Per ognuno dice se il contenuto si conserva (`Load`), si pulisce (`Clear`) o non interessa (`DontCare`, quando ogni pixel verrà ridisegnato). I target hanno tutti la stessa dimensione e un solo livello di mipmap. Viewport e scissor coprono tutto il target, con Y verso l'alto.
@@ -284,9 +287,20 @@ if (device->beginFrame(window->pixelSize()))
 - `bindIndexBuffer(buffer, tipo, offset)` vuole un buffer creato con `indexData`; il tipo è `IndexType::U16` (default) o `U32`.
 - `draw`, `drawIndexed` e `dispatch` hanno i parametri soliti di Vulkan: numero di istanze, primo indice o vertice, gruppi di lavoro. `dispatch` lancia una pipeline compute e si chiama fuori da un rendering.
 
-### Stati delle texture
+### Stati delle texture e barriere
 
-Fino al render graph (M3) le transizioni sono esplicite: prima di usare una texture in un modo nuovo la si porta nello stato giusto con `commands.transition(texture, stato)`, fuori da un rendering.
+Le barriere sono esplicite: prima di usare una texture in un modo nuovo, e dopo averla scritta, la si porta nello stato giusto con una barriera, fuori da un rendering. Il render graph le calcola da solo ([render](render.md)); chi usa `rhi` direttamente le registra con `transition` o con `barriers`.
+
+```cpp
+// Una texture alla volta, conservando il contenuto:
+commands.transition(depth, kay::rhi::TextureState::DepthAttachment);
+
+// Più texture con un solo comando. discard: il contenuto non serve, la GPU può non conservarlo.
+const std::array<kay::rhi::TextureBarrier, 2> barriers = {
+    kay::rhi::TextureBarrier{hdr, kay::rhi::TextureState::ColorAttachment, true},
+    kay::rhi::TextureBarrier{shadowMap, kay::rhi::TextureState::ShaderRead}};
+commands.barriers(barriers);
+```
 
 | `TextureState` | Per | Uso richiesto |
 | --- | --- | --- |
@@ -295,7 +309,11 @@ Fino al render graph (M3) le transizioni sono esplicite: prima di usare una text
 | `DepthAttachment` | Usarla come profondità | `DepthAttachment` |
 | `Storage` | Leggerla e scriverla da un compute shader | `Storage` |
 
-- `transition` aspetta che tutto il lavoro registrato prima abbia finito con la texture, anche quando lo stato non cambia. Per esempio un buffer di profondità condiviso dai due frame in volo si porta in `DepthAttachment` a ogni frame, così le scritture di un frame non si sovrappongono a quelle del precedente.
+- Una barriera aspetta che il lavoro registrato prima abbia finito con la texture, anche quando lo stato non cambia, e rende visibili le sue scritture. `rhi` sa in che stato è ogni texture, quindi aspetta solo gli stadi di quello stato: da `ColorAttachment` l'uscita del colore, da `DepthAttachment` i test di profondità, da `ShaderRead` e `Storage` gli shader. Da `ShaderRead` non c'è nulla da rendere visibile: basta l'attesa.
+- Per esempio un buffer di profondità condiviso dai due frame in volo si porta in `DepthAttachment` a ogni frame, così le scritture di un frame non si sovrappongono a quelle del precedente.
+- `discard` (in `TextureBarrier`) dice che il contenuto non serve più: la barriera parte dallo stato indefinito, e su alcune GPU risparmia il lavoro di conservarlo. Serve per i target che stanno per essere puliti o coperti del tutto. La barriera aspetta comunque il lavoro precedente.
+- In una chiamata a `barriers` ogni texture compare una volta sola; più di 16 barriere vengono registrate in più comandi.
+- `textureState(texture)` dice lo stato in cui la lasciano i comandi registrati finora; `nullopt` finché il contenuto è indefinito, cioè prima della prima barriera. Il render graph lo usa per controllare lo stato dichiarato delle texture importate.
 - Un target appena creato va portato in `ColorAttachment` o `DepthAttachment` prima del primo `beginRendering`.
 - Dopo `uploadTexture` una texture è già in `ShaderRead`; `readTexture` la rimette nello stato in cui l'ha trovata.
 
@@ -312,7 +330,8 @@ const std::optional<std::vector<std::byte>> pixels = device->readTexture(target,
 ```
 
 - `submitImmediate(funzione)` manda prima i caricamenti in sospeso, poi registra i comandi con la funzione, li invia alla GPU e aspetta che finiscano. Serve a test, strumenti e lavori una tantum durante il caricamento; funziona anche su un device senza finestra.
-- Non si chiama dentro un frame, e la funzione non può caricare, rileggere o distruggere risorse: sono assert.
+- Non si chiama dentro un frame, e la funzione non può caricare né rileggere risorse: sono assert. Può invece distruggerle: ciò che distrugge se ne va dopo che i comandi sono stati eseguiti.
+- I timer della GPU qui non registrano nulla, perché non c'è un frame a cui riportare i tempi; le etichette di debug funzionano.
 
 ### Cache delle pipeline
 
@@ -351,7 +370,7 @@ for (const kay::rhi::GpuTimerResult& timer : timings.timers)
 }
 ```
 
-- `beginTimer(nome)` ed `endTimer()` misurano il lavoro della GPU registrato tra le due chiamate. I timer si annidano e si possono aprire e chiudere dentro o fuori da un rendering, ma vanno chiusi tutti prima di `endFrame`. Al massimo `kMaxGpuTimers` (64) per frame, e solo nei frame: non in `submitImmediate`.
+- `beginTimer(nome)` ed `endTimer()` misurano il lavoro della GPU registrato tra le due chiamate. I timer si annidano e si possono aprire e chiudere dentro o fuori da un rendering, ma vanno chiusi tutti prima di `endFrame`. Al massimo `kMaxGpuTimers` (64) per frame. In `submitImmediate` non registrano nulla.
 - I risultati arrivano dopo, perché la GPU lavora un paio di frame dietro la CPU. `beginFrame` li legge quando lo slot del frame torna libero, quindi senza aspettare la GPU. `frameTimings()` restituisce i tempi dell'ultimo frame finito, di solito di due frame prima; `frameNumber` dice di quale frame sono, contando da 1, ed è 0 finché nessun frame è finito. I tempi di ogni frame arrivano una volta sola e in ordine: per raccoglierli tutti basta guardare quando `frameNumber` cambia.
 - Il tempo della GPU del frame (`gpuMilliseconds`) va dal suo primo comando all'ultimo. L'attesa dell'immagine della swapchain non conta, perché il frame aspetta l'immagine prima di cominciare.
 - Ogni timestamp aspetta la fine di tutto il lavoro registrato prima: due timer consecutivi non si sovrappongono, e un timer non supera mai quello che lo contiene né il frame. Il lavoro che la GPU esegue in parallelo a cavallo tra due timer conta nel primo.
@@ -359,6 +378,20 @@ for (const kay::rhi::GpuTimerResult& timer : timings.timers)
 - Gli **fps possibili**, cioè quanti frame la macchina saprebbe preparare senza il vsync, si stimano come `1000 / max(ms CPU, ms GPU)`. La stima è un po' ottimista, perché lascia fuori la presentazione e le attese di `beginFrame`, che anche senza vsync non sono zero: sulla RTX 4060 valgono insieme circa 0,15 ms per frame in `debug` e 0,06 ms in `release`. Con il cubo, che costa 0,26 ms di CPU in `debug`, la stima dice circa 3800 fps contro i 2300 reali senza vsync; con frame più pesanti la differenza pesa sempre meno.
 - Con il vsync la GPU resta quasi sempre ferma e lavora a frequenze più basse, quindi i suoi tempi crescono: con il cubo, sulla RTX 4060, da 0,01 ms fino a circa 0,2 ms.
 - Se la coda grafica non scrive timestamp, `gpuTimersSupported()` è `false` e il log lo dice alla creazione del device. Allora i timer non registrano nulla, `gpuTimesAvailable` è `false`, il tempo della GPU è zero e la lista dei timer è vuota; il tempo della CPU c'è sempre.
+- Il render graph mette da solo un timer intorno a ogni pass, con il nome del pass.
+
+### Etichette di debug
+
+```cpp
+commands.beginDebugLabel("Shadow");
+// ... i comandi dell'ombra ...
+commands.endDebugLabel();
+```
+
+- In RenderDoc i comandi compaiono raggruppati sotto il nome, e i messaggi della validation lo citano. Le etichette si annidano; ognuna va chiusa nel frame o nel `submitImmediate` dove è stata aperta.
+- Senza `VK_EXT_debug_utils` non registrano nulla. L'estensione c'è quando c'è la validation, e di solito anche senza, perché la fornisce il loader Vulkan.
+- I nomi più lunghi di 127 byte vengono tagliati.
+- Il render graph apre un'etichetta per ogni pass.
 
 ### Memoria video
 
@@ -395,7 +428,7 @@ Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per e
 
 `validationMessageCount()` dice quanti avvisi ed errori ha segnalato la validation, `loaderMessageCount()` quanti ne ha segnalati il loader Vulkan. Una tappa è chiusa solo se restano entrambi a zero: se non lo sono, i test falliscono e la sandbox esce con codice 1. Il messaggio completo è nel log, con il prefisso `Vulkan validation:` (e il nome della regola violata) o `Vulkan loader:`.
 
-Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa; buffer, texture e pipeline, arrivati in M2.1, M2.2 e M2.3, finora solo con NVIDIA e llvmpipe.
+Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa; buffer, texture, pipeline, timer e barriere, arrivati da M2.1 in poi, finora solo con NVIDIA e llvmpipe.
 
 Gli avvisi del loader di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Il loader si ascolta solo mentre la validation è attiva.
 
@@ -406,11 +439,11 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - **Un solo `Device` per processo alla volta**, perché i puntatori alle funzioni Vulkan sono globali. Distruggi il vecchio prima di crearne un altro.
 - Per ora si usa solo dal thread principale.
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
-- Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, `transition` verso uno stato senza l'uso corrispondente.
+- Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, una barriera verso uno stato senza l'uso corrispondente.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering o un timer ancora aperti.
-- Anche i timer della GPU hanno i loro assert: `beginTimer` in `submitImmediate`, più di 64 timer in un frame, `endTimer` senza un timer aperto.
-- Anche gli errori nei comandi sono assert: disegnare fuori da un rendering o senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, `transition` o `dispatch` dentro un rendering, push constant oltre i 128 byte.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti.
+- Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per `endDebugLabel` senza un'etichetta aperta.
+- Anche gli errori nei comandi sono assert: disegnare fuori da un rendering o senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
 - Un errore grave di Vulkan, come la perdita del device, chiude il programma con `panic`.
 - Ricostruire la swapchain ferma la GPU per un istante: durante un ridimensionamento è normale.
@@ -419,10 +452,11 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Tempi della GPU in `submitImmediate` | Se servono | Oggi i timer funzionano solo nei frame |
+| Tempi della GPU in `submitImmediate` | Se servono | Oggi lì i timer non registrano nulla |
 | Blending e scissor per disegno | M3.3 | Li chiede ImGui; oggi il colore scritto sostituisce quello del target e lo scissor copre tutto |
 | Caricamento asincrono | Con il job system (v0.2) | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
-| Transizioni calcolate | M3 | Oggi sono esplicite (`CommandList::transition`) e conservano sempre il contenuto; il render graph le calcolerà dagli usi dichiarati, scartando il contenuto quando non serve |
+| Stati più fini | Quando un pass li chiede | Oggi `ShaderRead` e `Storage` valgono per tutti gli stadi degli shader, e la profondità si può solo testare e scrivere; mancano per esempio la lettura solo nel fragment shader e la profondità in sola lettura |
+| Una barriera in meno per la swapchain | Se le misure la chiedono | `beginFrame` porta l'immagine in `ColorAttachment`, e il primo pass che la pulisce ne registra un'altra: si potrebbe rimandare la prima al primo uso |
 | Disegni indiretti | Quando un pass li chiede | I buffer hanno già l'uso `indirectArgs` |
 | Viste di singoli livelli, texture storage con mipmap, cube map, array | Quando un pass li chiede | Oggi ogni texture ha una sola vista, su tutti i livelli |
 | Fence di presentazione | Da decidere | `VK_KHR_swapchain_maintenance1`, per ricostruire la swapchain senza fermare la GPU |

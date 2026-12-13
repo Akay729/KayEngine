@@ -575,8 +575,9 @@ void Device::destroyTexture(TextureHandle texture)
         return;
     }
     KAY_ASSERT_MSG(!record->swapchainImage, "destroyTexture: the backbuffer belongs to the swapchain");
-    // A recorded upload may still copy into the image: those copies must run before it goes.
-    if (impl.immediateRecording)
+    // A recorded upload may still copy into the image: those copies must run before it goes. Inside
+    // submitImmediate there are none (it submits them first), and the image waits for its commands.
+    if (impl.immediateRecording && !impl.insideSubmitImmediate)
     {
         impl.submitImmediateCommandsAndWait();
     }

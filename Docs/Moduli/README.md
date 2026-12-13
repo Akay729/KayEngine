@@ -2,7 +2,7 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate al 13 dicembre 2026: tappe M1 (versione 0.0.1) e M2 chiuse; M3 è in corso, con i tempi della CPU e della GPU già fatti (M3.1) e poi il render graph e ImGui. Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 13 dicembre 2026: tappe M1 (versione 0.0.1) e M2 chiuse; M3 è in corso, con i tempi della CPU e della GPU (M3.1) e il render graph (M3.2) già fatti; restano ImGui e il pannello di debug. Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 
@@ -11,12 +11,12 @@ Aggiornate al 13 dicembre 2026: tappe M1 (versione 0.0.1) e M2 chiuse; M3 è in 
 | [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo, variabili d'ambiente | Job system (v0.2) |
 | [math](math.md) | Pronto | Vettori, matrici e quaternioni di GLM; proiezione con la Z invertita, matrice di vista | Volumi per il frustum culling (M6) |
 | [platform](platform.md) | Pronto | Finestra, tastiera e mouse, cartella dei dati utente | Input di testo (M3.3) |
-| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno, tempi della CPU e della GPU con timer per parti del frame | Blending e scissor per ImGui (M3.3) |
+| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno con barriere precise ed etichette di debug, tempi della CPU e della GPU con timer per parti del frame | Blending e scissor per ImGui (M3.3) |
 | [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture; `mesh.slang` per le mesh con texture | Ricompilazione con F5 (M3.4) |
 | [assets](assets.md) | Parziale | Immagini PNG e JPEG con mipmap, formato dei vertici, cubo di prova | Caricamento glTF (M4) |
 | [scene](scene.md) | Parziale | Camera con movimento libero | Trasformazioni, istanze, luci (M4) |
-| [render](render.md) | Assente | — | Render graph, con un timer della GPU per pass (M3.2) |
-| [sandbox](sandbox.md) | Funzionante | Programma di esempio: un cubo con texture da esplorare con mouse e tastiera; fps a schermo e possibili, tempi della CPU e della GPU nel titolo e nelle statistiche | Pannello di debug con i tempi dei pass (M3.4) |
+| [render](render.md) | Parziale | Render graph: barriere calcolate dagli usi dichiarati, texture temporanee riusate tra i frame, un timer della GPU e un'etichetta di debug per pass | Pass ImGui (M3.3) |
+| [sandbox](sandbox.md) | Funzionante | Programma di esempio: un cubo con texture, disegnato attraverso il render graph, da esplorare con mouse e tastiera; fps a schermo e possibili, tempi della CPU e della GPU nel titolo e nelle statistiche | Pannello di debug con i tempi dei pass (M3.4) |
 | [bake](bake.md) | Assente | — | Lightmap e sonde (v0.3) |
 | [editor](editor.md) | Assente | — | Dopo la v0.1, senza data |
 | [fisica](fisica.md) | Assente | — | Jolt (v0.2) |
@@ -42,7 +42,7 @@ Ogni modulo usa solo quelli che lo precedono:
 - `rhi` usa `core` e `platform` ed è l'unico che usa Vulkan;
 - `math` usa solo `core`;
 - `assets` usa solo `core` e non conosce la GPU; `scene` usa `core` e `math` e non conosce né l'input né la GPU;
-- `render` userà `core`, `rhi` e `assets`, ma non `scene`: a ogni frame il programma gli passerà una descrizione semplice di ciò che deve disegnare;
+- `render` usa `core` e `rhi` (e userà `assets`), ma non `scene`: a ogni frame il programma gli passerà una descrizione semplice di ciò che deve disegnare;
 - il tuo programma, come la sandbox, li usa tutti.
 
 ## Per iniziare

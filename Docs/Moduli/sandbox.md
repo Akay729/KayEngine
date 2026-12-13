@@ -1,20 +1,21 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna con Vulkan un cubo con texture, con il buffer di profondità, che si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture, con il buffer di profondità, attraverso il render graph; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
 | Sorgente | `sandbox/src/main.cpp` |
-| Usa | `core`, `math`, `platform`, `rhi`, `assets`, `scene`, gli shader compilati e i file di `content/` |
+| Usa | `core`, `math`, `platform`, `rhi`, `assets`, `scene`, `render`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
 1. Legge `shaders/mesh.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug` e la [cache delle pipeline](#file-che-scrive).
 3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, e crea la pipeline di `mesh.slang`.
-4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il buffer di profondità segue la dimensione della finestra. Il disegno del cubo sta in un timer della GPU chiamato "Cube". Il [titolo della finestra](#il-titolo-della-finestra) mostra fps, tempi e posizione della camera.
-5. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 2 buffer (vertici e indici del cubo) e 2 texture (la scacchiera e la profondità).
+4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) mostra fps, tempi e posizione della camera.
+5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame con un solo pass, "Cube": importa l'immagine della swapchain, chiede una texture temporanea per la profondità e pulisce entrambe all'inizio del pass. Il grafo registra barriere e rendering, mette il pass in un timer della GPU e in un'etichetta di debug, visibile in RenderDoc. La profondità viene dal pool di texture del grafo, che la tiene tra un frame e l'altro e la sostituisce quando la finestra cambia dimensione.
+6. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 2 buffer (vertici e indici del cubo) e 2 texture (la scacchiera e la profondità).
 
 La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto a sinistra e uno verde in quello in alto a destra: su ogni faccia del cubo si vede subito se le coordinate uv sono dritte. La crea lo script `content/textures/make_textures.py`, che usa solo la libreria standard di Python (`python3 -I content/textures/make_textures.py`).
 
@@ -82,7 +83,7 @@ Con `--frames N`, all'uscita il log riporta tre serie di millisecondi, poi gli f
 - **Frame rate:** gli fps a schermo, dalla media dei frame time, e quelli possibili, dalle medie di CPU e GPU, con quale delle due limita.
 - Con il vsync acceso il frame time segue lo schermo: a 144 Hz la media è circa 6,9 ms, qualunque sia il lavoro. I tempi della CPU e della GPU invece restano quelli del lavoro, quindi gli fps possibili si leggono anche con il vsync.
 - I numeri dipendono dal preset: in `debug` la validation rallenta molto la CPU. Per misurare si usa `profile` o `release`.
-- Sulla RTX 4060, finestra 1280×720, senza vsync: 0,11 ms per frame in `release` (circa 8900 fps, con 0,05 ms di CPU e 0,01 di GPU), 0,42 ms in `debug`.
+- Sulla RTX 4060, finestra 1280×720, senza vsync: 0,11 ms per frame in `release` (8600–9200 fps, con 0,05 ms di CPU e 0,01 di GPU), 0,41 ms in `debug`. Il render graph, arrivato in M3.2, non ha cambiato il tempo della CPU in modo misurabile.
 
 ## File che scrive
 
@@ -90,7 +91,7 @@ La sandbox salva la cache delle pipeline nella cartella dei dati utente (`Platfo
 
 ## Un programma minimo
 
-Lo scheletro della sandbox, ridotto all'essenziale: apre una finestra e la colora. È il punto di partenza per un programma tuo; compila con le regole dell'engine e gira senza messaggi di validation. Per disegnare geometria, il passo successivo è in [rhi](rhi.md#disegnare) e nel sorgente della sandbox.
+Lo scheletro della sandbox, ridotto all'essenziale: apre una finestra e la colora. È il punto di partenza per un programma tuo; compila con le regole dell'engine e gira senza messaggi di validation. Per disegnare geometria, il passo successivo è il [render graph](render.md#render-graph), con i comandi di [rhi](rhi.md#disegnare); un esempio completo è il sorgente della sandbox.
 
 ```cpp
 // SPDX-License-Identifier: MIT
@@ -167,11 +168,11 @@ Per ora un programma nuovo vive nel repository, accanto alla sandbox:
 
    ```cmake
    add_executable(demo src/main.cpp)
-   target_link_libraries(demo PRIVATE kay::rhi kay::assets) # kay::rhi porta con sé kay::platform e kay::core
+   target_link_libraries(demo PRIVATE kay::render kay::assets) # kay::render porta con sé rhi, platform e core
    add_dependencies(demo kay-shaders kay-content)            # se il programma carica shader e file di content/
    ```
 
-   `kay::assets` serve solo per caricare immagini e mesh. `kay-content` copia i file di `content/` in `bin/content/`, e c'è quando si compila anche la sandbox (`KAY_BUILD_SANDBOX`, acceso di default).
+   `kay::render` serve per il render graph; chi disegna solo con `rhi` collega `kay::rhi`. `kay::assets` serve solo per caricare immagini e mesh. `kay-content` copia i file di `content/` in `bin/content/`, e c'è quando si compila anche la sandbox (`KAY_BUILD_SANDBOX`, acceso di default).
 
 3. Aggiungi `add_subdirectory(demo)` al `CMakeLists.txt` principale, dopo `add_subdirectory(shaders)`.
 4. Compila con `cmake --build --preset debug`. L'eseguibile finisce in `build/debug/bin/`, accanto agli shader.
