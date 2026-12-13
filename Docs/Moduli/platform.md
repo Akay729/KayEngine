@@ -17,7 +17,7 @@ Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tie
 
 | Classe | Compito |
 | --- | --- |
-| `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, sa dove si trova l'eseguibile |
+| `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, sa dove si trova l'eseguibile e dove salvare i dati dell'utente |
 | `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel, ridimensionamento, riduzione a icona, titolo, cattura del mouse |
 | `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina |
 
@@ -52,6 +52,7 @@ Assegna i campi uno per uno, come qui: con `-Wextra` un inizializzatore designat
 
 | Campo di `PlatformDesc` | Default | Significato |
 | --- | --- | --- |
+| `organization` | `"KayEngine"` | Chi pubblica l'applicazione: con `appName` dà il nome alla cartella dei dati utente |
 | `appName`, `appVersion` | `"KayEngine"`, la versione dell'engine | Nome e versione dell'applicazione |
 | `appIdentifier` | `"kayengine"` | Identificativo con cui il desktop riconosce l'applicazione |
 | `videoDriver` | vuoto | Driver video di SDL. Vuoto: sceglie SDL; `"offscreen"`: niente display. La variabile d'ambiente `SDL_VIDEO_DRIVER` ha sempre la precedenza |
@@ -96,7 +97,18 @@ while (!window->shouldClose())
 - `setRelativeMouseMode(true)` nasconde il cursore, lo blocca nella finestra e riporta solo il movimento: serve per una camera in prima persona. Restituisce `false` se non riesce.
 - `vulkanInstanceExtensions()` e `createVulkanSurface()` servono a `rhi`: il tuo codice non ne ha bisogno.
 
-`Platform` offre anche `basePath()`, la cartella dell'eseguibile, dove si trovano gli shader compilati, e `videoDriver()`, il nome del driver video in uso (`"wayland"`, `"x11"`, `"offscreen"`, ...).
+`Platform` offre anche `basePath()`, la cartella dell'eseguibile, dove si trovano gli shader compilati e i file di `content/`, e `videoDriver()`, il nome del driver video in uso (`"wayland"`, `"x11"`, `"offscreen"`, ...).
+
+### La cartella dei dati utente
+
+```cpp
+if (const std::optional<std::filesystem::path> folder = platform->userDataPath())
+{
+    deviceDesc.pipelineCachePath = *folder / "pipeline-cache.bin";
+}
+```
+
+`userDataPath()` è la cartella in cui l'applicazione salva i suoi file: cache, impostazioni, salvataggi. Il percorso viene da `organization` e `appName` (`SDL_GetPrefPath`): su Linux `$XDG_DATA_HOME/<organization>/<appName>/`, di solito `~/.local/share/...`; su Windows `%APPDATA%\<organization>\<appName>\`. La cartella si crea alla prima chiamata; se non si può creare, il motivo finisce nel log e il risultato è `nullopt`, e l'applicazione può continuare senza salvare nulla. Accanto all'eseguibile non si scrive: in un'installazione vera quella cartella può essere di sola lettura.
 
 ### Tastiera e mouse
 
@@ -120,7 +132,7 @@ while (!window->shouldClose())
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Gamepad | Non pianificato | SDL3 li gestisce già: manca l'API in `Input` |
-| Input di testo | Non pianificato | Servirà all'editor e ai campi di testo dell'interfaccia |
+| Input di testo | M3.3 | Lo chiedono ImGui e, più avanti, l'editor |
 | Più finestre | Non pianificato | `pumpEvents` lavora con una finestra |
 | Schermo intero | Non pianificato | |
 | Windows | Port | Non ancora provato; potrebbe servire `SDL_SetMainReady()` |

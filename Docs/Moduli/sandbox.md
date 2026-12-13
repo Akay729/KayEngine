@@ -1,19 +1,22 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e colora lo sfondo con Vulkan. A ogni tappa mostra ciò che l'engine sa fare; in M2 diventerà un cubo con texture da esplorare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna con Vulkan un cubo con texture, fermo, con il buffer di profondità. A ogni tappa mostra ciò che l'engine sa fare; in M2.4 la camera diventa libera, con mouse e tastiera.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
 | Sorgente | `sandbox/src/main.cpp` |
-| Usa | `core`, `platform`, `rhi` e gli shader compilati |
+| Usa | `core`, `platform`, `rhi`, `assets`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
-1. Controlla che `shaders/fullscreen.spv` sia accanto all'eseguibile e sia SPIR-V valido: una build incompleta si ferma qui, prima di aprire la finestra.
-2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`.
-3. A ogni frame legge gli eventi, colora lo sfondo con un ciclo lento di colori scuri e presenta l'immagine. Il titolo della finestra mostra gli fps.
-4. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi. Oggi la sandbox non crea né buffer né texture, quindi la memoria usata è zero; i numeri diventano utili con il cubo di M2.3.
+1. Legge `shaders/mesh.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
+2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug` e la [cache delle pipeline](#file-che-scrive).
+3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, e crea la pipeline di `mesh.slang`.
+4. A ogni frame legge gli eventi e disegna il cubo, visto da una camera fissa, sopra uno sfondo che cambia lentamente colore. Il buffer di profondità segue la dimensione della finestra. Il titolo della finestra mostra gli fps.
+5. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 2 buffer (vertici e indici del cubo) e 2 texture (la scacchiera e la profondità).
+
+La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto a sinistra e uno verde in quello in alto a destra: su ogni faccia del cubo si vede subito se le coordinate uv sono dritte. La crea lo script `content/textures/make_textures.py`, che usa solo la libreria standard di Python (`python3 -I content/textures/make_textures.py`).
 
 | Tasto | Effetto |
 | --- | --- |
@@ -26,7 +29,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 
 | Opzione | Effetto |
 | --- | --- |
-| `--frames N` | Esce da sola dopo N frame: utile per una prova automatica |
+| `--frames N` | Esce da sola dopo N frame e scrive nel log le statistiche dei frame: utile per una prova automatica e per misurare |
 | `--no-vsync` | Presenta il più in fretta possibile invece di seguire il refresh dello schermo |
 | `--help` | Elenca le opzioni |
 
@@ -39,11 +42,28 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 
 Con `SDL_VIDEO_DRIVER=offscreen` la GPU NVIDIA non può presentare: il suo driver non supporta le superfici senza display (`VK_EXT_headless_surface`), quindi la sandbox gira su llvmpipe. Le variabili di `rhi` sono spiegate nella sua [scheda](rhi.md#variabili-dambiente).
 
-Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader mancanti, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato); `2` per un'opzione sbagliata.
+Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader o texture mancanti, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato); `2` per un'opzione sbagliata.
+
+## Statistiche dei frame
+
+Con `--frames N`, all'uscita il log riporta i millisecondi tra un frame disegnato e il successivo (il primo frame non conta):
+
+```text
+[info ] Frame time over 4999 frames: mean 0.12 ms (8163 fps), median 0.10, p95 0.12, p99 0.93, max 6.19 ms (vsync off)
+```
+
+- Media (con gli fps corrispondenti), mediana, 95° e 99° percentile, massimo. I percentili dicono quanto sono regolari i frame: un p99 molto più alto della mediana vuol dire scatti.
+- Con il vsync acceso i tempi seguono lo schermo: a 144 Hz la media è circa 6,9 ms, qualunque sia il lavoro. Per misurare la velocità dell'engine si usa `--no-vsync`.
+- I numeri dipendono dal preset: in `debug` la validation rallenta molto la CPU. Per misurare si usa `profile` o `release`.
+- Sulla RTX 4060, finestra 1280×720, senza vsync: 0,12 ms per frame in `release`, 0,31 ms in `debug`.
+
+## File che scrive
+
+La sandbox salva la cache delle pipeline nella cartella dei dati utente (`Platform::userDataPath`), su Linux `~/.local/share/KayEngine/KayEngine Sandbox/pipeline-cache.bin`. Al secondo avvio la pipeline del cubo si crea in 0,3 ms invece di 30: il log, a livello debug, riporta entrambe le cose. Il file si può cancellare in ogni momento; se la cartella non si può creare, la sandbox gira senza cache.
 
 ## Un programma minimo
 
-Il cuore della sandbox, ridotto all'essenziale; è anche il punto di partenza per un programma tuo. Compila con le regole dell'engine e gira senza messaggi di validation.
+Lo scheletro della sandbox, ridotto all'essenziale: apre una finestra e la colora. È il punto di partenza per un programma tuo; compila con le regole dell'engine e gira senza messaggi di validation. Per disegnare geometria, il passo successivo è in [rhi](rhi.md#disegnare) e nel sorgente della sandbox.
 
 ```cpp
 // SPDX-License-Identifier: MIT
@@ -120,9 +140,11 @@ Per ora un programma nuovo vive nel repository, accanto alla sandbox:
 
    ```cmake
    add_executable(demo src/main.cpp)
-   target_link_libraries(demo PRIVATE kay::rhi) # porta con sé kay::platform e kay::core
-   add_dependencies(demo kay-shaders)           # solo se il programma carica shader
+   target_link_libraries(demo PRIVATE kay::rhi kay::assets) # kay::rhi porta con sé kay::platform e kay::core
+   add_dependencies(demo kay-shaders kay-content)            # se il programma carica shader e file di content/
    ```
+
+   `kay::assets` serve solo per caricare immagini e mesh. `kay-content` copia i file di `content/` in `bin/content/`, e c'è quando si compila anche la sandbox (`KAY_BUILD_SANDBOX`, acceso di default).
 
 3. Aggiungi `add_subdirectory(demo)` al `CMakeLists.txt` principale, dopo `add_subdirectory(shaders)`.
 4. Compila con `cmake --build --preset debug`. L'eseguibile finisce in `build/debug/bin/`, accanto agli shader.
@@ -135,6 +157,6 @@ Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirector
 
 | Funzione | Quando |
 | --- | --- |
-| Cubo con texture e camera libera con mouse e tastiera | M2 |
+| Camera libera con mouse e tastiera | M2.4 |
 | Tempi di ogni pass a schermo | M3 |
 | Stanza caricata da glTF | M4 |

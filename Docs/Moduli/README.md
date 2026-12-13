@@ -2,20 +2,20 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso con le sotto-tappe M2.1 e M2.2 fatte. Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso con le sotto-tappe M2.1, M2.2 e M2.3 fatte. Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 
 | Modulo | Stato | Cosa offre oggi | Prossimo passo |
 | --- | --- | --- | --- |
 | [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo, variabili d'ambiente | Job system (v0.2) |
-| [platform](platform.md) | Pronto | Finestra, tastiera e mouse | Gamepad, non ancora pianificato |
-| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, sfondo a tinta unita | Pipeline e disegno (M2.3) |
-| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture | Uso nelle pipeline (M2.3) |
-| [assets](assets.md) | Parziale | Immagini PNG e JPEG con mipmap | Caricamento glTF (M4) |
+| [platform](platform.md) | Pronto | Finestra, tastiera e mouse, cartella dei dati utente | Input di testo (M3.3) |
+| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno | Tempi della GPU (M3.1) |
+| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture; `mesh.slang` per le mesh con texture | Ricompilazione con F5 (M3.4) |
+| [assets](assets.md) | Parziale | Immagini PNG e JPEG con mipmap, formato dei vertici, cubo di prova | Caricamento glTF (M4) |
 | [scene](scene.md) | Assente | — | Trasformazioni, istanze, luci, camera (M4) |
 | [render](render.md) | Assente | — | Render graph e tempi GPU (M3) |
-| [sandbox](sandbox.md) | Funzionante | Programma di esempio che colora lo sfondo | Cubo con texture (M2) |
+| [sandbox](sandbox.md) | Funzionante | Programma di esempio: un cubo con texture, fermo, e le statistiche dei frame | Camera libera (M2.4) |
 | [bake](bake.md) | Assente | — | Lightmap e sonde (v0.3) |
 | [editor](editor.md) | Assente | — | Dopo la v0.1, senza data |
 | [fisica](fisica.md) | Assente | — | Jolt (v0.2) |
@@ -30,7 +30,7 @@ Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso co
 
 Non hanno una scheda perché nessuna tappa li prevede: rete, intelligenza artificiale e navigazione, interfaccia di gioco, salvataggi, localizzazione.
 
-In M2 nascono in anticipo `assets` (per ora solo immagini, dalla M2.2), `scene` (solo la camera) e un modulo nuovo, `math`, con vettori e matrici; la sua scheda arriva con il codice. Il piano dettagliato delle tappe M2, M3 e M4 è in [TODO.md](../../TODO.md).
+In M2 nascono in anticipo `assets` (per ora immagini e il cubo di prova, dalla M2.2), `scene` (solo la camera) e un modulo nuovo, `math`, con vettori e matrici; la sua scheda arriva con il codice. Il piano dettagliato delle tappe M2, M3 e M4 è in [TODO.md](../../TODO.md).
 
 ## Come si collegano
 

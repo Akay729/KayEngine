@@ -16,6 +16,7 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_version.h>
 #include <SDL3/SDL_video.h>
 
@@ -148,6 +149,8 @@ std::optional<Platform> Platform::create(const PlatformDesc& desc)
 
     platform.m_basePath = queryBasePath();
     logDebug("Base path: {}", toUtf8String(platform.m_basePath));
+    platform.m_organization = desc.organization;
+    platform.m_appName = desc.appName;
     return platform;
 }
 
@@ -161,6 +164,7 @@ Platform::~Platform()
 
 Platform::Platform(Platform&& other) noexcept
     : m_initialized(std::exchange(other.m_initialized, false)), m_basePath(std::move(other.m_basePath)),
+      m_organization(std::move(other.m_organization)), m_appName(std::move(other.m_appName)),
       m_videoDriver(std::move(other.m_videoDriver))
 {
 }
@@ -176,6 +180,8 @@ Platform& Platform::operator=(Platform&& other) noexcept
         }
         m_initialized = std::exchange(other.m_initialized, false);
         m_basePath = std::move(other.m_basePath);
+        m_organization = std::move(other.m_organization);
+        m_appName = std::move(other.m_appName);
         m_videoDriver = std::move(other.m_videoDriver);
     }
     return *this;
@@ -271,6 +277,21 @@ void Platform::pumpEvents(Window& window, Input& input)
 const std::filesystem::path& Platform::basePath() const
 {
     return m_basePath;
+}
+
+std::optional<std::filesystem::path> Platform::userDataPath() const
+{
+    // UTF-8 and owned by the caller, unlike SDL_GetBasePath's.
+    char* const utf8Path = SDL_GetPrefPath(m_organization.c_str(), m_appName.c_str());
+    if (utf8Path == nullptr)
+    {
+        logError("Cannot create the user data folder for {}/{}: {}", m_organization, m_appName,
+                 SDL_GetError());
+        return std::nullopt;
+    }
+    std::filesystem::path path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8Path)));
+    SDL_free(utf8Path);
+    return path;
 }
 
 std::string_view Platform::videoDriver() const

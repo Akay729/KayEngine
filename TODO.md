@@ -33,7 +33,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | --- | --- | --- |
 | M2 | M2.1 Memoria GPU e buffer | fatto |
 | | M2.2 Immagini, texture e bindless | fatto |
-| | M2.3 Pipeline, comandi di disegno e cubo | da fare |
+| | M2.3 Pipeline, comandi di disegno e cubo | fatto |
 | | M2.4 Matematica, camera e controlli | da fare |
 | M3 | M3.1 Tempi della GPU e della CPU | da fare |
 | | M3.2 Render graph | da fare |
@@ -247,7 +247,7 @@ Resta per dopo:
 
 ### M2.3 · Pipeline, comandi di disegno e cubo
 
-**Stato:** da fare
+**Stato:** fatto (13 dicembre 2026)
 
 **Obiettivo.** `rhi` crea pipeline grafiche dallo SPIR-V e offre una `CommandList` per disegnare. La sandbox disegna il cubo con la texture, ancora fermo, con il buffer di profondità.
 
@@ -282,16 +282,16 @@ Resta per dopo:
 
 **Lavoro**
 
-- [ ] `kay/rhi/CommandList.h`, `kay/rhi/Pipeline.h` e la loro implementazione.
-- [ ] Swapchain registrata come texture; `endFrame` la porta nello stato di presentazione.
-- [ ] `submitImmediate`.
-- [ ] Cache delle pipeline su disco; `Platform::userDataPath()`.
-- [ ] `shaders/mesh.slang`: vertici letti tramite puntatore, texture e sampler dal set globale, una luce semplice (N·L più ambiente) solo per distinguere le facce.
-- [ ] Sandbox:
+- [x] `kay/rhi/CommandList.h`, `kay/rhi/Pipeline.h` e la loro implementazione.
+- [x] Swapchain registrata come texture; `endFrame` la porta nello stato di presentazione.
+- [x] `submitImmediate`.
+- [x] Cache delle pipeline su disco; `Platform::userDataPath()`.
+- [x] `shaders/mesh.slang`: vertici letti tramite puntatore, texture e sampler dal set globale, una luce semplice (N·L più ambiente) solo per distinguere le facce.
+- [x] Sandbox:
   - cubo, texture e profondità;
   - matrice fissa scritta a mano, con la Z invertita: la camera arriva in M2.4;
   - statistiche dei frame.
-- [ ] Cartella `content/` e sua copia durante la build.
+- [x] Cartella `content/` e sua copia durante la build.
 
 **Test**
 
@@ -306,7 +306,48 @@ Resta per dopo:
 
 **Commit:** `M2.3: pipeline, comandi di disegno e cubo con texture`
 
-**Note di lavoro:** —
+**Note di lavoro**
+
+Fatto il 13 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M. Sandbox provata su Wayland e su X11, con e senza vsync, con `KAY_GPU=llvmpipe`, con `KAY_VRAM_BUDGET_MB=1740` e con i sanitizer: zero messaggi, anche con la validazione della sincronizzazione.
+
+Dove sta il codice:
+
+- API pubblica in `kay/rhi/Pipeline.h` (descrizioni delle pipeline) e `kay/rhi/CommandList.h` (comandi, stati delle texture, target).
+- `engine/rhi/src/DevicePipeline.cpp`: controlli sullo SPIR-V, creazione delle pipeline e cache su disco.
+  - Lo SPIR-V si controlla prima di passarlo al driver: numero magico e presenza dell'entry point, letta dalle istruzioni `OpEntryPoint`. Un nome sbagliato dà un errore chiaro invece di un crash del driver.
+  - La cache si carica solo se l'intestazione di 32 byte (vendor, device, UUID) è quella del device; si salva nel distruttore, scrivendo un file temporaneo e poi rinominandolo.
+- `engine/rhi/src/CommandList.cpp`: i comandi, con i loro controlli (`KAY_ASSERT`), più `Device::commandList` e `Device::submitImmediate`.
+- Le immagini della swapchain sono `TextureRecord` con `swapchainImage = true`, in `Impl::swapchainTextures`. Non contano in `MemoryStats::liveTextures` e `destroyTexture` le rifiuta. `beginFrame` porta l'immagine del frame nello stato `ColorAttachment`, `endFrame` in quello di presentazione.
+- `kay/assets/Mesh.h`: `MeshVertex` (32 byte, lo stesso layout di `mesh.slang`) e `makeCube`.
+- Shader dei test in `tests/shaders/` (`draw_test.slang`), compilati dal target `kay-test-shaders` in `build/<preset>/tests/shaders/`; i test li trovano con la macro `KAY_TEST_SHADER_DIR`.
+- `content/`: i file del gioco di prova. `content/textures/checker.png` si rigenera con `python3 -I content/textures/make_textures.py`; il target `kay-content` copia la cartella in `bin/content/`.
+- `Platform::userDataPath()` e il nuovo campo `PlatformDesc::organization`. Su Linux la cartella è `~/.local/share/KayEngine/KayEngine Sandbox/`.
+
+Scelte prese durante il lavoro:
+
+- Oltre al piano: pipeline compute (`createComputePipeline`, `CommandList::dispatch`). Costano poco e il test che scrive una texture storage con un compute shader prova finalmente `bindless.slang` dentro la build, cosa rimasta in sospeso da M2.2.
+- I target di colore e di profondità e le texture storage hanno un solo livello: `createTexture` rifiuta di più (ARCHITECTURE.md §8).
+- La profondità usa il layout `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`, che non chiede funzioni in più al device e va bene anche per un formato senza stencil.
+- `submitImmediate` non si chiama dentro un frame, e la funzione che registra non può caricare, rileggere o distruggere risorse (`KAY_ASSERT`, flag `Impl::insideSubmitImmediate`). Prima di registrare invia i caricamenti in sospeso.
+- Il formato della swapchain si sceglie alla creazione del device (`B8G8R8A8_SRGB`, altrimenti `R8G8B8A8_SRGB`), così `backbufferFormat()` è noto prima del primo frame e le pipeline si creano subito.
+- La sandbox porta la profondità nello stato `DepthAttachment` a ogni frame, anche se c'è già: la barriera ordina le scritture di questo frame dopo quelle del frame precedente, che usa la stessa texture.
+- llvmpipe non mette nulla nella cache oltre all'intestazione: il file resta di 32 byte, e il test chiede solo che ci sia l'intestazione.
+- La cache della sandbox è un solo file: cambiando GPU (per esempio con `KAY_GPU=llvmpipe`) viene scartata, con un messaggio di livello info, e riscritta.
+- Le push constant di `mesh.slang` occupano 80 byte: matrice (64), indirizzo dei vertici (8), indice della texture (4), riempimento (4). Lo specchio C++ è `MeshPushConstants` nella sandbox.
+
+Misure sulla RTX 4060, finestra 1280×720:
+
+- creazione della pipeline del cubo: 30 ms la prima volta, 0,3 ms con la cache;
+- tempo per frame senza vsync: 0,12 ms in Release (circa 8000 fps), 0,31 ms in Debug con la validazione;
+- con il vsync la media segue il monitor: 6,9 ms a 144 Hz.
+
+Test aggiunti: `tests/rhi/DrawTests.cpp` (7 casi), `tests/assets/MeshTests.cpp` (3), `tests/platform/PlatformTests.cpp` (1, solo con la voce `kay-tests-user-data-path`), più due controlli in `TextureTests.cpp`. In tutto 75 casi più 7 che cambiano l'ambiente, 1596 asserzioni, 10 voci di ctest.
+
+Resta per dopo:
+
+- Le matrici della sandbox (`lookAt`, `perspectiveReverseZ`, `multiply`) sono scritte a mano: in M2.4 le sostituisce `kay::math`.
+- Le pipeline non hanno ancora il blending, e lo scissor copre sempre tutto il target: ImGui (M3.3) li chiede entrambi.
+- Le transizioni sono esplicite e conservano sempre il contenuto, anche quando il target verrà pulito: il render graph (M3.2) potrà partire dal layout indefinito e risparmiare lavoro alla GPU.
 
 ### M2.4 · Matematica, camera e controlli (chiude M2)
 
@@ -314,7 +355,7 @@ Resta per dopo:
 
 **Obiettivo.** Nascono `math`, cioè GLM con le convenzioni del progetto, e `scene` con la sola `Camera`. Nella sandbox il cubo si esplora con mouse e tastiera.
 
-**Leggi prima:** le Note di lavoro di M2.3, ARCHITECTURE.md §4 (convenzioni), `engine/platform/include/kay/platform/Input.h` e `Window.h` (`setRelativeMouseMode`).
+**Leggi prima:** le Note di lavoro di M2.3, ARCHITECTURE.md §4 (convenzioni), `engine/platform/include/kay/platform/Input.h` e `Window.h` (`setRelativeMouseMode`), `sandbox/src/main.cpp` (le matrici scritte a mano da sostituire, `MeshPushConstants`).
 
 **Decisioni già prese**
 
@@ -407,6 +448,7 @@ Criterio della tappa: il cubo passa dal render graph e i millisecondi di ogni pa
 
 - Dear ImGui 1.93.1, già approvata.
 - Renderer in `render` (vedi la decisione sopra), con l'input da `platform::Input`. In `platform` serve l'input di testo (eventi `SDL_EVENT_TEXT_INPUT`).
+- In `rhi` mancano due cose che ImGui chiede (Note di lavoro di M2.3): il blending nelle pipeline grafiche e un comando per lo scissor (`CommandList::setScissor`), oggi sempre esteso a tutto il target.
 - Un pass "ImGui" nel grafo, dopo il cubo, sulla swapchain.
 - Test: un frame con una finestra ImGui non dà messaggi di validation.
 

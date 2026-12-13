@@ -1,11 +1,11 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Per disegnare geometria mancano pipeline e comandi di disegno: arrivano in M2.3.
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`. Mancano i tempi della GPU (M3) e il blending (M3.3).
 
 | | |
 | --- | --- |
 | Target CMake | `kay::rhi` (porta con sé `kay::platform` e `kay::core`) |
-| Header | `#include "kay/rhi/Device.h"`, che include anche `kay/rhi/Buffer.h` e `kay/rhi/Texture.h`; `kay/rhi/Bindless.h` per gli indici dei sampler |
+| Header | `#include "kay/rhi/Device.h"`, che include anche `kay/rhi/Buffer.h`, `kay/rhi/Texture.h` e `kay/rhi/Pipeline.h`; `kay/rhi/CommandList.h` per i comandi; `kay/rhi/Bindless.h` per gli indici dei sampler |
 | Namespace | `kay::rhi` |
 | Dipende da | `core`, `platform` |
 
@@ -17,16 +17,18 @@
 
 - **Scelta della GPU:** tra le GPU con Vulkan 1.3 e tutte le funzioni richieste ([ARCHITECTURE.md §4](../../ARCHITECTURE.md#4-fondamenta-vulkan)) preferisce una GPU dedicata, poi una integrata; un'implementazione software come llvmpipe solo se non c'è altro. A parità di tipo vince quella con più memoria video. La variabile d'ambiente `KAY_GPU` sceglie una GPU per nome.
 - **Validation:** nel preset `debug` è attivo il validation layer di Khronos, che controlla anche la sincronizzazione. Ogni avviso o errore finisce nel log e viene contato, separando quelli della validation da quelli del loader Vulkan.
-- **Swapchain:** formato sRGB, tre immagini richieste, ricostruita da sola quando la finestra cambia dimensione.
+- **Swapchain:** formato sRGB scelto alla creazione del device, tre immagini richieste, ricostruita da sola quando la finestra cambia dimensione. L'immagine del frame è una texture come le altre (`backbuffer()`), e ci si disegna con gli stessi comandi.
 - **Frame in volo:** due. La CPU prepara un frame mentre la GPU disegna il precedente; una timeline semaphore li tiene in ordine.
 - **Memoria e buffer:** la memoria si alloca con Vulkan Memory Allocator 3.5.0. I buffer si usano tramite handle e gli shader li leggono tramite il loro indirizzo GPU, senza descriptor.
 - **Caricamento:** i dati passano da un buffer di staging da 32 MiB; quelli più grandi vengono divisi in pezzi da soli.
 - **Distruzione differita:** un buffer o una texture distrutti restano in memoria finché la GPU non ha finito i frame che possono usarli.
 - **Memoria video:** `memoryStats()` dice quanta ne usa l'engine e qual è il budget, quello del driver o uno simulato con `KAY_VRAM_BUDGET_MB` per provare i limiti della GPU minima.
 - **Texture:** 2D, con mipmap, nei formati della v0.1; si caricano un livello alla volta, sempre attraverso il buffer di staging, e si rileggono.
-- **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. C'è anche l'unico pipeline layout dell'engine (il set globale più 128 byte di push constant), pronto per le pipeline di M2.3.
-- **Disegno:** per ora solo `clearBackbuffer`, che colora l'immagine della swapchain con il dynamic rendering.
-- **Device senza finestra:** per test e strumenti, senza swapchain.
+- **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
+- **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer.
+- **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
+- **Disegno:** una `CommandList` registra transizioni delle texture, rendering (con il dynamic rendering), push constant, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`.
+- **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 
 ## Come si usa
 
@@ -53,6 +55,7 @@ kay::logInfo("GPU: {}", device->gpuInfo().name);
 | `window` | `nullptr` | Finestra su cui presentare; deve vivere più a lungo del device |
 | `vsync` | `true` | Acceso: un frame per ogni refresh dello schermo (FIFO). Spento: il modo con meno latenza offerto dal sistema (mailbox, altrimenti immediate) |
 | `enableValidation` | `true` nel preset `debug`, `false` in `profile` e `release` | Validation layer. Se non è installato, `create` fallisce; con la variabile d'ambiente `KAY_ALLOW_NO_VALIDATION=1` il device parte senza, dopo un avviso |
+| `pipelineCachePath` | vuoto | File della [cache delle pipeline](#cache-delle-pipeline); vuoto vuol dire nessuna cache |
 
 `gpuInfo()` restituisce nome, driver, tipo, versione di Vulkan e memoria video della GPU scelta, utili per il log e per l'interfaccia di debug.
 
@@ -79,7 +82,7 @@ device->waitIdle();
 - `beginFrame(dimensione)` aspetta che uno dei due frame sia libero e prende un'immagine della swapchain. Se la dimensione è cambiata, o se il sistema delle finestre lo chiede, prima ricostruisce la swapchain.
 - Se `beginFrame` restituisce `false` non c'è niente su cui disegnare: salta il frame e riprova al giro successivo. Succede con la finestra a dimensione zero, quando la swapchain va ricostruita, o se un'immagine non arriva entro 100 ms, per esempio con la finestra nascosta su Wayland. Così il ciclo non si blocca mai.
 - Dopo un `true`, registra il frame e chiama `endFrame()` una volta sola: manda il lavoro alla GPU e presenta l'immagine.
-- `clearBackbuffer(r, g, b)` vuole un colore **lineare**: la swapchain è sRGB e la conversione la fa la GPU. Un colore preso da un selettore di colori (sRGB) va convertito prima, altrimenti appare più chiaro.
+- `clearBackbuffer(r, g, b)` vuole un colore **lineare**: la swapchain è sRGB e la conversione la fa la GPU. Un colore preso da un selettore di colori (sRGB) va convertito prima, altrimenti appare più chiaro. È una scorciatoia: per disegnare qualcosa di più di un colore di fondo si usa la `CommandList` (vedi [Disegnare](#disegnare)).
 - `backbufferSize()` è la dimensione delle immagini della swapchain. Può differire da quella della finestra, se il sistema ne impone una diversa.
 - `waitIdle()` aspetta che la GPU finisca tutto il lavoro. Per distruggere buffer e texture non serve (vedi sotto); il distruttore del device lo chiama da sé.
 
@@ -162,7 +165,7 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [assets](assets.md#car
 | --- | --- | --- |
 | `Rgba8Srgb` | Colori (albedo): gli shader li leggono già convertiti in lineare | 4 |
 | `Rgba8Unorm` | Dati (normal map, rugosità, maschere) | 4 |
-| `Bgra8Srgb` | Il formato della swapchain | 4 |
+| `Bgra8Srgb` | Il formato della swapchain, se la GPU lo offre (altrimenti `Rgba8Srgb`): `backbufferFormat()` dice quale | 4 |
 | `Rgba16Float` | Colori HDR, render target | 8 |
 | `Rg16Snorm` | Normali del G-buffer | 4 |
 | `D32Float` | Profondità, con la Z invertita | 4 |
@@ -170,8 +173,8 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [assets](assets.md#car
 | `TextureUsage` | Permette di |
 | --- | --- |
 | `Sampled` | Leggerla dagli shader tramite l'array bindless e caricarla con `uploadTexture` |
-| `ColorAttachment` | Disegnarci dentro come target di colore (M2.3) |
-| `DepthAttachment` | Usarla come buffer di profondità (solo `D32Float`) |
+| `ColorAttachment` | Disegnarci dentro come target di colore; solo con un livello di mipmap |
+| `DepthAttachment` | Usarla come buffer di profondità (solo `D32Float`); solo con un livello di mipmap |
 | `Storage` | Leggerla e scriverla dagli shader compute; solo con un livello di mipmap |
 | `CopySource` | Rileggerla con `readTexture` |
 
@@ -203,6 +206,131 @@ Il device crea un solo descriptor set, con tre binding (`kay/rhi/Bindless.h`, sp
 
 Le capienze si riducono ai limiti della GPU, se sono più bassi (non succede su nessuna GPU supportata); l'anisotropia anche. Gli indici degli handle sono gli indici bindless, quindi le texture vive insieme non possono superare la capienza: oltre, `createTexture` fallisce con un messaggio.
 
+### Pipeline
+
+```cpp
+#include "kay/core/File.h"
+#include "kay/rhi/Device.h"
+
+const std::optional<std::vector<std::byte>> spirv = kay::readBinaryFile(basePath / "shaders" / "mesh.spv");
+if (!spirv)
+{
+    return false; // il motivo è già nel log
+}
+kay::rhi::GraphicsPipelineDesc desc;
+desc.shader = *spirv; // viene copiato: si può liberare dopo
+desc.colorFormats = {device->backbufferFormat()};
+desc.depthFormat = kay::rhi::Format::D32Float;
+desc.depthTest = true;
+desc.depthWrite = true;
+desc.debugName = "Mesh";
+const kay::rhi::PipelineHandle pipeline = device->createGraphicsPipeline(desc);
+if (!pipeline)
+{
+    return false; // il motivo è già nel log, per esempio un entry point che manca
+}
+```
+
+| Campo di `GraphicsPipelineDesc` | Default | Significato |
+| --- | --- | --- |
+| `shader` | vuoto | Il modulo SPIR-V scritto dalla build (`bin/shaders/<nome>.spv`) |
+| `vertexEntryPoint` | `"vsMain"` | Entry point del vertex shader |
+| `fragmentEntryPoint` | `"psMain"` | Entry point del fragment shader; vuoto per una pipeline che scrive solo la profondità |
+| `colorFormats` | vuoto | Formati dei target di colore, in ordine, al massimo `kMaxColorTargets` (4) |
+| `depthFormat` | `Undefined` | Formato della profondità; `Undefined` vuol dire nessuna |
+| `topology` | `TriangleList` | Anche `TriangleStrip`, `LineList`, `PointList` |
+| `cullMode` | `Back` | Triangoli scartati: `None`, `Back`, `Front`. Sono davanti quelli in senso antiorario sullo schermo, come in glTF |
+| `depthTest`, `depthWrite` | `false` | Test e scrittura della profondità; vogliono un `depthFormat` |
+| `depthCompare` | `GreaterOrEqual` | Con la Z invertita la superficie più vicina ha la profondità maggiore |
+| `debugName` | vuoto | Nome per RenderDoc e per i messaggi |
+
+- Non c'è vertex input: gli shader leggono i vertici da un buffer, tramite l'indirizzo passato nelle push constant (vedi [shader](shader.md)). Gli indici invece passano dall'index buffer, per il disegno indicizzato.
+- Tutte le pipeline usano lo stesso layout: il set globale e 128 byte di push constant.
+- Niente blending, per ora: il colore scritto sostituisce quello del target.
+- `createComputePipeline` riceve una `ComputePipelineDesc`: `shader`, `entryPoint` (di default `"csMain"`) e `debugName`.
+- Prima di passare lo SPIR-V al driver, `rhi` controlla che sia un modulo SPIR-V e che contenga gli entry point, dello stadio giusto. Se qualcosa non va, o se la descrizione è incoerente (per esempio un formato di profondità tra quelli di colore), scrive il motivo nel log e restituisce un handle non valido.
+- `destroyPipeline(pipeline)` funziona come `destroyBuffer`: l'handle scade subito, la pipeline se ne va quando la GPU ha finito i frame che possono usarla.
+- Il log, a livello debug, dice quanto è durata ogni creazione.
+
+### Disegnare
+
+```cpp
+#include "kay/rhi/CommandList.h"
+
+if (device->beginFrame(window->pixelSize()))
+{
+    kay::rhi::CommandList commands = device->commandList();
+    commands.transition(depth, kay::rhi::TextureState::DepthAttachment);
+
+    kay::rhi::RenderingDesc rendering;
+    rendering.colorTargets[0] = {device->backbuffer(), kay::rhi::LoadOp::Clear, {0.02f, 0.02f, 0.04f, 1.0f}};
+    rendering.depthTarget = {depth, kay::rhi::LoadOp::Clear, 0.0f};
+    commands.beginRendering(rendering);
+    commands.bindPipeline(pipeline);
+    commands.pushConstants(constants); // la stessa struct dello shader, al massimo 128 byte
+    commands.bindIndexBuffer(indices); // indici a 16 bit
+    commands.drawIndexed(36);
+    commands.endRendering();
+    device->endFrame();
+}
+```
+
+- `device->commandList()` dà i comandi del frame, tra `beginFrame` ed `endFrame`. È un piccolo riferimento al device: si copia e si passa alle funzioni, ma vale solo fino a `endFrame`.
+- `device->backbuffer()` è l'immagine della swapchain del frame, una texture già nello stato `ColorAttachment`; `endFrame` la presenta. Va chiesta a ogni frame. Le pipeline che disegnano lì usano `backbufferFormat()`, noto fin dalla creazione del device.
+- `beginRendering` riceve fino a 4 target di colore e uno di profondità. Per ognuno dice se il contenuto si conserva (`Load`), si pulisce (`Clear`) o non interessa (`DontCare`, quando ogni pixel verrà ridisegnato). I target hanno tutti la stessa dimensione e un solo livello di mipmap. Viewport e scissor coprono tutto il target, con Y verso l'alto.
+- Il colore di pulizia è lineare, come tutto ciò che scrivono gli shader. La profondità si pulisce a 0, cioè all'infinito con la Z invertita.
+- `pushConstants(valore, offset)` copia una struct che tutti gli stadi leggono: al massimo 128 byte, offset e dimensione multipli di 4. La struct C++ deve avere lo stesso layout di quella dello shader: conviene controllarlo con `static_assert` su `sizeof` e `offsetof`.
+- `bindIndexBuffer(buffer, tipo, offset)` vuole un buffer creato con `indexData`; il tipo è `IndexType::U16` (default) o `U32`.
+- `draw`, `drawIndexed` e `dispatch` hanno i parametri soliti di Vulkan: numero di istanze, primo indice o vertice, gruppi di lavoro. `dispatch` lancia una pipeline compute e si chiama fuori da un rendering.
+
+### Stati delle texture
+
+Fino al render graph (M3) le transizioni sono esplicite: prima di usare una texture in un modo nuovo la si porta nello stato giusto con `commands.transition(texture, stato)`, fuori da un rendering.
+
+| `TextureState` | Per | Uso richiesto |
+| --- | --- | --- |
+| `ShaderRead` | Campionarla dagli shader | `Sampled` |
+| `ColorAttachment` | Disegnarci come target di colore | `ColorAttachment` |
+| `DepthAttachment` | Usarla come profondità | `DepthAttachment` |
+| `Storage` | Leggerla e scriverla da un compute shader | `Storage` |
+
+- `transition` aspetta che tutto il lavoro registrato prima abbia finito con la texture, anche quando lo stato non cambia. Per esempio un buffer di profondità condiviso dai due frame in volo si porta in `DepthAttachment` a ogni frame, così le scritture di un frame non si sovrappongono a quelle del precedente.
+- Un target appena creato va portato in `ColorAttachment` o `DepthAttachment` prima del primo `beginRendering`.
+- Dopo `uploadTexture` una texture è già in `ShaderRead`; `readTexture` la rimette nello stato in cui l'ha trovata.
+
+### Comandi senza finestra
+
+```cpp
+const bool ok = device->submitImmediate(
+    [&](kay::rhi::CommandList& commands)
+    {
+        commands.transition(target, kay::rhi::TextureState::ColorAttachment);
+        // beginRendering, draw, endRendering...
+    });
+const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+```
+
+- `submitImmediate(funzione)` manda prima i caricamenti in sospeso, poi registra i comandi con la funzione, li invia alla GPU e aspetta che finiscano. Serve a test, strumenti e lavori una tantum durante il caricamento; funziona anche su un device senza finestra.
+- Non si chiama dentro un frame, e la funzione non può caricare, rileggere o distruggere risorse: sono assert.
+
+### Cache delle pipeline
+
+Creare una pipeline vuol dire compilare gli shader per la GPU, decine di millisecondi l'una. La cache conserva il risultato su disco:
+
+```cpp
+kay::rhi::DeviceDesc desc;
+// ...
+if (const std::optional<std::filesystem::path> userData = platform->userDataPath())
+{
+    desc.pipelineCachePath = *userData / "pipeline-cache.bin";
+}
+```
+
+- Il device carica il file quando nasce e lo salva quando viene distrutto. Il salvataggio scrive un file temporaneo e poi lo rinomina, così un crash non lascia un file a metà.
+- Un file scritto da un'altra GPU o da un altro driver, o rovinato, viene ignorato con un messaggio di livello info, e alla fine sovrascritto. Chi alterna due GPU sullo stesso file, per esempio con `KAY_GPU=llvmpipe`, riparte ogni volta senza cache.
+- Se il file non si può scrivere, il log riporta un avviso e il programma continua.
+- Ogni driver decide cosa conservare: llvmpipe non salva nulla oltre all'intestazione di 32 byte.
+
 ### Memoria video
 
 ```cpp
@@ -217,7 +345,7 @@ kay::logInfo("Memoria video: {} MiB usati, budget {} MiB", memory.videoMemoryUse
 | `videoMemoryUsed` | Byte occupati da buffer e texture dentro quei blocchi |
 | `videoMemoryBudget` | Quanta memoria video l'engine può usare: la stima del driver (`VK_EXT_memory_budget`), oppure il budget simulato |
 | `budgetSimulated` | `true` se il budget viene da `KAY_VRAM_BUDGET_MB` |
-| `liveBuffers`, `liveTextures` | Buffer e texture vivi |
+| `liveBuffers`, `liveTextures` | Buffer e texture vivi; le immagini della swapchain non contano |
 | `pendingDestructions` | Oggetti distrutti che aspettano la fine dei frame in volo |
 
 Come memoria video si conta quella degli heap che Vulkan segna `DEVICE_LOCAL`. Su llvmpipe è tutta memoria di sistema.
@@ -238,7 +366,7 @@ Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per e
 
 `validationMessageCount()` dice quanti avvisi ed errori ha segnalato la validation, `loaderMessageCount()` quanti ne ha segnalati il loader Vulkan. Una tappa è chiusa solo se restano entrambi a zero: se non lo sono, i test falliscono e la sandbox esce con codice 1. Il messaggio completo è nel log, con il prefisso `Vulkan validation:` (e il nome della regola violata) o `Vulkan loader:`.
 
-Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa; buffer e texture, arrivati in M2.1 e M2.2, finora solo con NVIDIA e llvmpipe.
+Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa; buffer, texture e pipeline, arrivati in M2.1, M2.2 e M2.3, finora solo con NVIDIA e llvmpipe.
 
 Gli avvisi del loader di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Il loader si ascolta solo mentre la validation è attiva.
 
@@ -249,9 +377,11 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - **Un solo `Device` per processo alla volta**, perché i puntatori alle funzioni Vulkan sono globali. Distruggi il vecchio prima di crearne un altro.
 - Per ora si usa solo dal thread principale.
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
-- Le funzioni dei buffer e delle texture vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`.
+- Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, `transition` verso uno stato senza l'uso corrispondente.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` fuori da un frame, il ciclo dei frame su un device senza finestra.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering ancora aperto.
+- Anche gli errori nei comandi sono assert: disegnare fuori da un rendering o senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, `transition` o `dispatch` dentro un rendering, push constant oltre i 128 byte.
+- L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
 - Un errore grave di Vulkan, come la perdita del device, chiude il programma con `panic`.
 - Ricostruire la swapchain ferma la GPU per un istante: durante un ridimensionamento è normale.
 
@@ -259,11 +389,11 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Pipeline grafiche e compute | M2.3 | Il pipeline layout unico c'è già |
-| Comandi di disegno | M2.3 | `clearBackbuffer` resta un segnaposto fino al render graph |
 | Tempi GPU per pass | M3 | Usati dal render graph |
+| Blending e scissor per disegno | M3.3 | Li chiede ImGui; oggi il colore scritto sostituisce quello del target e lo scissor copre tutto |
 | Caricamento asincrono | Con il job system (v0.2) | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
-| Transizioni di layout delle texture | M2.3, poi M3 | Oggi le fanno solo `uploadTexture` e `readTexture`; in M2.3 arriva `transition` nella `CommandList`, da M3 le calcola il render graph |
+| Transizioni calcolate | M3 | Oggi sono esplicite (`CommandList::transition`) e conservano sempre il contenuto; il render graph le calcolerà dagli usi dichiarati, scartando il contenuto quando non serve |
+| Disegni indiretti | Quando un pass li chiede | I buffer hanno già l'uso `indirectArgs` |
 | Viste di singoli livelli, texture storage con mipmap, cube map, array | Quando un pass li chiede | Oggi ogni texture ha una sola vista, su tutti i livelli |
 | Fence di presentazione | Da decidere | `VK_KHR_swapchain_maintenance1`, per ricostruire la swapchain senza fermare la GPU |
 | Async compute, più code | Dopo la v0.1 | Nella v0.1 c'è solo la coda grafica |

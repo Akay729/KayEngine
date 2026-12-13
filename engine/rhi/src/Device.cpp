@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#include <format>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
+#include "kay/rhi/CommandList.h"
 
 namespace kay::rhi
 {
@@ -302,13 +304,15 @@ Device::Impl::~Impl()
         {
             logError("vkDeviceWaitIdle failed during shutdown: {}", toString(result));
         }
-        destroyMemoryResources();
-        destroyBindlessResources();
+        // The swapchain textures first: destroyMemoryResources destroys only the textures rhi owns.
         destroySwapchainImages();
         if (swapchain.swapchain != VK_NULL_HANDLE)
         {
             vkb::destroy_swapchain(swapchain);
         }
+        destroyMemoryResources();
+        destroyPipelineResources();
+        destroyBindlessResources();
         // Destroying a null handle is a no-op, so partly created slots need no special case.
         for (FrameSlot& slot : frames)
         {
@@ -619,6 +623,48 @@ bool Device::Impl::createFrameResources()
     return true;
 }
 
+bool Device::Impl::chooseSurfaceFormat()
+{
+    const VkPhysicalDevice gpu = device.physical_device.physical_device;
+    u32 count = 0;
+    if (!succeeded(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, nullptr),
+                   "vkGetPhysicalDeviceSurfaceFormatsKHR"))
+    {
+        return false;
+    }
+    std::vector<VkSurfaceFormatKHR> formats(count);
+    if (!succeeded(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, formats.data()),
+                   "vkGetPhysicalDeviceSurfaceFormatsKHR"))
+    {
+        return false;
+    }
+    formats.resize(count);
+
+    // Shaders write linear color; an sRGB format encodes it on store (ARCHITECTURE.md §4). BGRA is the order
+    // most window systems prefer.
+    constexpr std::array<std::pair<VkFormat, Format>, 2> kWanted = {{
+        {VK_FORMAT_B8G8R8A8_SRGB, Format::Bgra8Srgb},
+        {VK_FORMAT_R8G8B8A8_SRGB, Format::Rgba8Srgb},
+    }};
+    for (const auto& [vkFormat, format] : kWanted)
+    {
+        const auto found = std::find_if(formats.begin(), formats.end(),
+                                        [vkFormat](const VkSurfaceFormatKHR& candidate)
+                                        {
+                                            return candidate.format == vkFormat &&
+                                                   candidate.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+                                        });
+        if (found != formats.end())
+        {
+            surfaceFormat = *found;
+            backbufferFormat = format;
+            return true;
+        }
+    }
+    logError("The window offers no sRGB swapchain format (B8G8R8A8_SRGB or R8G8B8A8_SRGB)");
+    return false;
+}
+
 bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
 {
     // Until a new swapchain exists, every beginFrame tries again.
@@ -649,9 +695,8 @@ bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
                                   graphicsQueueFamily, graphicsQueueFamily);
     builder.set_old_swapchain(swapchain)
         .set_desired_extent(drawableSize.width, drawableSize.height)
-        // Shaders write linear color; the sRGB format encodes it on store (ARCHITECTURE.md §4).
-        .set_desired_format(VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
-        .add_fallback_format(VkSurfaceFormatKHR{VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
+        // Chosen once by chooseSurfaceFormat: pipelines are created for it.
+        .set_desired_format(surfaceFormat)
         .set_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         .set_desired_min_image_count(kDesiredSwapchainImages);
     if (vsync)
@@ -695,6 +740,30 @@ bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
     }
     swapchainImages = images.value();
     swapchainViews = views.value();
+    if (swapchain.image_format != surfaceFormat.format)
+    {
+        logError("The swapchain has format {} instead of {}", toString(swapchain.image_format),
+                 toString(surfaceFormat.format));
+        return false;
+    }
+
+    // Each image is also a texture, so that CommandList draws into it like into any other target.
+    for (usize i = 0; i < swapchainImages.size(); ++i)
+    {
+        TextureRecord record;
+        record.image = swapchainImages[i];
+        record.view = swapchainViews[i];
+        record.format = surfaceFormat.format;
+        record.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+        record.width = swapchain.extent.width;
+        record.height = swapchain.extent.height;
+        record.bytesPerPixel = formatBytesPerPixel(backbufferFormat);
+        record.usage = TextureUsage::ColorAttachment;
+        record.swapchainImage = true;
+        swapchainTextures.push_back(textures.emplace(record));
+        setDebugName(VK_OBJECT_TYPE_IMAGE, std::bit_cast<u64>(swapchainImages[i]),
+                     std::format("Swapchain image {}", i));
+    }
 
     renderFinished.reserve(swapchainImages.size());
     for (usize i = 0; i < swapchainImages.size(); ++i)
@@ -720,6 +789,12 @@ bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
 
 void Device::Impl::destroySwapchainImages()
 {
+    // No frame uses them any more: the swapchain is rebuilt, or the device destroyed, after the GPU is idle.
+    for (const TextureHandle texture : swapchainTextures)
+    {
+        textures.remove(texture);
+    }
+    swapchainTextures.clear();
     // The images belong to the swapchain; the views and the semaphores belong to the device.
     for (VkImageView view : swapchainViews)
     {
@@ -768,7 +843,16 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     {
         return std::nullopt;
     }
-    if (!impl->createDevice() || !impl->createAllocator() || !impl->createBindlessResources())
+    if (!impl->createDevice())
+    {
+        return std::nullopt;
+    }
+    if (impl->surface != VK_NULL_HANDLE && !impl->chooseSurfaceFormat())
+    {
+        return std::nullopt;
+    }
+    if (!impl->createAllocator() || !impl->createBindlessResources() ||
+        !impl->createPipelineCache(desc.pipelineCachePath))
     {
         return std::nullopt;
     }
@@ -916,39 +1000,38 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+                         VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    impl.textures.get(impl.swapchainTextures[impl.imageIndex])->layout =
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    impl.recording = CommandRecording{};
+    impl.recording.commands = slot.commandBuffer;
     impl.frameInProgress = true;
     return true;
+}
+
+TextureHandle Device::backbuffer() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    KAY_ASSERT_MSG(m_impl->frameInProgress, "backbuffer is available between beginFrame and endFrame");
+    return m_impl->swapchainTextures[m_impl->imageIndex];
+}
+
+Format Device::backbufferFormat() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->backbufferFormat;
 }
 
 void Device::clearBackbuffer(f32 red, f32 green, f32 blue)
 {
     KAY_ASSERT(m_impl != nullptr);
-    Impl& impl = *m_impl;
-    KAY_ASSERT_MSG(impl.frameInProgress, "clearBackbuffer must be called between beginFrame and endFrame");
-
-    VkRenderingAttachmentInfo color{};
-    color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color.imageView = impl.swapchainViews[impl.imageIndex];
-    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    color.clearValue.color.float32[0] = red;
-    color.clearValue.color.float32[1] = green;
-    color.clearValue.color.float32[2] = blue;
-    color.clearValue.color.float32[3] = 1.0f;
-
-    VkRenderingInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea.extent = impl.swapchain.extent;
-    rendering.layerCount = 1;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachments = &color;
-
-    // An empty rendering scope: the load operation alone does the clear.
-    const VkCommandBuffer commandBuffer = impl.frames[impl.frameSlot].commandBuffer;
-    vkCmdBeginRendering(commandBuffer, &rendering);
-    vkCmdEndRendering(commandBuffer);
+    KAY_ASSERT_MSG(m_impl->frameInProgress, "clearBackbuffer must be called between beginFrame and endFrame");
+    // An empty rendering: the load operation alone does the clear.
+    RenderingDesc rendering;
+    rendering.colorTargets[0] = ColorTarget{backbuffer(), LoadOp::Clear, {red, green, blue, 1.0f}};
+    CommandList commands = commandList();
+    commands.beginRendering(rendering);
+    commands.endRendering();
 }
 
 void Device::endFrame()
@@ -956,7 +1039,11 @@ void Device::endFrame()
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
     KAY_ASSERT_MSG(impl.frameInProgress, "endFrame called without a successful beginFrame");
+    KAY_ASSERT_MSG(!impl.recording.insideRendering, "endFrame called inside a rendering: call endRendering");
     Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    TextureRecord& backbufferRecord = *impl.textures.get(impl.swapchainTextures[impl.imageIndex]);
+    // The backbuffer's only usage is ColorAttachment, so transition cannot have moved it anywhere else.
+    KAY_ASSERT(backbufferRecord.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     // Data uploaded while recording the frame must be on the GPU before the frame's commands run: the upload
     // is submitted first.
     flushUploads();
@@ -967,6 +1054,8 @@ void Device::endFrame()
                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+    backbufferRecord.layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    impl.recording = CommandRecording{};
     if (const VkResult ended = vkEndCommandBuffer(slot.commandBuffer); ended != VK_SUCCESS)
     {
         panic("vkEndCommandBuffer failed: {}", toString(ended));

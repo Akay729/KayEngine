@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <cstddef>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "kay/core/Handle.h"
+#include "kay/core/Types.h"
+#include "kay/rhi/Texture.h"
+
+namespace kay::rhi
+{
+
+struct PipelineTag;
+// A graphics or compute pipeline of a Device (see Device::createGraphicsPipeline). Every pipeline uses the
+// engine's only pipeline layout: the bindless descriptor set and kPushConstantSize bytes of push constants
+// (Bindless.h).
+using PipelineHandle = Handle<PipelineTag>;
+
+// Color targets of one rendering: the number every supported GPU allows, enough for the G-buffer.
+inline constexpr u32 kMaxColorTargets = 4;
+
+enum class CompareOp : u8
+{
+    Never,
+    Less,
+    Equal,
+    LessOrEqual,
+    Greater,
+    NotEqual,
+    GreaterOrEqual,
+    Always,
+};
+
+// Which triangles are not drawn. Front faces are the counter-clockwise ones on screen, with Y up: the
+// convention of glTF (ARCHITECTURE.md §4).
+enum class CullMode : u8
+{
+    None,
+    Back,
+    Front,
+};
+
+enum class Topology : u8
+{
+    TriangleList,
+    TriangleStrip,
+    LineList,
+    PointList,
+};
+
+struct GraphicsPipelineDesc
+{
+    // A SPIR-V module with the entry points, as the build writes it (bin/shaders/<name>.spv). Copied by
+    // createGraphicsPipeline: it can be freed afterwards.
+    std::span<const std::byte> shader;
+    std::string vertexEntryPoint = "vsMain";
+    // Empty for a pipeline that only writes depth.
+    std::string fragmentEntryPoint = "psMain";
+    // Formats of the color targets, in order, and of the depth target (Undefined: none). They must be those
+    // of the targets passed to CommandList::beginRendering.
+    std::vector<Format> colorFormats;
+    Format depthFormat = Format::Undefined;
+    Topology topology = Topology::TriangleList;
+    CullMode cullMode = CullMode::Back;
+    bool depthTest = false;
+    bool depthWrite = false;
+    // Nearer is greater with reversed Z, so the default keeps the nearest surface.
+    CompareOp depthCompare = CompareOp::GreaterOrEqual;
+    std::string debugName; // shown by RenderDoc and in validation messages
+};
+
+struct ComputePipelineDesc
+{
+    // A SPIR-V module with the entry point; copied by createComputePipeline.
+    std::span<const std::byte> shader;
+    std::string entryPoint = "csMain";
+    std::string debugName;
+};
+
+} // namespace kay::rhi

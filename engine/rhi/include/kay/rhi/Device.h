@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -12,10 +14,13 @@
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
 #include "kay/rhi/Buffer.h"
+#include "kay/rhi/Pipeline.h"
 #include "kay/rhi/Texture.h"
 
 namespace kay::rhi
 {
+
+class CommandList; // kay/rhi/CommandList.h, which also includes this header
 
 enum class GpuType : u8
 {
@@ -79,11 +84,15 @@ struct DeviceDesc
 #else
     bool enableValidation = true;
 #endif
+    // File that keeps the compiled pipelines between runs (a Vulkan pipeline cache), so that later starts
+    // create them faster. Read by create when the same GPU and driver wrote it, otherwise ignored with a
+    // message; written by the destructor. Empty: the cache lives only as long as the device.
+    std::filesystem::path pipelineCachePath;
 };
 
 // The Vulkan instance, the selected GPU, its graphics queue and, with a window, the swapchain and the frames
-// in flight. It also owns the GPU resources (buffers, textures), their memory and the bindless descriptor
-// set.
+// in flight. It also owns the GPU resources (buffers, textures, pipelines), their memory, the bindless
+// descriptor set and the pipeline cache. Commands are recorded with a CommandList (CommandList.h).
 //
 // One Device at a time per process: volk keeps the Vulkan function pointers in process-wide variables, loaded
 // for the most recently created device. Main thread only for now.
@@ -171,6 +180,21 @@ public:
     // (shaders/common/bindless.slang).
     [[nodiscard]] u32 textureIndex(TextureHandle texture) const;
 
+    // Pipelines (see Pipeline.h), created from the SPIR-V the build writes. On failure, for example when an
+    // entry point is missing from the module, they log why and return an invalid handle.
+    [[nodiscard]] PipelineHandle createGraphicsPipeline(const GraphicsPipelineDesc& desc);
+    [[nodiscard]] PipelineHandle createComputePipeline(const ComputePipelineDesc& desc);
+    // Like destroyBuffer: the handle becomes stale at once, the pipeline goes when the frames that may use it
+    // have finished. Invalid and stale handles are ignored.
+    void destroyPipeline(PipelineHandle pipeline);
+    [[nodiscard]] bool isAlive(PipelineHandle pipeline) const;
+
+    // Records commands with `record`, submits them and waits for the GPU to finish them. The uploads recorded
+    // before run first. For tests, tools and one-off work while loading: not between beginFrame and endFrame,
+    // and `record` must not upload, read back or destroy anything. False (logged) when the commands cannot be
+    // recorded.
+    [[nodiscard]] bool submitImmediate(const std::function<void(CommandList&)>& record);
+
     // Video memory used by the engine, and its budget.
     [[nodiscard]] MemoryStats memoryStats() const;
     // Allocations that left the engine over the budget simulated with KAY_VRAM_BUDGET_MB. Like validation
@@ -185,15 +209,24 @@ public:
     // size: skip the frame and call beginFrame again on the next iteration. After true, record the frame and
     // call endFrame.
     [[nodiscard]] bool beginFrame(platform::Extent2D drawableSize);
-    // M1 stand-in for the render graph: clears the swapchain image to a color in linear space.
+    // The commands of the current frame, between beginFrame and endFrame (needs kay/rhi/CommandList.h).
+    [[nodiscard]] CommandList commandList();
+    // The swapchain image of the current frame, a texture in the ColorAttachment state. Valid only until
+    // endFrame, which presents it: ask for it every frame.
+    [[nodiscard]] TextureHandle backbuffer() const;
+    // Format of the swapchain images, fixed when the device is created: pipelines that draw into the
+    // backbuffer use it. Undefined for a headless device.
+    [[nodiscard]] Format backbufferFormat() const;
+    // Shortcut for a rendering that only clears the backbuffer to a color in linear space.
     void clearBackbuffer(f32 red, f32 green, f32 blue);
-    // Submits the frame and presents it.
+    // Submits the frame and presents it. Every rendering must have ended.
     void endFrame();
     // Size of the swapchain images; zero before the first frame. It can differ from the drawable size when
     // the window system imposes its own.
     [[nodiscard]] platform::Extent2D backbufferSize() const;
 
 private:
+    friend class CommandList;
     struct Impl;
     explicit Device(std::unique_ptr<Impl> impl);
 

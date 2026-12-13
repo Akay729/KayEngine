@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
-# List only the shaders that have entry points. common/math.slang is imported, not compiled on its own:
-# slangc's depfile rebuilds every shader that imports it when it changes.
+# List only the shaders that have entry points. The modules in common/ are imported, not compiled on their
+# own: slangc's depfile rebuilds every shader that imports one when it changes.
 kay_add_shaders(kay-shaders
     OUTPUT_DIR "${KAY_SHADER_OUTPUT_DIR}"
-    SOURCES fullscreen.slang)
+    SOURCES
+        fullscreen.slang
+        mesh.slang)

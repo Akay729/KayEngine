@@ -19,6 +19,9 @@ class Input;
 // Application metadata handed to SDL before initialization; desktop environments use it to identify the app.
 struct PlatformDesc
 {
+    // With appName, names the folder of userDataPath(): keep both stable once chosen, and use only letters,
+    // digits and spaces.
+    std::string organization = "KayEngine";
     std::string appName = "KayEngine";
     std::string appVersion = KAY_VERSION_STRING;
     std::string appIdentifier = "kayengine";
@@ -45,6 +48,11 @@ public:
     void pumpEvents(Window& window, Input& input);
     // Executable directory (SDL_GetBasePath; may end with a separator), where shaders and content live.
     [[nodiscard]] const std::filesystem::path& basePath() const;
+    // Folder where the program may write its own files (settings, saves, caches), unique per user and per
+    // application: for example ~/.local/share/<organization>/<appName>/ on Linux and
+    // %APPDATA%\<organization>\<appName>\ on Windows (SDL_GetPrefPath). Created on the first call; nullopt
+    // (logged) when it cannot be.
+    [[nodiscard]] std::optional<std::filesystem::path> userDataPath() const;
     // Name of the active SDL video driver, e.g. "wayland", "x11" or "windows".
     [[nodiscard]] std::string_view videoDriver() const;
 
@@ -53,6 +61,8 @@ private:
 
     bool m_initialized = false;
     std::filesystem::path m_basePath;
+    std::string m_organization;
+    std::string m_appName;
     std::string m_videoDriver;
 };
 

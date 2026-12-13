@@ -1,11 +1,11 @@
 # assets
 
-> **Stato: parziale.** Carica le immagini PNG e JPEG e ne genera le mipmap. Il caricamento dei modelli glTF arriva in M4.
+> **Stato: parziale.** Carica le immagini PNG e JPEG e ne genera le mipmap; crea il cubo di prova. Il caricamento dei modelli glTF arriva in M4.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::assets` (porta con sé `kay::core`) |
-| Header | `#include "kay/assets/Image.h"` |
+| Header | `#include "kay/assets/Image.h"`; `kay/assets/Mesh.h` per le mesh |
 | Namespace | `kay::assets` |
 | Dipende da | `core` |
 | Librerie | stb_image 2.34 (commit `6b5799b`); cgltf 1.15 arriverà con il glTF |
@@ -20,6 +20,7 @@ Trasforma i file dei contenuti in dati pronti in memoria, senza toccare la GPU: 
 - **Mipmap generate sulla CPU**, con un filtro box. Per le immagini di colore (sRGB) la media si fa in spazio lineare, come la farebbe la GPU: la media di un pixel nero e uno bianco è 188, non 128.
 - **Limite della v0.1:** un'immagine con un lato oltre 1024 pixel perde i livelli più grandi, con un avviso nel log. Nella v0.1 le texture non sono compresse, e 1024×1024 è il limite deciso per la memoria video della GPU minima ([ARCHITECTURE.md §5](../../ARCHITECTURE.md#5-rendering-della-v01)).
 - **Errori:** un file mancante o rovinato dà un errore nel log e `std::nullopt`, mai un crash.
+- **Mesh:** il formato dei vertici che gli shader leggono (`MeshVertex`) e un cubo generato dal codice (`makeCube`), per la sandbox e i test. Le mesh dei file glTF arrivano in M4.
 
 ## Come si usa
 
@@ -81,6 +82,25 @@ Lo spazio colore va scelto in base al contenuto, non al file: una normal map sal
 - `decodeImage(byte, nome, opzioni)` decodifica un file già in memoria; il nome serve solo al log.
 - `imageFromPixels(larghezza, altezza, pixel, nome, opzioni)` costruisce un'immagine da pixel RGBA8 già pronti, per esempio generati dal programma, e applica le opzioni.
 - `generateMips(image)` ricostruisce tutti i livelli a partire dal livello 0.
+
+### Mesh
+
+```cpp
+#include "kay/assets/Mesh.h"
+
+const kay::assets::Mesh cube = kay::assets::makeCube(1.0f); // lato di 1 m, centrato nell'origine
+// cube.vertices: 24 MeshVertex; cube.indices: 36 indici a 16 bit
+```
+
+| Campo di `MeshVertex` | Contenuto |
+| --- | --- |
+| `position` | Metri, nello spazio dell'oggetto: destrorso, Y in alto |
+| `normal` | Lunghezza 1 |
+| `uv` | (0, 0) è l'angolo in alto a sinistra dell'immagine |
+
+- Un vertice occupa 32 byte senza spazi, lo stesso layout che gli shader leggono dal buffer (`Vertex` in `shaders/mesh.slang`): il buffer dei vertici si carica così com'è, con `std::as_bytes(std::span(mesh.vertices))`.
+- Le facce davanti sono in senso antiorario viste da fuori, come in glTF.
+- Nel cubo ogni faccia ha i suoi quattro vertici, quindi la sua normale e l'intera texture, dritta vista da fuori. Le facce di sopra e di sotto sono dritte guardandole dal davanti (+Z).
 
 ## Regole
 

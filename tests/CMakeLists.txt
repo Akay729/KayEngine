@@ -3,14 +3,17 @@ add_executable(kay-tests
     main.cpp
     ScopedLogLevel.h
     assets/ImageTests.cpp
+    assets/MeshTests.cpp
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/LogTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
     platform/InputTests.cpp
+    platform/PlatformTests.cpp
     rhi/BufferTests.cpp
     rhi/DeviceTests.cpp
+    rhi/DrawTests.cpp
     rhi/PresentFixture.h
     rhi/PresentTests.cpp
     rhi/TextureTests.cpp
@@ -22,12 +25,19 @@ target_link_libraries(kay-tests
     PRIVATE kay::core kay::platform kay::rhi kay::assets doctest::doctest kay-warnings kay-sanitizers)
 # Shared test helpers (ScopedLogLevel.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-# Absolute path of the compiled shaders, read by ShaderBuildTests.cpp, and of this folder, whose data/
+# Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
+set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+kay_add_shaders(kay-test-shaders
+    OUTPUT_DIR "${kay_test_shader_dir}"
+    SOURCES shaders/draw_test.slang)
+
+# Absolute paths of the compiled shaders, the engine's and the tests', and of this folder, whose data/
 # subfolders hold the test files.
 target_compile_definitions(kay-tests PRIVATE
     "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
+    "KAY_TEST_SHADER_DIR=\"${kay_test_shader_dir}\""
     "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
-add_dependencies(kay-tests kay-shaders)
+add_dependencies(kay-tests kay-shaders kay-test-shaders)
 
 add_test(NAME kay-tests COMMAND kay-tests)
 # The same binary again, with only the case that needs to create the first Vulkan instance of its process.
@@ -68,6 +78,9 @@ if(NOT WIN32)
     kay_add_environment_test(kay-tests-no-validation-layer-allowed
         "rhi::Device: KAY_ALLOW_NO_VALIDATION=1 starts without the validation layer"
         "VK_LAYER_PATH=${kay_no_layers_dir}" "KAY_ALLOW_NO_VALIDATION=1")
+    kay_add_environment_test(kay-tests-user-data-path
+        "platform::Platform: userDataPath is a folder under XDG_DATA_HOME"
+        "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/user-data")
     kay_add_environment_test(kay-tests-loader-messages
         "rhi::Device: loader warnings are counted apart from validation messages"
         "VK_ADD_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-a:${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-b")

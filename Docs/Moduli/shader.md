@@ -1,12 +1,12 @@
 # Shader
 
-> **Stato: pronto per la compilazione.** Gli shader Slang diventano SPIR-V durante la build e vengono validati. Per disegnare con uno shader servono le pipeline di [rhi](rhi.md), che arrivano in M2.
+> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox.
 
 | | |
 | --- | --- |
 | Sorgenti | `shaders/*.slang`; moduli condivisi in `shaders/common/` |
 | Risultato | `build/<preset>/bin/shaders/<nome>.spv`, accanto agli eseguibili |
-| Target CMake | `kay-shaders` |
+| Target CMake | `kay-shaders`; `kay-test-shaders` per gli shader dei test (`tests/shaders/`, compilati in `build/<preset>/tests/shaders/`) |
 | Strumenti | `slangc` 2026.24 (obbligatorio), `spirv-val` (facoltativo, consigliato) |
 
 ## A cosa serve
@@ -20,11 +20,12 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 - Valida il risultato con `spirv-val` (Vulkan 1.3, scalar block layout), se è installato.
 - Nei preset tratta gli avvisi del compilatore come errori.
 - Ottimizza secondo il preset: `-O0` con i simboli di debug in `debug`, `-O2` con i simboli in `profile`, `-O2` senza simboli in `release`.
-- Un test controlla che `fullscreen.spv` sia SPIR-V 1.6 con gli entry point attesi.
+- Un test controlla che `fullscreen.spv` sia SPIR-V 1.6 con gli entry point attesi. I test di disegno usano shader propri, in `tests/shaders/`: li compila il target `kay-test-shaders`, con le stesse regole, e i test li trovano con la macro `KAY_TEST_SHADER_DIR`.
 
 | File | Contenuto |
 | --- | --- |
 | `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e un `psMain` provvisorio. Diventerà il pass di tonemapping |
+| `mesh.slang` | Mesh con texture, usata dalla sandbox per il cubo. Legge i vertici tramite il loro indirizzo (vedi sotto), campiona l'albedo dal set globale e applica una luce fissa (N·L più una parte ambiente) che serve solo a distinguere le facce. In M4 la sostituisce il pass del G-buffer |
 | `common/math.slang` | `kPi`, `srgbToLinear` e `linearToSrgb`, con la curva sRGB esatta, la stessa che usa la GPU |
 | `common/bindless.slang` | Il descriptor set globale: `gTextures[]`, `gSamplers[]`, `gStorageTexturesRgba16f[]`, gli indici dei sampler fissi (`kSamplerLinearRepeat`, ...) e `sampleTexture`. È lo specchio di `kay/rhi/Bindless.h` |
 
@@ -84,11 +85,44 @@ float4 psMain(float2 uv : TEXCOORD0) : SV_Target0
 - Le texture storage dichiarano il formato: oggi c'è solo `gStorageTexturesRgba16f`. Per un altro formato si aggiunge una dichiarazione dello stesso binding in `bindless.slang`.
 - Se cambi `bindless.slang`, cambia anche `kay/rhi/Bindless.h`, e viceversa.
 
+### Vertici letti tramite puntatore
+
+Le pipeline non hanno vertex input: lo shader riceve l'indirizzo del buffer dei vertici nelle push constant e prende il vertice con il suo indice. Così ogni formato di vertice funziona senza descriverlo alla pipeline.
+
+```slang
+struct Vertex // kay::assets::MeshVertex: 32 byte
+{
+    float3 position;
+    float3 normal;
+    float2 uv;
+};
+
+struct PushConstants // 80 byte; lo specchio C++ deve coincidere
+{
+    float4x4 clipFromObject; // offset 0
+    Vertex* vertices;        // offset 64: Device::bufferAddress
+    uint albedoTexture;      // offset 72: Device::textureIndex
+    uint padding;            // offset 76
+};
+[[vk::push_constant]] PushConstants pushConstants;
+
+[shader("vertex")]
+VertexOutput vsMain(uint vertexId : SV_VertexID)
+{
+    let vertex = pushConstants.vertices[vertexId];
+    // ...
+}
+```
+
+- Con `drawIndexed`, `vertexId` è l'indice letto dall'index buffer.
+- `SV_VertexID` parte da 0 in ogni disegno: Slang gli sottrae il `vertexOffset` di `drawIndexed` (e il `firstVertex` di `draw`), come in Direct3D. Per mettere più mesh nello stesso buffer, passa la posizione del primo vertice nelle push constant, oppure un indirizzo già spostato.
+- Lo shader usa la capacità SPIR-V `DrawParameters`, coperta dalla funzione `shaderDrawParameters` che il device chiede sempre.
+
 ### Convenzioni
 
 - Le matrici sono per colonne in memoria: si scrive `mul(M, v)`.
 - I nomi degli entry point restano nello SPIR-V: le pipeline li cercano per nome (`vsMain`, `psMain`, ...).
-- Buffer e push constant usano lo scalar block layout, e le push constant stanno in 128 byte. La struttura C++ corrispondente deve coincidere byte per byte: scrivi gli offset in un commento, come in `fullscreen.slang`.
+- Buffer e push constant usano lo scalar block layout, e le push constant stanno in 128 byte. La struttura C++ corrispondente deve coincidere byte per byte: scrivi gli offset in un commento, come in `mesh.slang`, e controllali in C++ con `static_assert` su `sizeof` e `offsetof`.
 - I calcoli della luce si fanno in spazio lineare. Le texture di colore `*_SRGB` vengono convertite dalla GPU in lettura, la swapchain in scrittura; per le conversioni a mano usa `srgbToLinear` e `linearToSrgb`.
 
 ### Dove si trova slangc
@@ -99,6 +133,4 @@ CMake cerca `slangc` nel `PATH`, in `$SLANG_ROOT/bin`, in `$VULKAN_SDK/bin` e in
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Pipeline che usano gli shader | M2 (sotto-tappa M2.3) | In [rhi](rhi.md). Fino ad allora `bindless.slang` è stato provato solo compilando uno shader di prova fuori dalla build |
-| Cache delle pipeline su disco | M2 (sotto-tappa M2.3) | ARCHITECTURE.md §4 |
 | Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.4) | ARCHITECTURE.md §4 |

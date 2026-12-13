@@ -56,7 +56,7 @@ sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader 
 | Modulo | Responsabilità | Dipende da |
 | --- | --- | --- |
 | `core` | log, assert, handle, file, tempo | — |
-| `platform` | finestra, input (unico a usare SDL) | `core` |
+| `platform` | finestra, input, cartella dei dati utente (unico a usare SDL) | `core` |
 | `rhi` | device, swapchain, risorse, comandi (unico a usare Vulkan) | `core`, `platform` |
 | `assets` | da glTF e immagini a dati CPU | `core` |
 | `scene` | trasformazioni, istanze, luci, camera | `core` |
@@ -73,8 +73,8 @@ engine/<modulo>/src/                    implementazione
 shaders/    sorgenti .slang; shaders/common/ per i moduli importati
 cmake/      opzioni del compilatore, dipendenze, compilazione shader
 sandbox/    eseguibile
-tests/      test con doctest
-content/    scena di prova
+tests/      test con doctest; tests/shaders/ per gli shader dei test
+content/    file del gioco di prova, copiati in bin/content/ dalla build
 ```
 
 ## 4. Fondamenta Vulkan
@@ -101,7 +101,7 @@ Funzioni da richiedere al device: `dynamicRendering`, `synchronization2`, `maint
 
 **Limite dei driver delle GPU minime.** Il ramo di driver NVIDIA R580 è l'ultimo che supporta le GTX 10 (Pascal): dopo non riceveranno nuove funzioni. Ogni funzione o estensione Vulkan su cui l'engine conta deve quindi esistere in quel driver. Per esempio `VK_EXT_descriptor_heap`, uscita dopo, potrà essere solo un percorso in più: il descriptor set globale resta quello di base.
 
-**Convenzioni:** sistema destrorso, Y in alto, 1 unità = 1 metro; matrici per colonne; Z invertita a 32 bit con piano lontano infinito; viewport con altezza negativa; colore lineare ovunque, sRGB solo in lettura dell'albedo e in uscita; luci in lumen e candele, esposizione EV100. Tipi in `PascalCase`, funzioni e variabili in `camelCase`.
+**Convenzioni:** sistema destrorso, Y in alto, 1 unità = 1 metro; matrici per colonne; Z invertita a 32 bit con piano lontano infinito; viewport con altezza negativa; triangoli davanti in senso antiorario, come in glTF; colore lineare ovunque, sRGB solo in lettura dell'albedo e in uscita; luci in lumen e candele, esposizione EV100. Tipi in `PascalCase`, funzioni e variabili in `camelCase`.
 
 ## 5. Rendering della v0.1
 
@@ -190,6 +190,10 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-13 | `submitImmediate` non si chiama dentro un frame, e la funzione che registra non può caricare, rileggere o distruggere risorse | Sono operazioni che inviano lavoro e aspettano la GPU: dentro un frame o dentro un'altra registrazione romperebbero l'ordine dei comandi |
+| 2026-12-13 | I target di colore e di profondità hanno un solo livello di mipmap; la profondità usa il layout `DEPTH_STENCIL_ATTACHMENT_OPTIMAL` | Le mipmap di un target servono solo ai pass che le generano, e arriveranno con le viste per livello; il layout combinato non chiede la funzione `separateDepthStencilLayouts` e vale anche per `D32Float` |
+| 2026-12-13 | Il formato della swapchain si sceglie alla creazione del device: `B8G8R8A8_SRGB`, altrimenti `R8G8B8A8_SRGB` | Le pipeline che disegnano nel backbuffer si creano prima del primo frame e restano valide quando la swapchain viene ricostruita |
+| 2026-12-13 | Le pipeline compute arrivano in M2.3, insieme a quelle grafiche | Costano poco, e un test vero prova le texture storage del set bindless |
 | 2026-12-13 | Gli shader si compilano con il profilo `spirv_1_6+sm_6_6` | Con il solo `spirv_1_6` Slang avvisa che alza il profilo da sé in ogni shader che usa le texture, e gli avvisi sono errori. Il codice generato non cambia |
 | 2026-12-13 | L'indice bindless di una texture distrutta torna libero solo quando la GPU ha finito i frame che possono usarla | Un nuovo descriptor scritto nello stesso posto sarebbe letto da un frame ancora in volo |
 | 2026-12-13 | Per ora le texture `Storage` hanno un solo livello di mipmap e ogni texture una sola vista, su tutti i livelli; l'uso `Sampled` permette anche di caricarle | Bastano fino a M3; le viste per livello servono a pass come la piramide di profondità, e si aggiungono con loro |
@@ -228,9 +232,10 @@ Non rimetterle in discussione senza un motivo nuovo.
 - **In corso:** M2, con buffer, texture, bindless, pipeline e camera. Il piano, diviso in sotto-tappe, è in [TODO.md](TODO.md), insieme a quelli di M3 e M4.
   - M2.1, fatta il 13 dicembre 2026: memoria GPU con VMA 3.5.0, buffer letti dagli shader tramite indirizzo, caricamento attraverso un buffer di staging da 32 MiB, rilettura, distruzione differita sulla timeline dei frame, statistiche della memoria video con il budget del driver (`VK_EXT_memory_budget`) o uno simulato (`KAY_VRAM_BUDGET_MB`), scelta della GPU con `KAY_GPU`. 52 casi di test nella suite, più 6 che cambiano l'ambiente e girano in voci di ctest separate; ctest ripete l'intera suite su llvmpipe (`kay-tests-llvmpipe`). Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland e X11 sulla RTX 4060.
   - M2.2, fatta il 13 dicembre 2026: modulo `assets` con le immagini PNG e JPEG (stb_image 2.34) e le mipmap generate sulla CPU; in `rhi` texture con handle, caricamento a fasce attraverso lo staging, rilettura e distruzione differita; descriptor set bindless globale (16384 texture, 4096 texture storage, 4 sampler fissi) e unico pipeline layout con 128 byte di push constant; modulo Slang `common/bindless.slang`. 65 casi di test nella suite, più 6 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland sulla RTX 4060.
-  - Prossima: M2.3, pipeline, comandi e il primo cubo.
+  - M2.3, fatta il 13 dicembre 2026: pipeline grafiche e compute create dallo SPIR-V, con il controllo degli entry point e la cache su disco nella cartella dei dati utente (`Platform::userDataPath`); `CommandList` con transizioni esplicite, dynamic rendering, push constant, disegni indicizzati e dispatch; immagini della swapchain registrate come texture; `submitImmediate` per test e strumenti; in `assets` il formato dei vertici e il cubo; shader `mesh.slang`; cartella `content/`. La sandbox disegna il cubo con la texture e il buffer di profondità e, con `--frames`, stampa le statistiche dei tempi per frame. 75 casi di test nella suite, più 7 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland e X11 sulla RTX 4060; sandbox provata su Wayland e X11, con e senza vsync, anche su llvmpipe.
+  - Prossima: M2.4, matematica, camera e controlli: chiude M2.
 - **Da decidere:** la scena di prova per M4 (vedi TODO.md).
-- **Da verificare:** M2.1 e M2.2 non sono ancora state provate sulla Radeon 610M (RADV). Il modulo `common/bindless.slang` è stato compilato e validato con `spirv-val` solo con uno shader di prova fuori dalla build: il primo shader vero che lo usa arriva in M2.3.
+- **Da verificare:** M2.1, M2.2 e M2.3 non sono ancora state provate sulla Radeon 610M (RADV).
 
 **Problemi noti**
 
@@ -249,6 +254,7 @@ Non rimetterle in discussione senza un motivo nuovo.
 - Prima di ricreare la swapchain, e quindi di distruggere i semafori usati dalla presentazione, `rhi` chiama `vkDeviceWaitIdle`. È la soluzione comune e la validation la accetta, ma la specifica non garantisce che basti ad aspettare la fine delle presentazioni. La soluzione corretta sono le fence di presentazione di `VK_KHR_swapchain_maintenance1`, che RADV e llvmpipe offrono già: si adotta quando ricreare la swapchain non dovrà più fermare la GPU.
 - I test aprono le finestre con il driver `offscreen` di SDL, che crea le superfici Vulkan con `VK_EXT_headless_surface` e non richiede un display. Il driver `dummy`, usato in M0, non supporta Vulkan. La variabile d'ambiente `SDL_VIDEO_DRIVER` ha la precedenza sul driver scelto dal codice: con `SDL_VIDEO_DRIVER=wayland` i test girano su finestre vere.
 - Il driver NVIDIA (620.85.02) non supporta le superfici di `VK_EXT_headless_surface`, che sulla macchina di sviluppo offrono solo i driver Mesa. Con il driver `offscreen`, quindi, i test con finestra e la sandbox girano su llvmpipe anche dove c'è la RTX 4060; i test senza finestra usano invece la GPU NVIDIA. Per provare il ciclo dei frame sulla GPU NVIDIA: `SDL_VIDEO_DRIVER=wayland ctest --preset debug` (o `x11`). Scoperto il 13 dicembre 2026 in M2.1.
+- In Slang `SV_VertexID` vale `VertexIndex - BaseVertex`, come in Direct3D: parte da 0 in ogni disegno, e il `vertexOffset` di `drawIndexed` non arriva allo shader. Chi mette più mesh nello stesso buffer di vertici passa la posizione del primo vertice nelle push constant (verificato sullo SPIR-V di `mesh.slang` in M2.3).
 - vk-bootstrap conserva per tutto il processo i puntatori della prima istanza (vedi le decisioni). Se il vincolo diventasse scomodo, per esempio con più istanze nell'editor, si può togliere: lo usa solo `Device.cpp`, per creare istanza, device e swapchain.
 - Windows (non ancora provato): potrebbe servire `SDL_SetMainReady()` prima di `SDL_Init`. I generatori multi-config, come Visual Studio, non sono gestiti: gli shader non dipendono dalla configurazione. I preset usano Ninja.
 - `KAY_SANITIZERS=ON` attiva ASan e UBSan e richiede le librerie runtime dei sanitizer: su Fedora `sudo dnf install libasan libubsan`. Build: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Provato in M0 e in M1, anche sulla RTX 4060: test e sandbox puliti. In M0, su Wayland, LeakSanitizer segnalava 128 byte persi dentro il driver Mesa quando la sandbox disegnava con `SDL_GetWindowSurface`, che carica EGL; un programma che usa solo SDL perdeva gli stessi byte, e la segnalazione è sparita in M1 insieme a quel codice. I driver Vulkan di Mesa lasciano memoria allocata una volta sola, che diventa irraggiungibile quando il loader li scarica alla distruzione dell'istanza; un programma C che usa solo il loader dà lo stesso risultato. La variabile `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1` tiene caricati i driver e fa sparire queste segnalazioni: ctest la imposta da solo nelle build con i sanitizer, per i programmi lanciati a mano va impostata.

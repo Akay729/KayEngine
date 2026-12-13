@@ -39,10 +39,7 @@ bool isDepthFormat(Format format)
     return format == Format::D32Float;
 }
 
-namespace
-{
-
-[[nodiscard]] VkFormat toVkFormat(Format format)
+VkFormat toVkFormat(Format format)
 {
     switch (format)
     {
@@ -63,6 +60,9 @@ namespace
     }
     return VK_FORMAT_UNDEFINED;
 }
+
+namespace
+{
 
 [[nodiscard]] VkImageUsageFlags imageUsage(TextureUsage usage)
 {
@@ -160,10 +160,14 @@ namespace
         logError("Cannot create texture '{}': only a depth format can be a depth attachment", name);
         return false;
     }
-    // A storage descriptor sees exactly one mip level; views of single levels come when a pass needs them.
-    if (hasUsage(desc.usage, TextureUsage::Storage) && desc.mipLevels != 1)
+    // A target or a storage descriptor sees exactly one mip level, and each texture has one view, over all
+    // its levels; views of single levels come when a pass needs them.
+    const bool written = hasUsage(desc.usage, TextureUsage::ColorAttachment) ||
+                         hasUsage(desc.usage, TextureUsage::DepthAttachment) ||
+                         hasUsage(desc.usage, TextureUsage::Storage);
+    if (written && desc.mipLevels != 1)
     {
-        logError("Cannot create texture '{}': storage textures have one mip level", name);
+        logError("Cannot create texture '{}': render targets and storage textures have one mip level", name);
         return false;
     }
     const VkFormat format = toVkFormat(desc.format);
@@ -388,8 +392,9 @@ void Device::Impl::destroyAllTextures()
     textures.forEach(
         [this, &liveTextures](TextureHandle, TextureRecord& record)
         {
-            // A destroyed texture's objects belong to its pending destruction.
-            if (!record.destroyed)
+            // A destroyed texture's objects belong to its pending destruction; a swapchain image's to the
+            // swapchain.
+            if (!record.destroyed && !record.swapchainImage)
             {
                 vkDestroyImageView(device.device, record.view, nullptr);
                 vmaDestroyImage(allocator, record.image, record.allocation);
@@ -569,6 +574,7 @@ void Device::destroyTexture(TextureHandle texture)
     {
         return;
     }
+    KAY_ASSERT_MSG(!record->swapchainImage, "destroyTexture: the backbuffer belongs to the swapchain");
     // A recorded upload may still copy into the image: those copies must run before it goes.
     if (impl.immediateRecording)
     {

@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappa M1 completata** (aggiornato al 12 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo. La sandbox colora lo sfondo con Vulkan. Provato su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe. La tappa in corso, M2, porterà un cubo con texture esplorabile: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+> **Stato: tappa M1 completata, M2 in corso** (aggiornato al 13 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo. M1 è provata su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe. Di M2 sono fatte tre sotto-tappe su quattro (memoria GPU e buffer, texture bindless, pipeline e comandi di disegno): la sandbox disegna un cubo con texture, ancora fermo; manca la camera libera. Il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -96,7 +96,7 @@ cmake --workflow --preset debug              # configura, compila e lancia i tes
 ./build/debug/bin/kay-sandbox                # apre la sandbox; Esc per uscire
 ```
 
-La sandbox accetta `--frames N`, per uscire da sola dopo N frame, e `--no-vsync`; `--help` elenca le opzioni.
+La sandbox accetta `--frames N`, per uscire da sola dopo N frame e scrivere nel log le statistiche dei tempi per frame, e `--no-vsync`; `--help` elenca le opzioni.
 
 Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug) e `release`. Le build finiscono in `build/<preset>/`.
 

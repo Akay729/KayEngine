@@ -1,0 +1,731 @@
+// SPDX-License-Identifier: MIT
+// Drawing and compute: pipelines, command lists, transitions, the frame's command list and the pipeline
+// cache. Most tests draw without a window into small textures and read the pixels back. They need a Vulkan
+// 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shaders are tests/shaders/draw_test.slang and
+// the engine's shaders/mesh.slang.
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <ostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+#include <doctest/doctest.h>
+
+#include "PresentFixture.h"
+#include "ScopedLogLevel.h"
+#include "kay/assets/Mesh.h"
+#include "kay/core/File.h"
+#include "kay/core/Log.h"
+#include "kay/core/Types.h"
+#include "kay/rhi/CommandList.h"
+#include "kay/rhi/Device.h"
+
+#ifndef KAY_SHADER_DIR
+#    error "KAY_SHADER_DIR must name the compiled engine shaders (defined in tests/CMakeLists.txt)"
+#endif
+#ifndef KAY_TEST_SHADER_DIR
+#    error "KAY_TEST_SHADER_DIR must name the compiled test shaders (defined in tests/CMakeLists.txt)"
+#endif
+
+namespace
+{
+
+using kay::f32;
+using kay::u16;
+using kay::u32;
+using kay::u64;
+using kay::u8;
+using kay::usize;
+using kay::rhi::BufferDesc;
+using kay::rhi::BufferHandle;
+using kay::rhi::ColorTarget;
+using kay::rhi::CommandList;
+using kay::rhi::ComputePipelineDesc;
+using kay::rhi::CullMode;
+using kay::rhi::DepthTarget;
+using kay::rhi::Device;
+using kay::rhi::DeviceDesc;
+using kay::rhi::Format;
+using kay::rhi::GraphicsPipelineDesc;
+using kay::rhi::LoadOp;
+using kay::rhi::PipelineHandle;
+using kay::rhi::RenderingDesc;
+using kay::rhi::TextureDesc;
+using kay::rhi::TextureHandle;
+using kay::rhi::TextureState;
+using kay::rhi::TextureUsage;
+using kay::tests::ExpectedErrors;
+using kay::tests::PresentFixture;
+
+constexpr u32 kTargetSize = 64;
+constexpr std::array<f32, 4> kClearColor = {0.0f, 0.0f, 0.0f, 1.0f};
+
+// Mirror of the push constants of tests/shaders/draw_test.slang: 48 bytes, scalar layout.
+struct RectConstants
+{
+    std::array<f32, 4> color{1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<f32, 4> rect{-1.0f, -1.0f, 1.0f, 1.0f}; // the whole target
+    f32 depth = 0.5f;
+    u32 storageTexture = 0;
+    std::array<u32, 2> padding{};
+};
+static_assert(sizeof(RectConstants) == 48);
+
+// Mirror of the push constants of shaders/mesh.slang: 80 bytes, scalar layout.
+struct MeshConstants
+{
+    std::array<f32, 16> clipFromObject{}; // column-major
+    u64 vertices = 0;
+    u32 albedoTexture = 0;
+    u32 padding = 0;
+};
+static_assert(sizeof(MeshConstants) == 80);
+static_assert(offsetof(MeshConstants, vertices) == 64);
+
+struct Rgba8
+{
+    u8 r = 0;
+    u8 g = 0;
+    u8 b = 0;
+    u8 a = 0;
+    friend bool operator==(const Rgba8&, const Rgba8&) = default;
+};
+
+std::ostream& operator<<(std::ostream& stream, const Rgba8& pixel)
+{
+    return stream << '(' << int{pixel.r} << ", " << int{pixel.g} << ", " << int{pixel.b} << ", "
+                  << int{pixel.a} << ')';
+}
+
+[[nodiscard]] Rgba8 pixelAt(const std::vector<std::byte>& pixels, u32 x, u32 y)
+{
+    const usize offset = (usize{y} * kTargetSize + x) * 4;
+    return {std::to_integer<u8>(pixels[offset]), std::to_integer<u8>(pixels[offset + 1]),
+            std::to_integer<u8>(pixels[offset + 2]), std::to_integer<u8>(pixels[offset + 3])};
+}
+
+// Counts the pixels of an RGBA8 readback that differ from what `expected(x, y)` says, and remembers the
+// first one.
+template <typename Expected>
+[[nodiscard]] u32 countWrongPixels(const std::vector<std::byte>& pixels, Expected expected,
+                                   std::string& first)
+{
+    u32 wrong = 0;
+    for (u32 y = 0; y < kTargetSize; ++y)
+    {
+        for (u32 x = 0; x < kTargetSize; ++x)
+        {
+            const Rgba8 actual = pixelAt(pixels, x, y);
+            const Rgba8 wanted = expected(x, y);
+            if (actual != wanted)
+            {
+                if (wrong == 0)
+                {
+                    first = std::to_string(x) + "," + std::to_string(y);
+                }
+                ++wrong;
+            }
+        }
+    }
+    return wrong;
+}
+
+[[nodiscard]] std::optional<Device> createTestDevice(const std::filesystem::path& pipelineCache = {})
+{
+    DeviceDesc desc;
+    desc.applicationName = "kay-tests";
+    desc.pipelineCachePath = pipelineCache;
+    return Device::create(desc);
+}
+
+[[nodiscard]] std::vector<std::byte> readShader(std::string_view directory, std::string_view name)
+{
+    std::optional<std::vector<std::byte>> bytes =
+        kay::readBinaryFile(std::filesystem::path(directory) / std::filesystem::path(name));
+    return bytes.value_or(std::vector<std::byte>{});
+}
+
+[[nodiscard]] TextureHandle createTexture(Device& device, Format format, TextureUsage usage, const char* name)
+{
+    TextureDesc desc;
+    desc.width = kTargetSize;
+    desc.height = kTargetSize;
+    desc.format = format;
+    desc.usage = usage;
+    desc.debugName = name;
+    return device.createTexture(desc);
+}
+
+[[nodiscard]] PipelineHandle createRectPipeline(Device& device, const std::vector<std::byte>& shader,
+                                                Format colorFormat, CullMode cullMode, bool depth)
+{
+    GraphicsPipelineDesc desc;
+    desc.shader = shader;
+    desc.vertexEntryPoint = "vsRect";
+    desc.fragmentEntryPoint = "psRect";
+    desc.colorFormats = {colorFormat};
+    desc.cullMode = cullMode;
+    if (depth)
+    {
+        desc.depthFormat = Format::D32Float;
+        desc.depthTest = true;
+        desc.depthWrite = true;
+    }
+    desc.debugName = "test: rectangle";
+    return device.createGraphicsPipeline(desc);
+}
+
+// Begins a rendering into `color`, cleared to kClearColor, and `depth` if valid, cleared to the far plane.
+void beginRendering(CommandList& commands, TextureHandle color, TextureHandle depth = {})
+{
+    RenderingDesc rendering;
+    rendering.colorTargets[0] = ColorTarget{color, LoadOp::Clear, kClearColor};
+    rendering.depthTarget = DepthTarget{depth, LoadOp::Clear, 0.0f};
+    commands.beginRendering(rendering);
+}
+
+void drawRect(CommandList& commands, const RectConstants& constants)
+{
+    commands.pushConstants(constants);
+    commands.draw(6);
+}
+
+void checkNoMessages(const Device& device)
+{
+    CHECK(device.validationMessageCount() == 0u);
+    CHECK(device.loaderMessageCount() == 0u);
+    CHECK(device.memoryBudgetOverruns() == 0u);
+}
+
+// Records every message logged from Info up, to check the ones a test expects. The test runner logs only
+// warnings and errors, so the level goes down to Info meanwhile.
+struct LogCapture
+{
+    LogCapture() : id(kay::addLogSink(&LogCapture::record, this)) {}
+    ~LogCapture() { kay::removeLogSink(id); }
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
+
+    [[nodiscard]] bool contains(std::string_view text) const
+    {
+        for (const std::string& message : messages)
+        {
+            if (message.find(text) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void record(const kay::LogRecord& entry, void* userData)
+    {
+        static_cast<LogCapture*>(userData)->messages.emplace_back(entry.message);
+    }
+
+    kay::tests::ScopedLogLevel level{kay::LogLevel::Info};
+    std::vector<std::string> messages;
+    kay::LogSinkId id;
+};
+
+} // namespace
+
+TEST_CASE("rhi::CommandList: a rectangle drawn without a window covers the pixels it should")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+
+    const TextureHandle target =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: color target");
+    const PipelineHandle culledBack =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Back, false);
+    const PipelineHandle culledFront =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Front, false);
+    REQUIRE(target.isValid());
+    REQUIRE(culledBack.isValid());
+    REQUIRE(culledFront.isValid());
+    CHECK(device->isAlive(culledBack));
+
+    RectConstants rect;
+    rect.color = {1.0f, 0.2f, 0.6f, 1.0f};
+    const Rgba8 rectColor{255, 51, 153, 255};
+    const Rgba8 clearColor{0, 0, 0, 255};
+    std::string firstWrong;
+
+    SUBCASE("the whole target")
+    {
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(target, TextureState::ColorAttachment);
+                beginRendering(commands, target);
+                commands.bindPipeline(culledBack);
+                drawRect(commands, rect);
+                commands.endRendering();
+            }));
+        const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+        REQUIRE(pixels.has_value());
+        const u32 wrong = countWrongPixels(*pixels, [&](u32, u32) { return rectColor; }, firstWrong);
+        CAPTURE(firstWrong);
+        CHECK(wrong == 0u);
+    }
+
+    SUBCASE("Y goes up: the upper half in normalized coordinates is the first rows of the image")
+    {
+        rect.rect = {-1.0f, 0.0f, 1.0f, 1.0f};
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(target, TextureState::ColorAttachment);
+                beginRendering(commands, target);
+                commands.bindPipeline(culledBack);
+                drawRect(commands, rect);
+                commands.endRendering();
+            }));
+        const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+        REQUIRE(pixels.has_value());
+        const u32 wrong = countWrongPixels(
+            *pixels, [&](u32, u32 y) { return y < kTargetSize / 2 ? rectColor : clearColor; }, firstWrong);
+        CAPTURE(firstWrong);
+        CHECK(wrong == 0u);
+    }
+
+    SUBCASE("counter-clockwise triangles are front faces")
+    {
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(target, TextureState::ColorAttachment);
+                beginRendering(commands, target);
+                commands.bindPipeline(culledFront);
+                drawRect(commands, rect);
+                commands.endRendering();
+            }));
+        const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+        REQUIRE(pixels.has_value());
+        const u32 wrong = countWrongPixels(*pixels, [&](u32, u32) { return clearColor; }, firstWrong);
+        CAPTURE(firstWrong);
+        CHECK(wrong == 0u);
+    }
+
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: with reversed Z the nearer rectangle wins in any order")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle color =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: color target");
+    const TextureHandle depth =
+        createTexture(*device, Format::D32Float, TextureUsage::DepthAttachment | TextureUsage::CopySource,
+                      "test: depth target");
+    const PipelineHandle pipeline =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Back, true);
+    REQUIRE(color.isValid());
+    REQUIRE(depth.isValid());
+    REQUIRE(pipeline.isValid());
+
+    // Left half: the near rectangle first. Right half: the far one first.
+    RectConstants nearLeft;
+    nearLeft.color = {0.0f, 1.0f, 0.0f, 1.0f};
+    nearLeft.rect = {-1.0f, -1.0f, 0.0f, 1.0f};
+    nearLeft.depth = 0.75f;
+    RectConstants farLeft = nearLeft;
+    farLeft.color = {1.0f, 0.0f, 0.0f, 1.0f};
+    farLeft.depth = 0.25f;
+    RectConstants nearRight = nearLeft;
+    nearRight.rect = {0.0f, -1.0f, 1.0f, 1.0f};
+    RectConstants farRight = farLeft;
+    farRight.rect = nearRight.rect;
+
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(color, TextureState::ColorAttachment);
+            commands.transition(depth, TextureState::DepthAttachment);
+            beginRendering(commands, color, depth);
+            commands.bindPipeline(pipeline);
+            drawRect(commands, nearLeft);
+            drawRect(commands, farLeft);
+            drawRect(commands, farRight);
+            drawRect(commands, nearRight);
+            commands.endRendering();
+        }));
+
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(color, 0);
+    REQUIRE(pixels.has_value());
+    std::string firstWrong;
+    const u32 wrong = countWrongPixels(*pixels, [](u32, u32) { return Rgba8{0, 255, 0, 255}; }, firstWrong);
+    CAPTURE(firstWrong);
+    CHECK(wrong == 0u);
+
+    // The depth target keeps the nearer depth everywhere.
+    const std::optional<std::vector<std::byte>> depths = device->readTexture(depth, 0);
+    REQUIRE(depths.has_value());
+    REQUIRE(depths->size() == usize{kTargetSize} * kTargetSize * sizeof(f32));
+    u32 wrongDepths = 0;
+    for (usize i = 0; i < depths->size(); i += sizeof(f32))
+    {
+        f32 value = 0.0f;
+        std::memcpy(&value, depths->data() + i, sizeof(value));
+        wrongDepths += value == 0.75f ? 0u : 1u;
+    }
+    CHECK(wrongDepths == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: a compute shader fills a storage texture through the bindless set")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle storage = createTexture(
+        *device, Format::Rgba16Float, TextureUsage::Storage | TextureUsage::CopySource, "test: storage");
+    ComputePipelineDesc desc;
+    desc.shader = shader;
+    desc.entryPoint = "csFill";
+    desc.debugName = "test: fill";
+    const PipelineHandle pipeline = device->createComputePipeline(desc);
+    REQUIRE(storage.isValid());
+    REQUIRE(pipeline.isValid());
+
+    RectConstants constants;
+    constants.color = {0.25f, 0.5f, 0.75f, 1.0f};
+    constants.storageTexture = device->textureIndex(storage);
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(storage, TextureState::Storage);
+            commands.bindPipeline(pipeline);
+            commands.pushConstants(constants);
+            commands.dispatch(kTargetSize / 8, kTargetSize / 8);
+        }));
+
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(storage, 0);
+    REQUIRE(pixels.has_value());
+    REQUIRE(pixels->size() == usize{kTargetSize} * kTargetSize * 4 * sizeof(u16));
+    // 0.25, 0.5, 0.75 and 1 as half-precision floats.
+    constexpr std::array<u16, 4> kExpected = {0x3400, 0x3800, 0x3A00, 0x3C00};
+    u32 wrongPixels = 0;
+    for (usize offset = 0; offset < pixels->size(); offset += sizeof(kExpected))
+    {
+        std::array<u16, 4> texel{};
+        std::memcpy(texel.data(), pixels->data() + offset, sizeof(texel));
+        wrongPixels += texel == kExpected ? 0u : 1u;
+    }
+    CHECK(wrongPixels == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: the cube of mesh.slang covers the center of the image but not the corners")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_SHADER_DIR, "mesh.spv");
+    REQUIRE_FALSE(shader.empty());
+
+    // The cube's vertices and indices, as the sandbox loads them.
+    const kay::assets::Mesh cube = kay::assets::makeCube(1.0f);
+    BufferDesc vertexDesc;
+    vertexDesc.size = cube.vertices.size() * sizeof(kay::assets::MeshVertex);
+    vertexDesc.debugName = "test: cube vertices";
+    const BufferHandle vertices = device->createBuffer(vertexDesc);
+    BufferDesc indexDesc;
+    indexDesc.size = cube.indices.size() * sizeof(u16);
+    indexDesc.indexData = true;
+    indexDesc.debugName = "test: cube indices";
+    const BufferHandle indices = device->createBuffer(indexDesc);
+    REQUIRE(vertices.isValid());
+    REQUIRE(indices.isValid());
+    REQUIRE(device->uploadBuffer(vertices, 0, std::as_bytes(std::span(cube.vertices))));
+    REQUIRE(device->uploadBuffer(indices, 0, std::as_bytes(std::span(cube.indices))));
+
+    // A white texture: the shader's light alone shades the faces.
+    TextureDesc albedoDesc;
+    albedoDesc.width = 1;
+    albedoDesc.height = 1;
+    albedoDesc.debugName = "test: white";
+    const TextureHandle albedo = device->createTexture(albedoDesc);
+    REQUIRE(albedo.isValid());
+    const std::array<std::byte, 4> white = {std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+    REQUIRE(device->uploadTexture(albedo, 0, white));
+
+    const TextureHandle color =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: color target");
+    const TextureHandle depth =
+        createTexture(*device, Format::D32Float, TextureUsage::DepthAttachment, "test: depth target");
+    GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.shader = shader;
+    pipelineDesc.colorFormats = {Format::Rgba8Unorm};
+    pipelineDesc.depthFormat = Format::D32Float;
+    pipelineDesc.depthTest = true;
+    pipelineDesc.depthWrite = true;
+    pipelineDesc.debugName = "test: mesh";
+    const PipelineHandle pipeline = device->createGraphicsPipeline(pipelineDesc);
+    REQUIRE(color.isValid());
+    REQUIRE(depth.isValid());
+    REQUIRE(pipeline.isValid());
+
+    // Camera 3 m in front of the cube, looking at it along -Z: a 60 degree vertical field of view and a
+    // reversed-Z projection with the far plane at infinity, near plane 0.1 m. Column-major.
+    const f32 focal = 1.0f / std::tan(0.5f * 1.0471976f);
+    constexpr f32 kNear = 0.1f;
+    MeshConstants constants;
+    constants.clipFromObject = {focal, 0.0f,  0.0f,  0.0f,  //
+                                0.0f,  focal, 0.0f,  0.0f,  //
+                                0.0f,  0.0f,  0.0f,  -1.0f, //
+                                0.0f,  0.0f,  kNear, 3.0f};
+    constants.vertices = device->bufferAddress(vertices);
+    constants.albedoTexture = device->textureIndex(albedo);
+
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(color, TextureState::ColorAttachment);
+            commands.transition(depth, TextureState::DepthAttachment);
+            beginRendering(commands, color, depth);
+            commands.bindPipeline(pipeline);
+            commands.pushConstants(constants);
+            commands.bindIndexBuffer(indices);
+            commands.drawIndexed(static_cast<u32>(cube.indices.size()));
+            commands.endRendering();
+        }));
+
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(color, 0);
+    REQUIRE(pixels.has_value());
+    // The front face fills the center, lit and grey: white albedo times the light.
+    const Rgba8 center = pixelAt(*pixels, kTargetSize / 2, kTargetSize / 2);
+    CAPTURE(center);
+    CHECK(center.r == center.g);
+    CHECK(center.g == center.b);
+    CHECK(center.r > 0);
+    CHECK(center.a == 255);
+    const Rgba8 clearColor{0, 0, 0, 255};
+    CHECK(pixelAt(*pixels, 0, 0) == clearColor);
+    CHECK(pixelAt(*pixels, kTargetSize - 1, 0) == clearColor);
+    CHECK(pixelAt(*pixels, 0, kTargetSize - 1) == clearColor);
+    CHECK(pixelAt(*pixels, kTargetSize - 1, kTargetSize - 1) == clearColor);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: invalid pipeline requests fail with a message")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+
+    GraphicsPipelineDesc valid;
+    valid.shader = shader;
+    valid.vertexEntryPoint = "vsRect";
+    valid.fragmentEntryPoint = "psRect";
+    valid.colorFormats = {Format::Rgba8Unorm};
+    valid.debugName = "test: valid";
+    {
+        const ExpectedErrors expectedErrors;
+        const std::array<std::byte, 8> notSpirv{};
+        GraphicsPipelineDesc desc = valid;
+        desc.shader = notSpirv;
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        desc = valid;
+        desc.vertexEntryPoint = "vsMissing";
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        // psRect exists, but as a fragment shader.
+        desc = valid;
+        desc.vertexEntryPoint = "psRect";
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        desc = valid;
+        desc.colorFormats.clear();
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        desc = valid;
+        desc.colorFormats = {Format::D32Float};
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        desc = valid;
+        desc.depthTest = true;
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        desc = valid;
+        desc.colorFormats.assign(kay::rhi::kMaxColorTargets + 1, Format::Rgba8Unorm);
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        ComputePipelineDesc compute;
+        compute.shader = shader;
+        compute.entryPoint = "csMissing";
+        CHECK_FALSE(device->createComputePipeline(compute).isValid());
+    }
+
+    // The valid description works, and a destroyed pipeline's handle is stale at once.
+    const PipelineHandle pipeline = device->createGraphicsPipeline(valid);
+    REQUIRE(pipeline.isValid());
+    device->destroyPipeline(pipeline);
+    CHECK_FALSE(device->isAlive(pipeline));
+    device->destroyPipeline(pipeline); // ignored
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: the pipeline cache is saved and one from another GPU is ignored")
+{
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    std::error_code error;
+    const std::filesystem::path directory = std::filesystem::temp_directory_path(error) / "kay-tests";
+    REQUIRE_FALSE(error);
+    std::filesystem::create_directories(directory, error);
+    REQUIRE_FALSE(error);
+
+    // Part of the message logged by Device::create for a cache it cannot use.
+    constexpr std::string_view kForeignCacheMessage = "was written by another GPU or driver";
+    std::filesystem::path path;
+    const auto createPipeline = [&shader](Device& device)
+    {
+        return createRectPipeline(device, shader, Format::Rgba8Unorm, CullMode::Back, false).isValid();
+    };
+    {
+        std::optional<Device> device = createTestDevice();
+        REQUIRE(device.has_value());
+        // One file per GPU: ctest may run the suite on two GPUs at the same time.
+        std::string name = "pipeline-cache-" + device->gpuInfo().name + ".bin";
+        for (char& character : name)
+        {
+            const bool plain = (character >= 'a' && character <= 'z') ||
+                               (character >= 'A' && character <= 'Z') ||
+                               (character >= '0' && character <= '9') || character == '.' || character == '-';
+            character = plain ? character : '_';
+        }
+        path = directory / name;
+    }
+    std::filesystem::remove(path, error);
+
+    // First run: no file yet; the destructor writes it.
+    {
+        std::optional<Device> device = createTestDevice(path);
+        REQUIRE(device.has_value());
+        CHECK(createPipeline(*device));
+        checkNoMessages(*device);
+    }
+    const std::optional<std::vector<std::byte>> saved = kay::readBinaryFile(path);
+    REQUIRE(saved.has_value());
+    // At least the 32-byte header: some drivers, like llvmpipe, keep nothing else in it.
+    CHECK(saved->size() >= 32u);
+
+    // Second run: the file is read back without complaints.
+    {
+        const LogCapture log;
+        std::optional<Device> device = createTestDevice(path);
+        REQUIRE(device.has_value());
+        CHECK(createPipeline(*device));
+        CHECK_FALSE(log.contains(kForeignCacheMessage));
+        checkNoMessages(*device);
+    }
+
+    // A cache written by another GPU, here a header with another device id, is ignored with a message and
+    // replaced on exit.
+    std::vector<std::byte> foreign = *saved;
+    foreign[12] ^= std::byte{0xFF};
+    REQUIRE(kay::writeBinaryFile(path, foreign));
+    {
+        const LogCapture log;
+        std::optional<Device> device = createTestDevice(path);
+        REQUIRE(device.has_value());
+        CHECK(log.contains(kForeignCacheMessage));
+        CHECK(createPipeline(*device));
+        checkNoMessages(*device);
+    }
+    const std::optional<std::vector<std::byte>> replaced = kay::readBinaryFile(path);
+    REQUIRE(replaced.has_value());
+    REQUIRE(replaced->size() > 16u);
+    CHECK(std::memcmp(replaced->data(), saved->data(), 16) == 0); // the right device id again
+    std::filesystem::remove(path, error);
+}
+
+TEST_CASE("rhi::CommandList: frames draw into the backbuffer with a depth target")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(/*vsync=*/false));
+    Device& device = *fixture.device;
+    REQUIRE(device.backbufferFormat() != Format::Undefined);
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+
+    GraphicsPipelineDesc desc;
+    desc.shader = shader;
+    desc.vertexEntryPoint = "vsRect";
+    desc.fragmentEntryPoint = "psRect";
+    desc.colorFormats = {device.backbufferFormat()};
+    desc.depthFormat = Format::D32Float;
+    desc.depthTest = true;
+    desc.depthWrite = true;
+    desc.debugName = "test: backbuffer rectangle";
+    const PipelineHandle first = device.createGraphicsPipeline(desc);
+    const PipelineHandle second = device.createGraphicsPipeline(desc);
+    REQUIRE(first.isValid());
+    REQUIRE(second.isValid());
+
+    // The depth target is shared by the frames in flight: its transition each frame also orders this frame's
+    // depth writes after the previous frame's. It follows the backbuffer's size.
+    TextureHandle depth;
+    kay::platform::Extent2D depthSize;
+    u32 drawn = 0;
+    for (u32 attempt = 0; attempt < 200 && drawn < 8; ++attempt)
+    {
+        if (!fixture.beginFrame())
+        {
+            continue;
+        }
+        if (!depth.isValid() || depthSize != device.backbufferSize())
+        {
+            device.destroyTexture(depth);
+            depthSize = device.backbufferSize();
+            TextureDesc depthDesc;
+            depthDesc.width = depthSize.width;
+            depthDesc.height = depthSize.height;
+            depthDesc.format = Format::D32Float;
+            depthDesc.usage = TextureUsage::DepthAttachment;
+            depthDesc.debugName = "test: depth";
+            depth = device.createTexture(depthDesc);
+            REQUIRE(depth.isValid());
+        }
+        CommandList commands = device.commandList();
+        commands.transition(depth, TextureState::DepthAttachment);
+        beginRendering(commands, device.backbuffer(), depth);
+        // The first pipeline is destroyed while a frame that uses it is being recorded: it stays alive until
+        // the GPU has finished that frame.
+        commands.bindPipeline(drawn < 4 ? first : second);
+        RectConstants rect;
+        rect.color = {0.1f * static_cast<f32>(drawn), 0.5f, 0.2f, 1.0f};
+        drawRect(commands, rect);
+        commands.endRendering();
+        if (drawn == 3)
+        {
+            device.destroyPipeline(first);
+        }
+        device.endFrame();
+        ++drawn;
+    }
+    CHECK(drawn == 8u);
+    CHECK_FALSE(device.isAlive(first));
+    device.waitIdle();
+    checkNoMessages(device);
+}

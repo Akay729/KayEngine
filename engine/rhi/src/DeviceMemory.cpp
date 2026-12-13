@@ -250,6 +250,7 @@ void Device::Impl::destroyNow(const PendingDestruction& objects)
         // The bindless index is free again: no frame can still read its descriptor.
         textures.remove(objects.textureSlot);
     }
+    vkDestroyPipeline(device.device, objects.pipeline, nullptr); // a null handle is ignored
 }
 
 void Device::Impl::collectGarbage()
@@ -276,6 +277,8 @@ void Device::Impl::collectGarbage()
 
 bool Device::Impl::beginImmediateCommands()
 {
+    KAY_ASSERT_MSG(!insideSubmitImmediate,
+                   "uploads, readbacks and destruction cannot be recorded inside submitImmediate");
     if (immediateRecording)
     {
         return true;
@@ -335,6 +338,8 @@ bool Device::Impl::beginImmediateCommands()
 void Device::Impl::submitImmediateCommandsAndWait()
 {
     KAY_ASSERT(immediateRecording);
+    KAY_ASSERT_MSG(!insideSubmitImmediate,
+                   "uploads, readbacks and destruction cannot be recorded inside submitImmediate");
 
     // Everything these commands wrote becomes visible to every later command on the queue, the frames'
     // included, and to the host once the fence is signalled (readback).
@@ -503,6 +508,7 @@ BufferHandle Device::createBuffer(const BufferDesc& desc)
     BufferRecord record;
     record.size = desc.size;
     record.memory = desc.memory;
+    record.indexData = desc.indexData;
     VmaAllocationInfo allocated{};
     const VkResult result = vmaCreateBuffer(impl.allocator, &bufferInfo, &allocation, &record.buffer,
                                             &record.allocation, &allocated);
@@ -705,7 +711,7 @@ MemoryStats Device::memoryStats() const
     impl.textures.forEach(
         [&stats](TextureHandle, const TextureRecord& record)
         {
-            if (!record.destroyed)
+            if (!record.destroyed && !record.swapchainImage)
             {
                 ++stats.liveTextures;
             }

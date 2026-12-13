@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Private to rhi: the state behind Device, shared by the files that implement it.
-//   Device.cpp         instance, GPU selection, device, swapchain, frame loop
-//   DeviceMemory.cpp   VMA, buffers, uploads and readback, deferred destruction, memory budget
-//   DeviceTexture.cpp  textures, the bindless descriptor set, samplers, the pipeline layout
+//   Device.cpp          instance, GPU selection, device, swapchain, frame loop
+//   DeviceMemory.cpp    VMA, buffers, uploads and readback, deferred destruction, memory budget
+//   DeviceTexture.cpp   textures, the bindless descriptor set, samplers, the pipeline layout
+//   DevicePipeline.cpp  graphics and compute pipelines, the pipeline cache
+//   CommandList.cpp     command recording, submitImmediate
 #pragma once
 
 #include <array>
 #include <atomic>
+#include <filesystem>
 #include <string_view>
 #include <vector>
 
@@ -19,6 +22,7 @@
 #include "kay/rhi/Bindless.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/Device.h"
+#include "kay/rhi/Pipeline.h"
 #include "kay/rhi/Texture.h"
 
 namespace kay::rhi
@@ -43,6 +47,9 @@ inline constexpr u64 kStagingAlignment = 16;
 {
     return (value + alignment - 1) / alignment * alignment;
 }
+
+// The Vulkan format of `format` (DeviceTexture.cpp).
+[[nodiscard]] VkFormat toVkFormat(Format format);
 
 // Logs a failed Vulkan call. Returns true when `result` is VK_SUCCESS.
 [[nodiscard]] inline bool succeeded(VkResult result, std::string_view call)
@@ -72,6 +79,7 @@ struct BufferRecord
     u64 address = 0;             // GPU address of the first byte
     std::byte* mapped = nullptr; // CPU address for Upload and Readback memory, null for GpuOnly
     MemoryType memory = MemoryType::GpuOnly;
+    bool indexData = false; // can be bound as an index buffer
 };
 
 struct TextureRecord
@@ -91,6 +99,36 @@ struct TextureRecord
     // destroyTexture was called: the handle is stale for every API, but the slot, and with it the bindless
     // index, stays taken until the GPU has finished with the image (see PendingDestruction::textureSlot).
     bool destroyed = false;
+    // A swapchain image: the swapchain owns the image, and the view is destroyed with the swapchain. It has
+    // no bindless slot and cannot be destroyed through the texture API.
+    bool swapchainImage = false;
+};
+
+struct PipelineRecord
+{
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkPipelineBindPoint bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    // Target formats of a graphics pipeline, checked against the rendering at each draw.
+    std::array<VkFormat, kMaxColorTargets> colorFormats{};
+    u32 colorCount = 0;
+    VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+};
+
+// What a CommandList is recording into, and the state its checks need. Reset at every beginFrame and
+// submitImmediate.
+struct CommandRecording
+{
+    VkCommandBuffer commands = VK_NULL_HANDLE; // null: no CommandList may record now
+    bool insideRendering = false;
+    // Target formats of the current rendering.
+    std::array<VkFormat, kMaxColorTargets> colorFormats{};
+    u32 colorCount = 0;
+    VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    PipelineHandle pipeline; // the last one bound
+    bool indexBufferBound = false;
+    // The bindless set is bound once per command buffer for each bind point.
+    bool graphicsSetBound = false;
+    bool computeSetBound = false;
 };
 
 // Vulkan objects released by the engine but possibly still in use by frames in flight.
@@ -102,6 +140,7 @@ struct PendingDestruction
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE; // of the buffer or of the image
+    VkPipeline pipeline = VK_NULL_HANDLE;
     // Slot of a destroyed texture, freed together with the image: only then can a new texture take its
     // bindless index, so a frame in flight never reads a descriptor that has been rewritten.
     TextureHandle textureSlot;
@@ -132,6 +171,9 @@ struct Device::Impl
     [[nodiscard]] bool createSurface(const platform::Window& window);
     [[nodiscard]] bool createDevice();
     [[nodiscard]] bool createFrameResources();
+    // Picks the swapchain format, B8G8R8A8_SRGB or else R8G8B8A8_SRGB, so that pipelines can be created
+    // before the first frame. False (logged) when the surface offers neither.
+    [[nodiscard]] bool chooseSurfaceFormat();
     // Builds the swapchain for `drawableSize`, replacing the current one. False when there is nothing to
     // present to right now (zero-sized surface) or on failure (logged); the next beginFrame tries again.
     [[nodiscard]] bool rebuildSwapchain(platform::Extent2D drawableSize);
@@ -183,6 +225,19 @@ struct Device::Impl
     void transitionTexture(VkCommandBuffer commands, TextureRecord& texture, VkImageLayout layout,
                            VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
 
+    // DevicePipeline.cpp
+    // Creates the pipeline cache, with the contents of `path` when the same GPU and driver wrote it.
+    [[nodiscard]] bool createPipelineCache(const std::filesystem::path& path);
+    // Destroys the pipelines still alive, then writes the pipeline cache to its file and destroys it. The GPU
+    // must be idle.
+    void destroyPipelineResources();
+
+    // CommandList.cpp
+    // The command buffer a CommandList records into now; asserts that there is one.
+    [[nodiscard]] VkCommandBuffer recordingCommands() const;
+    // Asserts that a draw can be recorded: inside a rendering, with a graphics pipeline made for its targets.
+    void checkDraw() const;
+
     vkb::Instance instance;
     VkSurfaceKHR surface = VK_NULL_HANDLE; // null for a headless device
     vkb::Device device;
@@ -207,6 +262,10 @@ struct Device::Impl
     std::vector<VkSemaphore> renderFinished;
     platform::Extent2D requestedExtent; // drawable size the current swapchain was built for
     bool swapchainOutdated = false;     // the window system asked for a new swapchain
+    VkSurfaceFormatKHR surfaceFormat{}; // chosen by chooseSurfaceFormat
+    Format backbufferFormat = Format::Undefined;
+    // The swapchain images as textures, one per image: rebuilt with the swapchain.
+    std::vector<TextureHandle> swapchainTextures;
 
     std::array<FrameSlot, kFramesInFlight> frames{};
     // Timeline semaphore that counts finished frames: it reaches n when the n-th submitted frame is done.
@@ -247,6 +306,16 @@ struct Device::Impl
     // Lengths of the bindless arrays: kMaxBindless*, lowered to the device's limits.
     u32 textureCapacity = 0;
     u32 storageTextureCapacity = 0;
+
+    // Pipelines (DevicePipeline.cpp).
+    HandlePool<PipelineRecord, PipelineTag> pipelines;
+    VkPipelineCache pipelineCache = VK_NULL_HANDLE;
+    std::filesystem::path pipelineCachePath; // empty: the cache is not saved
+
+    // Command recording (CommandList.cpp).
+    CommandRecording recording;
+    // submitImmediate is running its function: the immediate command buffer holds the caller's commands.
+    bool insideSubmitImmediate = false;
 };
 
 } // namespace kay::rhi

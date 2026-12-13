@@ -204,6 +204,12 @@ TEST_CASE("rhi::Device: invalid texture requests fail without side effects")
         CHECK_FALSE(
             createTexture(*device, 8, 8, 2, Format::Rgba16Float, TextureUsage::Storage, "storage mips")
                 .isValid());
+        CHECK_FALSE(createTexture(*device, 8, 8, 2, Format::Rgba8Srgb,
+                                  TextureUsage::ColorAttachment | TextureUsage::Sampled, "target mips")
+                        .isValid());
+        CHECK_FALSE(
+            createTexture(*device, 8, 8, 2, Format::D32Float, TextureUsage::DepthAttachment, "depth mips")
+                .isValid());
         // sRGB formats cannot be storage images on the GPUs the engine supports.
         CHECK_FALSE(createTexture(*device, 8, 8, 1, Format::Rgba8Srgb, TextureUsage::Storage, "sRGB storage")
                         .isValid());
