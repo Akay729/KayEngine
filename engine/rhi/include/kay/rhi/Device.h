@@ -53,6 +53,12 @@ struct MemoryStats
     u32 pendingDestructions = 0;
 };
 
+// Frames the CPU may record while the GPU still works on earlier ones (ARCHITECTURE.md §4). Data the CPU
+// rewrites every frame, in Upload memory, needs this many copies: when a frame begins, beginFrame has waited
+// for the GPU to finish the frame recorded kFramesInFlight frames earlier, and only that frame's copy is
+// free.
+inline constexpr u32 kFramesInFlight = 2;
+
 // GPU timers a frame can hold, at most (CommandList::beginTimer).
 inline constexpr u32 kMaxGpuTimers = 64;
 

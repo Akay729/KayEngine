@@ -52,6 +52,9 @@ public:
     void requestClose();
     // Drawable size in pixels (HiDPI aware).
     [[nodiscard]] Extent2D pixelSize() const;
+    // Size in window coordinates, those of the mouse (Input::mouseX). On a HiDPI display it is smaller than
+    // pixelSize: with a scale of 2, 1280x720 in window coordinates are 2560x1440 pixels.
+    [[nodiscard]] Extent2D size() const;
     // True while the window is minimized: there is nothing to render into.
     [[nodiscard]] bool isMinimized() const;
     // True once after each pixel-size change (e.g. to recreate the swapchain).
@@ -65,6 +68,12 @@ public:
     void setSize(u32 width, u32 height);
     // Hides and confines the cursor and reports relative motion only; returns false (and logs) on failure.
     bool setRelativeMouseMode(bool enabled);
+    // Starts or stops accepting text (Input::text). Off when the window is created: turn it on only while a
+    // text field has the focus, because on some systems it also opens an input method or an on-screen
+    // keyboard. Returns false (and logs) on failure; calling it again with the current state does nothing.
+    bool setTextInput(bool enabled);
+    // True while the window accepts text.
+    [[nodiscard]] bool isTextInputEnabled() const;
 
     // Vulkan bridge, used by rhi. The types are opaque so that platform's public headers never include
     // Vulkan.
@@ -84,9 +93,11 @@ private:
     SDL_Window* m_window = nullptr;
     u32 m_id = 0;
     Extent2D m_pixelSize;
+    Extent2D m_size; // window coordinates
     bool m_closeRequested = false;
     bool m_minimized = false;
     bool m_resized = false;
+    bool m_textInput = false;
 };
 
 } // namespace kay::platform

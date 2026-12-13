@@ -106,6 +106,11 @@ public:
     // a negative height, so Y goes up as in normalized device coordinates (ARCHITECTURE.md §4).
     void beginRendering(const RenderingDesc& desc);
     void endRendering();
+    // Limits the draws that follow to a rectangle of the targets, in pixels from their top-left corner (the
+    // rows of the image, whatever the viewport's direction): pixels outside it are not touched. The rectangle
+    // is clipped to the targets, and an empty one lets nothing through. Inside a rendering, until the next
+    // setScissor or the end of the rendering.
+    void setScissor(u32 x, u32 y, u32 width, u32 height);
 
     // Binds a pipeline and, with it, the bindless descriptor set.
     void bindPipeline(PipelineHandle pipeline);

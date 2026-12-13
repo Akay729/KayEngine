@@ -8,6 +8,42 @@
 
 #include "kay/core/Environment.h"
 #include "kay/platform/Platform.h"
+#include "kay/platform/Window.h"
+
+TEST_CASE("platform::Window: size in window coordinates, and text input that starts off")
+{
+    kay::platform::PlatformDesc desc;
+    desc.appName = "kay-tests";
+    desc.videoDriver = "offscreen"; // SDL_VIDEO_DRIVER takes precedence, as in the other window tests
+    std::optional<kay::platform::Platform> platform = kay::platform::Platform::create(desc);
+    REQUIRE(platform.has_value());
+    kay::platform::WindowDesc windowDesc;
+    windowDesc.title = "kay-tests";
+    windowDesc.width = 320;
+    windowDesc.height = 240;
+    std::optional<kay::platform::Window> window = kay::platform::Window::create(*platform, windowDesc);
+    REQUIRE(window.has_value());
+
+    const kay::platform::Extent2D size = window->size();
+    const kay::platform::Extent2D pixels = window->pixelSize();
+    CHECK(size.width > 0u);
+    CHECK(size.height > 0u);
+    // On a HiDPI display a window has more pixels than window coordinates, never fewer.
+    CHECK(pixels.width >= size.width);
+    CHECK(pixels.height >= size.height);
+    if (platform->videoDriver() == "offscreen")
+    {
+        CHECK(size == kay::platform::Extent2D{320, 240});
+        CHECK(pixels == size);
+    }
+
+    CHECK_FALSE(window->isTextInputEnabled());
+    CHECK(window->setTextInput(true));
+    CHECK(window->isTextInputEnabled());
+    CHECK(window->setTextInput(true)); // the same state again: nothing to do
+    CHECK(window->setTextInput(false));
+    CHECK_FALSE(window->isTextInputEnabled());
+}
 
 // Run by the kay-tests-user-data-path entry of ctest, which points XDG_DATA_HOME into the build folder so
 // that the test does not write into the home folder. SDL follows XDG_DATA_HOME on Linux only.

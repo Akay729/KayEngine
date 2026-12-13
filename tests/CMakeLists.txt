@@ -12,6 +12,7 @@ add_executable(kay-tests
     math/MathTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
+    render/ImGuiRendererTests.cpp
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
     rhi/BufferTests.cpp

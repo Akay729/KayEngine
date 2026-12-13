@@ -44,6 +44,7 @@ using kay::u32;
 using kay::u64;
 using kay::u8;
 using kay::usize;
+using kay::rhi::BlendMode;
 using kay::rhi::BufferDesc;
 using kay::rhi::BufferHandle;
 using kay::rhi::ColorTarget;
@@ -166,7 +167,8 @@ template <typename Expected>
 }
 
 [[nodiscard]] PipelineHandle createRectPipeline(Device& device, const std::vector<std::byte>& shader,
-                                                Format colorFormat, CullMode cullMode, bool depth)
+                                                Format colorFormat, CullMode cullMode, bool depth,
+                                                BlendMode blend = BlendMode::Opaque)
 {
     GraphicsPipelineDesc desc;
     desc.shader = shader;
@@ -174,6 +176,7 @@ template <typename Expected>
     desc.fragmentEntryPoint = "psRect";
     desc.colorFormats = {colorFormat};
     desc.cullMode = cullMode;
+    desc.blend = blend;
     if (depth)
     {
         desc.depthFormat = Format::D32Float;
@@ -387,6 +390,139 @@ TEST_CASE("rhi::CommandList: with reversed Z the nearer rectangle wins in any or
         wrongDepths += value == 0.75f ? 0u : 1u;
     }
     CHECK(wrongDepths == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: alpha blending mixes a translucent color with the one below")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle target =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: color target");
+    const PipelineHandle opaque =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Back, false);
+    const PipelineHandle blended =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Back, false, BlendMode::Alpha);
+    REQUIRE(target.isValid());
+    REQUIRE(opaque.isValid());
+    REQUIRE(blended.isValid());
+
+    // An opaque color everywhere, then red at 40% over the left half.
+    RectConstants below;
+    below.color = {0.2f, 0.4f, 0.6f, 1.0f};
+    RectConstants above;
+    above.color = {1.0f, 0.0f, 0.0f, 0.4f};
+    above.rect = {-1.0f, -1.0f, 0.0f, 1.0f};
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(target, TextureState::ColorAttachment);
+            beginRendering(commands, target);
+            commands.bindPipeline(opaque);
+            drawRect(commands, below);
+            commands.bindPipeline(blended);
+            drawRect(commands, above);
+            commands.endRendering();
+        }));
+
+    // Color: red * 0.4 + below * 0.6 = (0.52, 0.24, 0.36). Alpha: 0.4 + 1 * 0.6 = 1. The GPU may round the
+    // 8-bit result either way.
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+    REQUIRE(pixels.has_value());
+    const auto near = [](Rgba8 actual, Rgba8 expected)
+    {
+        const auto close = [](u8 a, u8 b)
+        {
+            return a + 1 >= b && b + 1 >= a;
+        };
+        return close(actual.r, expected.r) && close(actual.g, expected.g) && close(actual.b, expected.b) &&
+               close(actual.a, expected.a);
+    };
+    const Rgba8 mixed{133, 61, 92, 255};
+    const Rgba8 untouched{51, 102, 153, 255};
+    u32 wrong = 0;
+    for (u32 y = 0; y < kTargetSize; ++y)
+    {
+        for (u32 x = 0; x < kTargetSize; ++x)
+        {
+            wrong += near(pixelAt(*pixels, x, y), x < kTargetSize / 2 ? mixed : untouched) ? 0u : 1u;
+        }
+    }
+    CAPTURE(pixelAt(*pixels, 0, 0));
+    CAPTURE(pixelAt(*pixels, kTargetSize - 1, 0));
+    CHECK(wrong == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: setScissor limits the pixels a draw touches, clipped to the targets")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle target =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: color target");
+    const PipelineHandle pipeline =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Back, false);
+    REQUIRE(target.isValid());
+    REQUIRE(pipeline.isValid());
+
+    // A rectangle over the whole target, drawn through a scissor; pixels outside the scissor keep the clear
+    // color. Returns the pixels that changed, as a count, and checks that they are the expected ones.
+    struct Scissor
+    {
+        u32 x;
+        u32 y;
+        u32 width;
+        u32 height;
+    };
+    const auto drawThrough = [&](Scissor scissor, Scissor expected)
+    {
+        RectConstants rect;
+        rect.color = {1.0f, 1.0f, 1.0f, 1.0f};
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(target, TextureState::ColorAttachment);
+                beginRendering(commands, target);
+                commands.bindPipeline(pipeline);
+                commands.setScissor(scissor.x, scissor.y, scissor.width, scissor.height);
+                drawRect(commands, rect);
+                commands.endRendering();
+            }));
+        const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+        REQUIRE(pixels.has_value());
+        std::string firstWrong;
+        const u32 wrong = countWrongPixels(
+            *pixels,
+            [&expected](u32 x, u32 y)
+            {
+                const bool drawn = x >= expected.x && x < expected.x + expected.width && y >= expected.y &&
+                                   y < expected.y + expected.height;
+                return drawn ? Rgba8{255, 255, 255, 255} : Rgba8{0, 0, 0, 255};
+            },
+            firstWrong);
+        CAPTURE(firstWrong);
+        CHECK(wrong == 0u);
+    };
+
+    SUBCASE("inside the target, from the top-left corner")
+    {
+        drawThrough({8, 16, 24, 32}, {8, 16, 24, 32});
+    }
+    SUBCASE("partly outside: clipped")
+    {
+        drawThrough({48, 40, 100, 1000}, {48, 40, kTargetSize - 48, kTargetSize - 40});
+    }
+    SUBCASE("empty, or entirely outside: nothing is drawn")
+    {
+        drawThrough({10, 10, 0, 5}, {0, 0, 0, 0});
+        drawThrough({200, 300, 10, 10}, {0, 0, 0, 0});
+    }
     checkNoMessages(*device);
 }
 

@@ -37,7 +37,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M2.4 Matematica, camera e controlli | fatto |
 | M3 | M3.1 Tempi della GPU e della CPU | fatto |
 | | M3.2 Render graph | fatto |
-| | M3.3 ImGui | da fare |
+| | M3.3 ImGui | fatto |
 | | M3.4 Pannello di debug, impostazioni e F5 | da fare |
 | M4 | M4.1 Caricamento glTF | da fare |
 | | M4.2 Modulo scene | da fare |
@@ -638,18 +638,153 @@ Resta per dopo:
 
 ### M3.3 · ImGui
 
-**Stato:** da fare
+**Stato:** fatto
 
-- Dear ImGui 1.93.1, già approvata.
-- Renderer in `render` (vedi la decisione sopra), con l'input da `platform::Input`. In `platform` serve l'input di testo (eventi `SDL_EVENT_TEXT_INPUT`).
-- In `rhi` mancano due cose che ImGui chiede (Note di lavoro di M2.3): il blending nelle pipeline grafiche e un comando per lo scissor (`CommandList::setScissor`), oggi sempre esteso a tutto il target.
-- Un pass "ImGui" nel grafo, dopo il cubo, sulla swapchain.
-- Test: un frame con una finestra ImGui non dà messaggi di validation.
+**Obiettivo.** Dear ImGui 1.93.1 disegnata dal render graph sulla swapchain, con un renderer nostro sopra `rhi` e l'input da `platform::Input` (decisione all'inizio di M3). La sandbox mostra una finestra ImGui con fps e tempi, e a richiesta la demo di ImGui; mouse e tastiera vanno a ImGui quando la usano e alla camera altrimenti.
+
+**Leggi prima:**
+
+- `docs/BACKENDS.md` di ImGui, nell'archivio scaricato: "Rendering: Adding support for `ImGuiBackendFlags_RendererHasTextures`";
+- `engine/rhi/src/DevicePipeline.cpp` (stato del blending) e `engine/rhi/src/CommandList.cpp` (`beginRendering`, viewport e scissor);
+- `engine/platform/src/Platform.cpp` (`pumpEvents`) e `kay/platform/Input.h`;
+- `kay/render/RenderGraph.h` e il ciclo dei frame in `sandbox/src/main.cpp`.
+
+**Decisioni già prese**
+
+- **Dipendenza.** `kay-imgui` è una libreria statica con i soli file del nucleo (`imgui.cpp`, `imgui_draw.cpp`, `imgui_tables.cpp`, `imgui_widgets.cpp`, `imgui_demo.cpp`), header inclusi come `SYSTEM`; nessun backend ufficiale. Macro sul target: `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` e `IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS`, così ImGui non lancia programmi esterni (per esempio il browser dai link della demo).
+- **`rhi`:**
+  - `BlendMode` in `GraphicsPipelineDesc`: `Opaque` (predefinito) e `Alpha`, l'alpha "dritta" di ImGui. Colore = sorgente × alpha + destinazione × (1 − alpha); alpha = sorgente + destinazione × (1 − alpha). Vale per tutti i target di colore.
+  - `CommandList::setScissor(x, y, larghezza, altezza)`: in pixel dall'angolo in alto a sinistra dei target, dentro un rendering. La parte del rettangolo che esce dai target viene tagliata (all'inizio era un assert: il motivo del cambio è nelle Note di lavoro). `beginRendering` lo riporta a tutti i target.
+  - `kFramesInFlight` diventa pubblica, in `Device.h`: chi riscrive dati a ogni frame ne tiene altrettante copie.
+- **`platform`:**
+  - input di testo: `Window::setTextInput(bool)`, spento all'inizio come in SDL3, e `Input::text()`, il testo UTF-8 scritto nel frame (eventi `SDL_EVENT_TEXT_INPUT`);
+  - `Window::size()`: la dimensione in coordinate della finestra, quelle del mouse, che su uno schermo HiDPI differisce da `pixelSize`;
+  - i tasti del tastierino numerico e il tasto Menu entrano in `Key`.
+- **`render`: `ImGuiRenderer`** (`kay/render/ImGuiRenderer.h`). `render` dipende ora anche da `platform`, che viene prima nella tabella dei moduli.
+  - Un contesto ImGui alla volta per processo: ImGui tiene il contesto corrente in una sua variabile globale.
+  - `create(device, desc)` riceve lo SPIR-V di `shaders/imgui.slang`, come le altre pipeline, il formato del target e il file `.ini` delle finestre (vuoto: nessun file).
+  - `beginFrame(input, frame)` passa a ImGui la dimensione in coordinate della finestra, la scala verso i pixel, il tempo trascorso e se il mouse è disponibile, poi chiama `ImGui::NewFrame`.
+  - `addPass(graph, target)` chiama `ImGui::Render`, aggiorna le texture, copia vertici e indici nel buffer del frame e aggiunge il pass "ImGui" con il target in `Load`. Se non c'è nulla da disegnare, nessun pass.
+  - `wantsMouse()`, `wantsKeyboard()` e `wantsTextInput()` dicono al programma che cosa lasciare a ImGui.
+- **Texture di ImGui.** Si usa il protocollo nuovo, `ImGuiBackendFlags_RendererHasTextures`: ImGui chiede di creare, aggiornare e distruggere le sue texture, e l'atlante dei font cresce con i glifi usati.
+  - Formato `Rgba8Srgb`. Un aggiornamento ricarica tutta la texture con `uploadTexture`. Succede solo quando compaiono glifi nuovi, e il caricamento ferma la CPU finché la GPU non ha finito il frame precedente: accettabile per un'interfaccia di debug.
+  - `ImTextureID` contiene i bit di un `rhi::TextureHandle`. `ImGui::Image` mostra qualunque texture `Sampled` del device che sia già nello stato ShaderRead (funzione `imguiTextureId`).
+- **Vertici e indici.**
+  - Un buffer `Upload` per ogni frame in volo: i vertici all'inizio, gli indici a 16 bit dopo. Il buffer raddoppia quando non basta.
+  - Lo shader legge gli `ImDrawVert` (20 byte) tramite indirizzo, e `VtxOffset` si somma all'indirizzo (`ImGuiBackendFlags_RendererHasVtxOffset`). Il `vertexOffset` di `drawIndexed` resta 0, perché in Slang `SV_VertexID` non comprende il vertice base.
+- **Colori.** I colori di ImGui sono sRGB: lo shader li converte in lineare, e il blending avviene in spazio lineare sulla swapchain sRGB. Bordi sfumati e trasparenze vengono un po' diversi dal riferimento di ImGui, che fonde in sRGB; per un'interfaccia di debug va bene.
+- **Input.**
+  - I tasti arrivano per posizione (scancode) e si traducono negli `ImGuiKey`. Le scorciatoie di ImGui (Ctrl+A, C, V, X, Z) seguono quindi la posizione fisica, che sulle tastiere QWERTY, compresa l'italiana, coincide con la lettera.
+  - Pressione e rilascio nello stesso frame arrivano entrambi, e ImGui li distribuisce su due frame.
+  - Gli appunti sono quelli interni di ImGui, non quelli del sistema: si aggiungono più avanti.
+- **Sandbox.**
+  - Finestra "KayEngine" con fps, fps possibili, tempi di CPU e GPU e posizione della camera, più una casella per la demo di ImGui.
+  - Esc, Spazio e i tasti della camera non agiscono quando ImGui vuole la tastiera. Il tasto destro fa guardare intorno solo se premuto fuori dalle finestre di ImGui, e mentre si guarda ImGui non vede il mouse.
+  - Il testo è attivo solo quando ImGui lo chiede. Il file `.ini` delle finestre sta nella cartella dei dati utente.
+
+**Lavoro**
+
+- [x] `kay-imgui` in `cmake/KayDependencies.cmake`.
+- [x] `rhi`: `BlendMode`, `setScissor`, `kFramesInFlight` pubblica.
+- [x] `platform`: input di testo, `Window::size`, tasti del tastierino.
+- [x] `render`: `ImGuiRenderer`; shader `shaders/imgui.slang`.
+- [x] Sandbox: finestra ImGui, demo, input diviso tra ImGui e camera.
+- [x] Sandbox, aggiunto durante il lavoro: F1 nasconde l'interfaccia (`--no-interface` la nasconde dall'avvio) e `--frames` stampa anche il tempo della GPU di ogni pass, così il pass "ImGui" si spegne e il suo costo si misura.
+
+**Test**
+
+- `rhi` (`tests/rhi/DrawTests.cpp`): un rettangolo semitrasparente si fonde con il colore sotto; lo scissor limita i pixel disegnati.
+- `platform`: il testo del frame in `Input` (`InputTests.cpp`); `Window::size` e l'input di testo su una finestra `offscreen` (`PlatformTests.cpp`).
+- `render` (`tests/render/ImGuiRendererTests.cpp`):
+  - senza finestra, in un target `Rgba8Srgb` riletto: una finestra ImGui con lo sfondo di un colore noto copre i pixel giusti; `ImGui::Image` di una texture nostra; una lista con più di 65536 vertici (`VtxOffset`) e il buffer che cresce;
+  - l'input: un clic con pressione e rilascio nello stesso frame preme un bottone; senza mouse disponibile ImGui non vede né cursore né pulsanti, e un pulsante tenuto premuto mentre il mouse va o viene non fa clic; il testo scritto arriva in un `InputText`, e Backspace cancella; `wantsMouse`, `wantsKeyboard` e `wantsTextInput`;
+  - in un frame (`PresentFixture`): la demo per qualche frame, un font di dimensione nuova (aggiornamento dell'atlante), il timer "ImGui", zero messaggi.
+
+**Fatto quando:** build e test verdi, anche con llvmpipe, con `SDL_VIDEO_DRIVER=wayland` e con i sanitizer; zero messaggi; nella sandbox la finestra ImGui risponde a mouse e tastiera e la camera li ignora mentre servono a ImGui.
+
+**Documenti:**
+
+- schede: `rhi.md` (blending, scissor, `kFramesInFlight`), `platform.md` (testo, dimensione, tasti), `render.md` (ImGui), `sandbox.md` (interfaccia e comandi), `Docs/Moduli/README.md`;
+- ARCHITECTURE.md §3 (`render` dipende anche da `platform`), §8 e §9;
+- README.md e il Quadro.
+
+**Commit:** `M3.3: ImGui`
+
+**Note di lavoro**
+
+Fatto il 13 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M. Build e test verdi nei preset `debug`, `profile` e `release`, con ASan e UBSan e con finestre Wayland (`SDL_VIDEO_DRIVER=wayland ctest --preset debug`), senza warning. Sandbox provata su Wayland e X11, con e senza vsync, con e senza interfaccia, con `KAY_GPU=llvmpipe`, senza display, con `KAY_VRAM_BUDGET_MB=1740`, con i sanitizer e nei preset `profile` e `release`: zero messaggi.
+
+Archivio di ImGui: `https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz`, SHA256 `ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af` (controllato: `IMGUI_VERSION "1.93.1"`).
+
+Dove sta il codice:
+
+- `cmake/KayDependencies.cmake`: il target `kay-imgui`.
+- `rhi`:
+  - `BlendMode` e `GraphicsPipelineDesc::blend` in `kay/rhi/Pipeline.h`; lo stato del blending in `DevicePipeline.cpp`;
+  - `CommandList::setScissor` in `CommandList.cpp`, con la dimensione dei target che `beginRendering` salva in `CommandRecording` (`DeviceImpl.h`);
+  - `kFramesInFlight` in `kay/rhi/Device.h`.
+- `platform`:
+  - `Input::onText` e `text` in `Input.cpp`;
+  - `SDL_EVENT_TEXT_INPUT` e `SDL_EVENT_WINDOW_RESIZED` in `pumpEvents` (`Platform.cpp`), con gli `static_assert` sugli scancode dei tasti nuovi;
+  - `Window::size`, `setTextInput` e `isTextInputEnabled` in `Window.cpp`.
+- `render`, in `kay/render/ImGuiRenderer.h` e `src/ImGuiRenderer.cpp`. `ImGuiRenderer::Impl` tiene il contesto di ImGui, la pipeline, lo stato dell'input già mandato a ImGui, i buffer dei frame in volo e i comandi del frame. Le sue funzioni:
+  - `sendInput` traduce l'input, con la tabella dei tasti di `makeKeyMappings` (105 voci);
+  - `updateTexture` segue il protocollo delle texture;
+  - `writeGeometry` e `buildDrawCommands` preparano il disegno;
+  - `record` è la funzione del pass.
+- Shader: `shaders/imgui.slang`.
+- Sandbox: `showInterface` (la finestra "KayEngine"), `DisplayedTimes`, F1 e `--no-interface` (`interfaceShown`), le statistiche per pass (`PassTimes`, `FrameStatistics::addPassTime`).
+- Test:
+  - `tests/render/ImGuiRendererTests.cpp`, 5 casi:
+    - una finestra di un colore noto;
+    - `ImGui::Image`;
+    - più di 65536 vertici, con il buffer che cresce;
+    - l'input, in quattro sottocasi;
+    - la demo in un frame, con il timer del pass;
+  - in `tests/rhi/DrawTests.cpp`, blending e scissor;
+  - in `tests/platform/InputTests.cpp`, il testo del frame; in `PlatformTests.cpp`, `Window::size` e l'input di testo.
+
+Scelte prese durante il lavoro:
+
+- **`setScissor` taglia invece di rifiutare** (decisione cambiata, ora in ARCHITECTURE.md §8). I rettangoli di ImGui escono dai target quando una finestra è in parte fuori dallo schermo, e Vulkan vuole che i disegni restino nell'area del rendering: tagliarli in `rhi` lo garantisce per ogni chiamante, senza chiedere a ognuno di conoscere la dimensione dei target.
+- **Ordine degli eventi verso ImGui** (ARCHITECTURE.md §8). ImGui elabora la sua coda in ordine e si ferma al primo evento da rimandare, per esempio il cursore dopo un tasto cambiato. Il primo ordine, tasti prima del mouse, rimandava il mouse di un frame a ogni tasto premuto. Ora è testo, cursore, modificatori e tasti, pulsanti, rotellina.
+- **Pulsanti tenuti premuti mentre il mouse non è di ImGui** (ARCHITECTURE.md §8). Se il mouse tornava disponibile con un pulsante ancora premuto, ImGui riceveva una pressione nel punto del cursore, e al rilascio un clic mai fatto. Ora quel pulsante resta del programma fino al rilascio. Il test "a button held while the mouse comes or goes does not click" fallisce senza questa regola (provato togliendola).
+- **Finestre appena comparse nei test.** Un clic nel secondo frame di vita di una finestra veniva perso: in quel frame ImGui sposta la navigazione da tastiera sul primo elemento (`NavJustMovedToId`), dà al clic la tastiera come origine e lo annulla perché nessun tasto di attivazione è premuto. È il comportamento di ImGui, non un difetto del renderer: i test lasciano passare due frame prima di dare input (`kSettleFrames`), e aspettano il focus del campo di testo con un ciclo limitato invece di contare i frame. Spiegato in `render.md`, "Input".
+- **F1 e `--no-interface`.** CLAUDE.md vuole che ogni pass si possa spegnere e abbia un costo misurato. Con l'interfaccia nascosta ImGui non riceve frame né input, e la sandbox fa come se non volesse nulla: altrimenti un campo di testo attivo al momento di F1 terrebbe la tastiera finché l'interfaccia resta nascosta. F1 funziona anche mentre ImGui ha la tastiera.
+- Le statistiche della sandbox hanno ora 3 decimali: con 2, il pass "ImGui" sulla RTX 4060 risultava 0,00 ms.
+
+Misure sulla RTX 4060, finestra 1280×720, su Wayland, con la sola finestra "KayEngine" di ImGui:
+
+| Preset e prova | Frame | CPU | GPU | Pass "ImGui" | fps a schermo | fps possibili |
+| --- | --- | --- | --- | --- | --- | --- |
+| `debug`, vsync a 144 Hz | 6,93 ms | 0,65 ms | 0,014 ms | 0,004 ms | 144 | 1550 |
+| `debug`, senza vsync | 0,55 ms | 0,40 ms | 0,012 ms | 0,004 ms | 1810 | 2490 |
+| `debug`, senza vsync né interfaccia | 0,44 ms | 0,28 ms | 0,008 ms | — | 2270 | 3520 |
+| `release`, senza vsync | 0,145–0,147 ms | 0,072–0,077 ms | 0,011 ms | 0,004 ms | 6790–6890 | 12900–13900 |
+| `release`, senza vsync né interfaccia | 0,120–0,126 ms | 0,052–0,057 ms | 0,008 ms | — | 7970–8340 | 17400–19100 |
+| llvmpipe, `debug`, senza vsync | 3,67 ms | 0,54 ms | 2,85 ms | 0,58 ms | 273 | 351 |
+| llvmpipe, `debug`, senza vsync né interfaccia | 2,76 ms | 0,33 ms | 2,19 ms | — | 363 | 457 |
+
+L'interfaccia costa circa 0,02 ms di CPU per frame in `release` (0,12 in `debug`) e 0,004 ms di GPU; su llvmpipe il pass prende 0,58 ms. La memoria video usata passa da 4,1 a 4,8 MiB: i due buffer dei vertici e l'atlante dei font. Senza interfaccia i numeri restano quelli di M3.2 (`release`: 0,11 ms per frame e 0,05 di CPU), entro la variabilità tra una prova e l'altra. La pipeline "ImGui" si crea in 30 ms la prima volta, in 0,2 ms con la cache.
+
+Il 13 dicembre, durante il lavoro, due prove con il vsync hanno dato 20 fps su Wayland e meno di 5 su X11. Ripetute poco dopo, nelle stesse condizioni, la build di M3.2 e quella di M3.3 davano entrambe 76 fps sul monitor a 75 Hz: la finestra, quasi certamente, non era visibile. Nota tecnica in ARCHITECTURE.md §9.
+
+Test: 9 casi nuovi. In tutto 105 casi più 7 che cambiano l'ambiente, 2171 asserzioni, 10 voci di ctest.
+
+Resta per dopo:
+
+- Gli appunti del sistema, gli aggiornamenti parziali delle texture senza fermare la CPU, le temporanee del grafo in `ImGui::Image`, le forme del cursore, il gamepad e la composizione del testo (IME): elencati in `render.md` e `platform.md`, "Cosa manca".
+- La prova a mano della sandbox con ImGui: trascinare la finestra, scrivere in un campo di testo della demo, la camera che ignora mouse e tastiera mentre servono a ImGui, F1.
+- La prova sulla Radeon 610M, e la cattura con RenderDoc delle etichette dei pass (da M3.2).
 
 ### M3.4 · Pannello di debug, impostazioni e F5 (chiude M3)
 
 **Stato:** da fare
 
+- Si parte da quanto lasciato da M3.3:
+  - la finestra "KayEngine" della sandbox (`showInterface` in `sandbox/src/main.cpp`), che il pannello sostituisce;
+  - i tempi di ogni pass, già in `Device::frameTimings().timers` e, con `--frames`, nelle statistiche della sandbox;
+  - F1, che nasconde l'interfaccia.
 - Il pannello mostra:
   - i millisecondi di ogni pass sulla GPU e della CPU;
   - gli fps a schermo e quelli possibili;
@@ -659,7 +794,7 @@ Resta per dopo:
 - `RenderSettings`, una struttura semplice in `render`: un interruttore per pass, l'anisotropia e la risoluzione. È la base dei preset per l'hardware debole.
 - F5, come da decisione.
 - **Documenti:**
-  - schede: `render.md` passa da "Assente" a "Parziale"; `sandbox.md`, `rhi.md`, `platform.md`;
+  - schede: `render.md` (pannello e `RenderSettings`), `sandbox.md`, `rhi.md`, `platform.md`;
   - ARCHITECTURE.md §6 e §9;
   - README.md.
 

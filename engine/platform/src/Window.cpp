@@ -11,6 +11,7 @@
 #include <utility>
 
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
@@ -39,6 +40,18 @@ namespace
     if (!SDL_GetWindowSizeInPixels(window, &width, &height))
     {
         logWarn("SDL_GetWindowSizeInPixels failed: {}", SDL_GetError());
+    }
+    return Extent2D{static_cast<u32>(std::max(width, 0)), static_cast<u32>(std::max(height, 0))};
+}
+
+// Size in window coordinates, the coordinates of mouse events.
+[[nodiscard]] Extent2D queryWindowSize(SDL_Window* window)
+{
+    int width = 0;
+    int height = 0;
+    if (!SDL_GetWindowSize(window, &width, &height))
+    {
+        logWarn("SDL_GetWindowSize failed: {}", SDL_GetError());
     }
     return Extent2D{static_cast<u32>(std::max(width, 0)), static_cast<u32>(std::max(height, 0))};
 }
@@ -74,7 +87,13 @@ std::optional<Window> Window::create(Platform& /*platform*/, const WindowDesc& d
         return std::nullopt;
     }
     window.m_pixelSize = queryPixelSize(sdlWindow);
+    window.m_size = queryWindowSize(sdlWindow);
     window.m_minimized = (SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_MINIMIZED) != 0;
+    // SDL 3 does not send text by default; make sure, since the state is per window.
+    if (SDL_TextInputActive(sdlWindow) && !SDL_StopTextInput(sdlWindow))
+    {
+        logWarn("SDL_StopTextInput failed: {}", SDL_GetError());
+    }
 
     logDebug("Window {} created: {}x{} pixels", window.m_id, window.m_pixelSize.width,
              window.m_pixelSize.height);
@@ -91,8 +110,8 @@ Window::~Window()
 
 Window::Window(Window&& other) noexcept
     : m_window(std::exchange(other.m_window, nullptr)), m_id(std::exchange(other.m_id, 0u)),
-      m_pixelSize(other.m_pixelSize), m_closeRequested(other.m_closeRequested),
-      m_minimized(other.m_minimized), m_resized(other.m_resized)
+      m_pixelSize(other.m_pixelSize), m_size(other.m_size), m_closeRequested(other.m_closeRequested),
+      m_minimized(other.m_minimized), m_resized(other.m_resized), m_textInput(other.m_textInput)
 {
 }
 
@@ -107,9 +126,11 @@ Window& Window::operator=(Window&& other) noexcept
         m_window = std::exchange(other.m_window, nullptr);
         m_id = std::exchange(other.m_id, 0u);
         m_pixelSize = other.m_pixelSize;
+        m_size = other.m_size;
         m_closeRequested = other.m_closeRequested;
         m_minimized = other.m_minimized;
         m_resized = other.m_resized;
+        m_textInput = other.m_textInput;
     }
     return *this;
 }
@@ -127,6 +148,11 @@ void Window::requestClose()
 Extent2D Window::pixelSize() const
 {
     return m_pixelSize;
+}
+
+Extent2D Window::size() const
+{
+    return m_size;
 }
 
 bool Window::isMinimized() const
@@ -163,6 +189,27 @@ bool Window::setRelativeMouseMode(bool enabled)
         return false;
     }
     return true;
+}
+
+bool Window::setTextInput(bool enabled)
+{
+    KAY_ASSERT(m_window != nullptr);
+    if (enabled == m_textInput)
+    {
+        return true;
+    }
+    if (enabled ? !SDL_StartTextInput(m_window) : !SDL_StopTextInput(m_window))
+    {
+        logError("{} failed: {}", enabled ? "SDL_StartTextInput" : "SDL_StopTextInput", SDL_GetError());
+        return false;
+    }
+    m_textInput = enabled;
+    return true;
+}
+
+bool Window::isTextInputEnabled() const
+{
+    return m_textInput;
 }
 
 void Window::setSize(u32 width, u32 height)

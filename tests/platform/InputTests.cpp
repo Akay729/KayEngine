@@ -156,6 +156,19 @@ TEST_CASE("Input: Unknown and out-of-range keys are ignored")
     CHECK(changedKeys == 0u);
 }
 
+TEST_CASE("Input: the text typed in a frame accumulates, and the next frame starts empty")
+{
+    Input input;
+    CHECK(input.text().empty());
+    input.onText("ab");
+    input.onText("\xC3\xA8"); // "è", in UTF-8 as SDL sends it
+    CHECK(input.text() == "ab\xC3\xA8");
+    input.reset(); // releasing the keys keeps the text
+    CHECK(input.text() == "ab\xC3\xA8");
+    input.beginFrame();
+    CHECK(input.text().empty());
+}
+
 TEST_CASE("Input: Key values are USB HID usage IDs")
 {
     CHECK(static_cast<kay::u32>(Key::A) == 4u);
@@ -166,6 +179,13 @@ TEST_CASE("Input: Key values are USB HID usage IDs")
     CHECK(static_cast<kay::u32>(Key::F1) == 58u);
     CHECK(static_cast<kay::u32>(Key::F12) == 69u);
     CHECK(static_cast<kay::u32>(Key::Up) == 82u);
+    CHECK(static_cast<kay::u32>(Key::NonUsHash) == 50u);
+    CHECK(static_cast<kay::u32>(Key::NumLock) == 83u);
+    CHECK(static_cast<kay::u32>(Key::KeypadEnter) == 88u);
+    CHECK(static_cast<kay::u32>(Key::Keypad9) == 97u);
+    CHECK(static_cast<kay::u32>(Key::Keypad0) == 98u);
+    CHECK(static_cast<kay::u32>(Key::NonUsBackslash) == 100u);
+    CHECK(static_cast<kay::u32>(Key::Menu) == 101u);
     CHECK(static_cast<kay::u32>(Key::LeftCtrl) == 224u);
     CHECK(static_cast<kay::u32>(Key::RightSuper) == 231u);
     CHECK(kay::platform::kKeyCount == 512u);

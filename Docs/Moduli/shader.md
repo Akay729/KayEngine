@@ -1,6 +1,6 @@
 # Shader
 
-> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox.
+> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox, `imgui.slang` l'interfaccia di Dear ImGui.
 
 | | |
 | --- | --- |
@@ -26,6 +26,7 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 | --- | --- |
 | `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e un `psMain` provvisorio. Diventerà il pass di tonemapping |
 | `mesh.slang` | Mesh con texture, usata dalla sandbox per il cubo. Legge i vertici tramite il loro indirizzo (vedi sotto), campiona l'albedo dal set globale e applica una luce fissa (N·L più una parte ambiente) che serve solo a distinguere le facce. In M4 la sostituisce il pass del G-buffer |
+| `imgui.slang` | Le liste di Dear ImGui, per il renderer di [render](render.md#imgui). Legge i vertici di ImGui (`ImDrawVert`: posizione, uv e colore in 20 byte) tramite il loro indirizzo, porta la posizione da coordinate della finestra a quelle di clip con una scala e una traslazione, converte il colore da sRGB a lineare e lo moltiplica per la texture, campionata con `kSamplerLinearClamp` |
 | `common/math.slang` | `kPi`, `srgbToLinear` e `linearToSrgb`, con la curva sRGB esatta, la stessa che usa la GPU |
 | `common/bindless.slang` | Il descriptor set globale: `gTextures[]`, `gSamplers[]`, `gStorageTexturesRgba16f[]`, gli indici dei sampler fissi (`kSamplerLinearRepeat`, ...) e `sampleTexture`. È lo specchio di `kay/rhi/Bindless.h` |
 

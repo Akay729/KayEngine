@@ -53,6 +53,15 @@ static_assert(sameCode(SDL_SCANCODE_F1, Key::F1));
 static_assert(sameCode(SDL_SCANCODE_F12, Key::F12));
 static_assert(sameCode(SDL_SCANCODE_PRINTSCREEN, Key::PrintScreen));
 static_assert(sameCode(SDL_SCANCODE_UP, Key::Up));
+static_assert(sameCode(SDL_SCANCODE_NONUSHASH, Key::NonUsHash));
+static_assert(sameCode(SDL_SCANCODE_NUMLOCKCLEAR, Key::NumLock));
+static_assert(sameCode(SDL_SCANCODE_KP_ENTER, Key::KeypadEnter));
+static_assert(sameCode(SDL_SCANCODE_KP_1, Key::Keypad1));
+static_assert(sameCode(SDL_SCANCODE_KP_9, Key::Keypad9));
+static_assert(sameCode(SDL_SCANCODE_KP_0, Key::Keypad0));
+static_assert(sameCode(SDL_SCANCODE_KP_PERIOD, Key::KeypadPeriod));
+static_assert(sameCode(SDL_SCANCODE_NONUSBACKSLASH, Key::NonUsBackslash));
+static_assert(sameCode(SDL_SCANCODE_APPLICATION, Key::Menu));
 static_assert(sameCode(SDL_SCANCODE_LCTRL, Key::LeftCtrl));
 static_assert(sameCode(SDL_SCANCODE_RGUI, Key::RightSuper));
 static_assert(static_cast<u32>(SDL_SCANCODE_COUNT) == kKeyCount);
@@ -208,6 +217,12 @@ void Platform::pumpEvents(Window& window, Input& input)
                     window.requestClose();
                 }
                 break;
+            case SDL_EVENT_WINDOW_RESIZED:
+                if (event.window.windowID == window.m_id)
+                {
+                    window.m_size = toExtent(event.window.data1, event.window.data2);
+                }
+                break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 if (event.window.windowID == window.m_id)
                 {
@@ -268,6 +283,14 @@ void Platform::pumpEvents(Window& window, Input& input)
                 input.onMouseWheel(event.wheel.y * sign);
                 break;
             }
+            case SDL_EVENT_TEXT_INPUT:
+                // Sent only while the window accepts text (Window::setTextInput). The text belongs to SDL's
+                // event queue, so Input copies it.
+                if (event.text.text != nullptr)
+                {
+                    input.onText(event.text.text);
+                }
+                break;
             default:
                 break;
         }

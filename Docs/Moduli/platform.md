@@ -1,6 +1,6 @@
 # platform
 
-> **Stato: pronto.** Finestra, tastiera e mouse funzionano su Linux, con Wayland, X11 e senza display. Mancano il gamepad e l'input di testo; Windows non è ancora provato.
+> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display. Mancano il gamepad e gli appunti del sistema; Windows non è ancora provato.
 
 | | |
 | --- | --- |
@@ -18,8 +18,8 @@ Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tie
 | Classe | Compito |
 | --- | --- |
 | `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, sa dove si trova l'eseguibile e dove salvare i dati dell'utente |
-| `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel, ridimensionamento, riduzione a icona, titolo, cattura del mouse |
-| `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina |
+| `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel e in coordinate della finestra, ridimensionamento, riduzione a icona, titolo, cattura del mouse, input di testo |
+| `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina, testo scritto |
 
 ## Come si usa
 
@@ -90,11 +90,13 @@ while (!window->shouldClose())
 
 - `shouldClose()` diventa vero quando l'utente chiude la finestra; `requestClose()` fa lo stesso dal codice.
 - `pixelSize()` è la dimensione in pixel della superficie in cui si disegna. Su uno schermo HiDPI può essere più grande di quella chiesta in `WindowDesc`, che è in coordinate della finestra.
+- `size()` è la dimensione in coordinate della finestra, le stesse del mouse. Con una scala di 2, una finestra di 1280×720 ha `size()` 1280×720 e `pixelSize()` 2560×1440. Serve a chi lavora con il mouse sopra l'immagine, come ImGui ([render](render.md#imgui)).
 - `consumeResized()` restituisce `true` una sola volta dopo ogni cambio della dimensione in pixel.
 - `isMinimized()` è vero mentre la finestra è ridotta a icona. **Su Wayland può restare falso** anche a finestra ridotta, perché il protocollo non ha questo stato. Per decidere se disegnare non serve: `rhi::Device::beginFrame` lo controlla da sé, insieme alla dimensione della finestra e al tempo di attesa delle immagini (vedi [rhi](rhi.md)).
 - `setTitle(testo)` cambia il titolo (UTF-8).
 - `setSize(larghezza, altezza)` chiede una nuova dimensione, in coordinate della finestra. Il sistema può modificarla o ignorarla, per esempio se la finestra è massimizzata; la nuova dimensione in pixel arriva con gli eventi.
 - `setRelativeMouseMode(true)` nasconde il cursore, lo blocca nella finestra e riporta solo il movimento: serve per una camera in prima persona. Restituisce `false` se non riesce.
+- `setTextInput(true)` fa arrivare il testo scritto in `Input::text()`; `isTextInputEnabled()` dice se è acceso. È spento quando la finestra nasce: accendilo solo mentre un campo di testo ha il focus, perché su alcuni sistemi apre anche un metodo di input o una tastiera a schermo. Chiamarlo con lo stato che ha già non fa nulla; se non riesce restituisce `false` e scrive il motivo nel log.
 - `vulkanInstanceExtensions()` e `createVulkanSurface()` servono a `rhi`: il tuo codice non ne ha bisogno.
 
 `Platform` offre anche `basePath()`, la cartella dell'eseguibile, dove si trovano gli shader compilati e i file di `content/`, e `videoDriver()`, il nome del driver video in uso (`"wayland"`, `"x11"`, `"offscreen"`, ...).
@@ -112,13 +114,15 @@ if (const std::optional<std::filesystem::path> folder = platform->userDataPath()
 
 ### Tastiera e mouse
 
-- I tasti indicano posizioni fisiche, con i nomi della tastiera americana: `Key::W` è il tasto in quella posizione qualunque sia il layout, e su una tastiera francese corrisponde alla Z. Va bene per muoversi e per le scorciatoie; per scrivere testo servirà un'altra funzione, che non c'è ancora.
+- I tasti indicano posizioni fisiche, con i nomi della tastiera americana: `Key::W` è il tasto in quella posizione qualunque sia il layout, e su una tastiera francese corrisponde alla Z. Va bene per muoversi e per le scorciatoie, non per scrivere: il testo arriva da `text()`, qui sotto.
+- Oltre a lettere, cifre, tasti funzione, frecce e modificatori ci sono il tastierino numerico (`Keypad0`…`Keypad9`, `KeypadEnter`, `KeypadPlus`, ...), `NumLock`, `Menu` e i due tasti delle tastiere ISO, come quella italiana: `NonUsBackslash`, a sinistra della Z (`<` e `>`), e `NonUsHash`, a sinistra di Invio.
 - `isKeyDown` vale per tutto il tempo in cui il tasto resta premuto; `wasKeyPressed` e `wasKeyReleased` solo nel frame in cui il tasto cambia stato. Se un tasto viene premuto e rilasciato nello stesso frame, si vedono entrambe le cose.
 - La ripetizione automatica dei tasti viene ignorata: tenere premuto un tasto dà una sola pressione.
 - I pulsanti del mouse (`MouseButton::Left`, `Middle`, `Right`, `X1`, `X2`) funzionano allo stesso modo, con `isMouseButtonDown`, `wasMouseButtonPressed` e `wasMouseButtonReleased`.
 - `mouseX()` e `mouseY()` danno l'ultima posizione del cursore, in coordinate della finestra. `mouseDeltaX()` e `mouseDeltaY()` danno il movimento del frame, anche con il mouse catturato. `wheelDelta()` dà il giro della rotellina verticale nel frame, positivo allontanandola da sé.
 - Quando la finestra perde il focus, tasti e pulsanti risultano rilasciati in quel frame: un personaggio non continua a camminare da solo.
-- `Input` non dipende da SDL: nei test lo si alimenta direttamente con `onKey`, `onMouseButton`, `onMouseMove` e `onMouseWheel`.
+- `text()` è il testo scritto nel frame, in UTF-8 e in ordine: i caratteri prodotti dal layout della tastiera e dal metodo di input, comprese le ripetizioni di un tasto tenuto premuto. Arriva solo mentre la finestra accetta testo (`Window::setTextInput`), altrimenti è vuoto.
+- `Input` non dipende da SDL: nei test lo si alimenta direttamente con `onKey`, `onMouseButton`, `onMouseMove`, `onMouseWheel` e `onText`.
 
 ## Regole
 
@@ -132,7 +136,8 @@ if (const std::optional<std::filesystem::path> folder = platform->userDataPath()
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Gamepad | Non pianificato | SDL3 li gestisce già: manca l'API in `Input` |
-| Input di testo | M3.3 | Lo chiedono ImGui e, più avanti, l'editor |
+| Appunti del sistema | Quando servono | ImGui oggi copia e incolla solo al suo interno; con SDL bastano `SDL_GetClipboardText` e `SDL_SetClipboardText` |
+| Composizione del testo (IME) | Non pianificato | Il testo composto arriva già in `text()`, ma senza mostrare la composizione in corso, che serve per esempio al giapponese |
 | Più finestre | Non pianificato | `pumpEvents` lavora con una finestra |
 | Schermo intero | Non pianificato | |
 | Windows | Port | Non ancora provato; potrebbe servire `SDL_SetMainReady()` |

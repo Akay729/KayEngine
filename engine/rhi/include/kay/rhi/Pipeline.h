@@ -51,6 +51,18 @@ enum class Topology : u8
     PointList,
 };
 
+// How the color a fragment shader writes combines with the one already in the target. Blending happens in
+// linear space, also on sRGB targets, which convert on read and on write.
+enum class BlendMode : u8
+{
+    // The new color replaces the old one.
+    Opaque,
+    // Straight (not premultiplied) alpha, as Dear ImGui wants it:
+    //   color = new * newAlpha + old * (1 - newAlpha)
+    //   alpha = newAlpha + oldAlpha * (1 - newAlpha)
+    Alpha,
+};
+
 struct GraphicsPipelineDesc
 {
     // A SPIR-V module with the entry points, as the build writes it (bin/shaders/<name>.spv). Copied by
@@ -65,6 +77,7 @@ struct GraphicsPipelineDesc
     Format depthFormat = Format::Undefined;
     Topology topology = Topology::TriangleList;
     CullMode cullMode = CullMode::Back;
+    BlendMode blend = BlendMode::Opaque; // for every color target
     bool depthTest = false;
     bool depthWrite = false;
     // Nearer is greater with reversed Z, so the default keeps the nearest surface.

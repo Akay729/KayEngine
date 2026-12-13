@@ -1,6 +1,6 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Manca il blending (M3.3).
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha e limita i disegni a un rettangolo (scissor), come chiede ImGui.
 
 | | |
 | --- | --- |
@@ -18,7 +18,7 @@
 - **Scelta della GPU:** tra le GPU con Vulkan 1.3 e tutte le funzioni richieste ([ARCHITECTURE.md §4](../../ARCHITECTURE.md#4-fondamenta-vulkan)) preferisce una GPU dedicata, poi una integrata; un'implementazione software come llvmpipe solo se non c'è altro. A parità di tipo vince quella con più memoria video. La variabile d'ambiente `KAY_GPU` sceglie una GPU per nome.
 - **Validation:** nel preset `debug` è attivo il validation layer di Khronos, che controlla anche la sincronizzazione. Ogni avviso o errore finisce nel log e viene contato, separando quelli della validation da quelli del loader Vulkan.
 - **Swapchain:** formato sRGB scelto alla creazione del device, tre immagini richieste, ricostruita da sola quando la finestra cambia dimensione. L'immagine del frame è una texture come le altre (`backbuffer()`), e ci si disegna con gli stessi comandi.
-- **Frame in volo:** due. La CPU prepara un frame mentre la GPU disegna il precedente; una timeline semaphore li tiene in ordine.
+- **Frame in volo:** due (`kFramesInFlight`). La CPU prepara un frame mentre la GPU disegna il precedente; una timeline semaphore li tiene in ordine.
 - **Memoria e buffer:** la memoria si alloca con Vulkan Memory Allocator 3.5.0. I buffer si usano tramite handle e gli shader li leggono tramite il loro indirizzo GPU, senza descriptor.
 - **Caricamento:** i dati passano da un buffer di staging da 32 MiB; quelli più grandi vengono divisi in pezzi da soli.
 - **Distruzione differita:** un buffer, una texture o una pipeline distrutti restano in memoria finché la GPU non ha finito i frame che possono usarli, e i comandi di `submitImmediate` se la distruzione arriva lì dentro.
@@ -27,7 +27,7 @@
 - **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
 - **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
-- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture.
+- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha).
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
@@ -127,7 +127,7 @@ device->destroyBuffer(buffer);
 | `Readback` | La GPU scrive, la CPU legge | Risultati da rileggere, come i tempi della GPU |
 
 - Ogni buffer si legge dagli shader tramite il suo indirizzo (`bufferAddress`) e può essere sorgente o destinazione di una copia.
-- `mappedMemory(buffer)` dà accesso diretto alla memoria dei buffer `Upload` e `Readback`; per quelli `GpuOnly` è vuoto. La memoria è coerente: dopo una scrittura non serve nessun flush. La CPU però non deve toccare dati che un frame in volo sta ancora usando: per i dati che cambiano a ogni frame servono due copie, una per ciascuno dei due frame in volo.
+- `mappedMemory(buffer)` dà accesso diretto alla memoria dei buffer `Upload` e `Readback`; per quelli `GpuOnly` è vuoto. La memoria è coerente: dopo una scrittura non serve nessun flush. La CPU però non deve toccare dati che un frame in volo sta ancora usando: per i dati che cambiano a ogni frame servono `kFramesInFlight` copie (2, in `Device.h`), una per ciascun frame in volo, usate a turno. Il renderer di ImGui fa così con i suoi vertici ([render](render.md#imgui)).
 - `uploadBuffer(buffer, offset, dati)` copia i dati nel buffer di staging e registra la copia; i dati si possono liberare appena la funzione torna. La copia arriva alla GPU al successivo `flushUploads()`, `beginFrame()` o `endFrame()`: un frame vede sempre i dati caricati prima del suo `endFrame`. Restituisce `false`, con un messaggio nel log, se l'intervallo esce dal buffer.
 - `flushUploads()` manda le copie registrate e aspetta che finiscano. Prima di partire, le copie aspettano che la GPU finisca i frame in volo. Blocca quindi la CPU: va bene durante il caricamento, non a ogni frame.
 - `readBuffer(buffer, offset, destinazione)` aspetta che la GPU finisca tutto il lavoro, poi copia i dati nella destinazione. È lento: serve a test e strumenti.
@@ -244,11 +244,12 @@ if (!pipeline)
 | `cullMode` | `Back` | Triangoli scartati: `None`, `Back`, `Front`. Sono davanti quelli in senso antiorario sullo schermo, come in glTF |
 | `depthTest`, `depthWrite` | `false` | Test e scrittura della profondità; vogliono un `depthFormat` |
 | `depthCompare` | `GreaterOrEqual` | Con la Z invertita la superficie più vicina ha la profondità maggiore |
+| `blend` | `Opaque` | `Opaque`: il colore nuovo sostituisce quello del target. `Alpha`: lo fonde con l'alpha "dritta" (non premoltiplicata), come la vuole ImGui; vale per tutti i target di colore |
 | `debugName` | vuoto | Nome per RenderDoc e per i messaggi |
 
 - Non c'è vertex input: gli shader leggono i vertici da un buffer, tramite l'indirizzo passato nelle push constant (vedi [shader](shader.md)). Gli indici invece passano dall'index buffer, per il disegno indicizzato.
 - Tutte le pipeline usano lo stesso layout: il set globale e 128 byte di push constant.
-- Niente blending, per ora: il colore scritto sostituisce quello del target.
+- Con `BlendMode::Alpha` il colore diventa `nuovo × alpha + vecchio × (1 − alpha)` e l'alpha `alpha + alphaVecchio × (1 − alpha)`. La fusione avviene sui valori lineari: su un target sRGB, come la swapchain, la GPU converte il colore del target in lineare, fonde e riconverte. Per questo le trasparenze vengono un po' diverse da quelle dei programmi che fondono direttamente i valori sRGB.
 - `createComputePipeline` riceve una `ComputePipelineDesc`: `shader`, `entryPoint` (di default `"csMain"`) e `debugName`.
 - Prima di passare lo SPIR-V al driver, `rhi` controlla che sia un modulo SPIR-V e che contenga gli entry point, dello stadio giusto. Se qualcosa non va, o se la descrizione è incoerente (per esempio un formato di profondità tra quelli di colore), scrive il motivo nel log e restituisce un handle non valido.
 - `destroyPipeline(pipeline)` funziona come `destroyBuffer`: l'handle scade subito, la pipeline se ne va quando la GPU ha finito i frame che possono usarla.
@@ -282,6 +283,7 @@ Con il render graph di [render](render.md) barriere, `beginRendering` ed `endRen
 - `device->commandList()` dà i comandi del frame, tra `beginFrame` ed `endFrame`. È un piccolo riferimento al device: si copia e si passa alle funzioni, ma vale solo fino a `endFrame`.
 - `device->backbuffer()` è l'immagine della swapchain del frame, una texture già nello stato `ColorAttachment`; `endFrame` la presenta. Va chiesta a ogni frame. Le pipeline che disegnano lì usano `backbufferFormat()`, noto fin dalla creazione del device.
 - `beginRendering` riceve fino a 4 target di colore e uno di profondità. Per ognuno dice se il contenuto si conserva (`Load`), si pulisce (`Clear`) o non interessa (`DontCare`, quando ogni pixel verrà ridisegnato). I target hanno tutti la stessa dimensione e un solo livello di mipmap. Viewport e scissor coprono tutto il target, con Y verso l'alto.
+- `setScissor(x, y, larghezza, altezza)` limita i disegni seguenti a un rettangolo, in pixel dall'angolo in alto a sinistra dei target. Si chiama dentro un rendering e vale fino al prossimo `setScissor` o a `endRendering`. La parte del rettangolo che esce dai target viene tagliata, e un rettangolo vuoto, o del tutto fuori, non lascia passare nulla.
 - Il colore di pulizia è lineare, come tutto ciò che scrivono gli shader. La profondità si pulisce a 0, cioè all'infinito con la Z invertita.
 - `pushConstants(valore, offset)` copia una struct che tutti gli stadi leggono: al massimo 128 byte, offset e dimensione multipli di 4. La struct C++ deve avere lo stesso layout di quella dello shader: conviene controllarlo con `static_assert` su `sizeof` e `offsetof`.
 - `bindIndexBuffer(buffer, tipo, offset)` vuole un buffer creato con `indexData`; il tipo è `IndexType::U16` (default) o `U32`.
@@ -443,7 +445,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
 - Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti.
 - Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per `endDebugLabel` senza un'etichetta aperta.
-- Anche gli errori nei comandi sono assert: disegnare fuori da un rendering o senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
+- Anche gli errori nei comandi sono assert: disegnare o chiamare `setScissor` fuori da un rendering, disegnare senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
 - Un errore grave di Vulkan, come la perdita del device, chiude il programma con `panic`.
 - Ricostruire la swapchain ferma la GPU per un istante: durante un ridimensionamento è normale.
@@ -453,7 +455,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Tempi della GPU in `submitImmediate` | Se servono | Oggi lì i timer non registrano nulla |
-| Blending e scissor per disegno | M3.3 | Li chiede ImGui; oggi il colore scritto sostituisce quello del target e lo scissor copre tutto |
+| Altri modi di fusione | Quando un pass li chiede | Oggi ci sono solo `Opaque` e `Alpha`; mancano per esempio l'additivo, per particelle e luci, e l'alpha premoltiplicata, e un modo diverso per ogni target |
 | Caricamento asincrono | Con il job system (v0.2) | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
 | Stati più fini | Quando un pass li chiede | Oggi `ShaderRead` e `Storage` valgono per tutti gli stadi degli shader, e la profondità si può solo testare e scrivere; mancano per esempio la lettura solo nel fragment shader e la profondità in sola lettura |
 | Una barriera in meno per la swapchain | Se le misure la chiedono | `beginFrame` porta l'immagine in `ColorAttachment`, e il primo pass che la pulisce ne registra un'altra: si potrebbe rimandare la prima al primo uso |

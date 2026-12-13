@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // KayEngine sandbox: opens a window and draws a textured cube, with a depth buffer, over a background that
-// slowly changes color. The frame goes through the render graph: one pass, "Cube". A free camera explores the
-// scene with mouse and keyboard. The title shows the frame rate, the frame rate the machine could reach and
-// the CPU and GPU time of a frame.
+// slowly changes color. The frame goes through the render graph: the pass "Cube", then the pass "ImGui",
+// which draws the debug interface over it. A free camera explores the scene with mouse and keyboard, when
+// ImGui does not want them. The title and an ImGui window show the frame rate, the frame rate the machine
+// could reach and the CPU and GPU time of a frame.
 
 #include <algorithm>
 #include <array>
@@ -23,6 +24,8 @@
 #include <thread>
 #include <vector>
 
+#include <imgui.h>
+
 #include "kay/assets/Image.h"
 #include "kay/assets/Mesh.h"
 #include "kay/core/File.h"
@@ -33,6 +36,7 @@
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
+#include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
@@ -57,6 +61,7 @@ using kay::platform::PlatformDesc;
 using kay::platform::Window;
 using kay::platform::WindowDesc;
 using kay::render::GraphTexture;
+using kay::render::ImGuiRenderer;
 using kay::render::RenderGraph;
 using kay::render::TexturePool;
 using kay::rhi::BufferHandle;
@@ -70,17 +75,19 @@ using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--frames N] [--no-vsync] [--help]\n"
+    "Usage: kay-sandbox [--frames N] [--no-vsync] [--no-interface] [--help]\n"
     "\n"
-    "  --frames N  exit after N frames and print statistics of the frame, CPU and GPU times; exit code 1 if\n"
-    "              Vulkan reported validation or loader messages, or the video memory went over the budget\n"
-    "              simulated with KAY_VRAM_BUDGET_MB\n"
-    "  --no-vsync  present as fast as possible instead of in step with the display\n"
-    "  --help      show this help and exit\n"
+    "  --frames N      exit after N frames and print statistics of the frame, CPU and GPU times, and of\n"
+    "                  the GPU time of each pass; exit code 1 if Vulkan reported validation or loader\n"
+    "                  messages, or the video memory went over the budget simulated with KAY_VRAM_BUDGET_MB\n"
+    "  --no-vsync      present as fast as possible instead of in step with the display\n"
+    "  --no-interface  start with the ImGui interface hidden, as after F1\n"
+    "  --help          show this help and exit\n"
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up, "
     "Shift\n"
-    "to go faster; Space brightens the background; Esc quits.\n";
+    "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
+    "keyboard while the cursor is over them or a text field is active; F1 hides and shows them.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: presenting with vsync paces the loop.
@@ -99,6 +106,7 @@ struct Options
 {
     u64 frameLimit = std::numeric_limits<u64>::max(); // default: run until the window closes
     bool vsync = true;
+    bool interfaceShown = true;
     bool showHelp = false;
 };
 
@@ -132,6 +140,11 @@ struct Options
             options.vsync = false;
             continue;
         }
+        if (argument == "--no-interface")
+        {
+            options.interfaceShown = false;
+            continue;
+        }
         if (argument == "--frames")
         {
             if (i + 1 >= argc)
@@ -156,15 +169,18 @@ struct Options
 }
 
 // The keys and the mouse, translated into what the camera understands. The mouse turns the camera only while
-// the right button is held (`looking`).
-[[nodiscard]] FlyCameraInput flyInputFrom(const Input& input, bool looking)
+// the right button is held (`looking`); the keys move it only while ImGui does not want them (`keysFree`).
+[[nodiscard]] FlyCameraInput flyInputFrom(const Input& input, bool looking, bool keysFree)
 {
     const auto axis = [&input](Key negative, Key positive)
     {
         return (input.isKeyDown(positive) ? 1.0f : 0.0f) - (input.isKeyDown(negative) ? 1.0f : 0.0f);
     };
     FlyCameraInput fly;
-    fly.move = Vec3(axis(Key::A, Key::D), axis(Key::Q, Key::E), axis(Key::S, Key::W));
+    if (keysFree)
+    {
+        fly.move = Vec3(axis(Key::A, Key::D), axis(Key::Q, Key::E), axis(Key::S, Key::W));
+    }
     if (looking)
     {
         // Moving the mouse right turns right, moving it down looks down.
@@ -280,18 +296,37 @@ f64 logTimeStatistics(std::string_view what, std::vector<f64> milliseconds, std:
         return milliseconds[std::clamp<usize>(rank, 1, count) - 1];
     };
     const f64 mean = std::accumulate(milliseconds.begin(), milliseconds.end(), 0.0) / static_cast<f64>(count);
-    kay::logInfo("{} over {} frames: mean {:.2f} ms, median {:.2f}, p95 {:.2f}, p99 {:.2f}, max {:.2f} ms{}",
+    kay::logInfo("{} over {} frames: mean {:.3f} ms, median {:.3f}, p95 {:.3f}, p99 {:.3f}, max {:.3f} ms{}",
                  what, count, mean, percentile(50.0), percentile(95.0), percentile(99.0), milliseconds.back(),
                  note);
     return mean;
 }
 
+// The GPU times of one pass of the render graph, in milliseconds.
+struct PassTimes
+{
+    std::string name;
+    std::vector<f64> milliseconds;
+};
+
 // The times collected with --frames, kept for the statistics at exit.
 struct FrameStatistics
 {
-    std::vector<f64> frameTimes; // milliseconds between consecutive drawn frames
-    std::vector<f64> cpuTimes;   // FrameTimings::cpuMilliseconds
-    std::vector<f64> gpuTimes;   // FrameTimings::gpuMilliseconds, when the GPU can time its work
+    std::vector<f64> frameTimes;      // milliseconds between consecutive drawn frames
+    std::vector<f64> cpuTimes;        // FrameTimings::cpuMilliseconds
+    std::vector<f64> gpuTimes;        // FrameTimings::gpuMilliseconds, when the GPU can time its work
+    std::vector<PassTimes> passTimes; // the outermost GPU timers, those of the passes, in order of appearance
+
+    void addPassTime(const kay::rhi::GpuTimerResult& timer)
+    {
+        auto pass = std::find_if(passTimes.begin(), passTimes.end(),
+                                 [&timer](const PassTimes& times) { return times.name == timer.name; });
+        if (pass == passTimes.end())
+        {
+            pass = passTimes.insert(passTimes.end(), PassTimes{timer.name, {}});
+        }
+        pass->milliseconds.push_back(timer.milliseconds);
+    }
 };
 
 // Statistics of the frame, CPU and GPU times, then the frame rate on screen and the one the machine could
@@ -302,6 +337,10 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
                                             vsync ? " (vsync on)" : " (vsync off)");
     const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
+    for (PassTimes& pass : statistics.passTimes)
+    {
+        logTimeStatistics(std::format("GPU time of pass \"{}\"", pass.name), std::move(pass.milliseconds));
+    }
     if (!gpuTimersSupported)
     {
         kay::logInfo("GPU time: not available on this GPU");
@@ -333,20 +372,82 @@ struct TimeSums
     }
 };
 
-// "KayEngine Sandbox | 144 fps (4700 possible) | CPU 0.21 ms | GPU 0.05 ms | camera 1.6 1.3 2.4"
-[[nodiscard]] std::string windowTitle(f64 fps, const TimeSums& times, const Vec3& cameraPosition)
+// The frame rate and the mean times of the last second, as the title and the ImGui window show them.
+struct DisplayedTimes
 {
-    std::string title = std::format("KayEngine Sandbox | {:.0f} fps", fps);
-    if (times.frames > 0)
+    f64 fps = 0.0;
+    bool hasTimes = false; // the times of at least one frame arrived
+    f64 possibleFps = 0.0;
+    f64 cpuMilliseconds = 0.0;
+    bool hasGpuTime = false; // the GPU timed at least one of those frames
+    f64 gpuMilliseconds = 0.0;
+
+    [[nodiscard]] static DisplayedTimes from(f64 fps, const TimeSums& times)
     {
-        const f64 cpu = times.cpuMilliseconds / static_cast<f64>(times.frames);
-        const f64 gpu = times.gpuFrames > 0 ? times.gpuMilliseconds / static_cast<f64>(times.gpuFrames) : 0.0;
-        title += std::format(" ({:.0f} possible) | CPU {:.2f} ms", possibleFps(cpu, gpu), cpu);
-        title += times.gpuFrames > 0 ? std::format(" | GPU {:.2f} ms", gpu) : std::string(" | GPU n/a");
+        DisplayedTimes shown;
+        shown.fps = fps;
+        if (times.frames > 0)
+        {
+            shown.hasTimes = true;
+            shown.cpuMilliseconds = times.cpuMilliseconds / static_cast<f64>(times.frames);
+            shown.hasGpuTime = times.gpuFrames > 0;
+            if (shown.hasGpuTime)
+            {
+                shown.gpuMilliseconds = times.gpuMilliseconds / static_cast<f64>(times.gpuFrames);
+            }
+            // The free function, not the member of the same name.
+            shown.possibleFps = ::possibleFps(shown.cpuMilliseconds, shown.gpuMilliseconds);
+        }
+        return shown;
+    }
+};
+
+// "KayEngine Sandbox | 144 fps (4700 possible) | CPU 0.21 ms | GPU 0.05 ms | camera 1.6 1.3 2.4"
+[[nodiscard]] std::string windowTitle(const DisplayedTimes& times, const Vec3& cameraPosition)
+{
+    std::string title = std::format("KayEngine Sandbox | {:.0f} fps", times.fps);
+    if (times.hasTimes)
+    {
+        title += std::format(" ({:.0f} possible) | CPU {:.2f} ms", times.possibleFps, times.cpuMilliseconds);
+        title += times.hasGpuTime ? std::format(" | GPU {:.2f} ms", times.gpuMilliseconds)
+                                  : std::string(" | GPU n/a");
     }
     title +=
         std::format(" | camera {:.1f} {:.1f} {:.1f}", cameraPosition.x, cameraPosition.y, cameraPosition.z);
     return title;
+}
+
+// The sandbox's ImGui window: the figures of the title, and a switch for ImGui's demo window, which shows
+// every widget ImGui has. The debug panel of M3.4 takes its place.
+void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool& showDemo)
+{
+    ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_FirstUseEver);
+    // Begin returns false while the window is collapsed; End goes with it either way.
+    if (ImGui::Begin("KayEngine", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::Text("%.0f fps", times.fps);
+        if (times.hasTimes)
+        {
+            ImGui::Text("%.0f fps possible", times.possibleFps);
+            ImGui::Text("CPU %.2f ms", times.cpuMilliseconds);
+            if (times.hasGpuTime)
+            {
+                ImGui::Text("GPU %.2f ms", times.gpuMilliseconds);
+            }
+            else
+            {
+                ImGui::TextUnformatted("GPU n/a");
+            }
+        }
+        ImGui::Text("Camera %.1f %.1f %.1f", static_cast<f64>(cameraPosition.x),
+                    static_cast<f64>(cameraPosition.y), static_cast<f64>(cameraPosition.z));
+        ImGui::Checkbox("ImGui demo", &showDemo);
+    }
+    ImGui::End();
+    if (showDemo)
+    {
+        ImGui::ShowDemoWindow(&showDemo);
+    }
 }
 
 [[nodiscard]] int runSandbox(const Options& options)
@@ -365,9 +466,11 @@ struct TimeSums
     // Read before the window opens, so a broken build does not flash an empty window on screen.
     const std::optional<std::vector<std::byte>> shader =
         kay::readBinaryFile(platform->basePath() / "shaders" / "mesh.spv");
+    const std::optional<std::vector<std::byte>> imguiShader =
+        kay::readBinaryFile(platform->basePath() / "shaders" / "imgui.spv");
     const std::optional<kay::assets::Image> image =
         kay::assets::loadImage(platform->basePath() / "content" / "textures" / "checker.png");
-    if (!shader || !image)
+    if (!shader || !imguiShader || !image)
     {
         return 1; // readBinaryFile and loadImage have already logged why
     }
@@ -387,7 +490,8 @@ struct TimeSums
     deviceDesc.applicationName = "KayEngine Sandbox";
     deviceDesc.window = &*window;
     deviceDesc.vsync = options.vsync;
-    if (const std::optional<std::filesystem::path> userData = platform->userDataPath())
+    const std::optional<std::filesystem::path> userData = platform->userDataPath();
+    if (userData)
     {
         deviceDesc.pipelineCachePath = *userData / "pipeline-cache.bin";
     }
@@ -405,6 +509,23 @@ struct TimeSums
     // frames. The pool is declared after the device, so it goes first.
     RenderGraph graph;
     TexturePool texturePool(*device);
+    // The debug interface, drawn over the cube into the backbuffer. Its windows keep their place between runs
+    // in the user data folder. Declared after the device, so it goes first.
+    kay::render::ImGuiRendererDesc imguiDesc;
+    imguiDesc.shader = *imguiShader;
+    imguiDesc.targetFormat = device->backbufferFormat();
+    if (userData)
+    {
+        imguiDesc.settingsPath = *userData / "imgui.ini";
+    }
+    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, imguiDesc);
+    if (!imgui)
+    {
+        return 1; // the device has already logged why
+    }
+    bool showImGuiDemo = false;
+    // F1 hides the interface: no ImGui frame and no "ImGui" pass, whose cost goes away with it.
+    bool interfaceShown = options.interfaceShown;
 
     // The camera starts where it sees the front, right and top faces of the cube.
     Camera camera;
@@ -415,6 +536,7 @@ struct TimeSums
     Input input;
     kay::Stopwatch clock;
     kay::Stopwatch titleStopwatch;
+    kay::Stopwatch imguiStopwatch; // time since the previous ImGui frame
     kay::Stopwatch frameStopwatch;
     // frameStopwatch measures the interval since the previous drawn frame, with no skipped frame in between.
     bool frameIntervalValid = false;
@@ -423,7 +545,8 @@ struct TimeSums
     u64 drawnFrames = 0;
     u32 framesSinceTitleUpdate = 0;
     TimeSums titleTimes;
-    u64 lastTimedFrame = 0; // FrameTimings::frameNumber of the last times taken in
+    DisplayedTimes shownTimes; // what the title and the ImGui window show, refreshed every second
+    u64 lastTimedFrame = 0;    // FrameTimings::frameNumber of the last times taken in
     // With --frames, the times are kept for the statistics at exit.
     const bool collectStatistics = options.frameLimit != std::numeric_limits<u64>::max();
     FrameStatistics statistics;
@@ -438,7 +561,15 @@ struct TimeSums
     while (!window->shouldClose() && frameCount < options.frameLimit)
     {
         platform->pumpEvents(*window, input);
-        if (input.wasKeyPressed(Key::Escape))
+        // F1 works even while ImGui has the keyboard, so the interface can always be hidden.
+        if (input.wasKeyPressed(Key::F1))
+        {
+            interfaceShown = !interfaceShown;
+        }
+        // ImGui's wishes come from its previous frame: while a text field is active the keys are its, and the
+        // mouse is its while the cursor is over one of its windows. A hidden interface wants nothing.
+        const bool keyboardFree = !interfaceShown || !imgui->wantsKeyboard();
+        if (keyboardFree && input.wasKeyPressed(Key::Escape))
         {
             window->requestClose();
         }
@@ -452,12 +583,18 @@ struct TimeSums
         // The camera moves by the real time since the previous iteration, drawn or not.
         const f32 step = std::min(static_cast<f32>(stepStopwatch.elapsedSeconds()), kMaxCameraStep);
         stepStopwatch.reset();
-        if (input.isMouseButtonDown(MouseButton::Right) != looking)
+        // Looking around starts with a press of the right button outside ImGui's windows and lasts while the
+        // button is held.
+        const bool startLooking = !looking && input.wasMouseButtonPressed(MouseButton::Right) &&
+                                  input.isMouseButtonDown(MouseButton::Right) &&
+                                  !(interfaceShown && imgui->wantsMouse());
+        const bool stopLooking = looking && !input.isMouseButtonDown(MouseButton::Right);
+        if (startLooking || stopLooking)
         {
-            looking = !looking;
+            looking = startLooking;
             window->setRelativeMouseMode(looking); // logs on failure; the mouse then still turns the camera
         }
-        kay::scene::applyFlyInput(camera, flyInputFrom(input, looking), step);
+        kay::scene::applyFlyInput(camera, flyInputFrom(input, looking, keyboardFree), step);
 
         // beginFrame decides whether there is anything to draw into: not while the window is minimized or has
         // zero size. Calling it at every iteration also keeps the pauses out of the CPU times.
@@ -467,7 +604,7 @@ struct TimeSums
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
             // check that keyboard input reaches the loop. Linear values: the sRGB swapchain encodes them.
             const auto phase = static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
-            const f32 brightness = input.isKeyDown(Key::Space) ? 3.0f : 1.0f;
+            const f32 brightness = keyboardFree && input.isKeyDown(Key::Space) ? 3.0f : 1.0f;
             const std::array<f32, 4> background = {
                 brightness * (0.02f + 0.015f * (1.0f + std::sin(phase))),
                 brightness * (0.02f + 0.015f * (1.0f + std::sin(phase + 2.1f))),
@@ -481,8 +618,17 @@ struct TimeSums
             constants.vertices = device->bufferAddress(cube->vertices);
             constants.albedoTexture = device->textureIndex(cube->albedo);
 
+            // The interface of this frame; the mouse is not ImGui's while it turns the camera.
+            if (interfaceShown)
+            {
+                imgui->beginFrame(input, {window->size(), window->pixelSize(),
+                                          static_cast<f32>(imguiStopwatch.elapsedSeconds()), !looking});
+                imguiStopwatch.reset();
+                showInterface(shownTimes, camera.position, showImGuiDemo);
+            }
+
             // The depth buffer is a temporary texture of the graph: the pool keeps it between frames and
-            // replaces it when the size changes. The graph also times the pass and labels it for RenderDoc.
+            // replaces it when the size changes. The graph also times each pass and labels it for RenderDoc.
             graph.clear();
             const GraphTexture backbuffer = graph.importTexture(
                 device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
@@ -499,12 +645,18 @@ struct TimeSums
                         commands.bindIndexBuffer(cube->indices);
                         commands.drawIndexed(cube->indexCount);
                     });
+            if (interfaceShown)
+            {
+                imgui->addPass(graph, backbuffer);
+            }
             CommandList commands = device->commandList();
             if (!graph.execute(texturePool, commands))
             {
                 return 1; // the graph has already logged why
             }
             device->endFrame();
+            // Text arrives only while an ImGui text field wants it: elsewhere the keys are the camera's.
+            window->setTextInput(interfaceShown && imgui->wantsTextInput());
 
             // A pause, such as a minimized window, is not a frame time: the interval counts only when no
             // frame was skipped since the previous drawn one. The first interval also holds the start-up.
@@ -535,6 +687,13 @@ struct TimeSums
                 if (timings.gpuTimesAvailable)
                 {
                     statistics.gpuTimes.push_back(timings.gpuMilliseconds);
+                    for (const kay::rhi::GpuTimerResult& timer : timings.timers)
+                    {
+                        if (timer.depth == 0)
+                        {
+                            statistics.addPassTime(timer);
+                        }
+                    }
                 }
             }
         }
@@ -547,8 +706,8 @@ struct TimeSums
         const f64 elapsed = titleStopwatch.elapsedSeconds();
         if (elapsed >= 1.0)
         {
-            const f64 fps = static_cast<f64>(framesSinceTitleUpdate) / elapsed;
-            window->setTitle(windowTitle(fps, titleTimes, camera.position));
+            shownTimes = DisplayedTimes::from(static_cast<f64>(framesSinceTitleUpdate) / elapsed, titleTimes);
+            window->setTitle(windowTitle(shownTimes, camera.position));
             framesSinceTitleUpdate = 0;
             titleTimes = TimeSums{};
             titleStopwatch.reset();

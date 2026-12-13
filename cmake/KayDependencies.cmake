@@ -4,8 +4,13 @@
 #   Vulkan-Headers  always fetched: the build never depends on the system's Vulkan headers or SDK
 #   volk            loads the Vulkan loader at run time, so nothing links libvulkan
 #   vk-bootstrap    instance, device and swapchain creation
+#   VMA             GPU memory allocation (header only)
+#   stb_image       PNG and JPEG decoding (header only)
+#   GLM             math (header only)
+#   Dear ImGui      the debug interface, built into kay-imgui
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
-# Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap and doctest::doctest.
+# Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-glm,
+# kay-imgui and doctest::doctest.
 include_guard(GLOBAL)
 include(FetchContent)
 
@@ -101,6 +106,28 @@ target_include_directories(kay-glm SYSTEM INTERFACE "${glm_SOURCE_DIR}")
 # Depth from 0 to 1, as in Vulkan; no implicit conversions between vector types (vec4 to vec3, double to
 # float). The experimental extensions (GLM_ENABLE_EXPERIMENTAL, the gtx folder) stay off.
 target_compile_definitions(kay-glm INTERFACE GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_EXPLICIT_CTOR)
+
+# Dear ImGui, the debug interface: only the core files, built into kay-imgui. None of its official backends:
+# render draws it through rhi with its own renderer, and the input comes from platform (ARCHITECTURE.md §8).
+# The headers are system includes, and the configuration macros sit on the target, so every file that sees
+# ImGui sees the same configuration: no obsolete functions, and ImGui never launches external programs (the
+# default "open in shell" handler would start a browser from the links of the demo window).
+FetchContent_Declare(imgui
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
+    URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(imgui)
+add_library(kay-imgui STATIC
+    "${imgui_SOURCE_DIR}/imgui.cpp"
+    "${imgui_SOURCE_DIR}/imgui_demo.cpp"
+    "${imgui_SOURCE_DIR}/imgui_draw.cpp"
+    "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+    "${imgui_SOURCE_DIR}/imgui_widgets.cpp")
+target_include_directories(kay-imgui SYSTEM PUBLIC "${imgui_SOURCE_DIR}")
+target_compile_definitions(kay-imgui
+    PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+# Built with the sanitizers too, when they are on, so they also check what the engine asks of ImGui.
+target_link_libraries(kay-imgui PRIVATE kay-sanitizers)
 
 if(KAY_BUILD_TESTS)
     set(DOCTEST_NO_INSTALL ON)

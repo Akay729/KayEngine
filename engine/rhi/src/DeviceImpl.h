@@ -34,9 +34,6 @@ namespace kay::rhi
 inline constexpr u32 kRequiredApiMajor = 1;
 inline constexpr u32 kRequiredApiMinor = 3;
 
-// Frames the CPU may record while the GPU still works on earlier ones (ARCHITECTURE.md §4).
-inline constexpr u32 kFramesInFlight = 2;
-
 // Queries of a frame slot's timestamp pool: the whole frame first, then a begin and an end for each GPU
 // timer.
 inline constexpr u32 kFrameBeginQuery = 0;
@@ -133,6 +130,9 @@ struct CommandRecording
 {
     VkCommandBuffer commands = VK_NULL_HANDLE; // null: no CommandList may record now
     bool insideRendering = false;
+    // Size of the targets of the current rendering, which setScissor stays within.
+    u32 renderWidth = 0;
+    u32 renderHeight = 0;
     // Target formats of the current rendering.
     std::array<VkFormat, kMaxColorTargets> colorFormats{};
     u32 colorCount = 0;

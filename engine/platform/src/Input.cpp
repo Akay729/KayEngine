@@ -2,6 +2,7 @@
 #include "kay/platform/Input.h"
 
 #include <bitset>
+#include <string_view>
 
 #include "kay/core/Types.h"
 
@@ -54,6 +55,7 @@ void Input::beginFrame()
     m_mouseDeltaX = 0.0f;
     m_mouseDeltaY = 0.0f;
     m_wheelDelta = 0.0f;
+    m_text.clear();
 }
 
 void Input::reset()
@@ -93,6 +95,11 @@ void Input::onMouseMove(f32 x, f32 y, f32 deltaX, f32 deltaY)
 void Input::onMouseWheel(f32 deltaY)
 {
     m_wheelDelta += deltaY;
+}
+
+void Input::onText(std::string_view utf8)
+{
+    m_text += utf8;
 }
 
 bool Input::isKeyDown(Key key) const
@@ -148,6 +155,11 @@ f32 Input::mouseDeltaY() const
 f32 Input::wheelDelta() const
 {
     return m_wheelDelta;
+}
+
+std::string_view Input::text() const
+{
+    return m_text;
 }
 
 } // namespace kay::platform

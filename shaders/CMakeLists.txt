@@ -5,4 +5,5 @@ kay_add_shaders(kay-shaders
     OUTPUT_DIR "${KAY_SHADER_OUTPUT_DIR}"
     SOURCES
         fullscreen.slang
+        imgui.slang
         mesh.slang)

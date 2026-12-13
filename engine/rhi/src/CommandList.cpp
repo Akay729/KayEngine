@@ -3,6 +3,7 @@
 // submitImmediate. See DeviceImpl.h for the state.
 #include "kay/rhi/CommandList.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <functional>
@@ -328,6 +329,8 @@ void CommandList::beginRendering(const RenderingDesc& desc)
     const VkRect2D scissor{{0, 0}, {width, height}};
     vkCmdSetScissor(commands, 0, 1, &scissor);
     recording.insideRendering = true;
+    recording.renderWidth = width;
+    recording.renderHeight = height;
 }
 
 void CommandList::endRendering()
@@ -337,6 +340,22 @@ void CommandList::endRendering()
     KAY_ASSERT_MSG(impl.recording.insideRendering, "endRendering without beginRendering");
     vkCmdEndRendering(commands);
     impl.recording.insideRendering = false;
+}
+
+void CommandList::setScissor(u32 x, u32 y, u32 width, u32 height)
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    const CommandRecording& recording = impl.recording;
+    KAY_ASSERT_MSG(recording.insideRendering, "setScissor outside a rendering");
+    // Clipped to the targets, without adding: huge values cannot wrap around. Vulkan accepts an empty
+    // scissor, which lets nothing through.
+    const u32 left = std::min(x, recording.renderWidth);
+    const u32 top = std::min(y, recording.renderHeight);
+    const VkRect2D scissor{
+        {static_cast<i32>(left), static_cast<i32>(top)},
+        {std::min(width, recording.renderWidth - left), std::min(height, recording.renderHeight - top)}};
+    vkCmdSetScissor(commands, 0, 1, &scissor);
 }
 
 void CommandList::bindPipeline(PipelineHandle pipeline)
