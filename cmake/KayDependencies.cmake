@@ -87,6 +87,21 @@ FetchContent_MakeAvailable(stb)
 add_library(kay-stb INTERFACE)
 target_include_directories(kay-stb SYSTEM INTERFACE "${stb_SOURCE_DIR}")
 
+# GLM, header only. Its own CMake project stays out of the build (SOURCE_SUBDIR names a folder without a
+# CMakeLists.txt): kay-glm adds the headers as system includes and fixes GLM's configuration macros, so every
+# file that sees GLM sees the same configuration. Engine code uses it through kay::math (engine/math).
+FetchContent_Declare(glm
+    URL https://github.com/g-truc/glm/archive/refs/tags/1.0.3.tar.gz
+    URL_HASH SHA256=6775e47231a446fd086d660ecc18bcd076531cfedd912fbd66e576b118607001
+    SOURCE_SUBDIR kay-no-cmake-project
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(glm)
+add_library(kay-glm INTERFACE)
+target_include_directories(kay-glm SYSTEM INTERFACE "${glm_SOURCE_DIR}")
+# Depth from 0 to 1, as in Vulkan; no implicit conversions between vector types (vec4 to vec3, double to
+# float). The experimental extensions (GLM_ENABLE_EXPERIMENTAL, the gtx folder) stay off.
+target_compile_definitions(kay-glm INTERFACE GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_EXPLICIT_CTOR)
+
 if(KAY_BUILD_TESTS)
     set(DOCTEST_NO_INSTALL ON)
     set(DOCTEST_WITH_TESTS OFF)

@@ -1,27 +1,35 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna con Vulkan un cubo con texture, fermo, con il buffer di profondità. A ogni tappa mostra ciò che l'engine sa fare; in M2.4 la camera diventa libera, con mouse e tastiera.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna con Vulkan un cubo con texture, con il buffer di profondità, che si esplora con una camera libera, con mouse e tastiera. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
 | Sorgente | `sandbox/src/main.cpp` |
-| Usa | `core`, `platform`, `rhi`, `assets`, gli shader compilati e i file di `content/` |
+| Usa | `core`, `math`, `platform`, `rhi`, `assets`, `scene`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
 1. Legge `shaders/mesh.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug` e la [cache delle pipeline](#file-che-scrive).
 3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, e crea la pipeline di `mesh.slang`.
-4. A ogni frame legge gli eventi e disegna il cubo, visto da una camera fissa, sopra uno sfondo che cambia lentamente colore. Il buffer di profondità segue la dimensione della finestra. Il titolo della finestra mostra gli fps.
+4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il buffer di profondità segue la dimensione della finestra. Il titolo della finestra mostra gli fps e la posizione della camera.
 5. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 2 buffer (vertici e indici del cubo) e 2 texture (la scacchiera e la profondità).
 
 La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto a sinistra e uno verde in quello in alto a destra: su ogni faccia del cubo si vede subito se le coordinate uv sono dritte. La crea lo script `content/textures/make_textures.py`, che usa solo la libreria standard di Python (`python3 -I content/textures/make_textures.py`).
 
-| Tasto | Effetto |
+## Comandi
+
+| Comando | Effetto |
 | --- | --- |
-| Esc | Chiude la sandbox |
+| Tasto destro del mouse, tenuto premuto | Il mouse gira la camera: a destra e a sinistra, in alto e in basso. Il cursore sparisce finché il tasto resta premuto |
+| W, A, S, D | Avanti, a sinistra, indietro, a destra. Avanti segue lo sguardo, anche verso l'alto o il basso |
+| E, Q | Sale e scende, in verticale |
+| Shift, tenuto premuto | Velocità di 12 m/s invece di 3 |
 | Spazio, tenuto premuto | Schiarisce lo sfondo: mostra che la tastiera arriva al ciclo |
+| Esc | Chiude la sandbox |
+
+I tasti sono posizioni fisiche: su una tastiera francese i tasti di W, A e Q sono Z, Q e A. Lo sguardo non supera ±89° in alto e in basso. Se la sandbox si blocca per un attimo (per esempio trascinando la finestra), al frame dopo la camera si sposta al massimo di 0,1 secondi di movimento, senza saltare via. Le regole del movimento sono in [scene](scene.md#il-movimento-libero).
 
 Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da disegnare la sandbox salta il frame e aspetta 16 ms, per non consumare CPU.
 
@@ -157,6 +165,5 @@ Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirector
 
 | Funzione | Quando |
 | --- | --- |
-| Camera libera con mouse e tastiera | M2.4 |
 | Tempi di ogni pass a schermo | M3 |
 | Stanza caricata da glTF | M4 |

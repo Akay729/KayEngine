@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // KayEngine sandbox: opens a window and draws a textured cube with Vulkan, with a depth buffer, over a
-// background that slowly changes color. The camera is fixed until M2.4.
+// background that slowly changes color. A free camera explores it with mouse and keyboard.
 
 #include <algorithm>
 #include <array>
@@ -26,11 +26,13 @@
 #include "kay/core/Log.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
+#include "kay/scene/Camera.h"
 
 namespace
 {
@@ -40,9 +42,11 @@ using kay::f64;
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::math::Vec3;
 using kay::platform::Extent2D;
 using kay::platform::Input;
 using kay::platform::Key;
+using kay::platform::MouseButton;
 using kay::platform::Platform;
 using kay::platform::PlatformDesc;
 using kay::platform::Window;
@@ -54,6 +58,8 @@ using kay::rhi::DeviceDesc;
 using kay::rhi::Format;
 using kay::rhi::PipelineHandle;
 using kay::rhi::TextureHandle;
+using kay::scene::Camera;
+using kay::scene::FlyCameraInput;
 
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--frames N] [--no-vsync] [--help]\n"
@@ -62,13 +68,24 @@ constexpr const char* kUsage =
     "              validation or loader messages, or the video memory went over the budget simulated with\n"
     "              KAY_VRAM_BUDGET_MB\n"
     "  --no-vsync  present as fast as possible instead of in step with the display\n"
-    "  --help      show this help and exit\n";
+    "  --help      show this help and exit\n"
+    "\n"
+    "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up, "
+    "Shift\n"
+    "to go faster; Space brightens the background; Esc quits.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: presenting with vsync paces the loop.
 constexpr std::chrono::milliseconds kIdleSleep{16};
 // Frame times kept for the statistics of --frames, at most.
 constexpr usize kMaxFrameTimes = 1'000'000;
+
+// Camera controls.
+constexpr f32 kLookRadiansPerPixel = 0.0025f; // about 0.14 degrees per pixel of mouse motion
+constexpr f32 kMoveSpeed = 3.0f;              // meters per second
+constexpr f32 kFastMoveSpeed = 12.0f;         // with Shift
+// Longest time step the camera moves by: after a stall (a window drag, a breakpoint) it does not jump away.
+constexpr f32 kMaxCameraStep = 0.1f;
 
 struct Options
 {
@@ -130,77 +147,31 @@ struct Options
     return options;
 }
 
-// Column-major 4x4 matrices and 3D vectors, written by hand until the math module arrives (M2.4).
-using Vec3 = std::array<f32, 3>;
-using Mat4 = std::array<f32, 16>;
-
-[[nodiscard]] Vec3 subtract(const Vec3& a, const Vec3& b)
+// The keys and the mouse, translated into what the camera understands. The mouse turns the camera only while
+// the right button is held (`looking`).
+[[nodiscard]] FlyCameraInput flyInputFrom(const Input& input, bool looking)
 {
-    return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-}
-
-[[nodiscard]] f32 dot(const Vec3& a, const Vec3& b)
-{
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-[[nodiscard]] Vec3 cross(const Vec3& a, const Vec3& b)
-{
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
-
-[[nodiscard]] Vec3 normalize(const Vec3& v)
-{
-    const f32 length = std::sqrt(dot(v, v));
-    return {v[0] / length, v[1] / length, v[2] / length};
-}
-
-// a * b
-[[nodiscard]] Mat4 multiply(const Mat4& a, const Mat4& b)
-{
-    Mat4 result{};
-    for (usize column = 0; column < 4; ++column)
+    const auto axis = [&input](Key negative, Key positive)
     {
-        for (usize row = 0; row < 4; ++row)
-        {
-            f32 sum = 0.0f;
-            for (usize k = 0; k < 4; ++k)
-            {
-                sum += a[k * 4 + row] * b[column * 4 + k];
-            }
-            result[column * 4 + row] = sum;
-        }
+        return (input.isKeyDown(positive) ? 1.0f : 0.0f) - (input.isKeyDown(negative) ? 1.0f : 0.0f);
+    };
+    FlyCameraInput fly;
+    fly.move = Vec3(axis(Key::A, Key::D), axis(Key::Q, Key::E), axis(Key::S, Key::W));
+    if (looking)
+    {
+        // Moving the mouse right turns right, moving it down looks down.
+        fly.yawDelta = -input.mouseDeltaX() * kLookRadiansPerPixel;
+        fly.pitchDelta = -input.mouseDeltaY() * kLookRadiansPerPixel;
     }
-    return result;
-}
-
-// Right-handed perspective projection with reversed Z and the far plane at infinity (ARCHITECTURE.md §4):
-// depth 1 on the near plane, towards 0 far away. No Y flip: the viewport's negative height takes care of it.
-[[nodiscard]] Mat4 perspectiveReverseZ(f32 fovY, f32 aspect, f32 near)
-{
-    const f32 focal = 1.0f / std::tan(fovY * 0.5f);
-    return {focal / aspect, 0.0f,  0.0f, 0.0f,  //
-            0.0f,           focal, 0.0f, 0.0f,  //
-            0.0f,           0.0f,  0.0f, -1.0f, //
-            0.0f,           0.0f,  near, 0.0f};
-}
-
-// View matrix of a camera at `eye` looking at `target`; the camera looks along its -Z, with Y up.
-[[nodiscard]] Mat4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up)
-{
-    const Vec3 forward = normalize(subtract(target, eye));
-    const Vec3 right = normalize(cross(forward, up));
-    const Vec3 cameraUp = cross(right, forward);
-    return {right[0],         cameraUp[0],         -forward[0],       0.0f, //
-            right[1],         cameraUp[1],         -forward[1],       0.0f, //
-            right[2],         cameraUp[2],         -forward[2],       0.0f, //
-            -dot(right, eye), -dot(cameraUp, eye), dot(forward, eye), 1.0f};
+    fly.speed =
+        input.isKeyDown(Key::LeftShift) || input.isKeyDown(Key::RightShift) ? kFastMoveSpeed : kMoveSpeed;
+    return fly;
 }
 
 // Mirror of the push constants of shaders/mesh.slang: 80 bytes, scalar layout.
 struct MeshPushConstants
 {
-    Mat4 clipFromObject{};
+    kay::math::Mat4 clipFromObject{};
     u64 vertices = 0;      // Device::bufferAddress
     u32 albedoTexture = 0; // Device::textureIndex
     u32 padding = 0;
@@ -372,15 +343,17 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
         return 1; // the device has already logged why
     }
 
-    // A fixed camera that sees the front, right and top faces; M2.4 lets it move.
-    const Mat4 view = lookAt({1.6f, 1.3f, 2.4f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
-    constexpr f32 kFieldOfView = 1.0471976f; // 60 degrees, vertical
-    constexpr f32 kNearPlane = 0.1f;
+    // The camera starts where it sees the front, right and top faces of the cube.
+    Camera camera;
+    camera.position = Vec3(1.6f, 1.3f, 2.4f);
+    camera.lookAt(Vec3(0.0f, 0.0f, 0.0f));
+    bool looking = false; // right mouse button held: relative mouse mode, the mouse turns the camera
 
     Input input;
     kay::Stopwatch clock;
     kay::Stopwatch titleStopwatch;
     kay::Stopwatch frameStopwatch;
+    kay::Stopwatch stepStopwatch;
     TextureHandle depth;
     Extent2D depthSize;
     u64 frameCount = 0;
@@ -408,6 +381,16 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
             kay::logDebug("Window resized to {}x{} pixels", size.width, size.height);
         }
 
+        // The camera moves by the real time since the previous iteration, drawn or not.
+        const f32 step = std::min(static_cast<f32>(stepStopwatch.elapsedSeconds()), kMaxCameraStep);
+        stepStopwatch.reset();
+        if (input.isMouseButtonDown(MouseButton::Right) != looking)
+        {
+            looking = !looking;
+            window->setRelativeMouseMode(looking); // logs on failure; the mouse then still turns the camera
+        }
+        kay::scene::applyFlyInput(camera, flyInputFrom(input, looking), step);
+
         // A minimized window may still report its old size (Wayland has no minimized state), so beginFrame
         // also decides on its own whether there is anything to draw into.
         const bool drawing = !window->isMinimized() && device->beginFrame(window->pixelSize());
@@ -429,7 +412,8 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
             const Extent2D size = device->backbufferSize();
             const f32 aspect = static_cast<f32>(size.width) / static_cast<f32>(size.height);
             MeshPushConstants constants;
-            constants.clipFromObject = multiply(perspectiveReverseZ(kFieldOfView, aspect, kNearPlane), view);
+            constants.clipFromObject =
+                camera.projectionMatrix(aspect) * camera.viewMatrix(); // the cube stays at the origin
             constants.vertices = device->bufferAddress(cube->vertices);
             constants.albedoTexture = device->textureIndex(cube->albedo);
 
@@ -469,7 +453,8 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
         if (elapsed >= 1.0)
         {
             const f64 fps = static_cast<f64>(framesSinceTitleUpdate) / elapsed;
-            window->setTitle(std::format("KayEngine Sandbox | {:.0f} fps", fps));
+            window->setTitle(std::format("KayEngine Sandbox | {:.0f} fps | camera {:.1f} {:.1f} {:.1f}", fps,
+                                         camera.position.x, camera.position.y, camera.position.z));
             framesSinceTitleUpdate = 0;
             titleStopwatch.reset();
         }

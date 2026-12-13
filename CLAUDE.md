@@ -38,6 +38,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 
 - Un modulo dipende solo da quelli precedenti nella tabella dei moduli di ARCHITECTURE.md.
 - SDL si usa solo in `platform`, Vulkan solo in `rhi`. Gli header pubblici di `platform` non includono SDL.
+- GLM si usa attraverso `kay::math` (`#include "kay/math/Math.h"`): le sue macro di configurazione stanno sul target `kay-glm`, quindi ogni file le vede uguali.
 - `render` non conosce `scene`; `assets` non conosce la GPU.
 - Un solo `rhi::Device` alla volta per processo, anche nei test: volk tiene i puntatori alle funzioni Vulkan in variabili globali.
 

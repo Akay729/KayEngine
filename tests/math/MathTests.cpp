@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+// The projection and view matrices of kay::math, checked on points: what they do to depth, to the screen
+// edges and to the memory layout decides what the shaders draw.
+#include <array>
+#include <cmath>
+#include <cstring>
+
+#include <doctest/doctest.h>
+
+#include "kay/core/Types.h"
+#include "kay/math/Math.h"
+
+namespace
+{
+
+using kay::f32;
+using kay::math::Mat4;
+using kay::math::Vec3;
+using kay::math::Vec4;
+
+constexpr f32 kFov = kay::math::radians(60.0f);
+constexpr f32 kAspect = 16.0f / 9.0f;
+constexpr f32 kNear = 0.1f;
+
+// Clip-space position of a point in view space.
+[[nodiscard]] Vec4 project(const Vec3& point)
+{
+    return kay::math::perspectiveReverseZ(kFov, kAspect, kNear) * Vec4(point, 1.0f);
+}
+
+} // namespace
+
+TEST_CASE("math::perspectiveReverseZ: depth 1 on the near plane and towards 0 far away")
+{
+    SUBCASE("near plane")
+    {
+        for (const Vec3& point : {Vec3(0.0f, 0.0f, -kNear), Vec3(0.05f, -0.03f, -kNear)})
+        {
+            const Vec4 clip = project(point);
+            CHECK(clip.w == doctest::Approx(kNear));
+            CHECK(clip.z / clip.w == doctest::Approx(1.0f));
+        }
+    }
+    SUBCASE("far away")
+    {
+        const Vec4 clip = project(Vec3(0.0f, 0.0f, -1.0e6f));
+        const f32 depth = clip.z / clip.w;
+        CHECK(depth > 0.0f);
+        CHECK(depth < 1.0e-6f);
+        // Farther is smaller: the depth compare GreaterOrEqual keeps the nearest surface.
+        const Vec4 nearer = project(Vec3(0.0f, 0.0f, -10.0f));
+        CHECK(nearer.z / nearer.w > depth);
+    }
+    SUBCASE("behind the camera")
+    {
+        CHECK(project(Vec3(0.0f, 0.0f, 1.0f)).w < 0.0f);
+    }
+}
+
+TEST_CASE("math::perspectiveReverseZ: the field of view reaches the screen edges")
+{
+    const f32 distance = 5.0f;
+    const f32 halfHeight = distance * std::tan(kFov * 0.5f);
+    // The top edge is at y = 1 in normalized device coordinates: Y goes up, the viewport flips it on screen.
+    const Vec4 top = project(Vec3(0.0f, halfHeight, -distance));
+    CHECK(top.y / top.w == doctest::Approx(1.0f));
+    CHECK(top.x / top.w == doctest::Approx(0.0f));
+    const Vec4 right = project(Vec3(halfHeight * kAspect, 0.0f, -distance));
+    CHECK(right.x / right.w == doctest::Approx(1.0f));
+}
+
+TEST_CASE("math::lookAt: the observed point goes on the -Z axis and up stays up")
+{
+    const Vec3 eye(1.6f, 1.3f, 2.4f);
+    const Vec3 target(0.0f, 0.0f, 0.0f);
+    const Mat4 view = kay::math::lookAt(eye, target, Vec3(0.0f, 1.0f, 0.0f));
+
+    const Vec4 observed = view * Vec4(target, 1.0f);
+    CHECK(observed.x == doctest::Approx(0.0f).epsilon(1e-5));
+    CHECK(observed.y == doctest::Approx(0.0f).epsilon(1e-5));
+    CHECK(observed.z == doctest::Approx(-glm::length(target - eye)));
+    CHECK(observed.w == doctest::Approx(1.0f));
+
+    const Vec4 eyeInView = view * Vec4(eye, 1.0f);
+    CHECK(glm::length(Vec3(eyeInView)) == doctest::Approx(0.0f).epsilon(1e-5));
+    // A point above the eye ends up above the view axis.
+    CHECK((view * Vec4(eye + Vec3(0.0f, 1.0f, 0.0f), 1.0f)).y > 0.0f);
+}
+
+TEST_CASE("math::Mat4: column-major in memory, like the shaders")
+{
+    // The translation is the fourth column, so it is at floats 12, 13 and 14: what mul(M, v) in a shader
+    // expects from a matrix copied byte by byte into push constants.
+    const Mat4 translation = glm::translate(Mat4(1.0f), Vec3(2.0f, 3.0f, 4.0f));
+    std::array<f32, 16> floats{};
+    std::memcpy(floats.data(), &translation, sizeof(floats));
+    CHECK(floats[12] == 2.0f);
+    CHECK(floats[13] == 3.0f);
+    CHECK(floats[14] == 4.0f);
+    CHECK(floats[15] == 1.0f);
+    CHECK(floats[3] == 0.0f);
+}
+
+TEST_CASE("math::radians and math::degrees")
+{
+    CHECK(kay::math::radians(180.0f) == doctest::Approx(kay::math::kPi));
+    CHECK(kay::math::degrees(kay::math::kPi * 0.5f) == doctest::Approx(90.0f));
+    static_assert(kay::math::radians(0.0f) == 0.0f);
+}

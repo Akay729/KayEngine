@@ -56,10 +56,11 @@ sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader 
 | Modulo | Responsabilità | Dipende da |
 | --- | --- | --- |
 | `core` | log, assert, handle, file, tempo | — |
+| `math` | vettori, matrici, quaternioni: GLM con le convenzioni della sezione 4 | `core` |
 | `platform` | finestra, input, cartella dei dati utente (unico a usare SDL) | `core` |
 | `rhi` | device, swapchain, risorse, comandi (unico a usare Vulkan) | `core`, `platform` |
 | `assets` | da glTF e immagini a dati CPU | `core` |
-| `scene` | trasformazioni, istanze, luci, camera | `core` |
+| `scene` | trasformazioni, istanze, luci, camera | `core`, `math` |
 | `render` | render graph, pass, materiali, upload su GPU | `core`, `rhi`, `assets` |
 | `sandbox` | eseguibile: ciclo principale, collega `scene` a `render` | tutti |
 
@@ -176,6 +177,8 @@ Una tappa inizia solo quando la precedente è chiusa. Tutte richiedono zero mess
 | M5 | PBR, luci, esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
 | M6 | Ombra spot, frustum culling, istruzioni di build | Da un clone pulito si compila e si esplora la stanza: **v0.1** |
 
+Fatte: M0, M1 e M2 (13 dicembre 2026). Lo stato dettagliato è nella sezione 9.
+
 ## 7. Dopo la v0.1
 
 | Release | Contenuto |
@@ -190,6 +193,8 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-13 | GLM entra con un target di interfaccia nostro (`kay-glm`), non con il suo progetto CMake, e con le macro `GLM_FORCE_DEPTH_ZERO_TO_ONE` e `GLM_FORCE_EXPLICIT_CTOR` fissate sul target; i tipi restano senza allineamento SIMD | Le stesse macro in ogni file evitano differenze silenziose tra i moduli; con le conversioni esplicite non si perdono componenti o precisione senza accorgersene; i tipi compatti coincidono con lo scalar layout degli shader |
+| 2026-12-13 | La `Camera` di `scene` non ha roll e il suo pitch si ferma a ±89°; con yaw e pitch a 0 guarda lungo -Z | È la camera libera di un gioco in prima persona: la destra resta orizzontale e la vista non si capovolge mai |
 | 2026-12-13 | `submitImmediate` non si chiama dentro un frame, e la funzione che registra non può caricare, rileggere o distruggere risorse | Sono operazioni che inviano lavoro e aspettano la GPU: dentro un frame o dentro un'altra registrazione romperebbero l'ordine dei comandi |
 | 2026-12-13 | I target di colore e di profondità hanno un solo livello di mipmap; la profondità usa il layout `DEPTH_STENCIL_ATTACHMENT_OPTIMAL` | Le mipmap di un target servono solo ai pass che le generano, e arriveranno con le viste per livello; il layout combinato non chiede la funzione `separateDepthStencilLayouts` e vale anche per `D32Float` |
 | 2026-12-13 | Il formato della swapchain si sceglie alla creazione del device: `B8G8R8A8_SRGB`, altrimenti `R8G8B8A8_SRGB` | Le pipeline che disegnano nel backbuffer si creano prima del primo frame e restano valide quando la swapchain viene ricostruita |
@@ -222,20 +227,21 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 ## 9. Stato
 
-- **Fatto:** M0 e M1.
+- **Fatto:** M0, M1 e M2.
   - M0: build, `core`, `platform`, compilazione degli shader con validazione di `spirv-val`, primi test.
   - M1: modulo `rhi` con device Vulkan e validation (anche della sincronizzazione), swapchain sRGB, due frame in volo sincronizzati da una timeline semaphore, sfondo colorato con il dynamic rendering. Ridimensionare e ridurre a icona non danno errori né messaggi di validation, provato su Wayland (KWin), X11 e senza display.
   - Build Debug e Release senza warning; 42 test superati, anche con ASan e UBSan.
   - Il 12 dicembre 2026 M1 è stata riverificata sulla RTX 4060 (driver NVIDIA 620.85.02): build `debug`, `profile`, `release` e con i sanitizer senza warning; test superati con finestre `offscreen`, Wayland e X11, anche con ASan e UBSan; sandbox pulita su Wayland e X11, con e senza vsync. Prima, M1 era stata provata solo con RADV (Radeon 610M) e llvmpipe.
   - Sempre il 12 dicembre: `rhi` distingue i messaggi del loader da quelli della validation e rifiuta di partire senza il validation layer quando la validation è richiesta (vedi le decisioni). Tre nuove voci di ctest provano questi casi cambiando l'ambiente: layer nascosto con `VK_LAYER_PATH`, `KAY_ALLOW_NO_VALIDATION=1`, manifest di layer duplicato.
   - Il 13 dicembre la sandbox è stata provata a mano sulla RTX 4060: funziona, e con il vsync gli fps seguono la frequenza del monitor su cui sta la finestra (74,9 fps su quello a 75 Hz).
-- **In corso:** M2, con buffer, texture, bindless, pipeline e camera. Il piano, diviso in sotto-tappe, è in [TODO.md](TODO.md), insieme a quelli di M3 e M4.
-  - M2.1, fatta il 13 dicembre 2026: memoria GPU con VMA 3.5.0, buffer letti dagli shader tramite indirizzo, caricamento attraverso un buffer di staging da 32 MiB, rilettura, distruzione differita sulla timeline dei frame, statistiche della memoria video con il budget del driver (`VK_EXT_memory_budget`) o uno simulato (`KAY_VRAM_BUDGET_MB`), scelta della GPU con `KAY_GPU`. 52 casi di test nella suite, più 6 che cambiano l'ambiente e girano in voci di ctest separate; ctest ripete l'intera suite su llvmpipe (`kay-tests-llvmpipe`). Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland e X11 sulla RTX 4060.
-  - M2.2, fatta il 13 dicembre 2026: modulo `assets` con le immagini PNG e JPEG (stb_image 2.34) e le mipmap generate sulla CPU; in `rhi` texture con handle, caricamento a fasce attraverso lo staging, rilettura e distruzione differita; descriptor set bindless globale (16384 texture, 4096 texture storage, 4 sampler fissi) e unico pipeline layout con 128 byte di push constant; modulo Slang `common/bindless.slang`. 65 casi di test nella suite, più 6 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland sulla RTX 4060.
-  - M2.3, fatta il 13 dicembre 2026: pipeline grafiche e compute create dallo SPIR-V, con il controllo degli entry point e la cache su disco nella cartella dei dati utente (`Platform::userDataPath`); `CommandList` con transizioni esplicite, dynamic rendering, push constant, disegni indicizzati e dispatch; immagini della swapchain registrate come texture; `submitImmediate` per test e strumenti; in `assets` il formato dei vertici e il cubo; shader `mesh.slang`; cartella `content/`. La sandbox disegna il cubo con la texture e il buffer di profondità e, con `--frames`, stampa le statistiche dei tempi per frame. 75 casi di test nella suite, più 7 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland e X11 sulla RTX 4060; sandbox provata su Wayland e X11, con e senza vsync, anche su llvmpipe.
-  - Prossima: M2.4, matematica, camera e controlli: chiude M2.
+  - M2, chiusa il 13 dicembre 2026 in quattro sotto-tappe, ognuna con il suo commit (piano e note di lavoro in [TODO.md](TODO.md)):
+    - M2.1: memoria GPU con VMA 3.5.0, buffer letti dagli shader tramite indirizzo, caricamento attraverso un buffer di staging da 32 MiB, rilettura, distruzione differita sulla timeline dei frame, statistiche della memoria video con il budget del driver (`VK_EXT_memory_budget`) o uno simulato (`KAY_VRAM_BUDGET_MB`), scelta della GPU con `KAY_GPU`. 52 casi di test nella suite, più 6 che cambiano l'ambiente e girano in voci di ctest separate; ctest ripete l'intera suite su llvmpipe (`kay-tests-llvmpipe`). Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland e X11 sulla RTX 4060.
+    - M2.2: modulo `assets` con le immagini PNG e JPEG (stb_image 2.34) e le mipmap generate sulla CPU; in `rhi` texture con handle, caricamento a fasce attraverso lo staging, rilettura e distruzione differita; descriptor set bindless globale (16384 texture, 4096 texture storage, 4 sampler fissi) e unico pipeline layout con 128 byte di push constant; modulo Slang `common/bindless.slang`. 65 casi di test nella suite, più 6 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland sulla RTX 4060.
+    - M2.3: pipeline grafiche e compute create dallo SPIR-V, con il controllo degli entry point e la cache su disco nella cartella dei dati utente (`Platform::userDataPath`); `CommandList` con transizioni esplicite, dynamic rendering, push constant, disegni indicizzati e dispatch; immagini della swapchain registrate come texture; `submitImmediate` per test e strumenti; in `assets` il formato dei vertici e il cubo; shader `mesh.slang`; cartella `content/`. La sandbox disegna il cubo con la texture e il buffer di profondità e, con `--frames`, stampa le statistiche dei tempi per frame. 75 casi di test nella suite, più 7 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland e X11 sulla RTX 4060; sandbox provata su Wayland e X11, con e senza vsync, anche su llvmpipe.
+    - M2.4: modulo `math` con GLM 1.0.3 (proiezione con la Z invertita, matrice di vista), modulo `scene` con la `Camera` e il movimento libero, comandi della sandbox: tasto destro del mouse per guardarsi intorno, W A S D per muoversi, Q ed E per scendere e salire, Shift per andare più veloci. 84 casi di test nella suite, più 7 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland sulla RTX 4060; sandbox provata su Wayland e X11, con e senza vsync, su llvmpipe e con il budget simulato della 610M.
+- **In corso:** nessuna tappa. La prossima è M3 (render graph, tempi della GPU, ImGui), a partire dalla sotto-tappa M3.1; il piano è in [TODO.md](TODO.md).
 - **Da decidere:** la scena di prova per M4 (vedi TODO.md).
-- **Da verificare:** M2.1, M2.2 e M2.3 non sono ancora state provate sulla Radeon 610M (RADV).
+- **Da verificare:** M2 non è ancora stata provata sulla Radeon 610M (RADV). I comandi della sandbox sono coperti dai test della camera e da un rendering senza finestra, ma vanno ancora provati a mano, con mouse e tastiera.
 
 **Problemi noti**
 

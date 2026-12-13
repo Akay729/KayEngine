@@ -34,7 +34,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M2 | M2.1 Memoria GPU e buffer | fatto |
 | | M2.2 Immagini, texture e bindless | fatto |
 | | M2.3 Pipeline, comandi di disegno e cubo | fatto |
-| | M2.4 Matematica, camera e controlli | da fare |
+| | M2.4 Matematica, camera e controlli | fatto |
 | M3 | M3.1 Tempi della GPU e della CPU | da fare |
 | | M3.2 Render graph | da fare |
 | | M3.3 ImGui | da fare |
@@ -60,6 +60,8 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 ## M2 · Cubo con texture esplorabile
 
 Criterio della tappa (ARCHITECTURE.md §6): un cubo con texture si esplora con mouse e tastiera, con zero messaggi di validation.
+
+**Chiusa il 13 dicembre 2026** con M2.4. Resta da provarla a mano con mouse e tastiera e sulla Radeon 610M (Note di lavoro di M2.4).
 
 ### M2.1 · Memoria GPU e buffer
 
@@ -345,13 +347,13 @@ Test aggiunti: `tests/rhi/DrawTests.cpp` (7 casi), `tests/assets/MeshTests.cpp` 
 
 Resta per dopo:
 
-- Le matrici della sandbox (`lookAt`, `perspectiveReverseZ`, `multiply`) sono scritte a mano: in M2.4 le sostituisce `kay::math`.
+- Le matrici della sandbox (`lookAt`, `perspectiveReverseZ`, `multiply`) erano scritte a mano: in M2.4 le ha sostituite `kay::math`.
 - Le pipeline non hanno ancora il blending, e lo scissor copre sempre tutto il target: ImGui (M3.3) li chiede entrambi.
 - Le transizioni sono esplicite e conservano sempre il contenuto, anche quando il target verrà pulito: il render graph (M3.2) potrà partire dal layout indefinito e risparmiare lavoro alla GPU.
 
 ### M2.4 · Matematica, camera e controlli (chiude M2)
 
-**Stato:** da fare
+**Stato:** fatto (13 dicembre 2026)
 
 **Obiettivo.** Nascono `math`, cioè GLM con le convenzioni del progetto, e `scene` con la sola `Camera`. Nella sandbox il cubo si esplora con mouse e tastiera.
 
@@ -376,10 +378,10 @@ Resta per dopo:
 
 **Lavoro**
 
-- [ ] GLM in `KayDependencies.cmake`: archivio 1.0.3 con SHA256 fisso, target di interfaccia nostro, include `SYSTEM`.
-- [ ] Modulo `engine/math`, con i test.
-- [ ] Modulo `engine/scene` con `Camera`, con i test.
-- [ ] Sandbox: camera libera, matrice del cubo da `Camera`, fps e posizione nel titolo.
+- [x] GLM in `KayDependencies.cmake`: archivio 1.0.3 con SHA256 fisso, target di interfaccia nostro, include `SYSTEM`.
+- [x] Modulo `engine/math`, con i test.
+- [x] Modulo `engine/scene` con `Camera`, con i test.
+- [x] Sandbox: camera libera, matrice del cubo da `Camera`, fps e posizione nel titolo.
 
 **Test**
 
@@ -404,7 +406,35 @@ Resta per dopo:
 
 **Commit:** `M2.4: math, camera e controlli, M2 chiusa`
 
-**Note di lavoro:** —
+**Note di lavoro**
+
+Fatto il 13 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M. Sandbox provata su Wayland e su X11, con e senza vsync, con `KAY_GPU=llvmpipe`, con `KAY_VRAM_BUDGET_MB=1740` e con i sanitizer: zero messaggi. I comandi sono coperti dai test della camera e da un rendering senza finestra della vista iniziale e di una vista spostata; la prova a mano con mouse e tastiera resta da fare.
+
+Dove sta il codice:
+
+- `engine/math/`: `Math.h` (alias dei tipi di GLM, `kPi`, `radians`, `degrees`) e `Math.cpp` (`perspectiveReverseZ`; `lookAt`, che chiama `glm::lookAtRH`).
+- GLM in `cmake/KayDependencies.cmake`, target `kay-glm`. Il progetto CMake di GLM resta fuori dalla build perché `SOURCE_SUBDIR` punta a una cartella senza `CMakeLists.txt`: FetchContent chiama `add_subdirectory` solo se il file esiste.
+- `engine/scene/`: `Camera.h` e `Camera.cpp`.
+- Sandbox: `flyInputFrom` traduce tasti e mouse in `FlyCameraInput`; la modalità relativa del mouse si accende e si spegne quando cambia lo stato del tasto destro. Se la finestra perde il focus, `platform` rilascia tasti e pulsanti, quindi la camera non resta bloccata in movimento.
+
+Scelte prese durante il lavoro:
+
+- Oltre al piano: `GLM_FORCE_EXPLICIT_CTOR` tra le macro (decisione in ARCHITECTURE.md §8), `Camera::lookAt(punto)` per puntare la camera, `kMaxPitch` pubblico. La velocità sta in `FlyCameraInput::speed`, senza una struttura di impostazioni a parte: la sandbox passa 3 m/s, o 12 con Shift.
+- Sensibilità del mouse: 0,0025 radianti per pixel. Il passo di tempo della camera è al massimo 0,1 s, così dopo un blocco la camera non salta via.
+- Yaw positivo gira a sinistra (rotazione destrorsa attorno a +Y): il mouse verso destra dà uno yaw negativo.
+- Lo yaw resta tra -π e π grazie a `std::remainder`, così non perde precisione dopo molti giri.
+- Il parametro si chiama `nearPlane` e non `near`: su Windows `windows.h` definisce le macro `near` e `far`.
+- GLM non ha una proiezione con la Z invertita e il piano lontano all'infinito: `perspectiveReverseZ` la scrive a mano.
+- La vista calcolata dalla `Camera` (yaw e pitch, poi `lookAt`) differisce da quella scritta a mano in M2.3 solo per arrotondamento: 844 pixel su 518400, tutti sui bordi.
+
+Test aggiunti: `tests/math/MathTests.cpp` (5 casi) e `tests/scene/CameraTests.cpp` (4). In tutto 84 casi più 7 che cambiano l'ambiente, 1763 asserzioni, 10 voci di ctest.
+
+Misure sulla RTX 4060, finestra 1280×720, senza vsync: 0,12 ms per frame in Release, 0,30 ms in Debug, come prima della camera.
+
+Resta per dopo:
+
+- La prova a mano dei comandi, con mouse e tastiera, e la prova sulla Radeon 610M.
+- Il test del cubo in `tests/rhi/DrawTests.cpp` scrive ancora la sua matrice a mano: va bene così, perché prova lo shader con valori noti, senza dipendere da `math`.
 
 ---
 
@@ -425,6 +455,7 @@ Criterio della tappa: il cubo passa dal render graph e i millisecondi di ogni pa
 - API: `CommandList::beginTimer(nome)` e `endTimer()`. I risultati si leggono quando lo stesso slot di frame torna libero, senza fermare la GPU.
 - Tempo della CPU per frame, dall'inizio del frame all'invio.
 - **fps a schermo e fps possibili** (richiesta del 13 dicembre): con il vsync gli fps a schermo seguono il monitor; quelli possibili si stimano come `1000 / max(ms CPU, ms GPU)`. Entrambi vanno nel titolo della sandbox e poi nel pannello di M3.4.
+- La sandbox misura già i tempi tra un frame e l'altro e, con `--frames N`, ne scrive media, percentili e massimo (`logFrameStatistics`, M2.3): i tempi della CPU e della GPU possono finire nello stesso riepilogo.
 - Test: i tempi non sono negativi, e un lavoro più lungo misura di più.
 
 ### M3.2 · Render graph, prima versione

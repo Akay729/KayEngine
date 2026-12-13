@@ -9,6 +9,7 @@ add_executable(kay-tests
     core/LogTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
+    math/MathTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
     rhi/BufferTests.cpp
@@ -17,12 +18,14 @@ add_executable(kay-tests
     rhi/PresentFixture.h
     rhi/PresentTests.cpp
     rhi/TextureTests.cpp
+    scene/CameraTests.cpp
     shaders/ShaderBuildTests.cpp)
 
 # The tests take the warnings and the sanitizers but not kay-engine-options: they keep exceptions and RTTI,
 # which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not reach this target.
 target_link_libraries(kay-tests
-    PRIVATE kay::core kay::platform kay::rhi kay::assets doctest::doctest kay-warnings kay-sanitizers)
+    PRIVATE kay::core kay::math kay::platform kay::rhi kay::assets kay::scene doctest::doctest kay-warnings
+            kay-sanitizers)
 # Shared test helpers (ScopedLogLevel.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
