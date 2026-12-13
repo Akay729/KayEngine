@@ -52,6 +52,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 
 ## Come lavorare
 
+- Il piano delle tappe in corso è in [TODO.md](TODO.md): riprendi dalla prima sotto-tappa non chiusa, aggiorna il suo stato e le Note di lavoro mentre procedi, e chiudila con un commit che porta il suo nome (`M2.1: ...`).
 - Un compito per sessione, con un criterio di "fatto" verificabile: compila senza warning, i test passano, la sandbox gira, zero messaggi dei validation layer (test e sandbox falliscono da soli se ce ne sono).
 - Ogni nuovo pass di rendering ha un costo misurato in ms e si può spegnere.
 - Non aggiungere dipendenze senza chiedere.

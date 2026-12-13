@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappa M1 completata** (aggiornato al 12 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo. La sandbox colora lo sfondo con Vulkan. Provato su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe. Nella prossima tappa, M2, disegnerà un cubo con texture. Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+> **Stato: tappa M1 completata** (aggiornato al 12 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo. La sandbox colora lo sfondo con Vulkan. Provato su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe. La tappa in corso, M2, porterà un cubo con texture esplorabile: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -14,7 +14,7 @@ Le scelte operative, con versioni e motivi, sono in [ARCHITECTURE.md](ARCHITECTU
 | API grafica | Vulkan 1.3 o superiore, shader in Slang; Direct3D 12 solo se servirà per una piattaforma specifica |
 | Piattaforme | PC e console della generazione attuale |
 | Prestazioni | 60 fps (16,6 ms per frame) a 1440p nativi, senza upscaler, su una RTX 4060 |
-| Hardware minimo | Deve girare anche su macchine vecchie o deboli; oggi il minimo è una GPU integrata come la Radeon 610M |
+| Hardware minimo | Deve girare anche su macchine vecchie o deboli: GPU dedicate da NVIDIA GTX 10 in su, GPU integrate come la Radeon 610M, CPU della classe Ryzen 7 2700 ([dettagli](ARCHITECTURE.md#requisiti-minimi)) |
 | Renderer | Deferred con luci clustered; forward per i trasparenti |
 | Illuminazione | Lightmap e sonde, calcolate nell'editor da un path tracer su GPU |
 
@@ -107,6 +107,7 @@ Il codice è distribuito con licenza [MIT](LICENSE).
 ## Documentazione
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): stack, moduli, fondamenta Vulkan, tappe e decisioni prese
+- [TODO.md](TODO.md): piano dettagliato delle tappe M2, M3 e M4, una sotto-tappa per sessione
 - [CLAUDE.md](CLAUDE.md): comandi e convenzioni del codice, per chi lavora sul progetto con Claude Code
 
 Il documento di ricerca *Engine grafico: tecnologie Frostbite e Fox Engine* contiene l'analisi dei due engine, le tecniche scelte e scartate con i motivi e le fonti. Non fa parte del repository.

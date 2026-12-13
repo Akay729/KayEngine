@@ -30,6 +30,8 @@ Aggiornate al 12 dicembre 2026, con la tappa M1 chiusa (versione 0.0.1). Fino al
 
 Non hanno una scheda perché nessuna tappa li prevede: rete, intelligenza artificiale e navigazione, interfaccia di gioco, salvataggi, localizzazione.
 
+In M2 nascono in anticipo `assets` (solo immagini), `scene` (solo la camera) e un modulo nuovo, `math`, con vettori e matrici; la sua scheda arriva con il codice. Il piano dettagliato delle tappe M2, M3 e M4 è in [TODO.md](../../TODO.md).
+
 ## Come si collegano
 
 Ogni modulo usa solo quelli che lo precedono:
@@ -37,7 +39,8 @@ Ogni modulo usa solo quelli che lo precedono:
 - `core` non dipende da nessuno;
 - `platform` usa `core` ed è l'unico modulo che usa SDL;
 - `rhi` usa `core` e `platform` ed è l'unico che usa Vulkan;
-- `assets` e `scene` useranno solo `core`;
+- `math` userà solo `core`;
+- `assets` userà solo `core`, `scene` userà `core` e `math`;
 - `render` userà `core`, `rhi` e `assets`, ma non `scene`: a ogni frame il programma gli passerà una descrizione semplice di ciò che deve disegnare;
 - il tuo programma, come la sandbox, li usa tutti.
 

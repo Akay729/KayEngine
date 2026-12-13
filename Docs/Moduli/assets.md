@@ -26,7 +26,7 @@ Solo la lettura dei file di [core](core.md) (`kay::readBinaryFile`), su cui il m
 
 | Tappa | Contenuto |
 | --- | --- |
-| M2 | Il cubo con texture deve già caricare un'immagine: è da decidere se lo farà questo modulo o la sandbox |
+| M2 (sotto-tappa M2.2) | Caricamento di PNG e JPEG con stb_image e mipmap generate sulla CPU: lo usa già il cubo con texture. Deciso il 13 dicembre 2026 |
 | M4 | Caricamento glTF della stanza di prova |
 | v0.2 | Cooker: texture compresse in BC7 dentro file KTX2 e mesh ottimizzate con meshoptimizer. A runtime si caricano i dati già pronti, e stb_image esce dall'engine |
 

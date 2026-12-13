@@ -1,12 +1,12 @@
 # KayEngine — Architettura
 
-Ultimo aggiornamento: 12 dicembre 2026. Le ragioni di lungo periodo (tecniche scelte e scartate, fonti) sono nel documento di ricerca *Engine grafico: tecnologie Frostbite e Fox Engine*, che non fa parte del repository. Qui ci sono solo le decisioni operative.
+Ultimo aggiornamento: 13 dicembre 2026. Le ragioni di lungo periodo (tecniche scelte e scartate, fonti) sono nel documento di ricerca *Engine grafico: tecnologie Frostbite e Fox Engine*, che non fa parte del repository. Qui ci sono solo le decisioni operative.
 
 ## 1. Obiettivo
 
 - **Engine:** giochi al chiuso, qualità Battlefront II / MGS V, luce precalcolata, niente ray tracing a runtime.
 - **Prestazioni finali:** 60 fps a 1440p nativi (16,6 ms) sulla GPU di riferimento: **RTX 4060** (8 GB).
-- **Leggerezza e scalabilità:** l'engine deve restare molto più leggero degli engine generalisti e girare anche su hardware vecchio o debole. Il requisito minimo di oggi è la classe della Radeon 610M integrata, con circa 1,7 GiB di memoria video e 7 GB di RAM (vedi la sezione 5). Ogni tecnica ha quindi una versione più economica, o si può spegnere, e il costo di memoria e banda conta quanto quello in millisecondi.
+- **Leggerezza e scalabilità:** l'engine deve restare molto più leggero degli engine generalisti e girare anche su hardware vecchio o debole. I requisiti minimi sono nella sezione 5: GPU dedicate da NVIDIA GTX 10 in su, GPU integrate della classe Radeon 610M, CPU della classe Ryzen 7 2700. Ogni tecnica ha quindi una versione più economica, o si può spegnere, e il costo di memoria e banda conta quanto quello in millisecondi.
 - **Prima release (v0.1):** una stanza caricata da file glTF, esplorabile con una camera libera, con materiali PBR, luci dinamiche, un'ombra e il costo di ogni pass a schermo.
 
 La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, TAA, luci clustered, multithreading e async compute. La sezione 7 dice quando arrivano.
@@ -99,6 +99,8 @@ Funzioni da richiedere al device: `dynamicRendering`, `synchronization2`, `maint
 
 `VK_EXT_descriptor_heap` è il probabile futuro del bindless, ma è del 2026 e la versione KHR non risulta ancora uscita. Il descriptor set globale resta nascosto in `rhi`, quindi si potrà sostituire senza toccare i pass.
 
+**Limite dei driver delle GPU minime.** Il ramo di driver NVIDIA R580 è l'ultimo che supporta le GTX 10 (Pascal): dopo non riceveranno nuove funzioni. Ogni funzione o estensione Vulkan su cui l'engine conta deve quindi esistere in quel driver. Per esempio `VK_EXT_descriptor_heap`, uscita dopo, potrà essere solo un percorso in più: il descriptor set globale resta quello di base.
+
 **Convenzioni:** sistema destrorso, Y in alto, 1 unità = 1 metro; matrici per colonne; Z invertita a 32 bit con piano lontano infinito; viewport con altezza negativa; colore lineare ovunque, sRGB solo in lettura dell'albedo e in uscita; luci in lumen e candele, esposizione EV100. Tipi in `PascalCase`, funzioni e variabili in `camelCase`.
 
 ## 5. Rendering della v0.1
@@ -137,6 +139,15 @@ Il grafo misura da solo il tempo GPU di ogni pass: la regola "ogni tecnica ha un
 
 Il renderer è deferred da subito, anche se per poche luci basterebbe un forward: passarci dopo obbligherebbe a riscrivere materiali e illuminazione. Le luci clustered sostituiranno soltanto il ciclo del pass 3.
 
+### Requisiti minimi
+
+| Componente | Minimo | Note |
+| --- | --- | --- |
+| GPU dedicata | NVIDIA GTX 10 (Pascal, 2016) o successive: GTX 16, RTX 20 e oltre | Le GTX 600 e 700 (Kepler) non sono supportate: i loro driver si fermano a Vulkan 1.2. Gli equivalenti AMD e Intel sono da definire |
+| GPU integrata | Classe Radeon 610M, circa 1,7 GiB di memoria video utilizzabile | È la GPU della macchina minima qui sotto |
+| CPU | Classe Ryzen 7 2700 (Zen+, 8 core e 16 thread), e la CPU del portatile con la 610M | Il modello della CPU del portatile è da annotare. Entrambe supportano AVX2, ma la build non lo richiede: non usa `-march` |
+| RAM | 7 GB utilizzabili | Quella della macchina minima |
+
 ### Macchine di sviluppo e budget
 
 Il progetto si prova su due macchine. Entrambe espongono tutte le funzioni richieste dalla sezione 4.
@@ -144,7 +155,7 @@ Il progetto si prova su due macchine. Entrambe espongono tutte le funzioni richi
 | Ruolo | Macchina | Cosa si verifica |
 | --- | --- | --- |
 | Riferimento (dal 12 dicembre 2026) | Desktop con RTX 4060 8 GB (driver NVIDIA 620), Ryzen 7 2700, 16 GB di RAM, Fedora 44 con KDE Plasma su Wayland, due monitor 2560×1440 (144 Hz e 75 Hz) | Budget finale: 60 fps a 1440p nativi |
-| Minimo | PC con Radeon 610M integrata (RADV), circa 1,7 GiB di memoria video utilizzabile, 7 GB di RAM in totale | Correttezza e regressioni; obiettivo 30 fps a 1280×720, *da rivedere dopo le prime misure* |
+| Minimo | Portatile con Radeon 610M integrata (RADV), circa 1,7 GiB di memoria video utilizzabile, 7 GB di RAM in totale | Correttezza e regressioni; obiettivo 30 fps a 1280×720, *da rivedere dopo le prime misure* |
 
 - **Texture della v0.1:** massimo 1024×1024, perché non sono ancora compresse. Il limite viene dalla macchina minima e resta anche ora che c'è la 4060.
 - **Banda verso la GPU:** sulla macchina di riferimento la scheda lavora in PCIe 3.0 x8, perché scheda madre B450 e Ryzen 2700 non arrivano alla 4.0: circa 8 GB/s teorici, metà di quanto la 4060 supporterebbe. Gli upload vanno dimensionati su questa banda.
@@ -179,6 +190,11 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-13 | Requisiti minimi: GPU dedicate da NVIDIA GTX 10 (Pascal) in su, GPU integrate della classe Radeon 610M, CPU della classe Ryzen 7 2700 e quella del portatile con la 610M; le GTX 600 e 700 non sono supportate | Sono l'hardware vecchio che il progetto vuole raggiungere; Vulkan 1.3 e le funzioni della sezione 4 ci sono tutte |
+| 2026-12-13 | Le funzioni Vulkan usate devono esistere nel ramo di driver NVIDIA R580 | È l'ultimo ramo che supporta le GTX 10 (sezione 4) |
+| 2026-12-13 | In M2 nascono in anticipo `assets` (solo immagini, con le mipmap generate sulla CPU), `math` (GLM con le convenzioni del progetto) e `scene` (solo la `Camera`) | Il codice per il cubo di M2 resta valido per M4 e per il cooker, invece di vivere nella sandbox e poi essere riscritto |
+| 2026-12-13 | Cache delle pipeline su disco in M2; ricompilazione degli shader con F5 in M3 | La cache accorcia l'avvio proprio sulle macchine lente; F5 serve quando gli shader sono molti |
+| 2026-12-13 | Il piano delle tappe M2–M4 è in `TODO.md`, una sotto-tappa per sessione e un commit per sotto-tappa | Chi riprende il lavoro, anche dopo un'interruzione, sa sempre da dove ripartire |
 | 2026-12-12 | L'hardware vecchio resta un obiettivo: la classe della Radeon 610M è il requisito minimo, la RTX 4060 il riferimento per il budget finale | L'engine deve restare leggero e scalare verso il basso; chi lo usa deve poter far girare test e giochi anche su macchine obsolete |
 | 2026-12-12 | Se la validation è richiesta ma il layer manca, la creazione del device fallisce; si prosegue senza solo con `KAY_ALLOW_NO_VALIDATION=1` | Prima i test passavano senza controllare nulla: un falso verde |
 | 2026-12-12 | I messaggi del loader Vulkan si contano a parte (`loaderMessageCount`) e fanno fallire test e sandbox come quelli della validation | Indicano quasi sempre un problema della macchina, non dell'engine: tenerli distinti dice subito dove cercare |
@@ -202,13 +218,10 @@ Non rimetterle in discussione senza un motivo nuovo.
   - Build Debug e Release senza warning; 42 test superati, anche con ASan e UBSan.
   - Il 12 dicembre 2026 M1 è stata riverificata sulla RTX 4060 (driver NVIDIA 620.85.02): build `debug`, `profile`, `release` e con i sanitizer senza warning; test superati con finestre `offscreen`, Wayland e X11, anche con ASan e UBSan; sandbox pulita su Wayland e X11, con e senza vsync. Prima, M1 era stata provata solo con RADV (Radeon 610M) e llvmpipe.
   - Sempre il 12 dicembre: `rhi` distingue i messaggi del loader da quelli della validation e rifiuta di partire senza il validation layer quando la validation è richiesta (vedi le decisioni). Tre nuove voci di ctest provano questi casi cambiando l'ambiente: layer nascosto con `VK_LAYER_PATH`, `KAY_ALLOW_NO_VALIDATION=1`, manifest di layer duplicato.
-- **Prossima tappa:** M2, con buffer, texture, bindless, pipeline e camera.
-- **Da decidere:** scena di prova (una stanza esportata da Blender in glTF).
-- **Da verificare:**
-  - VMA non è ancora stata compilata; arriva in M2.
-  - Sulla RTX 4060 manca ancora la prova a mano di ridimensionamento e riduzione a icona della sandbox (i test automatici di ridimensionamento passano su Wayland e X11).
-  - Su Wayland la sandbox apre la finestra sul monitor attivo e il vsync ne segue la frequenza: 74,9 fps sul monitor HDMI a 75 Hz. Resta da provare la finestra sul monitor a 144 Hz.
-- **Da fare in M2:** il percorso di upload su GPU non deve dare per scontata la Resizable BAR (sezione 5).
+  - Il 13 dicembre la sandbox è stata provata a mano sulla RTX 4060: funziona, e con il vsync gli fps seguono la frequenza del monitor su cui sta la finestra (74,9 fps su quello a 75 Hz).
+- **In corso:** M2, con buffer, texture, bindless, pipeline e camera. Il piano, diviso in sotto-tappe, è in [TODO.md](TODO.md), insieme a quelli di M3 e M4.
+- **Da decidere:** la scena di prova per M4 (vedi TODO.md).
+- **Da verificare:** VMA non è ancora stata compilata; arriva in M2.1.
 
 **Problemi noti**
 

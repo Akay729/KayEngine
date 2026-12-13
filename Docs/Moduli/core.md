@@ -164,4 +164,4 @@ frameTimer.reset();
 | --- | --- | --- |
 | Job system | v0.2 | Per dividere il lavoro tra più thread; oggi tutto gira sul thread principale |
 | Profiler della CPU | Rimandato | Tracy, quando servirà misurare la CPU. I tempi della GPU arrivano con [render](render.md) in M3 |
-| Matematica | M2 | Non fa parte di `core`: vettori e matrici arrivano con GLM 1.0.3, insieme alla camera |
+| Matematica | M2 (sotto-tappa M2.4) | Non fa parte di `core`: arriva il modulo `math`, cioè GLM 1.0.3 con le convenzioni del progetto |

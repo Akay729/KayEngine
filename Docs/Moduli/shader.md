@@ -73,5 +73,5 @@ CMake cerca `slangc` nel `PATH`, in `$SLANG_ROOT/bin`, in `$VULKAN_SDK/bin` e in
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Pipeline che usano gli shader | M2 | In [rhi](rhi.md) |
-| Cache delle pipeline su disco | Prevista, tappa da fissare | ARCHITECTURE.md §4 |
-| Ricompilazione a programma avviato (F5) | Prevista, tappa da fissare | ARCHITECTURE.md §4 |
+| Cache delle pipeline su disco | M2 (sotto-tappa M2.3) | ARCHITECTURE.md §4 |
+| Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.4) | ARCHITECTURE.md §4 |

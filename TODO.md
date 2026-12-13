@@ -1,0 +1,459 @@
+# KayEngine — piano delle tappe M2, M3 e M4
+
+Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si costruisce e *perché*; qui c'è *come*, una sotto-tappa alla volta, con abbastanza contesto per riprendere anche dopo un'interruzione.
+
+Ultimo aggiornamento: 13 dicembre 2026.
+
+## Come si usa
+
+- Ogni sotto-tappa (M2.1, M2.2, ...) è una sessione di lavoro e si chiude con **un commit** che ha il suo nome, per esempio `M2.1: memoria GPU, buffer e caricamento con staging`. Così `git log --oneline` mostra a che punto si è.
+- Quando inizi una sotto-tappa, cambia il suo **Stato** in "in corso" (senza commit) e aggiorna il Quadro qui sotto.
+- Durante il lavoro scrivi nelle **Note di lavoro** della sotto-tappa ciò che non è ovvio: scelte prese, problemi trovati, cosa resta. Se la sessione si interrompe, chi riprende parte da lì.
+- Prima del commit:
+  1. `cmake --workflow --preset debug` senza warning e con i test verdi; la sandbox gira senza messaggi.
+  2. Aggiorna questo file (Stato "fatto" e Quadro), [ARCHITECTURE.md](ARCHITECTURE.md) §9, le schede in [Docs/Moduli/](Docs/Moduli/) dei moduli toccati e, se un modulo nasce, la tabella dei moduli in ARCHITECTURE.md §3.
+  3. Controlla `git status` e i file in stage.
+- Se una decisione di questo file si rivela sbagliata, cambiala qui e scrivi il motivo nelle Note di lavoro. Le decisioni di ARCHITECTURE.md §8 si cambiano solo aggiungendo una riga nuova lì.
+- A sotto-tappa chiusa, le Note di lavoro utili a lungo passano in ARCHITECTURE.md o nelle schede; qui resta un riassunto.
+
+### Riprendere una sessione interrotta
+
+```sh
+git log --oneline -5         # ultima sotto-tappa chiusa
+git status                   # lavoro non ancora salvato in un commit
+grep -n "Stato:" TODO.md     # sotto-tappa in corso
+cmake --workflow --preset debug
+```
+
+Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
+
+## Quadro
+
+| Tappa | Sotto-tappa | Stato |
+| --- | --- | --- |
+| M2 | M2.1 Memoria GPU e buffer | da fare |
+| | M2.2 Immagini, texture e bindless | da fare |
+| | M2.3 Pipeline, comandi di disegno e cubo | da fare |
+| | M2.4 Matematica, camera e controlli | da fare |
+| M3 | M3.1 Tempi della GPU e della CPU | da fare |
+| | M3.2 Render graph | da fare |
+| | M3.3 ImGui | da fare |
+| | M3.4 Pannello di debug, impostazioni e F5 | da fare |
+| M4 | M4.1 Caricamento glTF | da fare |
+| | M4.2 Modulo scene | da fare |
+| | M4.3 Mesh e materiali sulla GPU, G-buffer | da fare |
+| | M4.4 Ispezione dei target e stanza di prova | da fare |
+
+## Regole che valgono per ogni sotto-tappa
+
+- **Requisiti minimi** (ARCHITECTURE.md §1 e §5): GPU dedicate da NVIDIA GTX 10 (Pascal) in su, GPU integrate della classe Radeon 610M (circa 1,7 GiB di memoria video), CPU della classe Ryzen 7 2700. Ogni funzione o estensione Vulkan nuova deve esistere anche nel ramo di driver NVIDIA R580, l'ultimo che supporta le GTX 10.
+- Texture fino a 1024×1024 nella v0.1. Nessuna dipendenza dalla Resizable BAR.
+- Vulkan solo in `rhi`, SDL solo in `platform`; `assets` non conosce la GPU; `render` non conosce `scene`.
+- Dipendenze: solo quelle della tabella di ARCHITECTURE.md §2 (VMA, GLM, stb_image, Dear ImGui e cgltf sono già approvate), scaricate con URL e SHA256 fissi in `cmake/KayDependencies.cmake`. Ogni altra va chiesta.
+- Il codice di terze parti si include come `SYSTEM`, così i suoi warning non bloccano la build; i warning del nostro codice si correggono, non si nascondono.
+- Ogni test che crea un device controlla `validationMessageCount() == 0` e `loaderMessageCount() == 0`.
+- Da M2.1 in poi si prova anche il rasterizzatore software: `KAY_GPU=llvmpipe ctest --preset debug`.
+
+---
+
+## M2 · Cubo con texture esplorabile
+
+Criterio della tappa (ARCHITECTURE.md §6): un cubo con texture si esplora con mouse e tastiera, con zero messaggi di validation.
+
+### M2.1 · Memoria GPU e buffer
+
+**Stato:** da fare
+
+**Obiettivo.** `rhi` alloca la memoria con VMA, crea buffer che gli shader leggono tramite indirizzo GPU, ci carica dati passando da un buffer di staging, li rilegge e li distrugge solo quando la GPU ha finito di usarli. Dice quanta memoria video usa l'engine e può simulare il budget della 610M.
+
+**Leggi prima:** `engine/rhi/src/Device.cpp` (creazione del device, ciclo dei frame, timeline), `engine/rhi/include/kay/rhi/Device.h`, `engine/core/include/kay/core/Handle.h` (`HandlePool`), `cmake/KayDependencies.cmake`, ARCHITECTURE.md §4.
+
+**Decisioni già prese**
+
+- VMA 3.5.0 usata come libreria di soli header: l'implementazione si compila in un file di `rhi` (`VmaUsage.cpp`); le macro di configurazione stanno in un header privato (`Vma.h`) che tutti i file includono. Le funzioni Vulkan arrivano a VMA da volk (`vmaImportVulkanFunctionsFromVolk`).
+- Allocatore creato con `BUFFER_DEVICE_ADDRESS` e, se il device ha `VK_EXT_memory_budget` (estensione opzionale, abilitata se presente), con `EXT_MEMORY_BUDGET`.
+- Tre tipi di memoria negli header pubblici, che non includono Vulkan: `GpuOnly` (default), `Upload` (la CPU scrive, la GPU legge; sempre mappata), `Readback` (la GPU scrive, la CPU legge; sempre mappata).
+- Ogni buffer ha gli usi `STORAGE_BUFFER`, `SHADER_DEVICE_ADDRESS`, `TRANSFER_SRC` e `TRANSFER_DST`; in più `INDEX_BUFFER` o `INDIRECT_BUFFER` se richiesti. Sui buffer questi usi non costano nulla.
+- Handle: `BufferHandle = Handle<BufferTag>`, da un `HandlePool`. Usare un handle non valido o scaduto è un errore di programmazione (`KAY_ASSERT`); `isAlive` permette di controllarlo prima.
+- Caricamento:
+  - `uploadBuffer` copia i dati in un buffer di staging da 32 MiB e registra la copia.
+  - `flushUploads()` invia le copie e **aspetta** la fine. È pensato per il caricamento, non per ogni frame: i dati che cambiano a ogni frame vanno in memoria `Upload`.
+  - `beginFrame` chiama `flushUploads()` se ci sono copie in sospeso.
+  - I dati più grandi dello staging vengono divisi in pezzi da soli.
+- Distruzione differita:
+  - `destroyBuffer` fa scadere subito l'handle e mette gli oggetti Vulkan in una coda, insieme al valore della timeline dei frame che li può ancora usare (frame già inviati, più uno se un frame è in registrazione).
+  - La coda si svuota in `beginFrame`, quando la timeline ha superato quel valore. Se la GPU è già oltre, la distruzione è immediata. Il distruttore del device libera tutto.
+- Variabili d'ambiente, lette con un helper nuovo di `core` (`Environment.h`):
+  - `KAY_GPU=<testo>`: sceglie la prima GPU compatibile il cui nome contiene il testo, senza distinguere maiuscole e minuscole. Se nessuna corrisponde, `create` fallisce ed elenca le GPU disponibili.
+  - `KAY_VRAM_BUDGET_MB=<n>`: budget simulato. Se la memoria video allocata dall'engine lo supera, scrive un errore nel log e incrementa `memoryBudgetOverruns()`. Test e sandbox falliscono come per la validation.
+
+**Lavoro**
+
+- [ ] `core`: `Environment.h` con `environmentVariable(name) -> std::optional<std::string>` (su MSVC con `_dupenv_s`), con i test. `rhi` lo usa anche per `KAY_ALLOW_NO_VALIDATION`.
+- [ ] VMA in `KayDependencies.cmake`: target di interfaccia nostro, include `SYSTEM`.
+- [ ] Allocatore in `Device::Impl`: creato dopo il device, distrutto prima.
+- [ ] Header pubblico `kay/rhi/Buffer.h`: `BufferHandle`, `MemoryType`, `BufferDesc` (dimensione, memoria, `indexData`, `indirectArgs`, nome di debug).
+- [ ] Metodi di `Device`: `createBuffer`, `destroyBuffer`, `isAlive`, `bufferAddress`, `bufferSize`, `mappedMemory`, `uploadBuffer`, `flushUploads`, `readBuffer` (sincrono, per test e strumenti).
+- [ ] Nomi di debug con `vkSetDebugUtilsObjectNameEXT`, visibili in RenderDoc e nei messaggi della validation.
+- [ ] Coda di distruzione differita.
+- [ ] `memoryStats()`: memoria video allocata dall'engine, budget (reale da `VK_EXT_memory_budget` oppure simulato), buffer vivi, distruzioni in attesa.
+- [ ] `KAY_GPU` e `KAY_VRAM_BUDGET_MB`.
+- [ ] Sandbox: alla fine scrive nel log la memoria video usata; esce con codice 1 se `memoryBudgetOverruns() > 0`.
+
+**Test** (`tests/rhi/BufferTests.cpp` e `tests/core/EnvironmentTests.cpp`)
+
+- 1 MiB con un motivo noto caricato in un buffer `GpuOnly` e riletto identico.
+- 40 MiB, più dello staging, caricati e riletti: verifica la divisione in pezzi.
+- Buffer `Upload` e `Readback`: memoria mappata della dimensione giusta, contenuto riletto.
+- Indirizzi GPU diversi da zero e diversi tra due buffer.
+- Distruzione: l'handle scade subito; su un device con finestra, dopo qualche frame la coda è vuota.
+- Voci di ctest con l'ambiente cambiato:
+  - `KAY_VRAM_BUDGET_MB=16` e un buffer da 32 MiB: un superamento;
+  - `KAY_GPU` con un nome inesistente: `create` fallisce;
+  - l'intera suite con `KAY_GPU=llvmpipe`, registrata solo se il driver llvmpipe è installato.
+
+**Fatto quando:** build e test verdi, anche con ASan e con `KAY_GPU=llvmpipe`; zero messaggi; la sandbox scrive la memoria video usata.
+
+**Documenti:** `Docs/Moduli/rhi.md` (buffer, memoria, caricamento, variabili d'ambiente), `Docs/Moduli/core.md` (`Environment.h`), ARCHITECTURE.md §9, CLAUDE.md (variabili d'ambiente).
+
+**Commit:** `M2.1: memoria GPU, buffer e caricamento con staging`
+
+**Note di lavoro:** —
+
+### M2.2 · Immagini, texture e bindless
+
+**Stato:** da fare
+
+**Obiettivo.** Nasce il modulo `assets`, che carica le immagini. `rhi` crea le texture, le carica sulla GPU e le registra nel descriptor set globale (bindless), insieme a un gruppo fisso di sampler.
+
+**Leggi prima:** le Note di lavoro di M2.1, ARCHITECTURE.md §4 (bindless) e §5 (limite di 1024×1024), `Docs/Moduli/assets.md`.
+
+**Decisioni già prese**
+
+- `assets` dipende solo da `core`. Legge il file con `readBinaryFile` e lo decodifica da memoria con stb_image (commit `6b5799b`), con `STBI_NO_STDIO` e solo PNG e JPEG, i formati del glTF. L'implementazione di stb sta in un file a parte (`StbImage.cpp`).
+- `Image`: larghezza, altezza, spazio colore (`Srgb` per i colori, `Linear` per i dati, come normal map e rugosità) e i livelli di mipmap in RGBA8, uno dopo l'altro.
+- Le mipmap si generano **sulla CPU, in `assets`**, con un filtro box; per le immagini sRGB la media si fa in spazio lineare. Tre motivi:
+  - lo stesso codice servirà al cooker della v0.2;
+  - funziona su ogni GPU, senza controllare il supporto ai blit;
+  - si prova senza GPU.
+- Limite della v0.1: se un'immagine supera 1024 pixel per lato, si scartano i livelli più grandi, con un avviso nel log.
+- Texture in `rhi`:
+  - `TextureHandle` e `TextureDesc`: dimensioni, livelli, formato e usi (`Sampled`, `ColorAttachment`, `DepthAttachment`, `Storage`, `CopySource`).
+  - Formati pubblici, senza Vulkan: `Rgba8Unorm`, `Rgba8Srgb`, `Bgra8Srgb`, `Rgba16Float`, `Rg16Snorm`, `D32Float`. Sono quelli di §5 più quello della swapchain.
+  - Gli usi delle immagini, a differenza dei buffer, possono costare (sulle GPU AMD alcuni spengono la compressione): si chiede solo ciò che serve.
+- Descriptor set globale, creato insieme al device:
+  - binding 0 per le texture campionate, 1 per i sampler, 2 per le immagini storage;
+  - flag `UPDATE_AFTER_BIND`, `PARTIALLY_BOUND` e `UPDATE_UNUSED_WHILE_PENDING`. L'ultimo richiede la funzione `descriptorBindingUpdateUnusedWhilePending`, da aggiungere all'elenco di ARCHITECTURE.md §4: le GTX 10 e la 610M la offrono.
+- Indici bindless:
+  - l'indice di una texture è l'indice del suo handle, e lo shader riceve un `uint`;
+  - capienza di 16384 texture e 4096 immagini storage, ridotta ai limiti del device se sono più bassi;
+  - uno slot torna libero solo quando la texture è davvero distrutta (coda differita), quindi la GPU non legge mai un descriptor riscritto mentre lo usa.
+- Sampler fissi, con indici costanti condivisi con gli shader:
+  - 0: lineare ripetuto, con anisotropia;
+  - 1: lineare bloccato al bordo;
+  - 2: nearest ripetuto;
+  - 3: nearest bloccato al bordo.
+
+  Anisotropia 8, ridotta al limite del device; in M3 diventerà un'impostazione di qualità.
+- `rhi` tiene traccia del layout di ogni texture. In M2 le transizioni sono esplicite; da M3 le calcola il render graph.
+
+**Lavoro**
+
+- [ ] stb in `KayDependencies.cmake`: archivio del commit `6b5799b`, SHA256 fisso.
+- [ ] Modulo `engine/assets` (target `kay::assets`): `Image.h` con `loadImage(path, ImageLoadOptions)`, `generateMips` e il limite di 1024.
+- [ ] `kay/rhi/Texture.h`: handle, formati, usi e descrizione. Metodi di `Device`: `createTexture`, `destroyTexture`, `uploadTexture(handle, livello, pixel)`, `readTexture(handle, livello)` (sincrono), `textureIndex`.
+- [ ] Descriptor set globale e pipeline layout unico (set 0 più 128 byte di push constant), creati con il device: servono in M2.3.
+- [ ] Sampler fissi.
+- [ ] `shaders/common/bindless.slang`: dichiarazioni del set globale e costanti dei sampler, specchio di `kay/rhi/Bindless.h`.
+
+**Test**
+
+- `tests/assets/ImageTests.cpp`:
+  - decodifica di un PNG minuscolo creato da noi, in `tests/assets/data/`;
+  - mipmap di un 2×2 sRGB con due pixel neri e due bianchi: l'1×1 è la media lineare, cioè 188 in sRGB;
+  - un'immagine da 2048 pixel ha il livello più grande a 1024;
+  - file mancante o corrotto: `nullopt`.
+- `tests/rhi/TextureTests.cpp`:
+  - creazione, caricamento di tutti i livelli, rilettura identica dei livelli 0 e 1;
+  - due texture hanno indici diversi;
+  - distruggendo e ricreando una texture, lo slot si riusa solo dopo che la GPU ha finito.
+
+**Fatto quando:** build e test verdi, anche con `KAY_GPU=llvmpipe`; zero messaggi.
+
+**Documenti:** scheda `Docs/Moduli/assets.md` da "Assente" a "Parziale"; `rhi.md`; `shader.md` (`bindless.slang`); tabella di stato in `Docs/Moduli/README.md`; ARCHITECTURE.md §4 (funzione aggiunta) e §9.
+
+**Commit:** `M2.2: immagini in assets, texture e descriptor set bindless`
+
+**Note di lavoro:** —
+
+### M2.3 · Pipeline, comandi di disegno e cubo
+
+**Stato:** da fare
+
+**Obiettivo.** `rhi` crea pipeline grafiche dallo SPIR-V e offre una `CommandList` per disegnare. La sandbox disegna il cubo con la texture, ancora fermo, con il buffer di profondità.
+
+**Leggi prima:** le Note di lavoro di M2.1 e M2.2, `shaders/fullscreen.slang` (convenzioni degli shader), `cmake/KayShaders.cmake`, ARCHITECTURE.md §4 (Z invertita, viewport con altezza negativa).
+
+**Decisioni già prese**
+
+- `CommandList`, in un header pubblico senza Vulkan:
+  - `beginRendering` e `endRendering`. `beginRendering` riceve i target di colore e profondità, con caricamento o pulizia, e imposta viewport e scissor sull'intera area. L'altezza del viewport è negativa, così Y va in alto;
+  - `bindPipeline`, che lega anche il set globale;
+  - `pushConstants`, al massimo 128 byte, con un controllo;
+  - `bindIndexBuffer`, `draw`, `drawIndexed`;
+  - `transition(texture, stato)`.
+- Durante un frame la `CommandList` è `device.commandList()`. Anche l'immagine della swapchain è una texture (`device.backbuffer()`), quindi si disegna con la stessa API. `clearBackbuffer` resta, come scorciatoia costruita sulla nuova API.
+- Senza finestra (test, strumenti) si usa `device.submitImmediate(funzione)`, che registra, invia e aspetta.
+- `GraphicsPipelineDesc` contiene:
+  - lo SPIR-V e i nomi degli entry point;
+  - i formati dei target;
+  - la profondità: test, scrittura e confronto (`GreaterOrEqual`, per la Z invertita);
+  - culling delle facce posteriori, front face in senso antiorario, topologia;
+  - il nome di debug.
+
+  Il pipeline layout è unico (M2.2).
+- I vertici si leggono nello shader tramite l'indirizzo GPU passato nelle push constant, senza vertex input. Il cubo ha posizione, normale e uv (32 byte per vertice, layout scalar) e indici a 16 bit.
+- Cache delle pipeline su disco:
+  - percorso in `DeviceDesc::pipelineCachePath`; vuoto vuol dire nessuna cache;
+  - caricata alla creazione del device, dopo aver controllato l'intestazione (vendor, device e UUID della cache), e salvata nel distruttore;
+  - la sandbox la mette nella cartella dei dati utente, data dal nuovo `Platform::userDataPath()` (`SDL_GetPrefPath`).
+- Il buffer di profondità `D32Float` lo crea la sandbox, alla dimensione della swapchain, e lo ricrea quando la dimensione cambia.
+- La texture del cubo è un PNG creato da noi in `content/textures/`, copiato accanto all'eseguibile (`bin/content/`) durante la build.
+- Statistiche dei frame: con `--frames N` la sandbox stampa media, mediana, p95, p99 e massimo dei millisecondi per frame. Con il vsync misurano il monitor; con `--no-vsync`, la velocità reale.
+
+**Lavoro**
+
+- [ ] `kay/rhi/CommandList.h`, `kay/rhi/Pipeline.h` e la loro implementazione.
+- [ ] Swapchain registrata come texture; `endFrame` la porta nello stato di presentazione.
+- [ ] `submitImmediate`.
+- [ ] Cache delle pipeline su disco; `Platform::userDataPath()`.
+- [ ] `shaders/mesh.slang`: vertici letti tramite puntatore, texture e sampler dal set globale, una luce semplice (N·L più ambiente) solo per distinguere le facce.
+- [ ] Sandbox:
+  - cubo, texture e profondità;
+  - matrice fissa scritta a mano, con la Z invertita: la camera arriva in M2.4;
+  - statistiche dei frame.
+- [ ] Cartella `content/` e sua copia durante la build.
+
+**Test**
+
+- Disegno senza finestra in una texture 64×64, poi rilettura: un triangolo a schermo intero di colore noto riempie tutti i pixel.
+- Profondità: con due triangoli sovrapposti vince il più vicino (Z invertita).
+- Il cubo, con una matrice nota, copre il centro dell'immagine ma non gli angoli.
+- Cache: dopo la distruzione del device il file esiste e non è vuoto; un file con l'intestazione sbagliata viene ignorato, con un messaggio.
+
+**Fatto quando:** la sandbox mostra il cubo con la texture, fermo, su Wayland e su X11, con e senza vsync, con zero messaggi; test verdi, anche con `KAY_GPU=llvmpipe`.
+
+**Documenti:** `rhi.md` (pipeline, comandi), `shader.md`, `sandbox.md`, `platform.md` (`userDataPath`), ARCHITECTURE.md §9.
+
+**Commit:** `M2.3: pipeline, comandi di disegno e cubo con texture`
+
+**Note di lavoro:** —
+
+### M2.4 · Matematica, camera e controlli (chiude M2)
+
+**Stato:** da fare
+
+**Obiettivo.** Nascono `math`, cioè GLM con le convenzioni del progetto, e `scene` con la sola `Camera`. Nella sandbox il cubo si esplora con mouse e tastiera.
+
+**Leggi prima:** le Note di lavoro di M2.3, ARCHITECTURE.md §4 (convenzioni), `engine/platform/include/kay/platform/Input.h` e `Window.h` (`setRelativeMouseMode`).
+
+**Decisioni già prese**
+
+- `math` (target `kay::math`, namespace `kay::math`):
+  - dipende da `core` e porta GLM 1.0.3;
+  - le macro di GLM sono fissate sul target (`GLM_FORCE_DEPTH_ZERO_TO_ONE`, niente estensioni sperimentali), così ogni file le vede uguali;
+  - offre i tipi `Vec2`, `Vec3`, `Vec4`, `Mat4`, `Quat`, la proiezione `perspectiveReverseZ(fovY, aspect, near)` con piano lontano infinito e `lookAt` destrorso;
+  - le matrici sono per colonne, uguali in memoria a quelle degli shader;
+  - nella tabella dei moduli sta subito dopo `core`.
+- `scene` (target `kay::scene`):
+  - dipende da `core` e `math`;
+  - in M2 contiene solo `Camera` (posizione, yaw, pitch, campo visivo verticale, piano vicino; `viewMatrix`, `projectionMatrix(aspect)`) e il movimento libero: `applyFlyInput(camera, FlyCameraInput, dt)`;
+  - non conosce `platform`: è la sandbox a tradurre tasti e mouse in `FlyCameraInput`.
+- Controlli:
+  - tasto destro del mouse tenuto premuto per guardarsi intorno (modalità relativa, già in `platform`);
+  - WASD per muoversi, Q ed E per scendere e salire, Shift per andare più veloce, Esc per uscire;
+  - Y è in alto; con yaw 0 si guarda verso -Z.
+
+**Lavoro**
+
+- [ ] GLM in `KayDependencies.cmake`: archivio 1.0.3 con SHA256 fisso, target di interfaccia nostro, include `SYSTEM`.
+- [ ] Modulo `engine/math`, con i test.
+- [ ] Modulo `engine/scene` con `Camera`, con i test.
+- [ ] Sandbox: camera libera, matrice del cubo da `Camera`, fps e posizione nel titolo.
+
+**Test**
+
+- `tests/math`:
+  - un punto sul piano vicino ha profondità 1;
+  - uno lontanissimo tende a 0;
+  - uno dietro la camera ha w negativo;
+  - `lookAt` porta il punto osservato sull'asse -Z.
+- `tests/scene`:
+  - yaw e pitch danno la direzione attesa;
+  - "avanti" segue la direzione dello sguardo;
+  - il pitch si ferma a ±89°.
+
+**Fatto quando:** vale il criterio di M2, il cubo con texture esplorabile, su questa macchina, con e senza vsync, su Wayland e X11, anche con `KAY_GPU=llvmpipe`; zero messaggi. Appena possibile si prova anche sulla 610M e si annota il risultato in §9.
+
+**Documenti:**
+
+- schede: nuova `Docs/Moduli/math.md`; `scene.md` passa a "Parziale"; `sandbox.md` (controlli); `Docs/Moduli/README.md`;
+- ARCHITECTURE.md: §3 (riga di `math`), §6 (M2 fatta), §9;
+- README.md: stato e roadmap;
+- il Quadro di questo file.
+
+**Commit:** `M2.4: math, camera e controlli, M2 chiusa`
+
+**Note di lavoro:** —
+
+---
+
+## M3 · Render graph, tempi della GPU e ImGui
+
+Criterio della tappa: il cubo passa dal render graph e i millisecondi di ogni pass sono a schermo.
+
+**Decisioni da prendere all'inizio di M3**, con la raccomandazione:
+
+- **ImGui.** *Raccomandato:* un renderer nostro sopra `rhi`, con i vertici letti tramite indirizzo e l'atlante dei font nel set globale. Il backend Vulkan ufficiale porta descriptor set e pipeline layout propri, contro la regola di un solo layout. L'input arriva da `platform::Input`, non dal backend SDL ufficiale, perché SDL si usa solo in `platform`.
+- **F5.** *Raccomandato:* la sandbox lancia la compilazione degli shader (`cmake --build <cartella di build> --target kay-shaders`), poi `rhi` ricrea le pipeline dallo SPIR-V nuovo e distrugge le vecchie con la coda differita. Solo per lo sviluppo.
+
+### M3.1 · Tempi della GPU e della CPU
+
+**Stato:** da fare
+
+- Query di timestamp per frame in `rhi`: un pool per frame in volo, con `timestampPeriod`. Se manca `timestampComputeAndGraphics`, i tempi della GPU non sono disponibili e il log lo dice.
+- API: `CommandList::beginTimer(nome)` e `endTimer()`. I risultati si leggono quando lo stesso slot di frame torna libero, senza fermare la GPU.
+- Tempo della CPU per frame, dall'inizio del frame all'invio.
+- **fps a schermo e fps possibili** (richiesta del 13 dicembre): con il vsync gli fps a schermo seguono il monitor; quelli possibili si stimano come `1000 / max(ms CPU, ms GPU)`. Entrambi vanno nel titolo della sandbox e poi nel pannello di M3.4.
+- Test: i tempi non sono negativi, e un lavoro più lungo misura di più.
+
+### M3.2 · Render graph, prima versione
+
+**Stato:** da fare
+
+- Nasce il modulo `render` (target `kay::render`), con `RenderGraph` come in ARCHITECTURE.md §5: `addPass(nome).read(...).write(...).colorAttachment(...).depthAttachment(...).execute(funzione)`.
+- Il grafo fa due cose:
+  - calcola le barriere dagli usi dichiarati;
+  - gestisce le texture temporanee, create da una cache per descrizione e riusate tra i frame.
+
+  I pass girano nell'ordine in cui sono dichiarati.
+- Risorse importate: la swapchain e le texture persistenti.
+- Ogni pass ha in automatico un timer della GPU (M3.1) e un'etichetta di debug (`vkCmdBeginDebugUtilsLabelEXT`, visibile in RenderDoc).
+- Il calcolo delle barriere è logica pura: si prova senza GPU, con sequenze di letture e scritture.
+- Il cubo passa dal grafo: un pass "Cube" scrive colore e profondità.
+
+### M3.3 · ImGui
+
+**Stato:** da fare
+
+- Dear ImGui 1.93.1, già approvata.
+- Renderer in `render` (vedi la decisione sopra), con l'input da `platform::Input`. In `platform` serve l'input di testo (eventi `SDL_EVENT_TEXT_INPUT`).
+- Un pass "ImGui" nel grafo, dopo il cubo, sulla swapchain.
+- Test: un frame con una finestra ImGui non dà messaggi di validation.
+
+### M3.4 · Pannello di debug, impostazioni e F5 (chiude M3)
+
+**Stato:** da fare
+
+- Il pannello mostra:
+  - i millisecondi di ogni pass sulla GPU e della CPU;
+  - gli fps a schermo e quelli possibili;
+  - la memoria video usata e il budget (M2.1);
+  - la GPU e il driver;
+  - un interruttore per il vsync.
+- `RenderSettings`, una struttura semplice in `render`: un interruttore per pass, l'anisotropia e la risoluzione. È la base dei preset per l'hardware debole.
+- F5, come da decisione.
+- **Documenti:**
+  - schede: `render.md` passa da "Assente" a "Parziale"; `sandbox.md`, `rhi.md`, `platform.md`;
+  - ARCHITECTURE.md §6 e §9;
+  - README.md.
+
+---
+
+## M4 · Stanza da glTF, scene e G-buffer
+
+Criterio della tappa: la stanza è visibile e ogni target del G-buffer si può ispezionare a schermo.
+
+**Decisioni da prendere prima di M4**, con la raccomandazione:
+
+- **La stanza di prova.** Va deciso chi la crea, con quali contenuti e con quale licenza; consigliata CC0, oppure creata da noi. Vincoli:
+  - texture fino a 1024×1024;
+  - memoria video entro il budget della 610M: per esempio la stanza intera deve passare con `KAY_VRAM_BUDGET_MB=1024`;
+  - posizione: `content/scenes/`.
+- **Tangenti.** *Raccomandato:* esportarle da Blender, con l'opzione del glTF exporter, invece di calcolarle con MikkTSpace, che sarebbe una dipendenza nuova.
+
+### M4.1 · Caricamento glTF in assets
+
+**Stato:** da fare
+
+- cgltf 1.15, già approvato, con l'implementazione in un file a parte.
+- `loadGltf(path) -> std::optional<SceneAsset>` carica:
+  - le mesh: posizioni, normali, tangenti, uv, indici;
+  - i materiali PBR metallic-roughness, con texture e fattori: colore base, metallo e rugosità, normal, occlusione, emissivo;
+  - i nodi con le trasformazioni;
+  - le luci (`KHR_lights_punctual`);
+  - le immagini, con `loadImage`: sRGB per colore base ed emissivo, lineari le altre.
+- Solo `.gltf` con file esterni e `.glb`; niente compressione Draco o meshopt.
+- Test con un glTF minimo scritto a mano, in `tests/assets/data/`.
+
+### M4.2 · Modulo scene
+
+**Stato:** da fare
+
+- Trasformazioni con gerarchia, istanze di mesh, luci e camera, in array con handle (`HandlePool`), senza ECS (ARCHITECTURE.md §8).
+- La scena si costruisce da un `SceneAsset`.
+- `RenderView`, definita in `render`: camera, istanze, luci. Ogni frame la sandbox la riempie a partire dalla scena, perché `render` non conosce `scene`.
+- Test di logica: trasformazioni nel mondo, copia nella `RenderView`.
+
+### M4.3 · Mesh e materiali sulla GPU, G-buffer
+
+**Stato:** da fare
+
+- `render` carica le mesh (vertici e indici in buffer letti tramite indirizzo) e i materiali (una tabella in un buffer della GPU, le texture nel set globale).
+- Un pass "GBuffer" nel grafo, con i target di ARCHITECTURE.md §5:
+
+  | Target | Formato |
+  | --- | --- |
+  | `gbufferAlbedo` | RGBA8_SRGB |
+  | `gbufferNormal` | RG16_SNORM, normale ottaedrica |
+  | `gbufferMaterial` | RGBA8_UNORM |
+  | `hdr` | RGBA16_SFLOAT |
+  | `depth` | D32_SFLOAT |
+
+- Nessun culling: arriva in M6. Si disegnano tutte le istanze, una chiamata di disegno per istanza.
+- Il costo del pass in millisecondi è visibile nel pannello.
+
+### M4.4 · Ispezione dei target e stanza di prova (chiude M4)
+
+**Stato:** da fare
+
+- Un pass di debug mostra a schermo il target scelto nel pannello: albedo, normale, materiale, profondità linearizzata o hdr.
+- Sandbox: `--scene <file>` carica la stanza da `content/scenes/`.
+- Misure sulla 4060 e, appena possibile, sulla 610M: millisecondi del G-buffer e memoria video, da scrivere in §9.
+- **Documenti:**
+  - schede: `assets.md`, `scene.md`, `render.md`, `sandbox.md`;
+  - ARCHITECTURE.md §6 e §9;
+  - README.md.
+
+---
+
+## Fuori dalle tappe
+
+Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tappa e l'altra.
+
+| Lavoro | Perché | Note |
+| --- | --- | --- |
+| CI su GitHub Actions | Con più persone, "i test passano" deve valere per tutti, non solo in locale | Linux: build e ctest con llvmpipe e validation in un container Fedora. Windows: solo compilazione con MSVC |
+| Branch e pull request | Il codice entra in `main` solo con la CI verde | Oggi si fa push direttamente su `main` |
+| CONTRIBUTING.md | Le regole di lavoro oggi stanno in CLAUDE.md, scritto per Claude | Preparazione della macchina, definizione di "fatto", aggiornamento di §9 e delle schede, stile dei commit |
+| Port Windows | Molte macchine vecchie usano Windows | Prima la sola compilazione nella CI |
+| CPU della macchina minima | Il modello della CPU del portatile con la 610M non è ancora annotato | `lscpu` sul portatile, poi ARCHITECTURE.md §5 |
+| Equivalenti AMD e Intel delle GTX 10 | La tabella dei requisiti minimi oggi nomina solo NVIDIA e la 610M | |
+| Niente disegno a finestra nascosta | Risparmia GPU e batteria | `SDL_EVENT_WINDOW_OCCLUDED`; vedi ARCHITECTURE.md §9 |
+| Fence di presentazione | Ricostruire la swapchain senza fermare la GPU | `VK_KHR_swapchain_maintenance1`; verificare che esista nel driver R580 |
+| Caricamento asincrono | Caricare senza bloccare i frame | Con il job system della v0.2 |
+| Scrittura diretta nella memoria video con la Resizable BAR | Più veloce dove c'è | Solo come ottimizzazione misurata, mai come requisito |
+| Build per x86-64-v3 (AVX2) | Entrambe le CPU minime lo supportano | Da misurare; oggi la build non usa `-march` e gira su ogni CPU x86-64 |
+| Tracy, profiler della CPU | Misurare la CPU | Dipendenza nuova: va approvata |
+| LTO nella build release | Possibile guadagno senza cambiare codice | Da misurare |
+| File di log | Chi prova l'engine su altre macchine può mandarlo | L'API delle destinazioni del log esiste già |

@@ -30,6 +30,6 @@ Convenzioni: sistema destrorso, Y verso l'alto, 1 unità = 1 metro.
 
 | Tappa | Contenuto |
 | --- | --- |
-| M2 | Serve già una camera libera per esplorare il cubo: è da decidere dove vive prima che nasca il modulo |
+| M2 (sotto-tappa M2.4) | Il modulo nasce in anticipo con la sola `Camera` e il movimento libero, per esplorare il cubo. Deciso il 13 dicembre 2026 |
 | M4 | Il modulo, con la stanza caricata da glTF |
 | v0.2 | Portali e celle: le stanze che non si vedono vengono scartate prima del rendering |
