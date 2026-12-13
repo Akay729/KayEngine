@@ -16,7 +16,7 @@
 ## Cosa fa già
 
 - **Scelta della GPU:** tra le GPU con Vulkan 1.3 e tutte le funzioni richieste ([ARCHITECTURE.md §4](../../ARCHITECTURE.md#4-fondamenta-vulkan)) preferisce una GPU dedicata, poi una integrata; un'implementazione software come llvmpipe solo se non c'è altro. A parità di tipo vince quella con più memoria video.
-- **Validation:** nel preset `debug` è attivo il validation layer di Khronos, che controlla anche la sincronizzazione. Ogni avviso o errore finisce nel log e viene contato.
+- **Validation:** nel preset `debug` è attivo il validation layer di Khronos, che controlla anche la sincronizzazione. Ogni avviso o errore finisce nel log e viene contato, separando quelli della validation da quelli del loader Vulkan.
 - **Swapchain:** formato sRGB, tre immagini richieste, ricostruita da sola quando la finestra cambia dimensione.
 - **Frame in volo:** due. La CPU prepara un frame mentre la GPU disegna il precedente; una timeline semaphore li tiene in ordine.
 - **Disegno:** per ora solo `clearBackbuffer`, che colora l'immagine della swapchain con il dynamic rendering.
@@ -46,7 +46,7 @@ kay::logInfo("GPU: {}", device->gpuInfo().name);
 | `applicationName` | `"KayEngine"` | Nome comunicato al driver |
 | `window` | `nullptr` | Finestra su cui presentare; deve vivere più a lungo del device |
 | `vsync` | `true` | Acceso: un frame per ogni refresh dello schermo (FIFO). Spento: il modo con meno latenza offerto dal sistema (mailbox, altrimenti immediate) |
-| `enableValidation` | `true` nel preset `debug`, `false` in `profile` e `release` | Validation layer. Se non è installato, il device parte senza, dopo un avviso |
+| `enableValidation` | `true` nel preset `debug`, `false` in `profile` e `release` | Validation layer. Se non è installato, `create` fallisce; con la variabile d'ambiente `KAY_ALLOW_NO_VALIDATION=1` il device parte senza, dopo un avviso |
 
 `gpuInfo()` restituisce nome, driver, tipo, versione di Vulkan e memoria video della GPU scelta, utili per il log e per l'interfaccia di debug.
 
@@ -79,11 +79,13 @@ device->waitIdle();
 
 ### Validation
 
-`validationMessageCount()` dice quanti avvisi ed errori ha segnalato la validation. Una tappa è chiusa solo se resta a zero: se non lo è, i test falliscono e la sandbox esce con codice 1. Il messaggio completo, con il nome della regola violata, è nel log.
+`validationMessageCount()` dice quanti avvisi ed errori ha segnalato la validation, `loaderMessageCount()` quanti ne ha segnalati il loader Vulkan. Una tappa è chiusa solo se restano entrambi a zero: se non lo sono, i test falliscono e la sandbox esce con codice 1. Il messaggio completo è nel log, con il prefisso `Vulkan validation:` (e il nome della regola violata) o `Vulkan loader:`.
 
 Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa.
 
-Il conteggio include anche gli avvisi del loader Vulkan, che di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Se manca il pacchetto dei validation layer, il device parte senza validation e lo segnala solo con un avviso nel log.
+Gli avvisi del loader di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Il loader si ascolta solo mentre la validation è attiva.
+
+Se la validation è richiesta ma il pacchetto dei validation layer manca, `Device::create` restituisce `nullopt` e il log dice come installarlo: altrimenti i controlli passerebbero senza controllare nulla. Per lavorare senza validation, consapevolmente, imposta `KAY_ALLOW_NO_VALIDATION=1`, oppure crea il device con `enableValidation = false`.
 
 ## Regole
 

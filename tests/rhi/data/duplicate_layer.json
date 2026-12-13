@@ -1,0 +1,17 @@
+{
+    "file_format_version": "1.2.0",
+    "layer": {
+        "name": "VK_LAYER_KAY_test_duplicate",
+        "type": "GLOBAL",
+        "library_path": "libVkLayer_kay_test_duplicate_never_loaded.so",
+        "api_version": "1.3.0",
+        "implementation_version": "1",
+        "description": "KayEngine test manifest: installed twice so the Vulkan loader warns about a duplicate. Never enabled, never loaded.",
+        "enable_environment": {
+            "KAY_TEST_DUPLICATE_LAYER_NEVER_SET": "1"
+        },
+        "disable_environment": {
+            "KAY_TEST_DUPLICATE_LAYER_DISABLE": "1"
+        }
+    }
+}

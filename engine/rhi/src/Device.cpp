@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -39,6 +40,37 @@ constexpr u32 kDesiredSwapchainImages = 3;
 constexpr u64 kAcquireTimeoutNs = 100'000'000;
 
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
+// pMessageIdName of the messages the Vulkan loader itself sends to debug messengers.
+constexpr std::string_view kLoaderMessageIdName = "Loader Message";
+// Set to 1 to let a device that asks for validation start without it when the layer is not installed.
+constexpr const char* kAllowNoValidationVariable = "KAY_ALLOW_NO_VALIDATION";
+
+// Warnings and errors received by onDebugMessage, which may run on any thread.
+struct DebugMessageCounters
+{
+    std::atomic<u32> validation{0}; // from the validation layer
+    std::atomic<u32> loader{
+        0}; // from the Vulkan loader: usually a problem of the installed drivers or layers
+};
+
+// True when the environment variable `name` is exactly "1".
+[[nodiscard]] bool environmentFlag(const char* name)
+{
+#if defined(_MSC_VER)
+    char* value = nullptr;
+    usize size = 0;
+    if (_dupenv_s(&value, &size, name) != 0 || value == nullptr)
+    {
+        return false;
+    }
+    const bool set = std::string_view(value) == "1";
+    std::free(value);
+    return set;
+#else
+    const char* value = std::getenv(name);
+    return value != nullptr && std::string_view(value) == "1";
+#endif
+}
 
 // Value of the boolean layer settings below. vk-bootstrap copies the setting but not the value it points to,
 // so the value must outlive the builder: a constant does.
@@ -234,7 +266,9 @@ void transitionColorImage(VkCommandBuffer commandBuffer, VkImage image, VkImageL
 }
 
 // Receives the validation layer's and the loader's messages, on whatever thread made the Vulkan call.
-// Warnings and errors are counted too, because a milestone is done only when there are none.
+// Warnings and errors are counted, apart for each source, because a milestone is done only when there are
+// none. Loader messages are labelled as such: they point at the machine (duplicate or broken layer and driver
+// manifests), not at the engine.
 VKAPI_ATTR VkBool32 VKAPI_CALL onDebugMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                               VkDebugUtilsMessageTypeFlagsEXT /*types*/,
                                               const VkDebugUtilsMessengerCallbackDataEXT* data,
@@ -243,21 +277,25 @@ VKAPI_ATTR VkBool32 VKAPI_CALL onDebugMessage(VkDebugUtilsMessageSeverityFlagBit
     const std::string_view message = (data != nullptr && data->pMessage != nullptr)
                                          ? std::string_view(data->pMessage)
                                          : std::string_view();
-    auto* const counter = static_cast<std::atomic<u32>*>(userData);
+    const bool fromLoader = data != nullptr && data->pMessageIdName != nullptr &&
+                            std::string_view(data->pMessageIdName) == kLoaderMessageIdName;
+    const std::string_view source = fromLoader ? "Vulkan loader" : "Vulkan validation";
+    auto* const counters = static_cast<DebugMessageCounters*>(userData);
+    std::atomic<u32>& counter = fromLoader ? counters->loader : counters->validation;
 
     if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
     {
-        logError("Vulkan: {}", message);
-        counter->fetch_add(1, std::memory_order_relaxed);
+        logError("{}: {}", source, message);
+        counter.fetch_add(1, std::memory_order_relaxed);
     }
     else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
     {
-        logWarn("Vulkan: {}", message);
-        counter->fetch_add(1, std::memory_order_relaxed);
+        logWarn("{}: {}", source, message);
+        counter.fetch_add(1, std::memory_order_relaxed);
     }
     else
     {
-        logDebug("Vulkan: {}", message);
+        logDebug("{}: {}", source, message);
     }
     // VK_TRUE would make the call that triggered the message fail: it is meant for testing the layers
     // themselves.
@@ -320,9 +358,9 @@ struct Device::Impl
     u32 graphicsQueueFamily = 0;
     GpuInfo gpuInfo;
     bool validationEnabled = false;
-    // Incremented by onDebugMessage, which may run on any thread. Its address is the messenger's user data,
-    // so Impl never moves (Device holds it through a pointer).
-    std::atomic<u32> validationMessages{0};
+    // Incremented by onDebugMessage. Its address is the messenger's user data, so Impl never moves (Device
+    // holds it through a pointer).
+    DebugMessageCounters debugMessages;
 
     bool vsync = true;
     vkb::Swapchain swapchain;
@@ -423,7 +461,7 @@ bool Device::Impl::createInstance(const DeviceDesc& desc)
             validationEnabled = true;
             builder.enable_validation_layers(true)
                 .set_debug_callback(&onDebugMessage)
-                .set_debug_callback_user_data_pointer(&validationMessages)
+                .set_debug_callback_user_data_pointer(&debugMessages)
                 .set_debug_messenger_severity(static_cast<VkDebugUtilsMessageSeverityFlagsEXT>(
                     VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
                     VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT))
@@ -436,10 +474,19 @@ bool Device::Impl::createInstance(const DeviceDesc& desc)
                                                      VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1,
                                                      &kLayerSettingTrue});
         }
+        else if (environmentFlag(kAllowNoValidationVariable))
+        {
+            logWarn(
+                "The Vulkan validation layer is not installed: running without validation, as {}=1 allows",
+                kAllowNoValidationVariable);
+        }
         else
         {
-            logWarn("The Vulkan validation layer is not installed: running without validation "
-                    "(on Fedora: sudo dnf install vulkan-validation-layers)");
+            // Without the layer every check would pass without checking anything: refuse instead.
+            logError("Validation was requested but the Vulkan validation layer is not installed (on Fedora: "
+                     "sudo dnf install vulkan-validation-layers). To run without it anyway, set {}=1",
+                     kAllowNoValidationVariable);
+            return false;
         }
     }
     if (!validationEnabled && loaderHasDebugUtils)
@@ -816,7 +863,13 @@ bool Device::isValidationEnabled() const
 u32 Device::validationMessageCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return m_impl->validationMessages.load(std::memory_order_relaxed);
+    return m_impl->debugMessages.validation.load(std::memory_order_relaxed);
+}
+
+u32 Device::loaderMessageCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->debugMessages.loader.load(std::memory_order_relaxed);
 }
 
 void Device::waitIdle()

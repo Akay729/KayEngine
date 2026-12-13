@@ -22,10 +22,53 @@ add_test(NAME kay-tests COMMAND kay-tests)
 # The same binary again, with only the case that needs to create the first Vulkan instance of its process.
 add_test(NAME kay-tests-first-instance
     COMMAND kay-tests "--test-case=rhi::Device with a window works after a headless device without validation")
+
+# Cases that need a changed environment: skipped in the normal run, each one run here on its own.
+# The paths use the ':' separator of Linux; on Windows these entries are not registered yet.
+if(NOT WIN32)
+    set(kay_no_layers_dir "${CMAKE_CURRENT_BINARY_DIR}/no-vulkan-layers")
+    file(MAKE_DIRECTORY "${kay_no_layers_dir}")
+    foreach(copy a b)
+        file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/rhi/data/duplicate_layer.json"
+            DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-${copy}")
+    endforeach()
+
+    add_test(NAME kay-tests-no-validation-layer
+        COMMAND kay-tests --no-skip
+            "--test-case=rhi::Device: asking for validation without the layer fails")
+    set_property(TEST kay-tests-no-validation-layer PROPERTY ENVIRONMENT "VK_LAYER_PATH=${kay_no_layers_dir}")
+
+    add_test(NAME kay-tests-no-validation-layer-allowed
+        COMMAND kay-tests --no-skip
+            "--test-case=rhi::Device: KAY_ALLOW_NO_VALIDATION=1 starts without the validation layer")
+    set_property(TEST kay-tests-no-validation-layer-allowed
+        PROPERTY ENVIRONMENT "VK_LAYER_PATH=${kay_no_layers_dir}" "KAY_ALLOW_NO_VALIDATION=1")
+
+    add_test(NAME kay-tests-loader-messages
+        COMMAND kay-tests --no-skip
+            "--test-case=rhi::Device: loader warnings are counted apart from validation messages")
+    set_property(TEST kay-tests-loader-messages PROPERTY ENVIRONMENT
+        "VK_ADD_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-a:${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-b")
+
+    set(kay_environment_tests
+        kay-tests-no-validation-layer kay-tests-no-validation-layer-allowed kay-tests-loader-messages)
+endif()
+
+# A --test-case filter that matches nothing exits with 0, so these entries would pass without running
+# anything: each must report exactly one case, passed. With this property ctest ignores the exit code, so
+# sanitizer reports, which only change the exit code, are caught by their text instead.
+set_tests_properties(kay-tests-first-instance ${kay_environment_tests} PROPERTIES
+    PASS_REGULAR_EXPRESSION "test cases: +1 \\| +1 passed \\| +0 failed"
+    FAIL_REGULAR_EXPRESSION "Sanitizer|runtime error:")
+
 if(KAY_SANITIZERS)
     # Mesa's Vulkan drivers keep a little memory from one-time initialization. The loader unloads them when the
     # instance is destroyed, which leaves that memory unreachable, and LeakSanitizer reports it. Keeping the
-    # drivers loaded until the process exits makes the memory reachable again.
-    set_tests_properties(kay-tests kay-tests-first-instance
-        PROPERTIES ENVIRONMENT "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1")
+    # drivers loaded until the process exits makes the memory reachable again. Leaks that stay inside a driver
+    # anyway, like NVIDIA's, are listed in lsan.supp.
+    foreach(test IN ITEMS kay-tests kay-tests-first-instance LISTS kay_environment_tests)
+        set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
+            "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1"
+            "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
+    endforeach()
 endif()

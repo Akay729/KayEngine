@@ -101,6 +101,7 @@ TEST_CASE("rhi::Device presents frames to a window")
     CHECK(size.width == fixture.window->pixelSize().width);
     CHECK(size.height == fixture.window->pixelSize().height);
     CHECK(fixture.device->validationMessageCount() == 0u);
+    CHECK(fixture.device->loaderMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::Device rebuilds the swapchain when the window is resized")
@@ -112,8 +113,11 @@ TEST_CASE("rhi::Device rebuilds the swapchain when the window is resized")
     constexpr u32 kNewWidth = 400;
     constexpr u32 kNewHeight = 300;
     fixture.window->setSize(kNewWidth, kNewHeight);
-    // The new pixel size arrives as an event, which renderFrame pumps before drawing.
-    for (int frame = 0; frame < 3; ++frame)
+    // The new pixel size arrives as an event, which renderFrame pumps before drawing. With SDL's offscreen
+    // driver it comes at once; a real window manager, such as KWin under X11, may take several frames. The
+    // limit is about two seconds at 144 Hz.
+    constexpr int kMaxFrames = 300;
+    for (int frame = 0; frame < kMaxFrames && fixture.device->backbufferSize().width != kNewWidth; ++frame)
     {
         CAPTURE(frame);
         REQUIRE(fixture.renderFrame(0.4f));
@@ -125,6 +129,7 @@ TEST_CASE("rhi::Device rebuilds the swapchain when the window is resized")
     CHECK(fixture.device->backbufferSize().width == kNewWidth);
     CHECK(fixture.device->backbufferSize().height == kNewHeight);
     CHECK(fixture.device->validationMessageCount() == 0u);
+    CHECK(fixture.device->loaderMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::Device skips frames while the drawable size is zero")
@@ -140,6 +145,7 @@ TEST_CASE("rhi::Device skips frames while the drawable size is zero")
     CHECK(fixture.renderFrame(0.3f));
     fixture.device->waitIdle();
     CHECK(fixture.device->validationMessageCount() == 0u);
+    CHECK(fixture.device->loaderMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::Device presents without vsync")
@@ -153,6 +159,7 @@ TEST_CASE("rhi::Device presents without vsync")
     }
     fixture.device->waitIdle();
     CHECK(fixture.device->validationMessageCount() == 0u);
+    CHECK(fixture.device->loaderMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::Device with a window works after a headless device without validation")
@@ -173,4 +180,5 @@ TEST_CASE("rhi::Device with a window works after a headless device without valid
     REQUIRE(fixture.renderFrame(0.6f));
     fixture.device->waitIdle();
     CHECK(fixture.device->validationMessageCount() == 0u);
+    CHECK(fixture.device->loaderMessageCount() == 0u);
 }

@@ -47,7 +47,7 @@ using kay::rhi::DeviceDesc;
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--frames N] [--no-vsync] [--help]\n"
     "\n"
-    "  --frames N  exit after N frames; exit code 1 if Vulkan reported validation messages\n"
+    "  --frames N  exit after N frames; exit code 1 if Vulkan reported validation or loader messages\n"
     "  --no-vsync  present as fast as possible instead of in step with the display\n"
     "  --help      show this help and exit\n";
 
@@ -249,13 +249,21 @@ struct Options
 
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
     device->waitIdle();
-    // Validation messages fail the run, so an automated smoke test (--frames N) catches them.
+    // Validation and loader messages fail the run, so an automated smoke test (--frames N) catches them.
+    int exitCode = 0;
     if (const u32 messages = device->validationMessageCount(); messages > 0)
     {
-        kay::logError("Vulkan reported {} validation messages: see the log above", messages);
-        return 1;
+        kay::logError("The Vulkan validation layer reported {} messages: see the log above", messages);
+        exitCode = 1;
     }
-    return 0;
+    if (const u32 messages = device->loaderMessageCount(); messages > 0)
+    {
+        kay::logError("The Vulkan loader reported {} messages, usually a problem of the installed drivers or "
+                      "layers: see the log above and ARCHITECTURE.md §9",
+                      messages);
+        exitCode = 1;
+    }
+    return exitCode;
 }
 
 } // namespace

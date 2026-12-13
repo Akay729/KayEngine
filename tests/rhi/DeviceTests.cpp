@@ -39,6 +39,7 @@ TEST_CASE("rhi::Device: headless creation selects a GPU with Vulkan 1.3")
 
     device->waitIdle();
     CHECK(device->validationMessageCount() == 0u);
+    CHECK(device->loaderMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::Device: validation follows the build type")
@@ -64,6 +65,7 @@ TEST_CASE("rhi::Device: a new device can be created after the previous one is de
         REQUIRE(device.has_value());
         device->waitIdle();
         CHECK(device->validationMessageCount() == 0u);
+        CHECK(device->loaderMessageCount() == 0u);
     }
 }
 
@@ -78,6 +80,44 @@ TEST_CASE("rhi::Device: a moved device keeps working")
     CHECK(moved.gpuInfo().name == name);
     moved.waitIdle();
     CHECK(moved.validationMessageCount() == 0u);
+    CHECK(moved.loaderMessageCount() == 0u);
+}
+
+// The next three cases change the machine through environment variables, so a normal run skips them.
+// tests/CMakeLists.txt runs each one in its own ctest entry, with the environment it needs. Their names have no
+// commas: doctest's --test-case filter would split the name there and match nothing.
+
+// Run with VK_LAYER_PATH set to an empty directory, which hides the validation layer from the loader.
+TEST_CASE("rhi::Device: asking for validation without the layer fails" * doctest::skip())
+{
+    DeviceDesc desc = testDeviceDesc();
+    desc.enableValidation = true;
+    CHECK_FALSE(Device::create(desc).has_value());
+}
+
+// Run with VK_LAYER_PATH set to an empty directory and KAY_ALLOW_NO_VALIDATION=1.
+TEST_CASE("rhi::Device: KAY_ALLOW_NO_VALIDATION=1 starts without the validation layer" * doctest::skip())
+{
+    DeviceDesc desc = testDeviceDesc();
+    desc.enableValidation = true;
+    std::optional<Device> device = Device::create(desc);
+    REQUIRE(device.has_value());
+    CHECK_FALSE(device->isValidationEnabled());
+}
+
+// Run with VK_ADD_IMPLICIT_LAYER_PATH listing two directories that hold the same layer manifest
+// (tests/rhi/data/duplicate_layer.json): the loader drops one copy with a warning, as it did with the
+// manifests an old NVIDIA installer had left in /etc/vulkan (ARCHITECTURE.md §9).
+TEST_CASE("rhi::Device: loader warnings are counted apart from validation messages" * doctest::skip())
+{
+    DeviceDesc desc = testDeviceDesc();
+    desc.enableValidation = true;
+    std::optional<Device> device = Device::create(desc);
+    REQUIRE(device.has_value());
+    REQUIRE(device->isValidationEnabled());
+    device->waitIdle();
+    CHECK(device->loaderMessageCount() > 0u);
+    CHECK(device->validationMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::toString(GpuType) names every type")

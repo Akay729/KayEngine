@@ -14,11 +14,12 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 
 - `slangc` (versione fissata in `cmake/KayShaders.cmake`) è cercato anche in `~/.local/opt/slang/bin`.
 - Sulle macchine con poca RAM (per esempio la macchina con la Radeon 610M, 7 GB) compila con `--parallel 2`; sul desktop con la RTX 4060 non serve. Le due macchine sono descritte in ARCHITECTURE.md §5.
-- Se i test di `rhi` falliscono con messaggi del loader e non della validation, guarda "Problemi noti" in ARCHITECTURE.md §9: di solito è un problema dell'ambiente.
+- Se i test di `rhi` falliscono con messaggi `Vulkan loader:` e non `Vulkan validation:`, guarda "Problemi noti" in ARCHITECTURE.md §9: di solito è un problema dell'ambiente.
 - Gli shader compilati finiscono in `build/<preset>/bin/shaders/`. Ogni modifica a uno shader viene validata con `spirv-val`.
-- La sandbox accetta anche `--no-vsync` ed esce con codice 1 se la validation ha segnalato messaggi. Senza display si lancia con `SDL_VIDEO_DRIVER=offscreen`: il driver `dummy` non supporta Vulkan.
-- I test aprono le finestre con il driver SDL `offscreen`; con `SDL_VIDEO_DRIVER=wayland` (o `x11`) girano su finestre vere. Servono un driver Vulkan (basta llvmpipe) e i validation layer.
-- Sanitizer: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Per i programmi lanciati a mano imposta `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`, altrimenti LeakSanitizer segnala perdite dei driver Mesa (ctest la imposta da solo).
+- La sandbox accetta anche `--no-vsync` ed esce con codice 1 se la validation o il loader Vulkan hanno segnalato messaggi. Senza display si lancia con `SDL_VIDEO_DRIVER=offscreen`: il driver `dummy` non supporta Vulkan.
+- I test aprono le finestre con il driver SDL `offscreen`; con `SDL_VIDEO_DRIVER=wayland` (o `x11`) girano su finestre vere. Servono un driver Vulkan (basta llvmpipe) e i validation layer: senza, la build Debug non crea il device, a meno di impostare `KAY_ALLOW_NO_VALIDATION=1`.
+- Alcuni casi di test cambiano l'ambiente (layer nascosti, manifest duplicati): sono marcati `doctest::skip()` e ognuno ha la sua voce in `tests/CMakeLists.txt`. I loro nomi non devono contenere virgole, perché il filtro `--test-case` di doctest le usa come separatore.
+- Sanitizer: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Per i programmi lanciati a mano imposta `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1` e `LSAN_OPTIONS=suppressions=$PWD/tests/lsan.supp`, altrimenti LeakSanitizer segnala perdite dei driver Mesa e NVIDIA (ctest le imposta da solo).
 
 ## Struttura e dipendenze
 

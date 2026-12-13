@@ -46,8 +46,10 @@ struct DeviceDesc
     // On: present in step with the display (FIFO). Off: the lowest-latency mode the window system offers.
     bool vsync = true;
     // Khronos validation layer, with synchronization validation. Every warning and error it reports is logged
-    // and counted (see validationMessageCount). On by default in Debug builds; when the layer is not
-    // installed the device is created without it, after a warning.
+    // and counted (see validationMessageCount), and so are the Vulkan loader's (loaderMessageCount). On by
+    // default in Debug builds. When the layer is not installed, create fails: otherwise every check would
+    // pass without checking anything. Setting the environment variable KAY_ALLOW_NO_VALIDATION=1 lets the
+    // device start without validation instead, after a warning.
 #if defined(NDEBUG)
     bool enableValidation = false;
 #else
@@ -76,9 +78,13 @@ public:
     [[nodiscard]] const GpuInfo& gpuInfo() const;
     // True when the validation layer is active for this device.
     [[nodiscard]] bool isValidationEnabled() const;
-    // Validation-layer and loader warnings and errors reported so far. A milestone is done only when this
-    // stays at zero.
+    // Warnings and errors reported so far by the validation layer. A milestone is done only when this stays
+    // at zero.
     [[nodiscard]] u32 validationMessageCount() const;
+    // Warnings and errors reported so far by the Vulkan loader, counted only while validation is on. They
+    // usually mean a problem of the machine (for example duplicate layer manifests left by an old driver
+    // installer, see ARCHITECTURE.md §9) rather than of the engine, but they fail tests and the sandbox too.
+    [[nodiscard]] u32 loaderMessageCount() const;
     // Blocks until the GPU has finished all submitted work.
     void waitIdle();
 

@@ -35,7 +35,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `SDL_VIDEO_DRIVER=offscreen` | Gira senza display, per esempio in uno script o via SSH |
 | `SDL_VIDEO_DRIVER=x11` | Usa X11, per esempio se RenderDoc non riesce a catturare su Wayland |
 
-Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader mancanti, messaggi di validation); `2` per un'opzione sbagliata.
+Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader mancanti, messaggi della validation o del loader Vulkan); `2` per un'opzione sbagliata.
 
 ## Un programma minimo
 
@@ -101,7 +101,7 @@ int main()
         }
     }
     device->waitIdle();
-    return device->validationMessageCount() == 0 ? 0 : 1;
+    return device->validationMessageCount() == 0 && device->loaderMessageCount() == 0 ? 0 : 1;
 }
 ```
 

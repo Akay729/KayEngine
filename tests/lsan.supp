@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# LeakSanitizer suppressions for leaks inside third-party drivers, never for engine code. Each entry names the
+# library, why it leaks and when it was seen. Used by ctest in builds with KAY_SANITIZERS=ON; for programs
+# started by hand: LSAN_OPTIONS=suppressions=<repository>/tests/lsan.supp
+
+# NVIDIA's proprietary user-space driver (seen with 620.85.02, 2026-12-12) opens a D-Bus connection once per
+# process and never closes it. The library has no frame pointers, so the stack stops there.
+leak:libnvidia-glcore.so

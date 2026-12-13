@@ -180,6 +180,8 @@ Non rimetterle in discussione senza un motivo nuovo.
 | Data | Decisione | Motivo |
 | --- | --- | --- |
 | 2026-12-12 | L'hardware vecchio resta un obiettivo: la classe della Radeon 610M è il requisito minimo, la RTX 4060 il riferimento per il budget finale | L'engine deve restare leggero e scalare verso il basso; chi lo usa deve poter far girare test e giochi anche su macchine obsolete |
+| 2026-12-12 | Se la validation è richiesta ma il layer manca, la creazione del device fallisce; si prosegue senza solo con `KAY_ALLOW_NO_VALIDATION=1` | Prima i test passavano senza controllare nulla: un falso verde |
+| 2026-12-12 | I messaggi del loader Vulkan si contano a parte (`loaderMessageCount`) e fanno fallire test e sandbox come quelli della validation | Indicano quasi sempre un problema della macchina, non dell'engine: tenerli distinti dice subito dove cercare |
 | 2026-12-12 | Nessuna dipendenza dalla Resizable BAR | Molte GPU e schede madri non la offrono, inclusa la macchina di riferimento |
 | 2026-12-11 | Un solo `rhi::Device` per processo alla volta; il loader Vulkan resta caricato fino all'uscita; ogni istanza abilita `VK_KHR_surface` e `VK_EXT_debug_utils` | volk tiene i puntatori alle funzioni Vulkan in variabili globali, e vk-bootstrap conserva per tutto il processo quelli della prima istanza: se questa non abilitasse le due estensioni, un device successivo con finestra o validation chiamerebbe puntatori nulli |
 | 2026-12-11 | Ogni messaggio della validation fa fallire test e sandbox | Il criterio "zero messaggi" di ogni tappa diventa un controllo automatico |
@@ -198,13 +200,14 @@ Non rimetterle in discussione senza un motivo nuovo.
   - M0: build, `core`, `platform`, compilazione degli shader con validazione di `spirv-val`, primi test.
   - M1: modulo `rhi` con device Vulkan e validation (anche della sincronizzazione), swapchain sRGB, due frame in volo sincronizzati da una timeline semaphore, sfondo colorato con il dynamic rendering. Ridimensionare e ridurre a icona non danno errori né messaggi di validation, provato su Wayland (KWin), X11 e senza display.
   - Build Debug e Release senza warning; 42 test superati, anche con ASan e UBSan.
-  - Il 12 dicembre 2026 M1 è stata riverificata sulla RTX 4060 (driver NVIDIA 620.85.02): build `debug`, `profile` e `release` senza warning, test superati, sandbox pulita su Wayland e su X11 con `--frames 300`. Prima, M1 era stata provata solo con RADV (Radeon 610M) e llvmpipe.
+  - Il 12 dicembre 2026 M1 è stata riverificata sulla RTX 4060 (driver NVIDIA 620.85.02): build `debug`, `profile`, `release` e con i sanitizer senza warning; test superati con finestre `offscreen`, Wayland e X11, anche con ASan e UBSan; sandbox pulita su Wayland e X11, con e senza vsync. Prima, M1 era stata provata solo con RADV (Radeon 610M) e llvmpipe.
+  - Sempre il 12 dicembre: `rhi` distingue i messaggi del loader da quelli della validation e rifiuta di partire senza il validation layer quando la validation è richiesta (vedi le decisioni). Tre nuove voci di ctest provano questi casi cambiando l'ambiente: layer nascosto con `VK_LAYER_PATH`, `KAY_ALLOW_NO_VALIDATION=1`, manifest di layer duplicato.
 - **Prossima tappa:** M2, con buffer, texture, bindless, pipeline e camera.
 - **Da decidere:** scena di prova (una stanza esportata da Blender in glTF).
 - **Da verificare:**
   - VMA non è ancora stata compilata; arriva in M2.
-  - Sulla RTX 4060 mancano ancora la build con i sanitizer e la prova a mano di ridimensionamento e riduzione a icona.
-  - Su Wayland la sandbox ha fatto circa 83 fps invece di 144: forse la finestra si è aperta sul monitor a 75 Hz. Da controllare su entrambi i monitor.
+  - Sulla RTX 4060 manca ancora la prova a mano di ridimensionamento e riduzione a icona della sandbox (i test automatici di ridimensionamento passano su Wayland e X11).
+  - Su Wayland la sandbox apre la finestra sul monitor attivo e il vsync ne segue la frequenza: 74,9 fps sul monitor HDMI a 75 Hz. Resta da provare la finestra sul monitor a 144 Hz.
 - **Da fare in M2:** il percorso di upload su GPU non deve dare per scontata la Resizable BAR (sezione 5).
 
 **Problemi noti**
@@ -213,8 +216,9 @@ Non rimetterle in discussione senza un motivo nuovo.
   ```sh
   VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.x86_64.json VK_IMPLICIT_LAYER_PATH=/usr/share/vulkan/implicit_layer.d ctest --preset debug
   ```
-  La soluzione è rimuovere i resti dell'installer, non l'engine. In futuro i messaggi del loader verranno indicati a parte nel log.
-- **Validation layer assente.** Se il pacchetto `vulkan-validation-layers` manca, la build Debug scrive un avviso e prosegue senza validation: i test passano, ma non controllano nulla. Prima di chiudere una tappa, verifica nel log che la validation sia attiva.
+  La soluzione è rimuovere i resti dell'installer, non cambiare l'engine. Nel log questi messaggi iniziano con `Vulkan loader:`, quelli della validation con `Vulkan validation:`.
+- **Validation layer assente.** Se il pacchetto `vulkan-validation-layers` manca, un device che chiede la validation (il default nelle build Debug) non si crea, e il log spiega come installarlo. Per lavorare senza, consapevolmente, si imposta `KAY_ALLOW_NO_VALIDATION=1`: il device parte con un avviso, ma test e sandbox non controllano più nulla.
+- **Perdita di memoria nel driver NVIDIA.** Con ASan, LeakSanitizer segnala circa 2 KB persi in `libdbus`, chiamata da `libnvidia-glcore` (driver 620.85.02): il driver apre una connessione D-Bus una volta per processo e non la chiude. Non è codice dell'engine; la soppressione è in `tests/lsan.supp`, che ctest usa da solo nelle build con i sanitizer.
 - `vulkaninfo` sui driver NVIDIA stampa due avvisi del loader su `vkGetPhysicalDeviceDisplay…PropertiesKHR`: riguardano l'estensione `VK_KHR_display`, che l'engine non usa, e sono innocui.
 
 **Note tecniche**
@@ -224,4 +228,4 @@ Non rimetterle in discussione senza un motivo nuovo.
 - I test aprono le finestre con il driver `offscreen` di SDL, che crea le superfici Vulkan con `VK_EXT_headless_surface` e non richiede un display. Il driver `dummy`, usato in M0, non supporta Vulkan. La variabile d'ambiente `SDL_VIDEO_DRIVER` ha la precedenza sul driver scelto dal codice: con `SDL_VIDEO_DRIVER=wayland` i test girano su finestre vere.
 - vk-bootstrap conserva per tutto il processo i puntatori della prima istanza (vedi le decisioni). Se il vincolo diventasse scomodo, per esempio con più istanze nell'editor, si può togliere: lo usa solo `Device.cpp`, per creare istanza, device e swapchain.
 - Windows (non ancora provato): potrebbe servire `SDL_SetMainReady()` prima di `SDL_Init`. I generatori multi-config, come Visual Studio, non sono gestiti: gli shader non dipendono dalla configurazione. I preset usano Ninja.
-- `KAY_SANITIZERS=ON` attiva ASan e UBSan e richiede le librerie runtime dei sanitizer: su Fedora `sudo dnf install libasan libubsan`. Build: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Provato in M0 e in M1: test e sandbox puliti. In M0, su Wayland, LeakSanitizer segnalava 128 byte persi dentro il driver Mesa quando la sandbox disegnava con `SDL_GetWindowSurface`, che carica EGL; un programma che usa solo SDL perdeva gli stessi byte, e la segnalazione è sparita in M1 insieme a quel codice. I driver Vulkan di Mesa lasciano memoria allocata una volta sola, che diventa irraggiungibile quando il loader li scarica alla distruzione dell'istanza; un programma C che usa solo il loader dà lo stesso risultato. La variabile `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1` tiene caricati i driver e fa sparire queste segnalazioni: ctest la imposta da solo nelle build con i sanitizer, per i programmi lanciati a mano va impostata.
+- `KAY_SANITIZERS=ON` attiva ASan e UBSan e richiede le librerie runtime dei sanitizer: su Fedora `sudo dnf install libasan libubsan`. Build: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Provato in M0 e in M1, anche sulla RTX 4060: test e sandbox puliti. In M0, su Wayland, LeakSanitizer segnalava 128 byte persi dentro il driver Mesa quando la sandbox disegnava con `SDL_GetWindowSurface`, che carica EGL; un programma che usa solo SDL perdeva gli stessi byte, e la segnalazione è sparita in M1 insieme a quel codice. I driver Vulkan di Mesa lasciano memoria allocata una volta sola, che diventa irraggiungibile quando il loader li scarica alla distruzione dell'istanza; un programma C che usa solo il loader dà lo stesso risultato. La variabile `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1` tiene caricati i driver e fa sparire queste segnalazioni: ctest la imposta da solo nelle build con i sanitizer, per i programmi lanciati a mano va impostata.
