@@ -13,7 +13,7 @@
 #include <doctest/doctest.h>
 
 #include "PresentFixture.h"
-#include "kay/core/Log.h"
+#include "ScopedLogLevel.h"
 #include "kay/core/Types.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/Device.h"
@@ -30,6 +30,7 @@ using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
 using kay::rhi::MemoryStats;
 using kay::rhi::MemoryType;
+using kay::tests::ExpectedErrors;
 using kay::tests::PresentFixture;
 
 constexpr u64 kMiB = 1024ull * 1024;
@@ -70,19 +71,6 @@ void checkNoMessages(const Device& device)
     CHECK(device.loaderMessageCount() == 0u);
     CHECK(device.memoryBudgetOverruns() == 0u);
 }
-
-// Hides the error messages of the failures a test causes on purpose, and restores the log level.
-class ExpectedErrorsScope
-{
-public:
-    ExpectedErrorsScope() : m_previous(kay::logLevel()) { kay::setLogLevel(kay::LogLevel::Fatal); }
-    ~ExpectedErrorsScope() { kay::setLogLevel(m_previous); }
-    ExpectedErrorsScope(const ExpectedErrorsScope&) = delete;
-    ExpectedErrorsScope& operator=(const ExpectedErrorsScope&) = delete;
-
-private:
-    kay::LogLevel m_previous;
-};
 
 } // namespace
 
@@ -243,7 +231,7 @@ TEST_CASE("rhi::Device: invalid buffer requests fail without side effects")
     const std::vector<std::byte> data = makePattern(8, 6);
     std::vector<std::byte> out(17);
     {
-        const ExpectedErrorsScope expectedErrors;
+        const ExpectedErrors expectedErrors;
         CHECK_FALSE(createBuffer(*device, 0, MemoryType::GpuOnly, "test: empty").isValid());
         CHECK_FALSE(device->uploadBuffer(buffer, 12, data));
         // offset + size would overflow 64 bits.

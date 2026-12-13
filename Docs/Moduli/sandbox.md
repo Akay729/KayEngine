@@ -13,7 +13,7 @@
 1. Controlla che `shaders/fullscreen.spv` sia accanto all'eseguibile e sia SPIR-V valido: una build incompleta si ferma qui, prima di aprire la finestra.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`.
 3. A ogni frame legge gli eventi, colora lo sfondo con un ciclo lento di colori scuri e presenta l'immagine. Il titolo della finestra mostra gli fps.
-4. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, e quanta memoria video usava l'engine rispetto al budget. Oggi la sandbox non crea buffer, quindi la memoria usata è zero; i numeri diventano utili con il cubo di M2.3.
+4. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi. Oggi la sandbox non crea né buffer né texture, quindi la memoria usata è zero; i numeri diventano utili con il cubo di M2.3.
 
 | Tasto | Effetto |
 | --- | --- |

@@ -24,7 +24,6 @@
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
-#include "kay/rhi/Buffer.h"
 #include "kay/rhi/Device.h"
 
 namespace
@@ -254,11 +253,12 @@ struct Options
     device->waitIdle();
     const kay::rhi::MemoryStats memory = device->memoryStats();
     constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
-    kay::logInfo("Video memory: {:.1f} MiB used in {:.1f} MiB reserved, budget {:.0f} MiB{}; {} buffers",
-                 static_cast<f64>(memory.videoMemoryUsed) / kBytesPerMiB,
-                 static_cast<f64>(memory.videoMemoryReserved) / kBytesPerMiB,
-                 static_cast<f64>(memory.videoMemoryBudget) / kBytesPerMiB,
-                 memory.budgetSimulated ? " (simulated)" : "", memory.liveBuffers);
+    kay::logInfo(
+        "Video memory: {:.1f} MiB used in {:.1f} MiB reserved, budget {:.0f} MiB{}; {} buffers, {} textures",
+        static_cast<f64>(memory.videoMemoryUsed) / kBytesPerMiB,
+        static_cast<f64>(memory.videoMemoryReserved) / kBytesPerMiB,
+        static_cast<f64>(memory.videoMemoryBudget) / kBytesPerMiB,
+        memory.budgetSimulated ? " (simulated)" : "", memory.liveBuffers, memory.liveTextures);
     // Validation and loader messages fail the run, so an automated smoke test (--frames N) catches them.
     int exitCode = 0;
     if (const u32 messages = device->validationMessageCount(); messages > 0)

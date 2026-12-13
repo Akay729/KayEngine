@@ -1,35 +1,100 @@
 # assets
 
-> **Stato: assente.** Non c'è ancora codice. Il caricamento dei modelli glTF arriva in M4.
+> **Stato: parziale.** Carica le immagini PNG e JPEG e ne genera le mipmap. Il caricamento dei modelli glTF arriva in M4.
 
 | | |
 | --- | --- |
-| Target CMake | `kay::assets` (previsto) |
+| Target CMake | `kay::assets` (porta con sé `kay::core`) |
+| Header | `#include "kay/assets/Image.h"` |
+| Namespace | `kay::assets` |
 | Dipende da | `core` |
-| Librerie previste | cgltf 1.15 per il glTF, stb_image per le immagini |
+| Librerie | stb_image 2.34 (commit `6b5799b`); cgltf 1.15 arriverà con il glTF |
 
-## Cosa dovrà fare
+## A cosa serve
 
-Trasformare i file dei contenuti in dati pronti in memoria, senza toccare la GPU: il caricamento in memoria video spetta a [render](render.md). Così il futuro cooker potrà usare questo modulo anche su una macchina senza GPU.
+Trasforma i file dei contenuti in dati pronti in memoria, senza toccare la GPU: il caricamento in memoria video spetta a [rhi](rhi.md), e da M3 a [render](render.md). Così il futuro cooker potrà usare questo modulo anche su una macchina senza GPU.
 
-- **Modelli glTF 2.0:** mesh (posizioni, normali, tangenti, coordinate UV, indici), materiali PBR metallic-roughness, riferimenti alle texture, gerarchia dei nodi.
-- **Immagini:** PNG e JPEG convertite in pixel RGBA8. Nella v0.1 le texture non sono compresse, quindi il limite è 1024×1024.
-- **Errori:** un file rovinato o mancante dà un errore nel log e un risultato vuoto, mai un crash.
+## Cosa fa già
 
-Scheletri e animazioni del glTF restano fuori dalla v0.1: vedi [animazioni](animazioni.md).
+- **Immagini PNG e JPEG**, i formati del glTF, convertite in pixel RGBA8 qualunque sia il formato del file (scala di grigi, palette, 16 bit per canale, senza alfa).
+- **Mipmap generate sulla CPU**, con un filtro box. Per le immagini di colore (sRGB) la media si fa in spazio lineare, come la farebbe la GPU: la media di un pixel nero e uno bianco è 188, non 128.
+- **Limite della v0.1:** un'immagine con un lato oltre 1024 pixel perde i livelli più grandi, con un avviso nel log. Nella v0.1 le texture non sono compresse, e 1024×1024 è il limite deciso per la memoria video della GPU minima ([ARCHITECTURE.md §5](../../ARCHITECTURE.md#5-rendering-della-v01)).
+- **Errori:** un file mancante o rovinato dà un errore nel log e `std::nullopt`, mai un crash.
 
-## Cosa c'è già
+## Come si usa
 
-Solo la lettura dei file di [core](core.md) (`kay::readBinaryFile`), su cui il modulo si appoggerà.
+### Caricare un'immagine
 
-## Quando arriva
+```cpp
+#include "kay/assets/Image.h"
 
-| Tappa | Contenuto |
+std::optional<kay::assets::Image> image = kay::assets::loadImage(basePath / "content" / "textures" / "legno.png");
+if (!image)
+{
+    return false; // il motivo è già nel log
+}
+kay::logInfo("{}x{}, {} livelli", image->width, image->height, image->levels.size());
+```
+
+Per caricarla sulla GPU, un livello alla volta (vedi [rhi](rhi.md#texture)):
+
+```cpp
+kay::rhi::TextureDesc desc;
+desc.width = image->width;
+desc.height = image->height;
+desc.mipLevels = static_cast<kay::u32>(image->levels.size());
+desc.format = kay::rhi::Format::Rgba8Srgb; // Rgba8Unorm per le immagini di dati
+desc.debugName = "Legno";
+const kay::rhi::TextureHandle texture = device->createTexture(desc);
+for (kay::u32 level = 0; level < desc.mipLevels; ++level)
+{
+    if (!device->uploadTexture(texture, level, image->levelPixels(level)))
+    {
+        return false;
+    }
+}
+```
+
+### Opzioni
+
+| Campo di `ImageLoadOptions` | Default | Significato |
+| --- | --- | --- |
+| `colorSpace` | `ColorSpace::Srgb` | `Srgb` per i colori (albedo, interfaccia); `Linear` per i dati (normal map, rugosità, maschere), che si mediano così come sono |
+| `generateMips` | `true` | Genera tutti i livelli fino a 1×1; con `false` l'immagine ha solo il livello 0 |
+| `maxSize` | `kMaxImageSize` (1024) | Lato massimo; oltre, si scartano i livelli più grandi |
+
+Lo spazio colore va scelto in base al contenuto, non al file: una normal map salvata come PNG è `Linear`, e sulla GPU diventa una texture `Rgba8Unorm`.
+
+### L'immagine in memoria
+
+| Campo di `Image` | Contenuto |
 | --- | --- |
-| M2 (sotto-tappa M2.2) | Caricamento di PNG e JPEG con stb_image e mipmap generate sulla CPU: lo usa già il cubo con texture. Deciso il 13 dicembre 2026 |
-| M4 | Caricamento glTF della stanza di prova |
-| v0.2 | Cooker: texture compresse in BC7 dentro file KTX2 e mesh ottimizzate con meshoptimizer. A runtime si caricano i dati già pronti, e stb_image esce dall'engine |
+| `width`, `height` | Dimensioni del livello 0 |
+| `colorSpace` | Quello delle opzioni |
+| `levels` | Un `ImageLevel` per livello, dal più grande: larghezza, altezza, posizione (`offset`) e dimensione (`size`) in byte dentro `pixels` |
+| `pixels` | Tutti i livelli uno dopo l'altro, in RGBA8, righe dall'alto, senza spazi tra le righe |
+
+`levelPixels(livello)` restituisce i byte di un livello. Ogni livello dimezza il precedente, arrotondando per difetto e mai sotto 1: un'immagine 16×8 ha i livelli 16×8, 8×4, 4×2, 2×1 e 1×1. `mipLevelCount(larghezza, altezza)` dice quanti sono.
+
+### Altre funzioni
+
+- `decodeImage(byte, nome, opzioni)` decodifica un file già in memoria; il nome serve solo al log.
+- `imageFromPixels(larghezza, altezza, pixel, nome, opzioni)` costruisce un'immagine da pixel RGBA8 già pronti, per esempio generati dal programma, e applica le opzioni.
+- `generateMips(image)` ricostruisce tutti i livelli a partire dal livello 0.
+
+## Regole
+
+- `assets` non conosce la GPU: niente Vulkan, niente `rhi`.
+- Le funzioni si possono chiamare da qualsiasi thread, su immagini diverse.
+- stb_image decodifica dati non fidati con codice scritto in C: va bene per i contenuti del gioco, non per file scaricati da fonti sconosciute. Nella v0.2 il cooker lo toglie dal runtime.
+
+## Cosa manca
+
+| Funzione | Quando | Note |
+| --- | --- | --- |
+| Modelli glTF 2.0 | M4 | Mesh (posizioni, normali, tangenti, UV, indici), materiali PBR metallic-roughness, riferimenti alle texture, gerarchia dei nodi; con cgltf 1.15. Scheletri e animazioni restano fuori dalla v0.1: vedi [animazioni](animazioni.md) |
+| Cooker | v0.2 | Texture compresse in BC7 dentro file KTX2, mesh ottimizzate con meshoptimizer. A runtime si caricano i dati già pronti, e stb_image esce dall'engine |
 
 ## Da decidere
 
-- La scena di prova: una stanza esportata da Blender in glTF.
+- La scena di prova di M4: una stanza esportata da Blender in glTF.

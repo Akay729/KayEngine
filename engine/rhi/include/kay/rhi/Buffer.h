@@ -36,22 +36,4 @@ struct BufferDesc
     std::string debugName;     // shown by RenderDoc and in validation messages
 };
 
-// Memory used by the engine, for logs and the debug UI. "Video memory" is the device-local heaps: dedicated
-// memory on a discrete GPU, the memory reserved for the GPU on an integrated one.
-struct MemoryStats
-{
-    // Bytes the engine has reserved from the driver, in blocks shared by many resources. This is the
-    // footprint that counts against the budget.
-    u64 videoMemoryReserved = 0;
-    // Bytes of those blocks actually taken by live resources.
-    u64 videoMemoryUsed = 0;
-    // Bytes the engine may use: the driver's estimate (VK_EXT_memory_budget, or the heap size without it),
-    // or the budget simulated with KAY_VRAM_BUDGET_MB.
-    u64 videoMemoryBudget = 0;
-    bool budgetSimulated = false;
-    u32 liveBuffers = 0;
-    // Objects destroyed by the engine that wait for the GPU to finish with them.
-    u32 pendingDestructions = 0;
-};
-
 } // namespace kay::rhi

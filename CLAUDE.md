@@ -20,6 +20,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 - I test aprono le finestre con il driver SDL `offscreen`; con `SDL_VIDEO_DRIVER=wayland` (o `x11`) girano su finestre vere. Servono un driver Vulkan (basta llvmpipe) e i validation layer: senza, la build Debug non crea il device, a meno di impostare `KAY_ALLOW_NO_VALIDATION=1`.
 - Il driver NVIDIA non presenta su finestre `offscreen`: lì i test con finestra girano su llvmpipe. Per provare il ciclo dei frame sulla GPU NVIDIA usa `SDL_VIDEO_DRIVER=wayland ctest --preset debug`. Se llvmpipe è installato, ctest ripete comunque l'intera suite su llvmpipe (voce `kay-tests-llvmpipe`).
 - Variabili d'ambiente di `rhi`: `KAY_GPU=<testo>` sceglie la GPU il cui nome contiene il testo (`KAY_GPU=llvmpipe`); `KAY_VRAM_BUDGET_MB=<n>` simula una GPU con n MiB di memoria video (1740 per la Radeon 610M), e superarlo fa fallire test e sandbox.
+- I test trovano i loro file di prova con la macro `KAY_TEST_DATA_DIR` (la cartella `tests/`). Le immagini di `tests/assets/data/` si rigenerano con lo script `make_test_images.py` che sta accanto. Per gli errori che un test provoca di proposito usa `kay::tests::ExpectedErrors` di `tests/ScopedLogLevel.h`, che li toglie dal log.
 - Alcuni casi di test cambiano l'ambiente (layer nascosti, manifest duplicati, variabili `KAY_*`): sono marcati `doctest::skip()` e ognuno ha la sua voce in `tests/CMakeLists.txt`, aggiunta con `kay_add_environment_test`. I loro nomi non devono contenere virgole, perché il filtro `--test-case` di doctest le usa come separatore.
 - Sanitizer: `cmake --preset debug -B build/asan -DKAY_SANITIZERS=ON`. Per i programmi lanciati a mano imposta `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1` e `LSAN_OPTIONS=suppressions=$PWD/tests/lsan.supp`, altrimenti LeakSanitizer segnala perdite dei driver Mesa e NVIDIA (ctest le imposta da solo).
 
@@ -31,7 +32,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 | `engine/<modulo>/src/` | implementazione |
 | `shaders/` | sorgenti Slang; `shaders/common/` contiene moduli importati con `import common.x;` |
 | `sandbox/` | eseguibile di prova |
-| `tests/` | test doctest, una cartella per modulo |
+| `tests/` | test doctest, una cartella per modulo; i file di prova in `tests/<modulo>/data/` |
 | `cmake/` | opzioni del compilatore, dipendenze, compilazione shader |
 
 - Un modulo dipende solo da quelli precedenti nella tabella dei moduli di ARCHITECTURE.md.

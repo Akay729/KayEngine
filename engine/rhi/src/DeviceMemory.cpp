@@ -29,15 +29,6 @@ constexpr f64 kBytesPerMiBFloat = 1024.0 * 1024.0;
 // 64 MiB keeps the steps fine against the 1.7 GiB of the minimum GPU (ARCHITECTURE.md §5).
 constexpr u64 kVideoMemoryBlockSize = 64 * kBytesPerMiB;
 
-// Uploads start at offsets aligned to this many bytes in the staging buffer: enough for any copy, including
-// texel blocks and optimalBufferCopyOffsetAlignment on desktop GPUs.
-constexpr u64 kStagingAlignment = 16;
-
-[[nodiscard]] constexpr u64 alignUp(u64 value, u64 alignment)
-{
-    return (value + alignment - 1) / alignment * alignment;
-}
-
 [[nodiscard]] f64 toMiB(u64 bytes)
 {
     return static_cast<f64>(bytes) / kBytesPerMiBFloat;
@@ -174,6 +165,7 @@ void Device::Impl::destroyMemoryResources()
     {
         logDebug("{} buffers were still alive and are destroyed with the device", liveBuffers);
     }
+    destroyAllTextures();
 
     if (staging.buffer != VK_NULL_HANDLE)
     {
@@ -247,6 +239,16 @@ void Device::Impl::destroyNow(const PendingDestruction& objects)
     if (objects.buffer != VK_NULL_HANDLE)
     {
         vmaDestroyBuffer(allocator, objects.buffer, objects.allocation);
+    }
+    if (objects.image != VK_NULL_HANDLE)
+    {
+        vkDestroyImageView(device.device, objects.view, nullptr);
+        vmaDestroyImage(allocator, objects.image, objects.allocation);
+    }
+    if (objects.textureSlot.isValid())
+    {
+        // The bindless index is free again: no frame can still read its descriptor.
+        textures.remove(objects.textureSlot);
     }
 }
 
@@ -700,6 +702,14 @@ MemoryStats Device::memoryStats() const
     stats.budgetSimulated = impl.simulatedBudget > 0;
     stats.videoMemoryBudget = stats.budgetSimulated ? impl.simulatedBudget : driverBudget;
     stats.liveBuffers = impl.buffers.size();
+    impl.textures.forEach(
+        [&stats](TextureHandle, const TextureRecord& record)
+        {
+            if (!record.destroyed)
+            {
+                ++stats.liveTextures;
+            }
+        });
     stats.pendingDestructions = static_cast<u32>(impl.pendingDestructions.size());
     return stats;
 }

@@ -32,7 +32,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | Tappa | Sotto-tappa | Stato |
 | --- | --- | --- |
 | M2 | M2.1 Memoria GPU e buffer | fatto |
-| | M2.2 Immagini, texture e bindless | da fare |
+| | M2.2 Immagini, texture e bindless | fatto |
 | | M2.3 Pipeline, comandi di disegno e cubo | da fare |
 | | M2.4 Matematica, camera e controlli | da fare |
 | M3 | M3.1 Tempi della GPU e della CPU | da fare |
@@ -153,7 +153,7 @@ Resta per dopo:
 
 ### M2.2 · Immagini, texture e bindless
 
-**Stato:** da fare
+**Stato:** fatto (13 dicembre 2026)
 
 **Obiettivo.** Nasce il modulo `assets`, che carica le immagini. `rhi` crea le texture, le carica sulla GPU e le registra nel descriptor set globale (bindless), insieme a un gruppo fisso di sampler.
 
@@ -174,7 +174,7 @@ Resta per dopo:
   - Gli usi delle immagini, a differenza dei buffer, possono costare (sulle GPU AMD alcuni spengono la compressione): si chiede solo ciò che serve.
 - Descriptor set globale, creato insieme al device:
   - binding 0 per le texture campionate, 1 per i sampler, 2 per le immagini storage;
-  - flag `UPDATE_AFTER_BIND`, `PARTIALLY_BOUND` e `UPDATE_UNUSED_WHILE_PENDING`. L'ultimo richiede la funzione `descriptorBindingUpdateUnusedWhilePending`, da aggiungere all'elenco di ARCHITECTURE.md §4: le GTX 10 e la 610M la offrono.
+  - flag `UPDATE_AFTER_BIND`, `PARTIALLY_BOUND` e `UPDATE_UNUSED_WHILE_PENDING`. L'ultimo richiede la funzione `descriptorBindingUpdateUnusedWhilePending`, aggiunta all'elenco di ARCHITECTURE.md §4.
 - Indici bindless:
   - l'indice di una texture è l'indice del suo handle, e lo shader riceve un `uint`;
   - capienza di 16384 texture e 4096 immagini storage, ridotta ai limiti del device se sono più bassi;
@@ -190,12 +190,12 @@ Resta per dopo:
 
 **Lavoro**
 
-- [ ] stb in `KayDependencies.cmake`: archivio del commit `6b5799b`, SHA256 fisso.
-- [ ] Modulo `engine/assets` (target `kay::assets`): `Image.h` con `loadImage(path, ImageLoadOptions)`, `generateMips` e il limite di 1024.
-- [ ] `kay/rhi/Texture.h`: handle, formati, usi e descrizione. Metodi di `Device`: `createTexture`, `destroyTexture`, `uploadTexture(handle, livello, pixel)`, `readTexture(handle, livello)` (sincrono), `textureIndex`.
-- [ ] Descriptor set globale e pipeline layout unico (set 0 più 128 byte di push constant), creati con il device: servono in M2.3.
-- [ ] Sampler fissi.
-- [ ] `shaders/common/bindless.slang`: dichiarazioni del set globale e costanti dei sampler, specchio di `kay/rhi/Bindless.h`.
+- [x] stb in `KayDependencies.cmake`: archivio del commit `6b5799b`, SHA256 fisso.
+- [x] Modulo `engine/assets` (target `kay::assets`): `Image.h` con `loadImage(path, ImageLoadOptions)`, `generateMips` e il limite di 1024.
+- [x] `kay/rhi/Texture.h`: handle, formati, usi e descrizione. Metodi di `Device`: `createTexture`, `destroyTexture`, `uploadTexture(handle, livello, pixel)`, `readTexture(handle, livello)` (sincrono), `textureIndex`.
+- [x] Descriptor set globale e pipeline layout unico (set 0 più 128 byte di push constant), creati con il device: servono in M2.3.
+- [x] Sampler fissi.
+- [x] `shaders/common/bindless.slang`: dichiarazioni del set globale e costanti dei sampler, specchio di `kay/rhi/Bindless.h`.
 
 **Test**
 
@@ -215,7 +215,35 @@ Resta per dopo:
 
 **Commit:** `M2.2: immagini in assets, texture e descriptor set bindless`
 
-**Note di lavoro:** —
+**Note di lavoro**
+
+Fatto il 13 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M.
+
+Dove sta il codice:
+
+- `engine/assets/`: `Image.h` è l'API, `Image.cpp` decodifica, genera le mipmap e riduce le immagini troppo grandi. stb_image si configura in `StbImage.h` (solo PNG e JPEG, niente `stdio`, `STBI_ASSERT` diventa `KAY_ASSERT`) e si compila in `StbImage.cpp`.
+- Texture e bindless sono in `engine/rhi/src/DeviceTexture.cpp`: formati, controlli della descrizione, descriptor set, sampler, pipeline layout e transizioni di layout (`Impl::transitionTexture`).
+- `kay/rhi/Bindless.h` contiene binding, capienze e indici dei sampler; `shaders/common/bindless.slang` li ripete per gli shader e va tenuto allineato a mano.
+- I file usati dai test stanno in `tests/<modulo>/data/`, e i test li trovano con la macro `KAY_TEST_DATA_DIR` (la cartella `tests/`). Le immagini di `tests/assets/data/` si rigenerano con `make_test_images.py`; per il JPEG serve Pillow.
+- `tests/ScopedLogLevel.h` (`ScopedLogLevel`, `ExpectedErrors`) toglie dal log gli errori che un test provoca di proposito; lo usano i test dei buffer, delle texture e delle immagini.
+
+Scelte prese durante il lavoro:
+
+- Oltre a `loadImage` ci sono `decodeImage`, che decodifica un PNG o JPEG già in memoria, e `imageFromPixels(larghezza, altezza, pixel, nome, opzioni)`, che parte da pixel RGBA8. Il nome serve solo ai messaggi del log.
+- Le mipmap usano impronte intere: ogni pixel di un livello è la media di 2×2 pixel del livello sopra, o di 3 alla fine di un lato dispari, così nessun pixel va perso. I canali sRGB passano in lineare con una tabella di 256 valori; l'alfa è sempre lineare.
+- `uploadTexture` vuole l'uso `Sampled`, che comprende la destinazione delle copie; `readTexture` vuole `CopySource` e restituisce `std::optional<std::vector<std::byte>>`. Una texture non ancora scritta si rilegge comunque, con contenuto indefinito.
+- Una texture distrutta tiene il suo slot (`TextureRecord::destroyed`) finché la coda differita non la distrugge davvero; allora `PendingDestruction::textureSlot` libera l'handle. Un test con finestra lo verifica: l'indice torna libero solo dopo, con una generazione diversa.
+- Le texture `Storage` hanno un solo livello (decisione in ARCHITECTURE.md §8), e le transizioni di layout spostano sempre tutti i livelli insieme.
+- `MemoryStats` è passato da `Buffer.h` a `Device.h`, con il nuovo campo `liveTextures`.
+- Profilo degli shader `spirv_1_6+sm_6_6` (ARCHITECTURE.md §8): con `spirv_1_6` Slang dava l'avviso E41012 ("profile implicitly upgraded") su ogni shader con texture, e gli avvisi sono errori. `fullscreen.spv` cambia solo nelle informazioni di debug.
+- `descriptorBindingUpdateUnusedWhilePending` c'è su NVIDIA e su llvmpipe (verificato con `vulkaninfo`); su RADV, quindi sulla 610M, va confermata alla prima prova.
+
+Resta per dopo:
+
+- `bindless.slang` è stato compilato e validato con `spirv-val` solo con uno shader di prova fuori dalla build: un fragment shader che campiona e un compute che scrive una texture storage. Il primo uso vero è `mesh.slang` in M2.3.
+- Le texture storage sono dichiarate negli shader solo come `rgba16f`: un altro formato richiede una dichiarazione in più in `bindless.slang`.
+- La `transition` della `CommandList` di M2.3 può usare `Impl::transitionTexture`: `rhi` sa già il layout di ogni texture (`TextureRecord::layout`).
+- Viste dei singoli livelli e texture storage con mipmap: quando un pass le chiede, per esempio la piramide di profondità.
 
 ### M2.3 · Pipeline, comandi di disegno e cubo
 
@@ -223,7 +251,7 @@ Resta per dopo:
 
 **Obiettivo.** `rhi` crea pipeline grafiche dallo SPIR-V e offre una `CommandList` per disegnare. La sandbox disegna il cubo con la texture, ancora fermo, con il buffer di profondità.
 
-**Leggi prima:** le Note di lavoro di M2.1 e M2.2, `shaders/fullscreen.slang` (convenzioni degli shader), `cmake/KayShaders.cmake`, ARCHITECTURE.md §4 (Z invertita, viewport con altezza negativa).
+**Leggi prima:** le Note di lavoro di M2.1 e M2.2, `engine/rhi/src/DeviceTexture.cpp` (pipeline layout, transizioni), `shaders/fullscreen.slang` (convenzioni degli shader) e `shaders/common/bindless.slang`, `cmake/KayShaders.cmake`, ARCHITECTURE.md §4 (Z invertita, viewport con altezza negativa).
 
 **Decisioni già prese**
 

@@ -16,6 +16,7 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 ## Cosa fa già
 
 - Compila ogni shader elencato in `shaders/CMakeLists.txt` e lo ricompila quando cambia il file o un modulo che importa.
+- Usa il profilo `spirv_1_6+sm_6_6`. L'aggiunta di `sm_6_6` serve solo a evitare un avviso: i tipi texture di Slang dichiarano capacità che il profilo `spirv_1_6` da solo non comprende, e `slangc` avviserebbe per ogni shader che usa una texture. Nello SPIR-V finiscono solo le capacità che lo shader usa davvero.
 - Valida il risultato con `spirv-val` (Vulkan 1.3, scalar block layout), se è installato.
 - Nei preset tratta gli avvisi del compilatore come errori.
 - Ottimizza secondo il preset: `-O0` con i simboli di debug in `debug`, `-O2` con i simboli in `profile`, `-O2` senza simboli in `release`.
@@ -25,6 +26,7 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 | --- | --- |
 | `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e un `psMain` provvisorio. Diventerà il pass di tonemapping |
 | `common/math.slang` | `kPi`, `srgbToLinear` e `linearToSrgb`, con la curva sRGB esatta, la stessa che usa la GPU |
+| `common/bindless.slang` | Il descriptor set globale: `gTextures[]`, `gSamplers[]`, `gStorageTexturesRgba16f[]`, gli indici dei sampler fissi (`kSamplerLinearRepeat`, ...) e `sampleTexture`. È lo specchio di `kay/rhi/Bindless.h` |
 
 ## Come si usa
 
@@ -57,6 +59,31 @@ Due sorgenti con lo stesso nome, anche in cartelle diverse, produrrebbero lo ste
 
 Un file in `shaders/common/` dichiara `module nome;` e marca `public` ciò che esporta; gli shader lo importano con `import common.nome;`. Quando un modulo cambia, la build ricompila tutti gli shader che lo importano.
 
+### Texture (bindless)
+
+Gli shader non ricevono texture una per una: le leggono dagli array del descriptor set globale, con l'indice che `Device::textureIndex` restituisce sulla CPU. L'indice arriva nelle push constant o in un buffer.
+
+```slang
+import common.bindless;
+
+struct PushConstants
+{
+    uint albedoTexture; // Device::textureIndex
+};
+[[vk::push_constant]] PushConstants pushConstants;
+
+[shader("fragment")]
+float4 psMain(float2 uv : TEXCOORD0) : SV_Target0
+{
+    return sampleTexture(pushConstants.albedoTexture, kSamplerLinearRepeat, uv);
+}
+```
+
+- `sampleTexture(indice, sampler, uv)` avvolge l'indice in `NonUniformResourceIndex()`, necessario quando l'indice può cambiare tra le invocazioni di uno stesso disegno.
+- I sampler sono quattro, fissi: lineare ripetuto e anisotropo (le superfici), lineare bloccato al bordo (i pass a schermo intero), nearest ripetuto e nearest bloccato.
+- Le texture storage dichiarano il formato: oggi c'è solo `gStorageTexturesRgba16f`. Per un altro formato si aggiunge una dichiarazione dello stesso binding in `bindless.slang`.
+- Se cambi `bindless.slang`, cambia anche `kay/rhi/Bindless.h`, e viceversa.
+
 ### Convenzioni
 
 - Le matrici sono per colonne in memoria: si scrive `mul(M, v)`.
@@ -72,6 +99,6 @@ CMake cerca `slangc` nel `PATH`, in `$SLANG_ROOT/bin`, in `$VULKAN_SDK/bin` e in
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Pipeline che usano gli shader | M2 | In [rhi](rhi.md) |
+| Pipeline che usano gli shader | M2 (sotto-tappa M2.3) | In [rhi](rhi.md). Fino ad allora `bindless.slang` è stato provato solo compilando uno shader di prova fuori dalla build |
 | Cache delle pipeline su disco | M2 (sotto-tappa M2.3) | ARCHITECTURE.md §4 |
 | Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.4) | ARCHITECTURE.md §4 |

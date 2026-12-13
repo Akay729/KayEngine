@@ -25,7 +25,7 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, TA
 | Memoria GPU | Vulkan Memory Allocator | 3.5.0 | Standard di fatto |
 | Matematica | GLM | 1.0.3 | Sufficiente; si sostituisce solo se il profiler lo chiede |
 | Modelli | cgltf | 1.15 | Un solo header, nessuna dipendenza |
-| Immagini | stb_image | commit `6b5799b` | Un solo header; sparisce dal runtime con il cooker (v0.2) |
+| Immagini | stb_image | 2.34, commit `6b5799b` | Un solo header, compilato solo per PNG e JPEG; sparisce dal runtime con il cooker (v0.2) |
 | Interfaccia di debug | Dear ImGui | 1.93.1 | Tempi dei pass e parametri a schermo |
 | Test | doctest | 2.5.3 | Leggero da compilare |
 | Diagnostica | Validation layer, RenderDoc | pacchetti Fedora | Ogni tappa si chiude con zero messaggi di validation |
@@ -95,7 +95,7 @@ Queste scelte valgono dalla prima riga, perché cambiarle dopo significa riscriv
 | Pipeline | Create al caricamento, cache su disco; in sviluppo F5 ricompila gli shader |
 | Code | Solo quella grafica nella v0.1 |
 
-Funzioni da richiedere al device: `dynamicRendering`, `synchronization2`, `maintenance4`, `timelineSemaphore`, `bufferDeviceAddress`, `descriptorIndexing` (con array runtime, partially bound, update-after-bind e indici non uniformi), `scalarBlockLayout`, `shaderDrawParameters`, `shaderInt64`, `multiDrawIndirect`, `drawIndirectCount`, `samplerAnisotropy`, `textureCompressionBC`.
+Funzioni da richiedere al device: `dynamicRendering`, `synchronization2`, `maintenance4`, `timelineSemaphore`, `bufferDeviceAddress`, `descriptorIndexing` (con array runtime, partially bound, update-after-bind, update-unused-while-pending e indici non uniformi), `scalarBlockLayout`, `shaderDrawParameters`, `shaderInt64`, `multiDrawIndirect`, `drawIndirectCount`, `samplerAnisotropy`, `textureCompressionBC`.
 
 `VK_EXT_descriptor_heap` è il probabile futuro del bindless, ma è del 2026 e la versione KHR non risulta ancora uscita. Il descriptor set globale resta nascosto in `rhi`, quindi si potrà sostituire senza toccare i pass.
 
@@ -190,6 +190,10 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-13 | Gli shader si compilano con il profilo `spirv_1_6+sm_6_6` | Con il solo `spirv_1_6` Slang avvisa che alza il profilo da sé in ogni shader che usa le texture, e gli avvisi sono errori. Il codice generato non cambia |
+| 2026-12-13 | L'indice bindless di una texture distrutta torna libero solo quando la GPU ha finito i frame che possono usarla | Un nuovo descriptor scritto nello stesso posto sarebbe letto da un frame ancora in volo |
+| 2026-12-13 | Per ora le texture `Storage` hanno un solo livello di mipmap e ogni texture una sola vista, su tutti i livelli; l'uso `Sampled` permette anche di caricarle | Bastano fino a M3; le viste per livello servono a pass come la piramide di profondità, e si aggiungono con loro |
+| 2026-12-13 | Le mipmap si calcolano con un box filter, mediando i canali sRGB in spazio lineare. Un'immagine con più di 1024 pixel di lato non si rifiuta: si scartano i suoi livelli più grandi, con un avviso | La media fatta direttamente sui valori sRGB scurisce le mipmap; scartando i livelli si usano subito anche immagini più grandi, nel limite della sezione 5 |
 | 2026-12-13 | Requisiti minimi: GPU dedicate da NVIDIA GTX 10 (Pascal) in su, GPU integrate della classe Radeon 610M, CPU della classe Ryzen 7 2700 e quella del portatile con la 610M; le GTX 600 e 700 non sono supportate | Sono l'hardware vecchio che il progetto vuole raggiungere; Vulkan 1.3 e le funzioni della sezione 4 ci sono tutte |
 | 2026-12-13 | Le funzioni Vulkan usate devono esistere nel ramo di driver NVIDIA R580 | È l'ultimo ramo che supporta le GTX 10 (sezione 4) |
 | 2026-12-13 | In M2 nascono in anticipo `assets` (solo immagini, con le mipmap generate sulla CPU), `math` (GLM con le convenzioni del progetto) e `scene` (solo la `Camera`) | Il codice per il cubo di M2 resta valido per M4 e per il cooker, invece di vivere nella sandbox e poi essere riscritto |
@@ -223,9 +227,10 @@ Non rimetterle in discussione senza un motivo nuovo.
   - Il 13 dicembre la sandbox è stata provata a mano sulla RTX 4060: funziona, e con il vsync gli fps seguono la frequenza del monitor su cui sta la finestra (74,9 fps su quello a 75 Hz).
 - **In corso:** M2, con buffer, texture, bindless, pipeline e camera. Il piano, diviso in sotto-tappe, è in [TODO.md](TODO.md), insieme a quelli di M3 e M4.
   - M2.1, fatta il 13 dicembre 2026: memoria GPU con VMA 3.5.0, buffer letti dagli shader tramite indirizzo, caricamento attraverso un buffer di staging da 32 MiB, rilettura, distruzione differita sulla timeline dei frame, statistiche della memoria video con il budget del driver (`VK_EXT_memory_budget`) o uno simulato (`KAY_VRAM_BUDGET_MB`), scelta della GPU con `KAY_GPU`. 52 casi di test nella suite, più 6 che cambiano l'ambiente e girano in voci di ctest separate; ctest ripete l'intera suite su llvmpipe (`kay-tests-llvmpipe`). Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland e X11 sulla RTX 4060.
-  - Prossima: M2.2, immagini, texture e bindless.
+  - M2.2, fatta il 13 dicembre 2026: modulo `assets` con le immagini PNG e JPEG (stb_image 2.34) e le mipmap generate sulla CPU; in `rhi` texture con handle, caricamento a fasce attraverso lo staging, rilettura e distruzione differita; descriptor set bindless globale (16384 texture, 4096 texture storage, 4 sampler fissi) e unico pipeline layout con 128 byte di push constant; modulo Slang `common/bindless.slang`. 65 casi di test nella suite, più 6 che cambiano l'ambiente. Tutto verde nei preset `debug`, `profile` e `release`, con ASan e UBSan, e con finestre Wayland sulla RTX 4060.
+  - Prossima: M2.3, pipeline, comandi e il primo cubo.
 - **Da decidere:** la scena di prova per M4 (vedi TODO.md).
-- **Da verificare:** M2.1 non è ancora stata provata sulla Radeon 610M (RADV).
+- **Da verificare:** M2.1 e M2.2 non sono ancora state provate sulla Radeon 610M (RADV). Il modulo `common/bindless.slang` è stato compilato e validato con `spirv-val` solo con uno shader di prova fuori dalla build: il primo shader vero che lo usa arriva in M2.3.
 
 **Problemi noti**
 

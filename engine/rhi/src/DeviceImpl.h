@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Private to rhi: the state behind Device, shared by the files that implement it.
-//   Device.cpp        instance, GPU selection, device, swapchain, frame loop
-//   DeviceMemory.cpp  VMA, buffers, uploads and readback, deferred destruction, memory budget
+//   Device.cpp         instance, GPU selection, device, swapchain, frame loop
+//   DeviceMemory.cpp   VMA, buffers, uploads and readback, deferred destruction, memory budget
+//   DeviceTexture.cpp  textures, the bindless descriptor set, samplers, the pipeline layout
 #pragma once
 
 #include <array>
@@ -15,8 +16,10 @@
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
+#include "kay/rhi/Bindless.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/Device.h"
+#include "kay/rhi/Texture.h"
 
 namespace kay::rhi
 {
@@ -31,6 +34,15 @@ inline constexpr u32 kFramesInFlight = 2;
 
 // Size of the staging buffer that uploads go through. Bigger uploads are split; a full buffer is flushed.
 inline constexpr u64 kStagingBufferSize = 32ull * 1024 * 1024;
+
+// Uploads start at offsets aligned to this many bytes in the staging buffer: enough for any copy, including
+// the texel size of every format and the 4 bytes that copies into images need.
+inline constexpr u64 kStagingAlignment = 16;
+
+[[nodiscard]] constexpr u64 alignUp(u64 value, u64 alignment)
+{
+    return (value + alignment - 1) / alignment * alignment;
+}
 
 // Logs a failed Vulkan call. Returns true when `result` is VK_SUCCESS.
 [[nodiscard]] inline bool succeeded(VkResult result, std::string_view call)
@@ -62,13 +74,37 @@ struct BufferRecord
     MemoryType memory = MemoryType::GpuOnly;
 };
 
+struct TextureRecord
+{
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE; // every mip level
+    VmaAllocation allocation = VK_NULL_HANDLE;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkImageAspectFlags aspect = 0;
+    u32 width = 0;
+    u32 height = 0;
+    u32 mipLevels = 1;
+    u32 bytesPerPixel = 0;
+    TextureUsage usage = TextureUsage::None;
+    // Layout of every mip level: rhi always moves all the levels together.
+    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    // destroyTexture was called: the handle is stale for every API, but the slot, and with it the bindless
+    // index, stays taken until the GPU has finished with the image (see PendingDestruction::textureSlot).
+    bool destroyed = false;
+};
+
 // Vulkan objects released by the engine but possibly still in use by frames in flight.
 struct PendingDestruction
 {
     // Destroyed once the frame timeline reaches this value.
     u64 frameValue = 0;
     VkBuffer buffer = VK_NULL_HANDLE;
-    VmaAllocation allocation = VK_NULL_HANDLE;
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VmaAllocation allocation = VK_NULL_HANDLE; // of the buffer or of the image
+    // Slot of a destroyed texture, freed together with the image: only then can a new texture take its
+    // bindless index, so a frame in flight never reads a descriptor that has been rewritten.
+    TextureHandle textureSlot;
 };
 
 struct Device::Impl
@@ -133,6 +169,20 @@ struct Device::Impl
     // Called after each allocation: logs and counts when the engine goes over budget.
     void checkMemoryBudget();
 
+    // DeviceTexture.cpp
+    // Descriptor set layout, pool and set, fixed samplers and the pipeline layout, created with the device.
+    [[nodiscard]] bool createBindlessResources();
+    void destroyBindlessResources();
+    // Destroys every texture still alive; called by destroyMemoryResources before the allocator goes.
+    void destroyAllTextures();
+    // The record of a texture that has not been destroyed, or nullptr.
+    [[nodiscard]] TextureRecord* liveTexture(TextureHandle texture);
+    [[nodiscard]] const TextureRecord* liveTexture(TextureHandle texture) const;
+    // Records a layout transition of every mip level. The source scope waits for all earlier work (and makes
+    // its writes available); the destination scope is given.
+    void transitionTexture(VkCommandBuffer commands, TextureRecord& texture, VkImageLayout layout,
+                           VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
+
     vkb::Instance instance;
     VkSurfaceKHR surface = VK_NULL_HANDLE; // null for a headless device
     vkb::Device device;
@@ -184,6 +234,19 @@ struct Device::Impl
     // Host-visible buffer that uploads are copied into, created on the first upload.
     BufferRecord staging;
     u64 stagingOffset = 0; // first free byte of the staging buffer
+
+    // Textures and the bindless descriptor set (DeviceTexture.cpp).
+    HandlePool<TextureRecord, TextureTag> textures;
+    VkDescriptorSetLayout bindlessLayout = VK_NULL_HANDLE;
+    VkDescriptorPool bindlessPool = VK_NULL_HANDLE;
+    VkDescriptorSet bindlessSet = VK_NULL_HANDLE;
+    // The engine's only pipeline layout: set 0 is the bindless set, plus kPushConstantSize bytes of push
+    // constants visible to every stage.
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    std::array<VkSampler, kSamplerCount> samplers{};
+    // Lengths of the bindless arrays: kMaxBindless*, lowered to the device's limits.
+    u32 textureCapacity = 0;
+    u32 storageTextureCapacity = 0;
 };
 
 } // namespace kay::rhi

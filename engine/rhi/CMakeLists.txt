@@ -7,6 +7,7 @@ target_sources(kay-rhi
         src/Device.cpp
         src/DeviceImpl.h
         src/DeviceMemory.cpp
+        src/DeviceTexture.cpp
         src/Vma.h
         src/VmaUsage.cpp
         src/VulkanCommon.cpp
@@ -15,8 +16,10 @@ target_sources(kay-rhi
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/rhi/Bindless.h
             include/kay/rhi/Buffer.h
-            include/kay/rhi/Device.h)
+            include/kay/rhi/Device.h
+            include/kay/rhi/Texture.h)
 
 # Vulkan is PRIVATE: rhi is the only module that uses Vulkan, and its public headers do not include it.
 # platform is PUBLIC because Device.h takes a platform::Window.

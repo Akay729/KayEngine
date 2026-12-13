@@ -1,0 +1,731 @@
+// SPDX-License-Identifier: MIT
+// Textures, the bindless descriptor set, the fixed samplers and the engine's pipeline layout. See
+// DeviceImpl.h for the state.
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "DeviceImpl.h"
+#include "kay/core/Assert.h"
+#include "kay/core/Log.h"
+
+namespace kay::rhi
+{
+
+u32 formatBytesPerPixel(Format format)
+{
+    switch (format)
+    {
+        case Format::Undefined:
+            return 0;
+        case Format::Rgba8Unorm:
+        case Format::Rgba8Srgb:
+        case Format::Bgra8Srgb:
+        case Format::Rg16Snorm:
+        case Format::D32Float:
+            return 4;
+        case Format::Rgba16Float:
+            return 8;
+    }
+    return 0;
+}
+
+bool isDepthFormat(Format format)
+{
+    return format == Format::D32Float;
+}
+
+namespace
+{
+
+[[nodiscard]] VkFormat toVkFormat(Format format)
+{
+    switch (format)
+    {
+        case Format::Undefined:
+            return VK_FORMAT_UNDEFINED;
+        case Format::Rgba8Unorm:
+            return VK_FORMAT_R8G8B8A8_UNORM;
+        case Format::Rgba8Srgb:
+            return VK_FORMAT_R8G8B8A8_SRGB;
+        case Format::Bgra8Srgb:
+            return VK_FORMAT_B8G8R8A8_SRGB;
+        case Format::Rgba16Float:
+            return VK_FORMAT_R16G16B16A16_SFLOAT;
+        case Format::Rg16Snorm:
+            return VK_FORMAT_R16G16_SNORM;
+        case Format::D32Float:
+            return VK_FORMAT_D32_SFLOAT;
+    }
+    return VK_FORMAT_UNDEFINED;
+}
+
+[[nodiscard]] VkImageUsageFlags imageUsage(TextureUsage usage)
+{
+    VkImageUsageFlags flags = 0;
+    if (hasUsage(usage, TextureUsage::Sampled))
+    {
+        // uploadTexture copies into sampled textures.
+        flags |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::ColorAttachment))
+    {
+        flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::DepthAttachment))
+    {
+        flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::Storage))
+    {
+        flags |= VK_IMAGE_USAGE_STORAGE_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::CopySource))
+    {
+        flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
+    return flags;
+}
+
+// What the format must support, with optimal tiling, for these usages.
+[[nodiscard]] VkFormatFeatureFlags formatFeatures(TextureUsage usage)
+{
+    VkFormatFeatureFlags features = 0;
+    if (hasUsage(usage, TextureUsage::Sampled))
+    {
+        features |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::ColorAttachment))
+    {
+        features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::DepthAttachment))
+    {
+        features |= VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::Storage))
+    {
+        features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+    }
+    if (hasUsage(usage, TextureUsage::CopySource))
+    {
+        features |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+    }
+    return features;
+}
+
+// Logs why `desc` cannot become a texture on this GPU, or returns true.
+[[nodiscard]] bool checkTextureDesc(const TextureDesc& desc, VkPhysicalDevice gpu,
+                                    const VkPhysicalDeviceLimits& limits)
+{
+    const std::string_view name = desc.debugName;
+    if (desc.width == 0 || desc.height == 0)
+    {
+        logError("Cannot create texture '{}': width and height must be greater than zero", name);
+        return false;
+    }
+    if (desc.width > limits.maxImageDimension2D || desc.height > limits.maxImageDimension2D)
+    {
+        logError("Cannot create texture '{}': {}x{} is larger than this GPU's limit of {}", name, desc.width,
+                 desc.height, limits.maxImageDimension2D);
+        return false;
+    }
+    const auto fullChain = static_cast<u32>(std::bit_width(std::max(desc.width, desc.height)));
+    if (desc.mipLevels == 0 || desc.mipLevels > fullChain)
+    {
+        logError("Cannot create texture '{}': {} mip levels, a {}x{} texture has 1 to {}", name,
+                 desc.mipLevels, desc.width, desc.height, fullChain);
+        return false;
+    }
+    if (desc.format == Format::Undefined || desc.usage == TextureUsage::None)
+    {
+        logError("Cannot create texture '{}': it needs a format and at least one usage", name);
+        return false;
+    }
+    const bool depth = isDepthFormat(desc.format);
+    if (depth &&
+        (hasUsage(desc.usage, TextureUsage::ColorAttachment) || hasUsage(desc.usage, TextureUsage::Storage)))
+    {
+        logError(
+            "Cannot create texture '{}': a depth format can only be sampled, copied and drawn into as depth",
+            name);
+        return false;
+    }
+    if (!depth && hasUsage(desc.usage, TextureUsage::DepthAttachment))
+    {
+        logError("Cannot create texture '{}': only a depth format can be a depth attachment", name);
+        return false;
+    }
+    // A storage descriptor sees exactly one mip level; views of single levels come when a pass needs them.
+    if (hasUsage(desc.usage, TextureUsage::Storage) && desc.mipLevels != 1)
+    {
+        logError("Cannot create texture '{}': storage textures have one mip level", name);
+        return false;
+    }
+    const VkFormat format = toVkFormat(desc.format);
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(gpu, format, &properties);
+    const VkFormatFeatureFlags needed = formatFeatures(desc.usage);
+    if ((properties.optimalTilingFeatures & needed) != needed)
+    {
+        logError("Cannot create texture '{}': this GPU does not support {} with the requested usages", name,
+                 toString(format));
+        return false;
+    }
+    return true;
+}
+
+// The fixed samplers, in the order of the kSampler* indices of Bindless.h.
+struct SamplerSettings
+{
+    VkFilter filter = VK_FILTER_LINEAR;
+    VkSamplerMipmapMode mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    VkSamplerAddressMode addressMode = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    bool anisotropic = false;
+    const char* name = "";
+};
+
+[[nodiscard]] SamplerSettings samplerSettings(u32 index)
+{
+    switch (index)
+    {
+        case kSamplerLinearRepeat:
+            return {VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true,
+                    "Sampler: linear repeat"};
+        case kSamplerLinearClamp:
+            return {VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                    false, "Sampler: linear clamp"};
+        case kSamplerNearestRepeat:
+            return {VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, false,
+                    "Sampler: nearest repeat"};
+        case kSamplerNearestClamp:
+            return {VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                    false, "Sampler: nearest clamp"};
+        default:
+            KAY_UNREACHABLE();
+    }
+    return {};
+}
+
+// Size of one mip level, in pixels.
+[[nodiscard]] u32 levelExtent(u32 size, u32 level)
+{
+    return std::max(1u, size >> level);
+}
+
+} // namespace
+
+bool Device::Impl::createBindlessResources()
+{
+    // Array lengths: the engine's maximum, lowered to the device's limits. Every GPU with descriptor indexing
+    // guarantees at least 500'000 descriptors, so the lowering is only a safety net.
+    VkPhysicalDeviceVulkan12Properties properties12{};
+    properties12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties.pNext = &properties12;
+    vkGetPhysicalDeviceProperties2(device.physical_device.physical_device, &properties);
+    textureCapacity =
+        std::min({kMaxBindlessTextures, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                  properties12.maxDescriptorSetUpdateAfterBindSampledImages});
+    storageTextureCapacity =
+        std::min({kMaxBindlessStorageTextures, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages,
+                  properties12.maxDescriptorSetUpdateAfterBindStorageImages});
+    const u64 resources = u64{textureCapacity} + storageTextureCapacity + kSamplerCount;
+    if (resources > properties12.maxPerStageUpdateAfterBindResources ||
+        kSamplerCount > properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
+    {
+        logError("The GPU cannot hold the bindless descriptor set ({} descriptors per stage, at most {})",
+                 resources, properties12.maxPerStageUpdateAfterBindResources);
+        return false;
+    }
+
+    // Every binding can be updated while the set is bound, as long as the frames in flight do not use the
+    // descriptors being written, and may hold descriptors that no shader reads.
+    constexpr VkDescriptorBindingFlags kBindingFlags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
+                                                       VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                                                       VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+    bindings[0] = {kBindlessTexturesBinding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity,
+                   VK_SHADER_STAGE_ALL, nullptr};
+    bindings[1] = {kBindlessSamplersBinding, VK_DESCRIPTOR_TYPE_SAMPLER, kSamplerCount, VK_SHADER_STAGE_ALL,
+                   nullptr};
+    bindings[2] = {kBindlessStorageTexturesBinding, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storageTextureCapacity,
+                   VK_SHADER_STAGE_ALL, nullptr};
+    const std::array<VkDescriptorBindingFlags, 3> bindingFlags = {kBindingFlags, kBindingFlags,
+                                                                  kBindingFlags};
+    VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
+    flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+    flagsInfo.bindingCount = static_cast<u32>(bindingFlags.size());
+    flagsInfo.pBindingFlags = bindingFlags.data();
+    VkDescriptorSetLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layoutInfo.pNext = &flagsInfo;
+    layoutInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+    layoutInfo.bindingCount = static_cast<u32>(bindings.size());
+    layoutInfo.pBindings = bindings.data();
+    if (!succeeded(vkCreateDescriptorSetLayout(device.device, &layoutInfo, nullptr, &bindlessLayout),
+                   "vkCreateDescriptorSetLayout (bindless)"))
+    {
+        return false;
+    }
+
+    const std::array<VkDescriptorPoolSize, 3> poolSizes = {{
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity},
+        {VK_DESCRIPTOR_TYPE_SAMPLER, kSamplerCount},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storageTextureCapacity},
+    }};
+    VkDescriptorPoolCreateInfo poolInfo{};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+    poolInfo.maxSets = 1;
+    poolInfo.poolSizeCount = static_cast<u32>(poolSizes.size());
+    poolInfo.pPoolSizes = poolSizes.data();
+    if (!succeeded(vkCreateDescriptorPool(device.device, &poolInfo, nullptr, &bindlessPool),
+                   "vkCreateDescriptorPool (bindless)"))
+    {
+        return false;
+    }
+    VkDescriptorSetAllocateInfo setInfo{};
+    setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    setInfo.descriptorPool = bindlessPool;
+    setInfo.descriptorSetCount = 1;
+    setInfo.pSetLayouts = &bindlessLayout;
+    if (!succeeded(vkAllocateDescriptorSets(device.device, &setInfo, &bindlessSet),
+                   "vkAllocateDescriptorSets (bindless)"))
+    {
+        return false;
+    }
+
+    // The fixed samplers, written once into their binding.
+    const f32 maxAnisotropy = std::min(static_cast<f32>(kSamplerAnisotropy),
+                                       device.physical_device.properties.limits.maxSamplerAnisotropy);
+    std::array<VkDescriptorImageInfo, kSamplerCount> samplerInfos{};
+    for (u32 i = 0; i < kSamplerCount; ++i)
+    {
+        const SamplerSettings settings = samplerSettings(i);
+        VkSamplerCreateInfo samplerInfo{};
+        samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        samplerInfo.magFilter = settings.filter;
+        samplerInfo.minFilter = settings.filter;
+        samplerInfo.mipmapMode = settings.mipmapMode;
+        samplerInfo.addressModeU = settings.addressMode;
+        samplerInfo.addressModeV = settings.addressMode;
+        samplerInfo.addressModeW = settings.addressMode;
+        samplerInfo.anisotropyEnable = settings.anisotropic ? VK_TRUE : VK_FALSE;
+        samplerInfo.maxAnisotropy = settings.anisotropic ? maxAnisotropy : 1.0f;
+        samplerInfo.minLod = 0.0f;
+        samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
+        samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+        if (!succeeded(vkCreateSampler(device.device, &samplerInfo, nullptr, &samplers[i]),
+                       "vkCreateSampler"))
+        {
+            return false;
+        }
+        setDebugName(VK_OBJECT_TYPE_SAMPLER, std::bit_cast<u64>(samplers[i]), settings.name);
+        samplerInfos[i].sampler = samplers[i];
+    }
+    VkWriteDescriptorSet samplerWrite{};
+    samplerWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    samplerWrite.dstSet = bindlessSet;
+    samplerWrite.dstBinding = kBindlessSamplersBinding;
+    samplerWrite.descriptorCount = kSamplerCount;
+    samplerWrite.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    samplerWrite.pImageInfo = samplerInfos.data();
+    vkUpdateDescriptorSets(device.device, 1, &samplerWrite, 0, nullptr);
+
+    // The engine's only pipeline layout (ARCHITECTURE.md §4).
+    VkPushConstantRange pushConstants{};
+    pushConstants.stageFlags = VK_SHADER_STAGE_ALL;
+    pushConstants.offset = 0;
+    pushConstants.size = kPushConstantSize;
+    VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
+    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipelineLayoutInfo.setLayoutCount = 1;
+    pipelineLayoutInfo.pSetLayouts = &bindlessLayout;
+    pipelineLayoutInfo.pushConstantRangeCount = 1;
+    pipelineLayoutInfo.pPushConstantRanges = &pushConstants;
+    if (!succeeded(vkCreatePipelineLayout(device.device, &pipelineLayoutInfo, nullptr, &pipelineLayout),
+                   "vkCreatePipelineLayout"))
+    {
+        return false;
+    }
+
+    setDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, std::bit_cast<u64>(bindlessLayout),
+                 "Bindless set layout");
+    setDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET, std::bit_cast<u64>(bindlessSet), "Bindless set");
+    setDebugName(VK_OBJECT_TYPE_PIPELINE_LAYOUT, std::bit_cast<u64>(pipelineLayout),
+                 "Engine pipeline layout");
+    logDebug("Bindless arrays: {} textures, {} storage textures, {} samplers (anisotropy {:.0f})",
+             textureCapacity, storageTextureCapacity, kSamplerCount, maxAnisotropy);
+    return true;
+}
+
+void Device::Impl::destroyBindlessResources()
+{
+    // Destroying a null handle is a no-op, so a partly created set needs no special case.
+    vkDestroyPipelineLayout(device.device, pipelineLayout, nullptr);
+    for (VkSampler& sampler : samplers)
+    {
+        vkDestroySampler(device.device, sampler, nullptr);
+        sampler = VK_NULL_HANDLE;
+    }
+    vkDestroyDescriptorPool(device.device, bindlessPool, nullptr); // frees the set too
+    vkDestroyDescriptorSetLayout(device.device, bindlessLayout, nullptr);
+    pipelineLayout = VK_NULL_HANDLE;
+    bindlessPool = VK_NULL_HANDLE;
+    bindlessSet = VK_NULL_HANDLE;
+    bindlessLayout = VK_NULL_HANDLE;
+}
+
+void Device::Impl::destroyAllTextures()
+{
+    u32 liveTextures = 0;
+    textures.forEach(
+        [this, &liveTextures](TextureHandle, TextureRecord& record)
+        {
+            // A destroyed texture's objects belong to its pending destruction.
+            if (!record.destroyed)
+            {
+                vkDestroyImageView(device.device, record.view, nullptr);
+                vmaDestroyImage(allocator, record.image, record.allocation);
+                ++liveTextures;
+            }
+        });
+    textures.clear();
+    if (liveTextures > 0)
+    {
+        logDebug("{} textures were still alive and are destroyed with the device", liveTextures);
+    }
+}
+
+TextureRecord* Device::Impl::liveTexture(TextureHandle texture)
+{
+    TextureRecord* record = textures.get(texture);
+    return record != nullptr && !record->destroyed ? record : nullptr;
+}
+
+const TextureRecord* Device::Impl::liveTexture(TextureHandle texture) const
+{
+    const TextureRecord* record = textures.get(texture);
+    return record != nullptr && !record->destroyed ? record : nullptr;
+}
+
+void Device::Impl::transitionTexture(VkCommandBuffer commands, TextureRecord& texture, VkImageLayout layout,
+                                     VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+{
+    VkImageMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    // Nothing to make available from an undefined image: its contents are discarded.
+    barrier.srcAccessMask =
+        texture.layout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_ACCESS_2_NONE : VK_ACCESS_2_MEMORY_WRITE_BIT;
+    barrier.dstStageMask = dstStage;
+    barrier.dstAccessMask = dstAccess;
+    barrier.oldLayout = texture.layout;
+    barrier.newLayout = layout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = texture.image;
+    barrier.subresourceRange.aspectMask = texture.aspect;
+    barrier.subresourceRange.baseMipLevel = 0;
+    barrier.subresourceRange.levelCount = texture.mipLevels;
+    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.layerCount = 1;
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(commands, &dependency);
+    texture.layout = layout;
+}
+
+TextureHandle Device::createTexture(const TextureDesc& desc)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    if (!checkTextureDesc(desc, impl.device.physical_device.physical_device,
+                          impl.device.physical_device.properties.limits))
+    {
+        return {};
+    }
+
+    const VkFormat format = toVkFormat(desc.format);
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = format;
+    imageInfo.extent = {desc.width, desc.height, 1};
+    imageInfo.mipLevels = desc.mipLevels;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = imageUsage(desc.usage);
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo allocation{};
+    allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+
+    TextureRecord record;
+    record.format = format;
+    record.aspect = isDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    record.width = desc.width;
+    record.height = desc.height;
+    record.mipLevels = desc.mipLevels;
+    record.bytesPerPixel = formatBytesPerPixel(desc.format);
+    record.usage = desc.usage;
+    const VkResult created =
+        vmaCreateImage(impl.allocator, &imageInfo, &allocation, &record.image, &record.allocation, nullptr);
+    if (created != VK_SUCCESS)
+    {
+        logError("Cannot create texture '{}' ({}x{}, {}): {}", desc.debugName, desc.width, desc.height,
+                 toString(format), toString(created));
+        return {};
+    }
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = record.image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = format;
+    viewInfo.subresourceRange = {record.aspect, 0, desc.mipLevels, 0, 1};
+    if (!succeeded(vkCreateImageView(impl.device.device, &viewInfo, nullptr, &record.view),
+                   "vkCreateImageView"))
+    {
+        vmaDestroyImage(impl.allocator, record.image, record.allocation);
+        return {};
+    }
+
+    // The handle's index is the texture's bindless index, so it must fit the arrays it is written into.
+    const TextureHandle handle = impl.textures.emplace(record);
+    const bool sampled = hasUsage(desc.usage, TextureUsage::Sampled);
+    const bool storage = hasUsage(desc.usage, TextureUsage::Storage);
+    if ((sampled && handle.index() >= impl.textureCapacity) ||
+        (storage && handle.index() >= impl.storageTextureCapacity))
+    {
+        logError(
+            "Cannot create texture '{}': the bindless arrays are full ({} textures, {} storage textures)",
+            desc.debugName, impl.textureCapacity, impl.storageTextureCapacity);
+        impl.textures.remove(handle);
+        vkDestroyImageView(impl.device.device, record.view, nullptr);
+        vmaDestroyImage(impl.allocator, record.image, record.allocation);
+        return {};
+    }
+
+    // No frame in flight reads this index: a slot is reused only after the GPU has finished with the texture
+    // that had it, so the descriptors can be written at once.
+    const VkDescriptorImageInfo sampledInfo{VK_NULL_HANDLE, record.view,
+                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkDescriptorImageInfo storageInfo{VK_NULL_HANDLE, record.view, VK_IMAGE_LAYOUT_GENERAL};
+    std::array<VkWriteDescriptorSet, 2> writes{};
+    u32 writeCount = 0;
+    if (sampled)
+    {
+        VkWriteDescriptorSet& write = writes[writeCount++];
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = impl.bindlessSet;
+        write.dstBinding = kBindlessTexturesBinding;
+        write.dstArrayElement = handle.index();
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        write.pImageInfo = &sampledInfo;
+    }
+    if (storage)
+    {
+        VkWriteDescriptorSet& write = writes[writeCount++];
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = impl.bindlessSet;
+        write.dstBinding = kBindlessStorageTexturesBinding;
+        write.dstArrayElement = handle.index();
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        write.pImageInfo = &storageInfo;
+    }
+    if (writeCount > 0)
+    {
+        vkUpdateDescriptorSets(impl.device.device, writeCount, writes.data(), 0, nullptr);
+    }
+
+    impl.setDebugName(VK_OBJECT_TYPE_IMAGE, std::bit_cast<u64>(record.image), desc.debugName);
+    if (!desc.debugName.empty())
+    {
+        impl.setDebugName(VK_OBJECT_TYPE_IMAGE_VIEW, std::bit_cast<u64>(record.view),
+                          desc.debugName + " (view)");
+    }
+    impl.checkMemoryBudget();
+    return handle;
+}
+
+void Device::destroyTexture(TextureHandle texture)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    TextureRecord* record = impl.liveTexture(texture);
+    if (record == nullptr)
+    {
+        return;
+    }
+    // A recorded upload may still copy into the image: those copies must run before it goes.
+    if (impl.immediateRecording)
+    {
+        impl.submitImmediateCommandsAndWait();
+    }
+    record->destroyed = true;
+    PendingDestruction objects;
+    objects.image = record->image;
+    objects.view = record->view;
+    objects.allocation = record->allocation;
+    objects.textureSlot = texture;
+    impl.releaseLater(objects); // may free the slot at once, so `record` is not used after this
+}
+
+bool Device::isAlive(TextureHandle texture) const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->liveTexture(texture) != nullptr;
+}
+
+bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std::byte> pixels)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    TextureRecord* record = impl.liveTexture(texture);
+    KAY_ASSERT_MSG(record != nullptr, "uploadTexture: invalid or stale texture handle");
+    KAY_ASSERT_MSG(hasUsage(record->usage, TextureUsage::Sampled), "uploadTexture needs a Sampled texture");
+    if (level >= record->mipLevels)
+    {
+        logError("uploadTexture: level {} of a texture with {} levels", level, record->mipLevels);
+        return false;
+    }
+    const u32 width = levelExtent(record->width, level);
+    const u32 height = levelExtent(record->height, level);
+    const u64 rowBytes = u64{width} * record->bytesPerPixel;
+    if (pixels.size() != rowBytes * height)
+    {
+        logError("uploadTexture: level {} is {}x{}, {} bytes, not {}", level, width, height,
+                 rowBytes * height, pixels.size());
+        return false;
+    }
+    KAY_ASSERT(rowBytes <= kStagingBufferSize); // 32 MiB: far beyond any row the size limits allow
+    if (impl.staging.buffer == VK_NULL_HANDLE && !impl.createStagingBuffer())
+    {
+        return false;
+    }
+
+    // Whole rows at a time: each copy fills a band of the level. A full staging buffer is submitted and
+    // reused, as in uploadBuffer.
+    u32 row = 0;
+    while (row < height)
+    {
+        if (kStagingBufferSize - impl.stagingOffset < rowBytes)
+        {
+            impl.submitImmediateCommandsAndWait();
+        }
+        if (!impl.beginImmediateCommands())
+        {
+            return false;
+        }
+        if (record->layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+        {
+            impl.transitionTexture(impl.immediateCommands, *record, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        }
+        const u64 fittingRows = (kStagingBufferSize - impl.stagingOffset) / rowBytes;
+        const auto rows = static_cast<u32>(std::min<u64>(height - row, fittingRows));
+        const u64 bytes = rowBytes * rows;
+        std::memcpy(impl.staging.mapped + impl.stagingOffset, pixels.data() + rowBytes * row,
+                    static_cast<usize>(bytes));
+
+        VkBufferImageCopy region{};
+        region.bufferOffset = impl.stagingOffset;
+        region.bufferRowLength = 0; // rows are tightly packed
+        region.bufferImageHeight = 0;
+        region.imageSubresource = {record->aspect, level, 0, 1};
+        region.imageOffset = {0, static_cast<i32>(row), 0};
+        region.imageExtent = {width, rows, 1};
+        vkCmdCopyBufferToImage(impl.immediateCommands, impl.staging.buffer, record->image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        impl.stagingOffset = alignUp(impl.stagingOffset + bytes, kStagingAlignment);
+        row += rows;
+    }
+    // Ready for the shaders once the copies are done.
+    impl.transitionTexture(impl.immediateCommands, *record, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    return true;
+}
+
+std::optional<std::vector<std::byte>> Device::readTexture(TextureHandle texture, u32 level)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    const TextureRecord* checked = impl.liveTexture(texture);
+    KAY_ASSERT_MSG(checked != nullptr, "readTexture: invalid or stale texture handle");
+    KAY_ASSERT_MSG(hasUsage(checked->usage, TextureUsage::CopySource),
+                   "readTexture needs a CopySource texture");
+    if (level >= checked->mipLevels)
+    {
+        logError("readTexture: level {} of a texture with {} levels", level, checked->mipLevels);
+        return std::nullopt;
+    }
+    const u32 width = levelExtent(checked->width, level);
+    const u32 height = levelExtent(checked->height, level);
+    const u64 size = u64{width} * height * checked->bytesPerPixel;
+
+    // Pending uploads and frames in flight may still write the texture.
+    flushUploads();
+    waitIdle();
+    BufferDesc readbackDesc;
+    readbackDesc.size = size;
+    readbackDesc.memory = MemoryType::Readback;
+    readbackDesc.debugName = "readTexture";
+    const BufferHandle readback = createBuffer(readbackDesc);
+    if (!readback.isValid())
+    {
+        return std::nullopt;
+    }
+    const BufferRecord* target = impl.buffers.get(readback);
+    TextureRecord* record = impl.liveTexture(texture);
+    if (!impl.beginImmediateCommands())
+    {
+        destroyBuffer(readback);
+        return std::nullopt;
+    }
+    const VkImageLayout previous = record->layout;
+    impl.transitionTexture(impl.immediateCommands, *record, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {record->aspect, level, 0, 1};
+    region.imageExtent = {width, height, 1};
+    vkCmdCopyImageToBuffer(impl.immediateCommands, record->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           target->buffer, 1, &region);
+    // Back to where it was, unless it had never been written: an image cannot go back to undefined.
+    if (previous != VK_IMAGE_LAYOUT_UNDEFINED)
+    {
+        impl.transitionTexture(impl.immediateCommands, *record, previous,
+                               VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                               VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    }
+    impl.submitImmediateCommandsAndWait();
+
+    std::vector<std::byte> pixels(static_cast<usize>(size));
+    std::memcpy(pixels.data(), target->mapped, pixels.size());
+    destroyBuffer(readback);
+    return pixels;
+}
+
+u32 Device::textureIndex(TextureHandle texture) const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    const TextureRecord* record = m_impl->liveTexture(texture);
+    KAY_ASSERT_MSG(record != nullptr, "textureIndex: invalid or stale texture handle");
+    KAY_ASSERT_MSG(hasUsage(record->usage, TextureUsage::Sampled) ||
+                       hasUsage(record->usage, TextureUsage::Storage),
+                   "textureIndex: the texture is neither Sampled nor Storage");
+    return texture.index();
+}
+
+} // namespace kay::rhi

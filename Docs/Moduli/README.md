@@ -2,7 +2,7 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso con la sotto-tappa M2.1 fatta. Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso con le sotto-tappe M2.1 e M2.2 fatte. Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 
@@ -10,9 +10,9 @@ Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso co
 | --- | --- | --- | --- |
 | [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo, variabili d'ambiente | Job system (v0.2) |
 | [platform](platform.md) | Pronto | Finestra, tastiera e mouse | Gamepad, non ancora pianificato |
-| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU e buffer con indirizzo, budget della memoria video, sfondo a tinta unita | Texture e bindless (M2.2), pipeline e disegno (M2.3) |
-| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione | Uso nelle pipeline (M2) |
-| [assets](assets.md) | Assente | — | Caricamento glTF (M4) |
+| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, sfondo a tinta unita | Pipeline e disegno (M2.3) |
+| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture | Uso nelle pipeline (M2.3) |
+| [assets](assets.md) | Parziale | Immagini PNG e JPEG con mipmap | Caricamento glTF (M4) |
 | [scene](scene.md) | Assente | — | Trasformazioni, istanze, luci, camera (M4) |
 | [render](render.md) | Assente | — | Render graph e tempi GPU (M3) |
 | [sandbox](sandbox.md) | Funzionante | Programma di esempio che colora lo sfondo | Cubo con texture (M2) |
@@ -30,7 +30,7 @@ Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso co
 
 Non hanno una scheda perché nessuna tappa li prevede: rete, intelligenza artificiale e navigazione, interfaccia di gioco, salvataggi, localizzazione.
 
-In M2 nascono in anticipo `assets` (solo immagini), `scene` (solo la camera) e un modulo nuovo, `math`, con vettori e matrici; la sua scheda arriva con il codice. Il piano dettagliato delle tappe M2, M3 e M4 è in [TODO.md](../../TODO.md).
+In M2 nascono in anticipo `assets` (per ora solo immagini, dalla M2.2), `scene` (solo la camera) e un modulo nuovo, `math`, con vettori e matrici; la sua scheda arriva con il codice. Il piano dettagliato delle tappe M2, M3 e M4 è in [TODO.md](../../TODO.md).
 
 ## Come si collegano
 
@@ -40,7 +40,7 @@ Ogni modulo usa solo quelli che lo precedono:
 - `platform` usa `core` ed è l'unico modulo che usa SDL;
 - `rhi` usa `core` e `platform` ed è l'unico che usa Vulkan;
 - `math` userà solo `core`;
-- `assets` userà solo `core`, `scene` userà `core` e `math`;
+- `assets` usa solo `core` e non conosce la GPU; `scene` userà `core` e `math`;
 - `render` userà `core`, `rhi` e `assets`, ma non `scene`: a ogni frame il programma gli passerà una descrizione semplice di ciò che deve disegnare;
 - il tuo programma, come la sandbox, li usa tutti.
 

@@ -100,12 +100,16 @@ function(kay_add_shaders target)
 
         # COMMAND_EXPAND_LISTS removes the generator expressions that evaluate to an empty string (-g2 outside
         # Debug and RelWithDebInfo) instead of passing an empty argument to slangc.
+        # The profile adds sm_6_6 to SPIR-V 1.6: Slang's texture types declare capabilities (image queries,
+        # sparse residency, ...) that plain spirv_1_6 lacks, and slangc would warn that it upgrades the profile
+        # for every shader that uses a texture. Only what a shader really uses reaches the SPIR-V, which
+        # spirv-val and the validation layer check.
         add_custom_command(
             OUTPUT "${spvPath}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${outputDir}"
             COMMAND "${KAY_SLANGC}" "${sourcePath}"
                 -I "${KAY_SHADER_SOURCE_DIR}"
-                -target spirv -profile spirv_1_6
+                -target spirv -profile spirv_1_6+sm_6_6
                 -fvk-use-entrypoint-name -fvk-use-scalar-layout -matrix-layout-column-major
                 "$<IF:$<CONFIG:Debug>,-O0,-O2>"
                 "$<$<CONFIG:Debug,RelWithDebInfo>:-g2>"

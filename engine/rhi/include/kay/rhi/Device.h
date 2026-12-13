@@ -7,10 +7,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
 #include "kay/rhi/Buffer.h"
+#include "kay/rhi/Texture.h"
 
 namespace kay::rhi
 {
@@ -26,6 +28,25 @@ enum class GpuType : u8
 
 // Lower-case name for logs, e.g. "discrete".
 [[nodiscard]] std::string_view toString(GpuType type);
+
+// Memory used by the engine, for logs and the debug UI. "Video memory" is the device-local heaps: dedicated
+// memory on a discrete GPU, the memory reserved for the GPU on an integrated one.
+struct MemoryStats
+{
+    // Bytes the engine has reserved from the driver, in blocks shared by many resources. This is the
+    // footprint that counts against the budget.
+    u64 videoMemoryReserved = 0;
+    // Bytes of those blocks actually taken by live resources.
+    u64 videoMemoryUsed = 0;
+    // Bytes the engine may use: the driver's estimate (VK_EXT_memory_budget, or the heap size without it),
+    // or the budget simulated with KAY_VRAM_BUDGET_MB.
+    u64 videoMemoryBudget = 0;
+    bool budgetSimulated = false;
+    u32 liveBuffers = 0;
+    u32 liveTextures = 0;
+    // Objects destroyed by the engine that wait for the GPU to finish with them.
+    u32 pendingDestructions = 0;
+};
 
 // The selected GPU, for logs and the debug UI.
 struct GpuInfo
@@ -61,7 +82,8 @@ struct DeviceDesc
 };
 
 // The Vulkan instance, the selected GPU, its graphics queue and, with a window, the swapchain and the frames
-// in flight. It also owns the GPU resources (buffers) and their memory.
+// in flight. It also owns the GPU resources (buffers, textures), their memory and the bindless descriptor
+// set.
 //
 // One Device at a time per process: volk keeps the Vulkan function pointers in process-wide variables, loaded
 // for the most recently created device. Main thread only for now.
@@ -126,6 +148,28 @@ public:
     // Copies `out.size()` bytes of the buffer, from `offset`, into `out`. Waits for the GPU to finish all
     // submitted work first: slow, for tests and tools. Returns false (logged) when the range does not fit.
     [[nodiscard]] bool readBuffer(BufferHandle buffer, u64 offset, std::span<std::byte> out);
+
+    // Textures (see Texture.h). Using an invalid or stale handle is a programming error (assert), except in
+    // destroyTexture and isAlive.
+    //
+    // Creates a texture, in the undefined layout until something writes it; on failure logs why and returns
+    // an invalid handle. A Sampled or Storage texture gets its slot in the bindless arrays at once.
+    [[nodiscard]] TextureHandle createTexture(const TextureDesc& desc);
+    // Like destroyBuffer. The texture's bindless index is reused only after the GPU has finished with it.
+    void destroyTexture(TextureHandle texture);
+    [[nodiscard]] bool isAlive(TextureHandle texture) const;
+    // Uploads one mip level of a Sampled texture: `pixels` holds width * height * formatBytesPerPixel bytes
+    // of that level, rows from the top, without padding. Like uploadBuffer, the copy reaches the GPU at the
+    // next flushUploads, beginFrame or endFrame; afterwards shaders can sample the texture. Returns false
+    // (logged) when the level does not exist or the size is wrong.
+    [[nodiscard]] bool uploadTexture(TextureHandle texture, u32 level, std::span<const std::byte> pixels);
+    // Reads one mip level of a CopySource texture back, in the same layout uploadTexture takes. Waits for the
+    // GPU to finish all submitted work first: slow, for tests and tools. nullopt (logged) when the level does
+    // not exist.
+    [[nodiscard]] std::optional<std::vector<std::byte>> readTexture(TextureHandle texture, u32 level);
+    // Index of a Sampled or Storage texture in the bindless arrays of the shaders
+    // (shaders/common/bindless.slang).
+    [[nodiscard]] u32 textureIndex(TextureHandle texture) const;
 
     // Video memory used by the engine, and its budget.
     [[nodiscard]] MemoryStats memoryStats() const;

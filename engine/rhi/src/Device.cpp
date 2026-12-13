@@ -303,6 +303,7 @@ Device::Impl::~Impl()
             logError("vkDeviceWaitIdle failed during shutdown: {}", toString(result));
         }
         destroyMemoryResources();
+        destroyBindlessResources();
         destroySwapchainImages();
         if (swapchain.swapchain != VK_NULL_HANDLE)
         {
@@ -455,6 +456,7 @@ bool Device::Impl::createDevice()
     features12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
     features12.descriptorBindingStorageImageUpdateAfterBind = VK_TRUE;
     features12.descriptorBindingPartiallyBound = VK_TRUE;
+    features12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
     features12.runtimeDescriptorArray = VK_TRUE;
     features12.scalarBlockLayout = VK_TRUE;
     features12.timelineSemaphore = VK_TRUE;
@@ -766,7 +768,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     {
         return std::nullopt;
     }
-    if (!impl->createDevice() || !impl->createAllocator())
+    if (!impl->createDevice() || !impl->createAllocator() || !impl->createBindlessResources())
     {
         return std::nullopt;
     }

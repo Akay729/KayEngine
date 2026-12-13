@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 add_executable(kay-tests
     main.cpp
+    ScopedLogLevel.h
+    assets/ImageTests.cpp
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/LogTests.cpp
@@ -11,14 +13,20 @@ add_executable(kay-tests
     rhi/DeviceTests.cpp
     rhi/PresentFixture.h
     rhi/PresentTests.cpp
+    rhi/TextureTests.cpp
     shaders/ShaderBuildTests.cpp)
 
 # The tests take the warnings and the sanitizers but not kay-engine-options: they keep exceptions and RTTI,
 # which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not reach this target.
 target_link_libraries(kay-tests
-    PRIVATE kay::core kay::platform kay::rhi doctest::doctest kay-warnings kay-sanitizers)
-# Absolute path of the compiled shaders, read by ShaderBuildTests.cpp.
-target_compile_definitions(kay-tests PRIVATE "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\"")
+    PRIVATE kay::core kay::platform kay::rhi kay::assets doctest::doctest kay-warnings kay-sanitizers)
+# Shared test helpers (ScopedLogLevel.h) are included from any subfolder.
+target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+# Absolute path of the compiled shaders, read by ShaderBuildTests.cpp, and of this folder, whose data/
+# subfolders hold the test files.
+target_compile_definitions(kay-tests PRIVATE
+    "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
+    "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
 add_dependencies(kay-tests kay-shaders)
 
 add_test(NAME kay-tests COMMAND kay-tests)
