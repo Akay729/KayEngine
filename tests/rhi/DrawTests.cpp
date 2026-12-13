@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
-// Drawing and compute: pipelines, command lists, transitions, the frame's command list and the pipeline
-// cache. Most tests draw without a window into small textures and read the pixels back. They need a Vulkan
-// 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shaders are tests/shaders/draw_test.slang and
-// the engine's shaders/mesh.slang.
+// Drawing and compute: pipelines, command lists, transitions, the frame's command list, the pipeline cache
+// and the anisotropy of the surface sampler. Most tests draw without a window into small textures and read
+// the pixels back. They need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shaders are
+// tests/shaders/draw_test.slang and sampling_test.slang, and the engine's shaders/mesh.slang and
+// fullscreen.slang.
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <optional>
@@ -92,6 +95,21 @@ struct MeshConstants
 static_assert(sizeof(MeshConstants) == 80);
 static_assert(offsetof(MeshConstants, vertices) == 64);
 
+// Mirror of the push constants of tests/shaders/sampling_test.slang: 8 bytes, scalar layout.
+struct SamplingConstants
+{
+    u32 texture = 0;
+    f32 stretch = 1.0f;
+};
+static_assert(sizeof(SamplingConstants) == 8);
+
+// Mirror of the push constants of shaders/fullscreen.slang: 4 bytes.
+struct FullscreenConstants
+{
+    u32 sourceTexture = 0;
+};
+static_assert(sizeof(FullscreenConstants) == 4);
+
 struct Rgba8
 {
     u8 r = 0;
@@ -112,6 +130,37 @@ std::ostream& operator<<(std::ostream& stream, const Rgba8& pixel)
     const usize offset = (usize{y} * kTargetSize + x) * 4;
     return {std::to_integer<u8>(pixels[offset]), std::to_integer<u8>(pixels[offset + 1]),
             std::to_integer<u8>(pixels[offset + 2]), std::to_integer<u8>(pixels[offset + 3])};
+}
+
+// Equal within one step per channel, for filtered values.
+[[nodiscard]] bool near(Rgba8 actual, Rgba8 expected)
+{
+    const auto close = [](u8 a, u8 b)
+    {
+        return std::abs(int{a} - int{b}) <= 1;
+    };
+    return close(actual.r, expected.r) && close(actual.g, expected.g) && close(actual.b, expected.b) &&
+           close(actual.a, expected.a);
+}
+
+// RGBA8 texels of a width x height image whose texel (x, y) is texel(x, y).
+template <typename Texel>
+[[nodiscard]] std::vector<std::byte> makeTexels(u32 width, u32 height, Texel texel)
+{
+    std::vector<std::byte> texels;
+    texels.reserve(usize{width} * height * 4);
+    for (u32 y = 0; y < height; ++y)
+    {
+        for (u32 x = 0; x < width; ++x)
+        {
+            const Rgba8 value = texel(x, y);
+            texels.push_back(std::byte{value.r});
+            texels.push_back(std::byte{value.g});
+            texels.push_back(std::byte{value.b});
+            texels.push_back(std::byte{value.a});
+        }
+    }
+    return texels;
 }
 
 // Counts the pixels of an RGBA8 readback that differ from what `expected(x, y)` says, and remembers the
@@ -723,6 +772,210 @@ TEST_CASE("rhi::CommandList: the cube of mesh.slang covers the center of the ima
     CHECK(pixelAt(*pixels, kTargetSize - 1, 0) == clearColor);
     CHECK(pixelAt(*pixels, 0, kTargetSize - 1) == clearColor);
     CHECK(pixelAt(*pixels, kTargetSize - 1, kTargetSize - 1) == clearColor);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: fullscreen.slang copies a texture onto the target, the right way up")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_SHADER_DIR, "fullscreen.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle target =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: color target");
+    GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.shader = shader;
+    pipelineDesc.colorFormats = {Format::Rgba8Unorm};
+    pipelineDesc.cullMode = CullMode::None;
+    pipelineDesc.debugName = "test: output";
+    const PipelineHandle pipeline = device->createGraphicsPipeline(pipelineDesc);
+    REQUIRE(target.isValid());
+    REQUIRE(pipeline.isValid());
+
+    // Copies `source` onto the target and reads the target back.
+    const auto copy = [&](TextureHandle source)
+    {
+        const FullscreenConstants constants{device->textureIndex(source)};
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(target, TextureState::ColorAttachment);
+                beginRendering(commands, target);
+                commands.bindPipeline(pipeline);
+                commands.pushConstants(constants);
+                commands.draw(3);
+                commands.endRendering();
+            }));
+        std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+        REQUIRE(pixels.has_value());
+        return std::move(*pixels);
+    };
+    const auto createSource = [&](u32 size, const char* name)
+    {
+        TextureDesc desc;
+        desc.width = size;
+        desc.height = size;
+        desc.format = Format::Rgba8Unorm;
+        desc.usage = TextureUsage::Sampled;
+        desc.debugName = name;
+        return device->createTexture(desc);
+    };
+
+    SUBCASE("at the same size every pixel gets its own texel")
+    {
+        // Every texel different: red grows to the right, green downwards.
+        const auto texel = [](u32 x, u32 y)
+        {
+            return Rgba8{static_cast<u8>(4 * x), static_cast<u8>(4 * y), 128, 255};
+        };
+        const TextureHandle source = createSource(kTargetSize, "test: gradient");
+        REQUIRE(source.isValid());
+        REQUIRE(device->uploadTexture(source, 0, makeTexels(kTargetSize, kTargetSize, texel)));
+        const std::vector<std::byte> pixels = copy(source);
+        u32 wrong = 0;
+        std::string firstWrong;
+        for (u32 y = 0; y < kTargetSize; ++y)
+        {
+            for (u32 x = 0; x < kTargetSize; ++x)
+            {
+                if (!near(pixelAt(pixels, x, y), texel(x, y)) && wrong++ == 0)
+                {
+                    firstWrong = std::to_string(x) + "," + std::to_string(y);
+                }
+            }
+        }
+        CAPTURE(firstWrong);
+        CHECK(wrong == 0u);
+    }
+
+    SUBCASE("a smaller texture is stretched over the target, its first row at the top")
+    {
+        // 2 x 2 texels, one per quadrant; near the corners of the target the filter reads only the texel of
+        // that corner.
+        const std::array<Rgba8, 4> corners = {Rgba8{255, 0, 0, 255}, Rgba8{0, 255, 0, 255},
+                                              Rgba8{0, 0, 255, 255}, Rgba8{255, 255, 255, 255}};
+        const TextureHandle source = createSource(2, "test: quadrants");
+        REQUIRE(source.isValid());
+        REQUIRE(device->uploadTexture(
+            source, 0, makeTexels(2, 2, [&corners](u32 x, u32 y) { return corners[2 * y + x]; })));
+        const std::vector<std::byte> pixels = copy(source);
+        constexpr u32 kNear = 4;
+        constexpr u32 kFar = kTargetSize - 1 - kNear;
+        CHECK(pixelAt(pixels, kNear, kNear) == corners[0]);
+        CHECK(pixelAt(pixels, kFar, kNear) == corners[1]);
+        CHECK(pixelAt(pixels, kNear, kFar) == corners[2]);
+        CHECK(pixelAt(pixels, kFar, kFar) == corners[3]);
+    }
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: setAnisotropy changes the anisotropy of the surface sampler")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const u32 maxAnisotropy = device->maxAnisotropy();
+    CAPTURE(maxAnisotropy);
+    REQUIRE(maxAnisotropy >= 1u);
+    // DeviceDesc::anisotropy is 8, lowered to the GPU's limit.
+    CHECK(device->anisotropy() == std::min(8u, maxAnisotropy));
+
+    SUBCASE("the value is kept between 1 and the GPU's limit")
+    {
+        device->setAnisotropy(0);
+        CHECK(device->anisotropy() == 1u);
+        device->setAnisotropy(1000);
+        CHECK(device->anisotropy() == maxAnisotropy);
+        device->setAnisotropy(2);
+        CHECK(device->anisotropy() == std::min(2u, maxAnisotropy));
+    }
+
+    SUBCASE("stripes seen at a grazing angle stay sharp with anisotropy 16 and turn grey without")
+    {
+        // Every GPU KayEngine targets allows 16.
+        REQUIRE(maxAnisotropy >= 16u);
+        const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "sampling_test.spv");
+        REQUIRE_FALSE(shader.empty());
+        GraphicsPipelineDesc pipelineDesc;
+        pipelineDesc.shader = shader;
+        pipelineDesc.vertexEntryPoint = "vsFullscreen";
+        pipelineDesc.fragmentEntryPoint = "psStretched";
+        pipelineDesc.colorFormats = {Format::Rgba8Unorm};
+        pipelineDesc.cullMode = CullMode::None;
+        pipelineDesc.debugName = "test: stretched";
+        const PipelineHandle pipeline = device->createGraphicsPipeline(pipelineDesc);
+        const TextureHandle target =
+            createTexture(*device, Format::Rgba8Unorm,
+                          TextureUsage::ColorAttachment | TextureUsage::CopySource, "test: color target");
+        REQUIRE(pipeline.isValid());
+        REQUIRE(target.isValid());
+
+        // Level 0 has vertical stripes one texel wide, black and white; the smaller levels are their average,
+        // a uniform grey. A pixel covers one texel across and 16 down: without anisotropy the GPU samples the
+        // level where 16 texels make one, all grey; with 16 it takes 16 samples down a column of level 0.
+        TextureDesc stripesDesc;
+        stripesDesc.width = kTargetSize;
+        stripesDesc.height = kTargetSize;
+        stripesDesc.mipLevels = 7; // 64 down to 1
+        stripesDesc.format = Format::Rgba8Unorm;
+        stripesDesc.usage = TextureUsage::Sampled;
+        stripesDesc.debugName = "test: stripes";
+        const TextureHandle stripes = device->createTexture(stripesDesc);
+        REQUIRE(stripes.isValid());
+        REQUIRE(device->uploadTexture(stripes, 0,
+                                      makeTexels(kTargetSize, kTargetSize,
+                                                 [](u32 x, u32)
+                                                 {
+                                                     const u8 value = x % 2 == 0 ? 0 : 255;
+                                                     return Rgba8{value, value, value, 255};
+                                                 })));
+        for (u32 level = 1; level < stripesDesc.mipLevels; ++level)
+        {
+            const u32 size = kTargetSize >> level;
+            REQUIRE(device->uploadTexture(
+                stripes, level, makeTexels(size, size, [](u32, u32) { return Rgba8{128, 128, 128, 255}; })));
+        }
+
+        // Mean difference between horizontal neighbours of the image drawn with `anisotropy`: 255 for sharp
+        // stripes, 0 for a uniform grey.
+        const auto contrast = [&](u32 anisotropy)
+        {
+            device->setAnisotropy(anisotropy);
+            REQUIRE(device->anisotropy() == anisotropy);
+            const SamplingConstants constants{device->textureIndex(stripes), 16.0f};
+            REQUIRE(device->submitImmediate(
+                [&](CommandList& commands)
+                {
+                    commands.transition(target, TextureState::ColorAttachment);
+                    beginRendering(commands, target);
+                    commands.bindPipeline(pipeline);
+                    commands.pushConstants(constants);
+                    commands.draw(3);
+                    commands.endRendering();
+                }));
+            const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+            REQUIRE(pixels.has_value());
+            u32 sum = 0;
+            for (u32 y = 0; y < kTargetSize; ++y)
+            {
+                for (u32 x = 0; x + 1 < kTargetSize; ++x)
+                {
+                    sum += static_cast<u32>(
+                        std::abs(int{pixelAt(*pixels, x, y).r} - int{pixelAt(*pixels, x + 1, y).r}));
+                }
+            }
+            return static_cast<f32>(sum) / static_cast<f32>(kTargetSize * (kTargetSize - 1));
+        };
+
+        const f32 sharp = contrast(16);
+        const f32 blurred = contrast(1);
+        // Back to 16: the first sampler was replaced, and so is the second.
+        const f32 sharpAgain = contrast(16);
+        MESSAGE("contrast with anisotropy 16: " << sharp << ", without: " << blurred);
+        CHECK(sharp > 128.0f);
+        CHECK(blurred < 32.0f);
+        CHECK(sharpAgain == doctest::Approx(sharp));
+    }
     checkNoMessages(*device);
 }
 

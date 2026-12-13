@@ -1,6 +1,6 @@
 # Shader
 
-> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox, `imgui.slang` l'interfaccia di Dear ImGui.
+> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox, `fullscreen.slang` copia l'immagine 3D sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui.
 
 | | |
 | --- | --- |
@@ -20,11 +20,11 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 - Valida il risultato con `spirv-val` (Vulkan 1.3, scalar block layout), se è installato.
 - Nei preset tratta gli avvisi del compilatore come errori.
 - Ottimizza secondo il preset: `-O0` con i simboli di debug in `debug`, `-O2` con i simboli in `profile`, `-O2` senza simboli in `release`.
-- Un test controlla che `fullscreen.spv` sia SPIR-V 1.6 con gli entry point attesi. I test di disegno usano shader propri, in `tests/shaders/`: li compila il target `kay-test-shaders`, con le stesse regole, e i test li trovano con la macro `KAY_TEST_SHADER_DIR`.
+- Un test controlla che `fullscreen.spv` sia SPIR-V 1.6 con gli entry point attesi; un altro lo usa per copiare una texture su un'immagine e controlla che arrivi pixel per pixel e dritta. I test di disegno usano shader propri, in `tests/shaders/`: li compila il target `kay-test-shaders`, con le stesse regole, e i test li trovano con la macro `KAY_TEST_SHADER_DIR`.
 
 | File | Contenuto |
 | --- | --- |
-| `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e un `psMain` provvisorio. Diventerà il pass di tonemapping |
+| `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e `psMain`, che copia una texture sul target: l'indice della texture arriva nelle push constant (`uint sourceTexture`, 4 byte), il campionamento è bilineare con `kSamplerLinearClamp`, quindi un'immagine più piccola del target viene stirata. Le uv sono capovolte in verticale per il viewport con l'altezza negativa: la riga 0 della texture finisce in alto. La sandbox lo usa nel pass "Output"; in M5 diventerà il pass di tonemapping |
 | `mesh.slang` | Mesh con texture, usata dalla sandbox per il cubo. Legge i vertici tramite il loro indirizzo (vedi sotto), campiona l'albedo dal set globale e applica una luce fissa (N·L più una parte ambiente) che serve solo a distinguere le facce. In M4 la sostituisce il pass del G-buffer |
 | `imgui.slang` | Le liste di Dear ImGui, per il renderer di [render](render.md#imgui). Legge i vertici di ImGui (`ImDrawVert`: posizione, uv e colore in 20 byte) tramite il loro indirizzo, porta la posizione da coordinate della finestra a quelle di clip con una scala e una traslazione, converte il colore da sRGB a lineare e lo moltiplica per la texture, campionata con `kSamplerLinearClamp` |
 | `common/math.slang` | `kPi`, `srgbToLinear` e `linearToSrgb`, con la curva sRGB esatta, la stessa che usa la GPU |
@@ -134,4 +134,4 @@ CMake cerca `slangc` nel `PATH`, in `$SLANG_ROOT/bin`, in `$VULKAN_SDK/bin` e in
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.4) | ARCHITECTURE.md §4 |
+| Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.5) | ARCHITECTURE.md §4 |

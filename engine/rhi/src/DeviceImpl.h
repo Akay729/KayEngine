@@ -251,6 +251,11 @@ struct Device::Impl
     // Descriptor set layout, pool and set, fixed samplers and the pipeline layout, created with the device.
     [[nodiscard]] bool createBindlessResources();
     void destroyBindlessResources();
+    // Creates fixed sampler `index` (kSampler* of Bindless.h); `anisotropy` is used only by the anisotropic
+    // one. Logs and returns VK_NULL_HANDLE on failure.
+    [[nodiscard]] VkSampler createSampler(u32 index, u32 anisotropy) const;
+    // Writes `sampler` into element `index` of the samplers binding. No frame in flight may use it.
+    void writeSamplerDescriptor(u32 index, VkSampler sampler) const;
     // Destroys every texture still alive; called by destroyMemoryResources before the allocator goes.
     void destroyAllTextures();
     // The record of a texture that has not been destroyed, or nullptr.
@@ -349,6 +354,8 @@ struct Device::Impl
     // constants visible to every stage.
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
     std::array<VkSampler, kSamplerCount> samplers{};
+    u32 anisotropy = 1;    // of kSamplerLinearRepeat, between 1 and maxAnisotropy
+    u32 maxAnisotropy = 1; // the GPU's limit
     // Lengths of the bindless arrays: kMaxBindless*, lowered to the device's limits.
     u32 textureCapacity = 0;
     u32 storageTextureCapacity = 0;

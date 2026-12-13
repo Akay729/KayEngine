@@ -2,7 +2,7 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate al 13 dicembre 2026: tappe M1 (versione 0.0.1) e M2 chiuse; M3 è in corso, con i tempi della CPU e della GPU (M3.1), il render graph (M3.2) e ImGui (M3.3) già fatti; resta il pannello di debug. Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1) e M2 chiuse; M3 è in corso, con i tempi della CPU e della GPU (M3.1), il render graph (M3.2), ImGui (M3.3) e il pannello di debug con le impostazioni (M3.4) già fatti; resta la ricompilazione degli shader con F5 (M3.5). Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 
@@ -11,12 +11,12 @@ Aggiornate al 13 dicembre 2026: tappe M1 (versione 0.0.1) e M2 chiuse; M3 è in 
 | [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo, variabili d'ambiente | Job system (v0.2) |
 | [math](math.md) | Pronto | Vettori, matrici e quaternioni di GLM; proiezione con la Z invertita, matrice di vista | Volumi per il frustum culling (M6) |
 | [platform](platform.md) | Pronto | Finestra, tastiera e mouse, input di testo, cartella dei dati utente | Appunti del sistema (quando servono) |
-| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno con barriere precise ed etichette di debug, tempi della CPU e della GPU con timer per parti del frame, fusione con l'alpha e scissor | Ricreazione delle pipeline con F5 (M3.4) |
-| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture; `mesh.slang` per le mesh con texture, `imgui.slang` per ImGui | Ricompilazione con F5 (M3.4) |
+| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno con barriere precise ed etichette di debug, tempi della CPU e della GPU con timer per parti del frame, fusione con l'alpha e scissor, vsync e anisotropia che cambiano mentre gira | Ricreazione delle pipeline con F5 (M3.5) |
+| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture; `mesh.slang` per le mesh con texture, `fullscreen.slang` per copiare un'immagine sullo schermo, `imgui.slang` per ImGui | Ricompilazione con F5 (M3.5) |
 | [assets](assets.md) | Parziale | Immagini PNG e JPEG con mipmap, formato dei vertici, cubo di prova | Caricamento glTF (M4) |
 | [scene](scene.md) | Parziale | Camera con movimento libero | Trasformazioni, istanze, luci (M4) |
-| [render](render.md) | Parziale | Render graph: barriere calcolate dagli usi dichiarati, texture temporanee riusate tra i frame, un timer della GPU e un'etichetta di debug per pass; Dear ImGui disegnata in un pass, con l'input di `platform` | Pannello di debug e `RenderSettings` (M3.4) |
-| [sandbox](sandbox.md) | Funzionante | Programma di esempio: un cubo con texture, disegnato attraverso il render graph, da esplorare con mouse e tastiera; fps a schermo e possibili, tempi della CPU e della GPU nel titolo, in una finestra di ImGui e nelle statistiche, anche per pass | Pannello di debug con i tempi dei pass (M3.4) |
+| [render](render.md) | Parziale | Render graph: barriere calcolate dagli usi dichiarati, texture temporanee riusate tra i frame, un timer della GPU, il tempo della CPU e un'etichetta di debug per pass; Dear ImGui disegnata in un pass, con l'input di `platform`; impostazioni (`RenderSettings`) e pannello di debug con i tempi di ogni pass | G-buffer e luci (M4) |
+| [sandbox](sandbox.md) | Funzionante | Programma di esempio: un cubo con texture, disegnato attraverso il render graph in un'immagine 3D a risoluzione regolabile, da esplorare con mouse e tastiera; fps a schermo e possibili e tempi nel titolo, nel pannello di debug e nelle statistiche, anche per pass; vsync, anisotropia e risoluzione cambiano dal pannello | F5 per ricompilare gli shader (M3.5) |
 | [bake](bake.md) | Assente | — | Lightmap e sonde (v0.3) |
 | [editor](editor.md) | Assente | — | Dopo la v0.1, senza data |
 | [fisica](fisica.md) | Assente | — | Jolt (v0.2) |

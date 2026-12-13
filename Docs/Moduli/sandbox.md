@@ -1,6 +1,6 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture, con il buffer di profondità, attraverso il render graph; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo e in una finestra di Dear ImGui mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture, con il buffer di profondità, attraverso il render graph; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, anisotropia, risoluzione dell'immagine 3D e il pass "Cube" mentre la sandbox gira. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
@@ -10,12 +10,17 @@
 
 ## Cosa fa
 
-1. Legge `shaders/mesh.spv`, `shaders/imgui.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
-2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug` e la [cache delle pipeline](#file-che-scrive).
-3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, crea la pipeline di `mesh.slang` e il renderer di ImGui ([render](render.md#imgui)).
-4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e la [finestra di ImGui](#linterfaccia) mostrano fps, tempi e posizione della camera.
-5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame con due pass. "Cube" importa l'immagine della swapchain, chiede una texture temporanea per la profondità, pulisce entrambe e disegna il cubo; "ImGui" disegna l'interfaccia sopra. Il grafo registra barriere e rendering, mette ogni pass in un timer della GPU e in un'etichetta di debug, visibile in RenderDoc. La profondità viene dal pool di texture del grafo, che la tiene tra un frame e l'altro e la sostituisce quando la finestra cambia dimensione.
-6. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 4 buffer (vertici e indici del cubo, i due buffer di ImGui, uno per frame in volo) e 3 texture (la scacchiera, la profondità e l'atlante dei font di ImGui). Con l'interfaccia nascosta dall'avvio (`--no-interface`) restano 2 buffer e 2 texture.
+1. Legge `shaders/mesh.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
+2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
+3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, crea le pipeline di `mesh.slang` e di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
+4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
+5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame con tre pass:
+   - "Cube" disegna il cubo nella texture temporanea "Scene" (`Rgba16Float`, il formato `hdr` dell'engine), con la temporanea "Depth" per la profondità, alla risoluzione delle impostazioni. Spento dal pannello, pulisce soltanto.
+   - "Output" copia "Scene" sull'immagine della swapchain con un triangolo a schermo intero (`fullscreen.slang`), stirandola con un filtro bilineare se è più piccola. In M5 diventerà il pass di tonemapping.
+   - "ImGui" disegna il pannello sopra.
+
+   Il grafo registra barriere e rendering, mette ogni pass in un timer della GPU e in un'etichetta di debug, visibile in RenderDoc, e misura il tempo della CPU di ogni pass. Le due temporanee vengono dal pool di texture del grafo, che le tiene tra un frame e l'altro e le sostituisce quando cambiano la dimensione della finestra o la risoluzione.
+6. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 4 buffer (vertici e indici del cubo, i due buffer di ImGui, uno per frame in volo) e 4 texture (la scacchiera, "Scene", "Depth" e l'atlante dei font di ImGui). Con il pannello nascosto dall'avvio (`--no-interface`) restano 2 buffer e 3 texture.
 
 La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto a sinistra e uno verde in quello in alto a destra: su ogni faccia del cubo si vede subito se le coordinate uv sono dritte. La crea lo script `content/textures/make_textures.py`, che usa solo la libreria standard di Python (`python3 -I content/textures/make_textures.py`).
 
@@ -28,7 +33,7 @@ La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto 
 | E, Q | Sale e scende, in verticale |
 | Shift, tenuto premuto | Velocità di 12 m/s invece di 3 |
 | Spazio, tenuto premuto | Schiarisce lo sfondo: mostra che la tastiera arriva al ciclo |
-| F1 | Nasconde e mostra l'interfaccia di ImGui. Nascosta, il pass "ImGui" non c'è e il suo costo sparisce. Funziona anche mentre ImGui ha la tastiera |
+| F1 | Nasconde e mostra il pannello di debug, cioè l'interfaccia di ImGui. Nascosto, il pass "ImGui" non c'è e il suo costo sparisce. Funziona anche mentre ImGui ha la tastiera |
 | Esc | Chiude la sandbox |
 
 Mouse e tastiera vanno a ImGui quando li vuole: il mouse mentre il cursore è sopra una sua finestra, la tastiera mentre un suo campo di testo è attivo. In quei momenti la camera li ignora, ed Esc e Spazio non agiscono. Il tasto destro fa guardare intorno solo se premuto fuori dalle finestre di ImGui, e mentre si guarda ImGui non vede il mouse.
@@ -41,9 +46,10 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 
 | Opzione | Effetto |
 | --- | --- |
-| `--frames N` | Esce da sola dopo N frame e scrive nel log le statistiche dei tempi dei frame, della CPU, della GPU e di ogni pass: utile per una prova automatica e per misurare |
-| `--no-vsync` | Presenta il più in fretta possibile invece di seguire il refresh dello schermo |
-| `--no-interface` | Parte con l'interfaccia di ImGui nascosta, come dopo F1: confrontando due prove si misura quanto costa |
+| `--frames N` | Esce da sola dopo N frame e scrive nel log le statistiche dei tempi dei frame, della CPU, della GPU e di ogni pass, sulla GPU e sulla CPU: utile per una prova automatica e per misurare |
+| `--no-vsync` | Parte con il vsync spento: presenta il più in fretta possibile invece di seguire il refresh dello schermo. Il pannello lo riaccende |
+| `--no-interface` | Parte con il pannello nascosto, come dopo F1: confrontando due prove si misura quanto costa |
+| `--resolution PERCENT` | Disegna l'immagine 3D a PERCENT di ogni lato della finestra, da 25 a 100 (di default 100): per misurare quanto costa la risoluzione. Il pannello la cambia |
 | `--help` | Elenca le opzioni |
 
 | Variabile d'ambiente | Effetto |
@@ -71,30 +77,58 @@ Si aggiorna una volta al secondo, con le medie dell'ultimo secondo:
 - **GPU:** il lavoro della GPU per un frame, dal primo all'ultimo comando. `n/a` se la GPU non scrive timestamp.
 - **camera:** la posizione della camera, in metri.
 
-## L'interfaccia
+Le medie del titolo le calcola il pannello di debug (`DebugPanel::figures`), anche mentre è nascosto.
 
-Una finestra di ImGui, "KayEngine", in alto a sinistra: gli stessi numeri del titolo (fps, fps possibili, tempi della CPU e della GPU, posizione della camera), aggiornati una volta al secondo, e la casella "ImGui demo", che apre la finestra dimostrativa di ImGui con tutti i suoi elementi. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)). Il pannello di debug di M3.4 prenderà il suo posto.
+## Il pannello di debug
+
+La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine ([render](render.md#il-pannello)), con in fondo una riga della sandbox: la posizione della camera. Mostra, con le medie dell'ultimo secondo:
+
+- gli fps a schermo e quelli possibili, e i tempi della CPU e della GPU del frame;
+- la tabella dei pass "Cube", "Output" e "ImGui", con i millisecondi della GPU e della CPU di ciascuno; la casella della colonna "On" spegne "Cube", che allora pulisce soltanto l'immagine;
+- le impostazioni: il vsync, con il modo di presentazione in uso ("fifo" con il vsync, di solito "mailbox" senza); l'anisotropia, da "Off" a "16x", che si vede guardando una faccia del cubo di taglio; la risoluzione dell'immagine 3D, dal 25% al 100%, che sotto il 100% fa vedere i pixel ingranditi;
+- la memoria video, la GPU e il driver, e la casella "ImGui demo", che apre la finestra dimostrativa di ImGui con tutti i suoi elementi.
+
+Le impostazioni valgono dal frame successivo e non si salvano: a ogni avvio tornano ai valori di default, o a quelli delle opzioni. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
+
+### Vsync e cattura dello schermo
+
+Con il vsync, su Wayland il ritmo dei frame lo decide il compositor, che restituisce le immagini della swapchain solo dopo averle mostrate. Su KWin (Plasma 6.8.4, driver NVIDIA 620.85) questo abbassa gli fps in due casi, misurati il 14 dicembre 2026:
+
+| Situazione | fps con il vsync |
+| --- | --- |
+| Finestra visibile | quelli del monitor (75 o 144) |
+| Finestra coperta del tutto da altre finestre | quelli del monitor: coprirla non rallenta |
+| Finestra ridotta a icona | circa 30 |
+| Condivisione dello schermo con Discord attiva | 20–30, a volte quelli del monitor |
+
+Durante la condivisione la sandbox passa quasi tutto il frame dentro `vkAcquireNextImageKHR`, ad aspettare che KWin restituisca un'immagine: la CPU e la GPU lavorano meno di 1 ms per frame. Senza vsync la condivisione non la rallenta: 3700 fps in `release`. Non è un errore dell'engine, ma il gioco ne risente. Finché non c'è una soluzione nell'engine, mentre si condivide lo schermo conviene spegnere il vsync dal pannello, o partire con `--no-vsync`. I dettagli sono in [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-stato).
 
 ## Statistiche dei frame
 
-Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, della CPU, della GPU e di ogni pass, poi gli fps:
+Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, della CPU, della GPU e di ogni pass, poi gli fps. Una prova in `debug`, con il vsync, sul monitor a 75 Hz:
 
 ```text
-[info ] Frame time over 599 frames: mean 6.926 ms, median 6.932, p95 7.678, p99 8.178, max 9.134 ms (vsync on)
-[info ] CPU time over 597 frames: mean 0.647 ms, median 0.625, p95 0.919, p99 1.087, max 1.175 ms
-[info ] GPU time over 597 frames: mean 0.014 ms, median 0.013, p95 0.026, p99 0.029, max 0.030 ms
-[info ] GPU time of pass "Cube" over 597 frames: mean 0.009 ms, median 0.009, p95 0.018, p99 0.020, max 0.020 ms
-[info ] GPU time of pass "ImGui" over 597 frames: mean 0.004 ms, median 0.004, p95 0.008, p99 0.009, max 0.009 ms
-[info ] Frame rate: 144 fps on screen, 1547 possible (limited by the CPU)
+[info ] Frame time over 599 frames: mean 13.291 ms, median 13.362, p95 13.892, p99 15.749, max 18.392 ms (vsync on)
+[info ] CPU time over 597 frames: mean 0.769 ms, median 0.742, p95 1.010, p99 1.397, max 2.686 ms
+[info ] GPU time over 597 frames: mean 0.115 ms, median 0.095, p95 0.261, p99 0.299, max 0.406 ms
+[info ] GPU time of pass "Cube" over 597 frames: mean 0.042 ms, median 0.028, p95 0.094, p99 0.130, max 0.236 ms
+[info ] CPU time of pass "Cube" over 599 frames: mean 0.147 ms, median 0.139, p95 0.203, p99 0.280, max 0.943 ms
+[info ] GPU time of pass "Output" over 597 frames: mean 0.049 ms, median 0.041, p95 0.112, p99 0.117, max 0.144 ms
+[info ] CPU time of pass "Output" over 599 frames: mean 0.070 ms, median 0.065, p95 0.089, p99 0.117, max 0.851 ms
+[info ] GPU time of pass "ImGui" over 597 frames: mean 0.025 ms, median 0.022, p95 0.057, p99 0.058, max 0.061 ms
+[info ] CPU time of pass "ImGui" over 599 frames: mean 0.059 ms, median 0.056, p95 0.078, p99 0.097, max 0.186 ms
+[info ] Frame rate: 75 fps on screen, 1300 possible (limited by the CPU)
 ```
 
 - **Frame time:** i millisecondi tra un frame disegnato e il successivo, quindi il ritmo reale, vsync compreso. Gli intervalli che comprendono frame saltati, per esempio con la finestra ridotta a icona, non contano: sono pause, non frame. **CPU time** e **GPU time:** i tempi di [rhi](rhi.md#tempi-della-cpu-e-della-gpu). Il primo frame non conta, perché crea anche la swapchain, e gli ultimi due non hanno ancora i tempi quando la sandbox esce.
-- **GPU time of pass:** il tempo della GPU di ogni pass del grafo, dal suo timer, nell'ordine in cui i pass compaiono. Un pass che manca in alcuni frame, come "ImGui" quando l'interfaccia è nascosta, ha meno frame degli altri.
+- **GPU time of pass** e **CPU time of pass:** il tempo della GPU di ogni pass del grafo, dal suo timer, e quello che la CPU ha speso a registrarlo, nell'ordine in cui i pass compaiono. Un pass che manca in alcuni frame, come "ImGui" quando il pannello è nascosto, ha meno frame degli altri.
 - Per ogni serie: media, mediana, 95° e 99° percentile, massimo. I percentili dicono quanto sono regolari i frame: un p99 molto più alto della mediana vuol dire scatti.
 - **Frame rate:** gli fps a schermo, dalla media dei frame time, e quelli possibili, dalle medie di CPU e GPU, con quale delle due limita.
-- Con il vsync acceso il frame time segue lo schermo: a 144 Hz la media è circa 6,9 ms, qualunque sia il lavoro. I tempi della CPU e della GPU invece restano quelli del lavoro, quindi gli fps possibili si leggono anche con il vsync.
+- Con il vsync acceso il frame time segue lo schermo: a 75 Hz la media è circa 13,3 ms, a 144 Hz circa 6,9 ms, qualunque sia il lavoro. I tempi della CPU e della GPU invece restano quelli del lavoro, quindi gli fps possibili si leggono anche con il vsync. Con il vsync la GPU lavora a frequenze basse e i suoi tempi crescono: nella prova sopra 0,115 ms per frame, contro 0,025 senza vsync.
 - I numeri dipendono dal preset: in `debug` la validation rallenta molto la CPU. Per misurare si usa `profile` o `release`.
-- Sulla RTX 4060, finestra 1280×720, senza vsync: 0,15 ms per frame in `release` (6800–6900 fps, con 0,07 ms di CPU e 0,011 di GPU), 0,55 ms in `debug`. Senza interfaccia (`--no-interface`) 0,12 ms in `release` (8000–8300 fps, con 0,05 ms di CPU): l'interfaccia costa circa 0,02 ms di CPU e 0,004 di GPU per frame. I costi del pass "ImGui" sono in [render](render.md#costo).
+- Sulla RTX 4060, finestra 1280×720, senza vsync, il 14 dicembre 2026 (M3.4): in `release` 0,11 ms di CPU e 0,025 di GPU per frame, circa 4000 fps a schermo; in `debug` 0,59 ms di CPU, circa 1300 fps. Senza pannello (`--no-interface`) la CPU scende a 0,07 ms in `release` e a 0,37 in `debug`: il pannello costa circa 0,045 ms di CPU per frame in `release` (i dettagli in [render](render.md#costo-del-pannello)). Rispetto a M3.3 (0,07 ms di CPU, 6800–6900 fps) ci sono in più il pannello, il pass "Output" e l'immagine 3D separata; gli fps a schermo calano più della CPU e della GPU perché, a questi ritmi, contano anche le attese di `beginFrame` e la presentazione, che i tempi della CPU non comprendono.
+- I pass, sulla RTX 4060 in `release`: "Cube" 0,010 ms di GPU e 0,020 di CPU, "Output" 0,010 e 0,004, "ImGui" 0,005 e 0,004. Con la risoluzione al 50% "Cube" scende a 0,006 ms e al 25% a 0,005; "Output" resta a 0,010, perché scrive comunque tutti i pixel della finestra.
+- Su llvmpipe, che fa il lavoro della GPU sul processore e dà un'idea di una GPU debole, in `release`: "Cube" 1,9 ms al 100%, 1,06 al 50%, 0,78 al 25%; "Output" circa 2,1 ms a ogni risoluzione; "ImGui" 1,3 ms. Sulla Radeon 610M "Output" va misurato: è il costo minimo di ogni pass a schermo intero, compreso il tonemapping di M5.
 
 ## File che scrive
 
@@ -201,5 +235,6 @@ Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirector
 
 | Funzione | Quando |
 | --- | --- |
-| Tempi di ogni pass in un pannello, con l'interruttore del vsync | M3.4 |
+| F5 ricompila gli shader mentre la sandbox gira | M3.5 |
+| Un limite agli fps, per non consumare la GPU con il vsync spento | Da decidere (vedi [Vsync e cattura dello schermo](#vsync-e-cattura-dello-schermo)) |
 | Stanza caricata da glTF | M4 |

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // KayEngine sandbox: opens a window and draws a textured cube, with a depth buffer, over a background that
-// slowly changes color. The frame goes through the render graph: the pass "Cube", then the pass "ImGui",
-// which draws the debug interface over it. A free camera explores the scene with mouse and keyboard, when
-// ImGui does not want them. The title and an ImGui window show the frame rate, the frame rate the machine
-// could reach and the CPU and GPU time of a frame.
+// slowly changes color. The frame goes through the render graph: the pass "Cube" draws the 3D image into the
+// temporary texture "Scene", at the resolution of the settings; the pass "Output" copies it onto the
+// backbuffer; the pass "ImGui" draws the debug panel over it. A free camera explores the scene with mouse and
+// keyboard, when ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the
+// frame and of each pass, and changes the settings (vsync, anisotropy, resolution, the pass "Cube"); the
+// title shows the frame rate and the times of the frame.
 
 #include <algorithm>
 #include <array>
@@ -36,8 +38,10 @@
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
+#include "kay/render/DebugPanel.h"
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderGraph.h"
+#include "kay/render/RenderSettings.h"
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -60,9 +64,12 @@ using kay::platform::Platform;
 using kay::platform::PlatformDesc;
 using kay::platform::Window;
 using kay::platform::WindowDesc;
+using kay::render::DebugPanel;
+using kay::render::FrameFigures;
 using kay::render::GraphTexture;
 using kay::render::ImGuiRenderer;
 using kay::render::RenderGraph;
+using kay::render::RenderSettings;
 using kay::render::TexturePool;
 using kay::rhi::BufferHandle;
 using kay::rhi::CommandList;
@@ -75,19 +82,24 @@ using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--frames N] [--no-vsync] [--no-interface] [--help]\n"
+    "Usage: kay-sandbox [--frames N] [--no-vsync] [--no-interface] [--resolution PERCENT] [--help]\n"
     "\n"
     "  --frames N      exit after N frames and print statistics of the frame, CPU and GPU times, and of\n"
-    "                  the GPU time of each pass; exit code 1 if Vulkan reported validation or loader\n"
-    "                  messages, or the video memory went over the budget simulated with KAY_VRAM_BUDGET_MB\n"
+    "                  the GPU and CPU time of each pass; exit code 1 if Vulkan reported validation or\n"
+    "                  loader messages, or the video memory went over the budget simulated with\n"
+    "                  KAY_VRAM_BUDGET_MB\n"
     "  --no-vsync      present as fast as possible instead of in step with the display\n"
     "  --no-interface  start with the ImGui interface hidden, as after F1\n"
+    "  --resolution PERCENT\n"
+    "                  draw the 3D image at PERCENT of each side of the window, from 25 to 100 (default\n"
+    "                  100); the debug panel changes it too\n"
     "  --help          show this help and exit\n"
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up, "
     "Shift\n"
     "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
-    "keyboard while the cursor is over them or a text field is active; F1 hides and shows them.\n";
+    "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
+    "panel changes vsync, anisotropy, the resolution of the 3D image and turns the pass \"Cube\" off.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: presenting with vsync paces the loop.
@@ -102,11 +114,21 @@ constexpr f32 kFastMoveSpeed = 12.0f;         // with Shift
 // Longest time step the camera moves by: after a stall (a window drag, a breakpoint) it does not jump away.
 constexpr f32 kMaxCameraStep = 0.1f;
 
+// Format of the 3D image, the "hdr" format of ARCHITECTURE.md §5: the pass "Output" turns it into the
+// backbuffer's (in M5 with tonemapping).
+constexpr Format kSceneFormat = Format::Rgba16Float;
+// The pass the debug panel can turn off: off, it only clears the 3D image.
+constexpr std::string_view kCubePass = "Cube";
+// Smallest value of --resolution.
+constexpr u64 kMinResolutionPercent = 25;
+static_assert(static_cast<f32>(kMinResolutionPercent) == RenderSettings::kMinResolutionScale * 100.0f);
+
 struct Options
 {
     u64 frameLimit = std::numeric_limits<u64>::max(); // default: run until the window closes
     bool vsync = true;
     bool interfaceShown = true;
+    u64 resolutionPercent = 100; // RenderSettings::resolutionScale, in percent
     bool showHelp = false;
 };
 
@@ -143,6 +165,24 @@ struct Options
         if (argument == "--no-interface")
         {
             options.interfaceShown = false;
+            continue;
+        }
+        if (argument == "--resolution")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --resolution needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::optional<u64> percent = parseCount(argv[i]);
+            if (!percent || *percent < kMinResolutionPercent || *percent > 100)
+            {
+                std::fprintf(stderr, "kay-sandbox: invalid resolution '%s': give a percent from %u to 100\n",
+                             argv[i], static_cast<unsigned>(kMinResolutionPercent));
+                return std::nullopt;
+            }
+            options.resolutionPercent = *percent;
             continue;
         }
         if (argument == "--frames")
@@ -202,6 +242,13 @@ struct MeshPushConstants
 };
 static_assert(sizeof(MeshPushConstants) == 80, "must match PushConstants in shaders/mesh.slang");
 
+// Mirror of the push constants of shaders/fullscreen.slang: 4 bytes.
+struct OutputPushConstants
+{
+    u32 sourceTexture = 0; // Device::textureIndex
+};
+static_assert(sizeof(OutputPushConstants) == 4, "must match PushConstants in shaders/fullscreen.slang");
+
 // The GPU resources of the cube. The device destroys them when it goes.
 struct Cube
 {
@@ -258,7 +305,7 @@ struct Cube
 
     kay::rhi::GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.shader = shader;
-    pipelineDesc.colorFormats = {device.backbufferFormat()};
+    pipelineDesc.colorFormats = {kSceneFormat};
     pipelineDesc.depthFormat = Format::D32Float;
     pipelineDesc.depthTest = true;
     pipelineDesc.depthWrite = true;
@@ -269,6 +316,17 @@ struct Cube
         return std::nullopt;
     }
     return cube;
+}
+
+// The pipeline of the pass "Output": a full-screen triangle that copies the 3D image onto the backbuffer.
+[[nodiscard]] PipelineHandle createOutputPipeline(Device& device, std::span<const std::byte> shader)
+{
+    kay::rhi::GraphicsPipelineDesc desc;
+    desc.shader = shader;
+    desc.colorFormats = {device.backbufferFormat()};
+    desc.cullMode = kay::rhi::CullMode::None;
+    desc.debugName = "Output";
+    return device.createGraphicsPipeline(desc);
 }
 
 // The frame rate the CPU and the GPU could sustain without waiting for the display: the slower of the two
@@ -302,11 +360,12 @@ f64 logTimeStatistics(std::string_view what, std::vector<f64> milliseconds, std:
     return mean;
 }
 
-// The GPU times of one pass of the render graph, in milliseconds.
+// The times of one pass of the render graph, in milliseconds.
 struct PassTimes
 {
     std::string name;
-    std::vector<f64> milliseconds;
+    std::vector<f64> gpuMilliseconds; // its GPU timer, in the frames the GPU timed
+    std::vector<f64> cpuMilliseconds; // RenderGraph::passCpuMilliseconds
 };
 
 // The times collected with --frames, kept for the statistics at exit.
@@ -315,17 +374,17 @@ struct FrameStatistics
     std::vector<f64> frameTimes;      // milliseconds between consecutive drawn frames
     std::vector<f64> cpuTimes;        // FrameTimings::cpuMilliseconds
     std::vector<f64> gpuTimes;        // FrameTimings::gpuMilliseconds, when the GPU can time its work
-    std::vector<PassTimes> passTimes; // the outermost GPU timers, those of the passes, in order of appearance
+    std::vector<PassTimes> passTimes; // the passes, in order of appearance
 
-    void addPassTime(const kay::rhi::GpuTimerResult& timer)
+    [[nodiscard]] PassTimes& pass(std::string_view name)
     {
-        auto pass = std::find_if(passTimes.begin(), passTimes.end(),
-                                 [&timer](const PassTimes& times) { return times.name == timer.name; });
-        if (pass == passTimes.end())
+        auto found = std::find_if(passTimes.begin(), passTimes.end(),
+                                  [name](const PassTimes& times) { return times.name == name; });
+        if (found == passTimes.end())
         {
-            pass = passTimes.insert(passTimes.end(), PassTimes{timer.name, {}});
+            found = passTimes.insert(passTimes.end(), PassTimes{std::string(name), {}, {}});
         }
-        pass->milliseconds.push_back(timer.milliseconds);
+        return *found;
     }
 };
 
@@ -339,7 +398,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
     for (PassTimes& pass : statistics.passTimes)
     {
-        logTimeStatistics(std::format("GPU time of pass \"{}\"", pass.name), std::move(pass.milliseconds));
+        logTimeStatistics(std::format("GPU time of pass \"{}\"", pass.name), std::move(pass.gpuMilliseconds));
+        logTimeStatistics(std::format("CPU time of pass \"{}\"", pass.name), std::move(pass.cpuMilliseconds));
     }
     if (!gpuTimersSupported)
     {
@@ -352,102 +412,20 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
     }
 }
 
-// The CPU and GPU times that arrived since the window title last changed.
-struct TimeSums
-{
-    f64 cpuMilliseconds = 0.0;
-    f64 gpuMilliseconds = 0.0;
-    u32 frames = 0;
-    u32 gpuFrames = 0; // frames with a GPU time
-
-    void add(const kay::rhi::FrameTimings& timings)
-    {
-        cpuMilliseconds += timings.cpuMilliseconds;
-        ++frames;
-        if (timings.gpuTimesAvailable)
-        {
-            gpuMilliseconds += timings.gpuMilliseconds;
-            ++gpuFrames;
-        }
-    }
-};
-
-// The frame rate and the mean times of the last second, as the title and the ImGui window show them.
-struct DisplayedTimes
-{
-    f64 fps = 0.0;
-    bool hasTimes = false; // the times of at least one frame arrived
-    f64 possibleFps = 0.0;
-    f64 cpuMilliseconds = 0.0;
-    bool hasGpuTime = false; // the GPU timed at least one of those frames
-    f64 gpuMilliseconds = 0.0;
-
-    [[nodiscard]] static DisplayedTimes from(f64 fps, const TimeSums& times)
-    {
-        DisplayedTimes shown;
-        shown.fps = fps;
-        if (times.frames > 0)
-        {
-            shown.hasTimes = true;
-            shown.cpuMilliseconds = times.cpuMilliseconds / static_cast<f64>(times.frames);
-            shown.hasGpuTime = times.gpuFrames > 0;
-            if (shown.hasGpuTime)
-            {
-                shown.gpuMilliseconds = times.gpuMilliseconds / static_cast<f64>(times.gpuFrames);
-            }
-            // The free function, not the member of the same name.
-            shown.possibleFps = ::possibleFps(shown.cpuMilliseconds, shown.gpuMilliseconds);
-        }
-        return shown;
-    }
-};
-
 // "KayEngine Sandbox | 144 fps (4700 possible) | CPU 0.21 ms | GPU 0.05 ms | camera 1.6 1.3 2.4"
-[[nodiscard]] std::string windowTitle(const DisplayedTimes& times, const Vec3& cameraPosition)
+[[nodiscard]] std::string windowTitle(const FrameFigures& figures, const Vec3& cameraPosition)
 {
-    std::string title = std::format("KayEngine Sandbox | {:.0f} fps", times.fps);
-    if (times.hasTimes)
+    std::string title = std::format("KayEngine Sandbox | {:.0f} fps", figures.framesPerSecond);
+    if (figures.timedFrames > 0)
     {
-        title += std::format(" ({:.0f} possible) | CPU {:.2f} ms", times.possibleFps, times.cpuMilliseconds);
-        title += times.hasGpuTime ? std::format(" | GPU {:.2f} ms", times.gpuMilliseconds)
-                                  : std::string(" | GPU n/a");
+        title += std::format(" ({:.0f} possible) | CPU {:.2f} ms", figures.possibleFramesPerSecond,
+                             figures.cpuMilliseconds);
+        title += figures.hasGpuTime ? std::format(" | GPU {:.2f} ms", figures.gpuMilliseconds)
+                                    : std::string(" | GPU n/a");
     }
     title +=
         std::format(" | camera {:.1f} {:.1f} {:.1f}", cameraPosition.x, cameraPosition.y, cameraPosition.z);
     return title;
-}
-
-// The sandbox's ImGui window: the figures of the title, and a switch for ImGui's demo window, which shows
-// every widget ImGui has. The debug panel of M3.4 takes its place.
-void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool& showDemo)
-{
-    ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_FirstUseEver);
-    // Begin returns false while the window is collapsed; End goes with it either way.
-    if (ImGui::Begin("KayEngine", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-    {
-        ImGui::Text("%.0f fps", times.fps);
-        if (times.hasTimes)
-        {
-            ImGui::Text("%.0f fps possible", times.possibleFps);
-            ImGui::Text("CPU %.2f ms", times.cpuMilliseconds);
-            if (times.hasGpuTime)
-            {
-                ImGui::Text("GPU %.2f ms", times.gpuMilliseconds);
-            }
-            else
-            {
-                ImGui::TextUnformatted("GPU n/a");
-            }
-        }
-        ImGui::Text("Camera %.1f %.1f %.1f", static_cast<f64>(cameraPosition.x),
-                    static_cast<f64>(cameraPosition.y), static_cast<f64>(cameraPosition.z));
-        ImGui::Checkbox("ImGui demo", &showDemo);
-    }
-    ImGui::End();
-    if (showDemo)
-    {
-        ImGui::ShowDemoWindow(&showDemo);
-    }
 }
 
 [[nodiscard]] int runSandbox(const Options& options)
@@ -466,11 +444,13 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
     // Read before the window opens, so a broken build does not flash an empty window on screen.
     const std::optional<std::vector<std::byte>> shader =
         kay::readBinaryFile(platform->basePath() / "shaders" / "mesh.spv");
+    const std::optional<std::vector<std::byte>> outputShader =
+        kay::readBinaryFile(platform->basePath() / "shaders" / "fullscreen.spv");
     const std::optional<std::vector<std::byte>> imguiShader =
         kay::readBinaryFile(platform->basePath() / "shaders" / "imgui.spv");
     const std::optional<kay::assets::Image> image =
         kay::assets::loadImage(platform->basePath() / "content" / "textures" / "checker.png");
-    if (!shader || !imguiShader || !image)
+    if (!shader || !outputShader || !imguiShader || !image)
     {
         return 1; // readBinaryFile and loadImage have already logged why
     }
@@ -485,11 +465,18 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
         return 1; // Window::create has already logged why
     }
 
+    // The settings the debug panel changes. Vsync and anisotropy go to the device at every iteration.
+    RenderSettings settings;
+    settings.vsync = options.vsync;
+    settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
+    settings.declarePass(kCubePass);
+
     // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
     DeviceDesc deviceDesc;
     deviceDesc.applicationName = "KayEngine Sandbox";
     deviceDesc.window = &*window;
-    deviceDesc.vsync = options.vsync;
+    deviceDesc.vsync = settings.vsync;
+    deviceDesc.anisotropy = settings.anisotropy;
     const std::optional<std::filesystem::path> userData = platform->userDataPath();
     if (userData)
     {
@@ -501,12 +488,13 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
         return 1; // Device::create has already logged why
     }
     const std::optional<Cube> cube = createCube(*device, *image, *shader);
-    if (!cube)
+    const PipelineHandle outputPipeline = createOutputPipeline(*device, *outputShader);
+    if (!cube || !outputPipeline)
     {
         return 1; // the device has already logged why
     }
-    // The frame's passes, rebuilt every frame, and their temporary textures (the depth buffer), kept between
-    // frames. The pool is declared after the device, so it goes first.
+    // The frame's passes, rebuilt every frame, and their temporary textures (the 3D image and its depth
+    // buffer), kept between frames. The pool is declared after the device, so it goes first.
     RenderGraph graph;
     TexturePool texturePool(*device);
     // The debug interface, drawn over the cube into the backbuffer. Its windows keep their place between runs
@@ -523,8 +511,9 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
     {
         return 1; // the device has already logged why
     }
-    bool showImGuiDemo = false;
-    // F1 hides the interface: no ImGui frame and no "ImGui" pass, whose cost goes away with it.
+    // F1 hides the interface: no ImGui frame and no "ImGui" pass, whose cost goes away with it. The debug
+    // panel keeps measuring meanwhile, for the title.
+    DebugPanel panel;
     bool interfaceShown = options.interfaceShown;
 
     // The camera starts where it sees the front, right and top faces of the cube.
@@ -535,7 +524,6 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
 
     Input input;
     kay::Stopwatch clock;
-    kay::Stopwatch titleStopwatch;
     kay::Stopwatch imguiStopwatch; // time since the previous ImGui frame
     kay::Stopwatch frameStopwatch;
     // frameStopwatch measures the interval since the previous drawn frame, with no skipped frame in between.
@@ -543,10 +531,7 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
     kay::Stopwatch stepStopwatch;
     u64 frameCount = 0;
     u64 drawnFrames = 0;
-    u32 framesSinceTitleUpdate = 0;
-    TimeSums titleTimes;
-    DisplayedTimes shownTimes; // what the title and the ImGui window show, refreshed every second
-    u64 lastTimedFrame = 0;    // FrameTimings::frameNumber of the last times taken in
+    u64 lastTimedFrame = 0; // FrameTimings::frameNumber of the last times taken into the statistics
     // With --frames, the times are kept for the statistics at exit.
     const bool collectStatistics = options.frameLimit != std::numeric_limits<u64>::max();
     FrameStatistics statistics;
@@ -596,11 +581,30 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
         }
         kay::scene::applyFlyInput(camera, flyInputFrom(input, looking, keyboardFree), step);
 
+        // The settings changed by the panel in the previous iteration: a new present mode takes effect in
+        // this beginFrame, a new anisotropy waits for the GPU first.
+        kay::render::applyDeviceSettings(*device, settings);
         // beginFrame decides whether there is anything to draw into: not while the window is minimized or has
         // zero size. Calling it at every iteration also keeps the pauses out of the CPU times.
         const bool drawing = device->beginFrame(window->pixelSize());
         if (drawing)
         {
+            // The interface of this frame, first, so that the settings it changes apply to this frame; the
+            // mouse is not ImGui's while it turns the camera. The camera's position goes into the panel.
+            if (interfaceShown)
+            {
+                imgui->beginFrame(input, {window->size(), window->pixelSize(),
+                                          static_cast<f32>(imguiStopwatch.elapsedSeconds()), !looking});
+                imguiStopwatch.reset();
+                panel.draw(*device, settings);
+                if (ImGui::Begin(DebugPanel::kWindowName))
+                {
+                    ImGui::Text("Camera %.1f %.1f %.1f", static_cast<f64>(camera.position.x),
+                                static_cast<f64>(camera.position.y), static_cast<f64>(camera.position.z));
+                }
+                ImGui::End();
+            }
+
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
             // check that keyboard input reaches the loop. Linear values: the sRGB swapchain encodes them.
             const auto phase = static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
@@ -610,40 +614,53 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
                 brightness * (0.02f + 0.015f * (1.0f + std::sin(phase + 2.1f))),
                 brightness * (0.04f + 0.015f * (1.0f + std::sin(phase + 4.2f))), 1.0f};
 
-            const Extent2D size = device->backbufferSize();
-            const f32 aspect = static_cast<f32>(size.width) / static_cast<f32>(size.height);
+            // The 3D image has the backbuffer's proportions, at the resolution of the settings: the
+            // projection takes the backbuffer's aspect, so the stretched image keeps the right shape.
+            const Extent2D outputSize = device->backbufferSize();
+            const Extent2D sceneSize = settings.sceneExtent(outputSize);
+            const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
             MeshPushConstants constants;
             constants.clipFromObject =
                 camera.projectionMatrix(aspect) * camera.viewMatrix(); // the cube stays at the origin
             constants.vertices = device->bufferAddress(cube->vertices);
             constants.albedoTexture = device->textureIndex(cube->albedo);
 
-            // The interface of this frame; the mouse is not ImGui's while it turns the camera.
-            if (interfaceShown)
-            {
-                imgui->beginFrame(input, {window->size(), window->pixelSize(),
-                                          static_cast<f32>(imguiStopwatch.elapsedSeconds()), !looking});
-                imguiStopwatch.reset();
-                showInterface(shownTimes, camera.position, showImGuiDemo);
-            }
-
-            // The depth buffer is a temporary texture of the graph: the pool keeps it between frames and
-            // replaces it when the size changes. The graph also times each pass and labels it for RenderDoc.
+            // The 3D image and its depth buffer are temporary textures of the graph: the pool keeps them
+            // between frames and replaces them when the size changes. The graph also times each pass and
+            // labels it for RenderDoc.
             graph.clear();
             const GraphTexture backbuffer = graph.importTexture(
                 device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
+            const GraphTexture scene =
+                graph.createTexture({sceneSize.width, sceneSize.height, kSceneFormat, {}, "Scene"});
             const GraphTexture depth =
-                graph.createTexture({size.width, size.height, Format::D32Float, {}, "Depth"});
-            graph.addPass("Cube")
-                .colorAttachment(backbuffer, kay::rhi::LoadOp::Clear, background)
-                .depthAttachment(depth, kay::rhi::LoadOp::Clear)
-                .execute(
+                graph.createTexture({sceneSize.width, sceneSize.height, Format::D32Float, {}, "Depth"});
+            // Turned off, the pass only clears the image: "Output" still needs it.
+            kay::render::PassBuilder cubePass = graph.addPass(kCubePass);
+            cubePass.colorAttachment(scene, kay::rhi::LoadOp::Clear, background)
+                .depthAttachment(depth, kay::rhi::LoadOp::Clear);
+            if (settings.isPassEnabled(kCubePass))
+            {
+                cubePass.execute(
                     [&cube, &constants](CommandList& commands)
                     {
                         commands.bindPipeline(cube->pipeline);
                         commands.pushConstants(constants);
                         commands.bindIndexBuffer(cube->indices);
                         commands.drawIndexed(cube->indexCount);
+                    });
+            }
+            // Every pixel of the backbuffer is written: its old contents are not needed.
+            graph.addPass("Output")
+                .read(scene)
+                .colorAttachment(backbuffer, kay::rhi::LoadOp::DontCare)
+                .execute(
+                    [&device, &graph, scene, outputPipeline](CommandList& commands)
+                    {
+                        commands.bindPipeline(outputPipeline);
+                        commands.pushConstants(
+                            OutputPushConstants{device->textureIndex(graph.texture(scene))});
+                        commands.draw(3);
                     });
             if (interfaceShown)
             {
@@ -663,6 +680,11 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
             if (collectStatistics && frameIntervalValid && statistics.frameTimes.size() < kMaxFrameTimes)
             {
                 statistics.frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
+                for (u32 pass = 0; pass < graph.passCount(); ++pass)
+                {
+                    statistics.pass(graph.passName(pass))
+                        .cpuMilliseconds.push_back(graph.passCpuMilliseconds(pass));
+                }
             }
             frameStopwatch.reset();
             frameIntervalValid = true;
@@ -679,7 +701,6 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
         if (timings.frameNumber != lastTimedFrame)
         {
             lastTimedFrame = timings.frameNumber;
-            titleTimes.add(timings);
             // The first frame also creates the swapchain: left out, like its frame time.
             if (collectStatistics && timings.frameNumber > 1 && statistics.cpuTimes.size() < kMaxFrameTimes)
             {
@@ -689,33 +710,22 @@ void showInterface(const DisplayedTimes& times, const Vec3& cameraPosition, bool
                     statistics.gpuTimes.push_back(timings.gpuMilliseconds);
                     for (const kay::rhi::GpuTimerResult& timer : timings.timers)
                     {
-                        if (timer.depth == 0)
-                        {
-                            statistics.addPassTime(timer);
-                        }
+                        statistics.pass(timer.name).gpuMilliseconds.push_back(timer.milliseconds);
                     }
                 }
             }
         }
 
+        // The panel measures even while the interface is hidden: its figures go into the title every second.
+        if (panel.update(*device, drawing ? &graph : nullptr))
+        {
+            window->setTitle(windowTitle(panel.figures(), camera.position));
+        }
         ++frameCount;
-        if (drawing)
-        {
-            ++framesSinceTitleUpdate;
-        }
-        const f64 elapsed = titleStopwatch.elapsedSeconds();
-        if (elapsed >= 1.0)
-        {
-            shownTimes = DisplayedTimes::from(static_cast<f64>(framesSinceTitleUpdate) / elapsed, titleTimes);
-            window->setTitle(windowTitle(shownTimes, camera.position));
-            framesSinceTitleUpdate = 0;
-            titleTimes = TimeSums{};
-            titleStopwatch.reset();
-        }
     }
 
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
-    logFrameStatistics(std::move(statistics), options.vsync, device->gpuTimersSupported());
+    logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->gpuTimersSupported());
     device->waitIdle();
     const kay::rhi::MemoryStats memory = device->memoryStats();
     constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;

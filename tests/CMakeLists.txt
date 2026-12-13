@@ -12,9 +12,12 @@ add_executable(kay-tests
     math/MathTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
+    render/DebugPanelTests.cpp
     render/ImGuiRendererTests.cpp
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
+    render/RenderSettingsTests.cpp
+    render/TimingAveragesTests.cpp
     rhi/BufferTests.cpp
     rhi/DeviceTests.cpp
     rhi/DrawTests.cpp
@@ -36,7 +39,8 @@ target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders
     OUTPUT_DIR "${kay_test_shader_dir}"
-    SOURCES shaders/draw_test.slang shaders/graph_test.slang shaders/timer_test.slang)
+    SOURCES shaders/draw_test.slang shaders/graph_test.slang shaders/sampling_test.slang
+            shaders/timer_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', and of this folder, whose data/
 # subfolders hold the test files.

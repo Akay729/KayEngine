@@ -34,6 +34,18 @@ enum class GpuType : u8
 // Lower-case name for logs, e.g. "discrete".
 [[nodiscard]] std::string_view toString(GpuType type);
 
+// How the swapchain shows finished frames (Device::presentMode).
+enum class PresentMode : u8
+{
+    Fifo,        // in step with the display (vsync): no tearing; the frame loop waits for the display
+    FifoRelaxed, // like Fifo, but a frame that misses the display's refresh is shown at once and may tear
+    Mailbox,     // the newest finished frame replaces the one waiting for the display: no tearing, no wait
+    Immediate,   // shown at once: no wait, may tear
+};
+
+// Lower-case name for logs and the debug UI, e.g. "mailbox".
+[[nodiscard]] std::string_view toString(PresentMode mode);
+
 // Memory used by the engine, for logs and the debug UI. "Video memory" is the device-local heaps: dedicated
 // memory on a discrete GPU, the memory reserved for the GPU on an integrated one.
 struct MemoryStats
@@ -112,7 +124,12 @@ struct DeviceDesc
     // loop (tests, tools).
     platform::Window* window = nullptr;
     // On: present in step with the display (FIFO). Off: the lowest-latency mode the window system offers.
+    // Changed later with Device::setVsync.
     bool vsync = true;
+    // Anisotropy of the sampler kSamplerLinearRepeat (Bindless.h), the one for surfaces: 1 turns it off;
+    // higher values keep textures seen at a grazing angle sharp, at a cost in texture reads. Lowered to the
+    // GPU's limit (Device::maxAnisotropy). Changed later with Device::setAnisotropy.
+    u32 anisotropy = 8;
     // Khronos validation layer, with synchronization validation. Every warning and error it reports is logged
     // and counted (see validationMessageCount), and so are the Vulkan loader's (loaderMessageCount). On by
     // default in Debug builds. When the layer is not installed, create fails: otherwise every check would
@@ -263,6 +280,28 @@ public:
     // Size of the swapchain images; zero before the first frame. It can differ from the drawable size when
     // the window system imposes its own.
     [[nodiscard]] platform::Extent2D backbufferSize() const;
+
+    // Settings that can change while the device runs, for example from the debug panel of render.
+    //
+    // Turns vsync on or off (DeviceDesc::vsync). The next beginFrame rebuilds the swapchain with the new
+    // present mode, waiting for the GPU as after a resize. Nothing happens when the value does not change.
+    void setVsync(bool enabled);
+    // What DeviceDesc::vsync or the latest setVsync asked for.
+    [[nodiscard]] bool isVsyncEnabled() const;
+    // Present mode of the current swapchain. With vsync it is Fifo; without, the window system decides:
+    // Mailbox where it exists, otherwise Immediate, otherwise Fifo. nullopt while there is no swapchain:
+    // before the first beginFrame, and for a headless device.
+    [[nodiscard]] std::optional<PresentMode> presentMode() const;
+    // Changes the anisotropy of the sampler kSamplerLinearRepeat (DeviceDesc::anisotropy), clamped between 1
+    // and maxAnisotropy. The sampler is replaced after waiting for the GPU to finish its work: fine for a
+    // settings change, too slow for every frame. Not while commands are recorded (between beginFrame and
+    // endFrame, inside submitImmediate). Nothing happens when the clamped value does not change; when the new
+    // sampler cannot be created, the old one stays (logged).
+    void setAnisotropy(u32 anisotropy);
+    // The anisotropy in use, between 1 and maxAnisotropy.
+    [[nodiscard]] u32 anisotropy() const;
+    // The GPU's limit (16 on every GPU KayEngine targets).
+    [[nodiscard]] u32 maxAnisotropy() const;
 
     // The times of the most recent frame the GPU has finished (see FrameTimings). beginFrame reads them when
     // the frame's slot comes round again, usually two frames after the frame was submitted: reading them then

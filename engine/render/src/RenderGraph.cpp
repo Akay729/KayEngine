@@ -11,6 +11,7 @@
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Time.h"
 #include "kay/render/TexturePool.h"
 
 namespace kay::render
@@ -271,6 +272,10 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
     {
         compile();
     }
+    for (Pass& pass : m_passes)
+    {
+        pass.cpuMilliseconds = 0.0;
+    }
 
     for (const TextureEntry& texture : m_textures)
     {
@@ -302,8 +307,9 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
         }
     }
 
-    for (const Pass& pass : m_passes)
+    for (Pass& pass : m_passes)
     {
+        const u64 passStart = monotonicNanoseconds();
         commands.beginDebugLabel(pass.name);
         commands.beginTimer(pass.name);
         recordBarriers(commands, std::span(m_barriers).subspan(pass.firstBarrier, pass.barrierCount));
@@ -333,6 +339,7 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
         }
         commands.endTimer();
         commands.endDebugLabel();
+        pass.cpuMilliseconds = static_cast<f64>(monotonicNanoseconds() - passStart) / 1e6;
     }
     recordBarriers(commands, finalBarriers());
     pool.endExecution();
@@ -351,6 +358,18 @@ void RenderGraph::recordBarriers(rhi::CommandList& commands, std::span<const Gra
         m_recordBarriers.push_back({entry(barrier.texture).physical, barrier.state, barrier.discard});
     }
     commands.barriers(m_recordBarriers);
+}
+
+std::string_view RenderGraph::passName(u32 pass) const
+{
+    KAY_ASSERT_MSG(pass < m_passes.size(), "passName: pass {} of {}", pass, m_passes.size());
+    return m_passes[pass].name;
+}
+
+f64 RenderGraph::passCpuMilliseconds(u32 pass) const
+{
+    KAY_ASSERT_MSG(pass < m_passes.size(), "passCpuMilliseconds: pass {} of {}", pass, m_passes.size());
+    return m_passes[pass].cpuMilliseconds;
 }
 
 rhi::TextureHandle RenderGraph::texture(GraphTexture texture) const

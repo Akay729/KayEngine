@@ -305,42 +305,19 @@ bool Device::Impl::createBindlessResources()
         return false;
     }
 
-    // The fixed samplers, written once into their binding.
-    const f32 maxAnisotropy = std::min(static_cast<f32>(kSamplerAnisotropy),
-                                       device.physical_device.properties.limits.maxSamplerAnisotropy);
-    std::array<VkDescriptorImageInfo, kSamplerCount> samplerInfos{};
+    // The fixed samplers. Device::create has put DeviceDesc::anisotropy in `anisotropy`.
+    maxAnisotropy =
+        std::max(1u, static_cast<u32>(device.physical_device.properties.limits.maxSamplerAnisotropy));
+    anisotropy = std::clamp(anisotropy, 1u, maxAnisotropy);
     for (u32 i = 0; i < kSamplerCount; ++i)
     {
-        const SamplerSettings settings = samplerSettings(i);
-        VkSamplerCreateInfo samplerInfo{};
-        samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-        samplerInfo.magFilter = settings.filter;
-        samplerInfo.minFilter = settings.filter;
-        samplerInfo.mipmapMode = settings.mipmapMode;
-        samplerInfo.addressModeU = settings.addressMode;
-        samplerInfo.addressModeV = settings.addressMode;
-        samplerInfo.addressModeW = settings.addressMode;
-        samplerInfo.anisotropyEnable = settings.anisotropic ? VK_TRUE : VK_FALSE;
-        samplerInfo.maxAnisotropy = settings.anisotropic ? maxAnisotropy : 1.0f;
-        samplerInfo.minLod = 0.0f;
-        samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-        samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-        if (!succeeded(vkCreateSampler(device.device, &samplerInfo, nullptr, &samplers[i]),
-                       "vkCreateSampler"))
+        samplers[i] = createSampler(i, anisotropy);
+        if (samplers[i] == VK_NULL_HANDLE)
         {
             return false;
         }
-        setDebugName(VK_OBJECT_TYPE_SAMPLER, std::bit_cast<u64>(samplers[i]), settings.name);
-        samplerInfos[i].sampler = samplers[i];
+        writeSamplerDescriptor(i, samplers[i]);
     }
-    VkWriteDescriptorSet samplerWrite{};
-    samplerWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    samplerWrite.dstSet = bindlessSet;
-    samplerWrite.dstBinding = kBindlessSamplersBinding;
-    samplerWrite.descriptorCount = kSamplerCount;
-    samplerWrite.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-    samplerWrite.pImageInfo = samplerInfos.data();
-    vkUpdateDescriptorSets(device.device, 1, &samplerWrite, 0, nullptr);
 
     // The engine's only pipeline layout (ARCHITECTURE.md §4).
     VkPushConstantRange pushConstants{};
@@ -364,9 +341,51 @@ bool Device::Impl::createBindlessResources()
     setDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET, std::bit_cast<u64>(bindlessSet), "Bindless set");
     setDebugName(VK_OBJECT_TYPE_PIPELINE_LAYOUT, std::bit_cast<u64>(pipelineLayout),
                  "Engine pipeline layout");
-    logDebug("Bindless arrays: {} textures, {} storage textures, {} samplers (anisotropy {:.0f})",
-             textureCapacity, storageTextureCapacity, kSamplerCount, maxAnisotropy);
+    logDebug("Bindless arrays: {} textures, {} storage textures, {} samplers (anisotropy {} of {})",
+             textureCapacity, storageTextureCapacity, kSamplerCount, anisotropy, maxAnisotropy);
     return true;
+}
+
+VkSampler Device::Impl::createSampler(u32 index, u32 samplerAnisotropy) const
+{
+    const SamplerSettings settings = samplerSettings(index);
+    // Anisotropy 1 is plain trilinear filtering: the sampler then leaves anisotropy off.
+    const bool anisotropic = settings.anisotropic && samplerAnisotropy > 1;
+    VkSamplerCreateInfo samplerInfo{};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = settings.filter;
+    samplerInfo.minFilter = settings.filter;
+    samplerInfo.mipmapMode = settings.mipmapMode;
+    samplerInfo.addressModeU = settings.addressMode;
+    samplerInfo.addressModeV = settings.addressMode;
+    samplerInfo.addressModeW = settings.addressMode;
+    samplerInfo.anisotropyEnable = anisotropic ? VK_TRUE : VK_FALSE;
+    samplerInfo.maxAnisotropy = anisotropic ? static_cast<f32>(samplerAnisotropy) : 1.0f;
+    samplerInfo.minLod = 0.0f;
+    samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
+    samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+    VkSampler sampler = VK_NULL_HANDLE;
+    if (!succeeded(vkCreateSampler(device.device, &samplerInfo, nullptr, &sampler), "vkCreateSampler"))
+    {
+        return VK_NULL_HANDLE;
+    }
+    setDebugName(VK_OBJECT_TYPE_SAMPLER, std::bit_cast<u64>(sampler), settings.name);
+    return sampler;
+}
+
+void Device::Impl::writeSamplerDescriptor(u32 index, VkSampler sampler) const
+{
+    VkDescriptorImageInfo samplerInfo{};
+    samplerInfo.sampler = sampler;
+    VkWriteDescriptorSet samplerWrite{};
+    samplerWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    samplerWrite.dstSet = bindlessSet;
+    samplerWrite.dstBinding = kBindlessSamplersBinding;
+    samplerWrite.dstArrayElement = index;
+    samplerWrite.descriptorCount = 1;
+    samplerWrite.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    samplerWrite.pImageInfo = &samplerInfo;
+    vkUpdateDescriptorSets(device.device, 1, &samplerWrite, 0, nullptr);
 }
 
 void Device::Impl::destroyBindlessResources()
@@ -733,6 +752,47 @@ u32 Device::textureIndex(TextureHandle texture) const
                        hasUsage(record->usage, TextureUsage::Storage),
                    "textureIndex: the texture is neither Sampled nor Storage");
     return texture.index();
+}
+
+void Device::setAnisotropy(u32 anisotropy)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(!impl.frameInProgress && !impl.insideSubmitImmediate,
+                   "setAnisotropy: not while commands are recorded");
+    const u32 clamped = std::clamp(anisotropy, 1u, impl.maxAnisotropy);
+    if (clamped == impl.anisotropy)
+    {
+        return;
+    }
+    // The frames in flight read the sampler's descriptor, so it can change only once they have finished.
+    // Rare (a settings change), so waiting for the GPU is simpler than keeping two samplers.
+    if (!succeeded(vkDeviceWaitIdle(impl.device.device), "vkDeviceWaitIdle"))
+    {
+        return;
+    }
+    const VkSampler sampler = impl.createSampler(kSamplerLinearRepeat, clamped);
+    if (sampler == VK_NULL_HANDLE)
+    {
+        return;
+    }
+    impl.writeSamplerDescriptor(kSamplerLinearRepeat, sampler);
+    vkDestroySampler(impl.device.device, impl.samplers[kSamplerLinearRepeat], nullptr);
+    impl.samplers[kSamplerLinearRepeat] = sampler;
+    logDebug("Anisotropy: {} (was {})", clamped, impl.anisotropy);
+    impl.anisotropy = clamped;
+}
+
+u32 Device::anisotropy() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->anisotropy;
+}
+
+u32 Device::maxAnisotropy() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->maxAnisotropy;
 }
 
 } // namespace kay::rhi

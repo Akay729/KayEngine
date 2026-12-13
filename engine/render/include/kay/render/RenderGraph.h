@@ -81,7 +81,7 @@ private:
 // The GPU work of a frame as a list of passes, each declaring the textures it reads and writes. The graph
 // records the barriers between the passes and takes the temporary textures from a TexturePool; the passes run
 // in the order they were added. Each pass gets a GPU timer (CommandList::beginTimer) and a debug label with
-// its name. Every frame:
+// its name, and the graph measures the CPU time of its recording (passCpuMilliseconds). Every frame:
 //
 //     graph.clear();
 //     const GraphTexture backbuffer =
@@ -145,6 +145,12 @@ public:
 
     [[nodiscard]] u32 passCount() const { return static_cast<u32>(m_passes.size()); }
     [[nodiscard]] u32 textureCount() const { return static_cast<u32>(m_textures.size()); }
+    // The name of pass `pass`, numbered from 0 in the order of addPass.
+    [[nodiscard]] std::string_view passName(u32 pass) const;
+    // After execute: the CPU time spent recording pass `pass`, in milliseconds. It covers the pass's debug
+    // label, timer and barriers, the beginning and the end of its rendering, and its function. 0 before
+    // execute, and after an execute that returned false.
+    [[nodiscard]] f64 passCpuMilliseconds(u32 pass) const;
 
 private:
     friend class PassBuilder;
@@ -204,6 +210,7 @@ private:
         std::function<void(rhi::CommandList&)> function;
         u32 firstBarrier = 0; // into m_barriers, set by compile
         u32 barrierCount = 0;
+        f64 cpuMilliseconds = 0.0; // set by execute
     };
 
     // What compile knows about a texture while it walks the passes.

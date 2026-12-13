@@ -1,6 +1,6 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha e limita i disegni a un rettangolo (scissor), come chiede ImGui.
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha e limita i disegni a un rettangolo (scissor), come chiede ImGui. Il vsync e l'anisotropia si cambiano mentre il programma gira.
 
 | | |
 | --- | --- |
@@ -31,6 +31,7 @@
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
+- **Impostazioni mentre gira:** il vsync (`setVsync`) e l'anisotropia del sampler delle superfici (`setAnisotropy`) cambiano senza ricreare il device. Il pannello di debug di [render](render.md) le cambia così.
 
 ## Come si usa
 
@@ -55,7 +56,8 @@ kay::logInfo("GPU: {}", device->gpuInfo().name);
 | --- | --- | --- |
 | `applicationName` | `"KayEngine"` | Nome comunicato al driver |
 | `window` | `nullptr` | Finestra su cui presentare; deve vivere più a lungo del device |
-| `vsync` | `true` | Acceso: un frame per ogni refresh dello schermo (FIFO). Spento: il modo con meno latenza offerto dal sistema (mailbox, altrimenti immediate) |
+| `vsync` | `true` | Acceso: un frame per ogni refresh dello schermo (FIFO). Spento: il modo con meno latenza offerto dal sistema (mailbox, altrimenti immediate). Si cambia poi con `setVsync` |
+| `anisotropy` | `8` | Anisotropia del sampler `kSamplerLinearRepeat`, quello delle superfici: 1 la spegne, il limite della GPU (16 su tutte quelle supportate) la ferma. Si cambia poi con `setAnisotropy` |
 | `enableValidation` | `true` nel preset `debug`, `false` in `profile` e `release` | Validation layer. Se non è installato, `create` fallisce; con la variabile d'ambiente `KAY_ALLOW_NO_VALIDATION=1` il device parte senza, dopo un avviso |
 | `pipelineCachePath` | vuoto | File della [cache delle pipeline](#cache-delle-pipeline); vuoto vuol dire nessuna cache |
 
@@ -87,6 +89,23 @@ device->waitIdle();
 - `clearBackbuffer(r, g, b)` vuole un colore **lineare**: la swapchain è sRGB e la conversione la fa la GPU. Un colore preso da un selettore di colori (sRGB) va convertito prima, altrimenti appare più chiaro. È una scorciatoia: per disegnare qualcosa di più di un colore di fondo si usa la `CommandList` (vedi [Disegnare](#disegnare)).
 - `backbufferSize()` è la dimensione delle immagini della swapchain. Può differire da quella della finestra, se il sistema ne impone una diversa.
 - `waitIdle()` aspetta che la GPU finisca tutto il lavoro. Per distruggere buffer e texture non serve (vedi sotto); il distruttore del device lo chiama da sé.
+
+### Vsync e anisotropia mentre gira
+
+```cpp
+device->setVsync(false);  // dal prossimo beginFrame
+device->setAnisotropy(16); // subito, dopo aver aspettato la GPU; fuori da un frame
+
+if (const std::optional<kay::rhi::PresentMode> mode = device->presentMode())
+{
+    kay::logInfo("Presentazione: {}", kay::rhi::toString(*mode)); // "fifo", "mailbox"...
+}
+```
+
+- `setVsync(acceso)` non cambia subito la swapchain: il `beginFrame` successivo la ricostruisce con il nuovo modo di presentazione, fermando la GPU per un istante come dopo un ridimensionamento. `isVsyncEnabled()` dice cosa è stato chiesto.
+- `presentMode()` dice il modo della swapchain in uso: con il vsync è sempre `Fifo`; senza, decide il sistema delle finestre (`Mailbox` dove c'è, altrimenti `Immediate`, altrimenti `Fifo`). È `nullopt` finché non c'è una swapchain: prima del primo frame e su un device senza finestra. Sulla RTX 4060, con Wayland, senza vsync è `Mailbox`; anche llvmpipe con la finestra `offscreen` dà `Mailbox`.
+- `setAnisotropy(n)` porta `n` tra 1 e `maxAnisotropy()`, poi aspetta che la GPU finisca (`vkDeviceWaitIdle`) e sostituisce il sampler: i frame in volo leggono il suo descriptor, che non si può cambiare mentre li usano. Va bene per un'impostazione, non per ogni frame. `anisotropy()` dice il valore in uso.
+- Entrambe non fanno nulla se il valore non cambia: si possono chiamare a ogni giro del ciclo, come fa `render::applyDeviceSettings`.
 
 ### Buffer
 
@@ -201,12 +220,12 @@ Il device crea un solo descriptor set, con tre binding (`kay/rhi/Bindless.h`, sp
 
 | Sampler | Filtro | Bordi | Uso |
 | --- | --- | --- | --- |
-| `kSamplerLinearRepeat` (0) | Trilineare, anisotropia 8 | Ripetuti | Superfici |
+| `kSamplerLinearRepeat` (0) | Trilineare e anisotropico (`DeviceDesc::anisotropy`, `setAnisotropy`) | Ripetuti | Superfici |
 | `kSamplerLinearClamp` (1) | Trilineare | Bloccati | Pass a schermo intero |
 | `kSamplerNearestRepeat` (2) | Nearest | Ripetuti | Pixel art, tabelle |
 | `kSamplerNearestClamp` (3) | Nearest | Bloccati | Un texel di un render target |
 
-Le capienze si riducono ai limiti della GPU, se sono più bassi (non succede su nessuna GPU supportata); l'anisotropia anche. Gli indici degli handle sono gli indici bindless, quindi le texture vive insieme non possono superare la capienza: oltre, `createTexture` fallisce con un messaggio.
+Le capienze si riducono ai limiti della GPU, se sono più bassi (non succede su nessuna GPU supportata); l'anisotropia anche, fino al limite della GPU (`maxAnisotropy()`). Gli indici degli handle sono gli indici bindless, quindi le texture vive insieme non possono superare la capienza: oltre, `createTexture` fallisce con un messaggio.
 
 ### Pipeline
 
@@ -443,12 +462,12 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
 - Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, una barriera verso uno stato senza l'uso corrispondente.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` mentre si registrano comandi (in un frame o dentro `submitImmediate`).
 - Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per `endDebugLabel` senza un'etichetta aperta.
 - Anche gli errori nei comandi sono assert: disegnare o chiamare `setScissor` fuori da un rendering, disegnare senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
 - Un errore grave di Vulkan, come la perdita del device, chiude il programma con `panic`.
-- Ricostruire la swapchain ferma la GPU per un istante: durante un ridimensionamento è normale.
+- Ricostruire la swapchain ferma la GPU per un istante: durante un ridimensionamento o un cambio di vsync è normale. Lo stesso vale per `setAnisotropy`.
 
 ## Cosa manca
 

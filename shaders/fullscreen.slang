@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Fullscreen triangle. In M0 this is only the toolchain check: the build compiles it with slangc and
-// validates it with spirv-val, then the sandbox and the tests load the SPIR-V. In M1/M2 it becomes the
-// fullscreen pass used for tonemapping.
+// Fullscreen triangle and the pass "Output" of the sandbox: it copies the 3D image, drawn at the resolution of
+// the settings, onto the backbuffer, stretching it when it is smaller. In M5 psMain becomes the tonemapping.
 //
 // Conventions for every KayEngine shader (compiler flags in cmake/KayShaders.cmake):
 // - Matrices are column-major in memory: write mul(M, v) to transform the column vector v.
@@ -10,15 +9,12 @@
 // - Buffers and push constants use the scalar block layout (-fvk-use-scalar-layout); push constants stay
 //   within 128 bytes.
 
-import common.math;
+import common.bindless;
 
-// Scalar layout: color at offset 0, time at 16, padding at 20, 32 bytes in total. The C++ mirror must match
-// it byte for byte: float[4], float, uint32_t[3].
+// Scalar layout, 4 bytes. Mirrored by OutputPushConstants in sandbox/src/main.cpp.
 struct PushConstants
 {
-    float4 color; // sRGB-encoded
-    float time;   // seconds
-    uint3 padding;
+    uint sourceTexture; // Device::textureIndex of the image to copy
 };
 
 [[vk::push_constant]]
@@ -30,26 +26,25 @@ struct VertexOutput
     float2 uv : TEXCOORD0;
 };
 
-// Draw 3 vertices with no vertex buffer and culling disabled. Vertex ids 0, 1, 2 become uv (0, 0), (2, 0),
-// (0, 2): one triangle over clip space (-1, -1), (3, -1), (-1, 3) that covers the viewport, with uv in [0, 1]
-// on screen and (0, 0) at the top-left corner when the viewport height is positive.
+// Draw 3 vertices with no vertex buffer and culling disabled. Vertex ids 0, 1, 2 become the clip-space corners
+// (-1, -1), (3, -1), (-1, 3): one triangle that covers the viewport. The engine's viewport has Y up
+// (ARCHITECTURE.md §4), so the corner (-1, -1) is the bottom-left one: uv runs from (0, 0) at the top-left of
+// the target to (1, 1) at the bottom-right, like the rows of a texture.
 [shader("vertex")]
 VertexOutput vsMain(uint vertexId : SV_VertexID)
 {
+    let corner = float2(float((vertexId << 1) & 2), float(vertexId & 2));
     VertexOutput output;
-    output.uv = float2(float((vertexId << 1) & 2), float(vertexId & 2));
-    output.position = float4(output.uv * 2.0 - 1.0, 0.0, 1.0);
+    output.position = float4(corner * 2.0 - 1.0, 0.0, 1.0);
+    output.uv = float2(corner.x, 1.0 - corner.y);
     return output;
 }
 
-// M0 placeholder: the push-constant color with a gentle left-to-right gradient that slowly breathes (4 s
-// period). Shading math is linear, so the color is decoded first; an *_SRGB render target encodes the result
-// again on write.
+// Bilinear copy: at the same size every pixel lands on a texel center and gets that texel unchanged. The
+// values are linear; an *_SRGB backbuffer encodes them on write.
 [shader("fragment")]
 float4 psMain(VertexOutput input) : SV_Target0
 {
-    let baseColor = srgbToLinear(pushConstants.color.rgb);
-    let gradient = lerp(0.8, 1.0, input.uv.x);
-    let breathing = 0.95 + 0.05 * sin(pushConstants.time * 0.5 * kPi);
-    return float4(baseColor * gradient * breathing, pushConstants.color.a);
+    let color = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, input.uv);
+    return float4(color.rgb, 1.0);
 }

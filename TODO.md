@@ -2,7 +2,7 @@
 
 Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si costruisce e *perché*; qui c'è *come*, una sotto-tappa alla volta, con abbastanza contesto per riprendere anche dopo un'interruzione.
 
-Ultimo aggiornamento: 13 dicembre 2026.
+Ultimo aggiornamento: 14 dicembre 2026.
 
 ## Come si usa
 
@@ -38,7 +38,8 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M3 | M3.1 Tempi della GPU e della CPU | fatto |
 | | M3.2 Render graph | fatto |
 | | M3.3 ImGui | fatto |
-| | M3.4 Pannello di debug, impostazioni e F5 | da fare |
+| | M3.4 Pannello di debug e impostazioni | fatto |
+| | M3.5 Ricompilazione degli shader con F5 | da fare |
 | M4 | M4.1 Caricamento glTF | da fare |
 | | M4.2 Modulo scene | da fare |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | da fare |
@@ -767,7 +768,7 @@ Misure sulla RTX 4060, finestra 1280×720, su Wayland, con la sola finestra "Kay
 
 L'interfaccia costa circa 0,02 ms di CPU per frame in `release` (0,12 in `debug`) e 0,004 ms di GPU; su llvmpipe il pass prende 0,58 ms. La memoria video usata passa da 4,1 a 4,8 MiB: i due buffer dei vertici e l'atlante dei font. Senza interfaccia i numeri restano quelli di M3.2 (`release`: 0,11 ms per frame e 0,05 di CPU), entro la variabilità tra una prova e l'altra. La pipeline "ImGui" si crea in 30 ms la prima volta, in 0,2 ms con la cache.
 
-Il 13 dicembre, durante il lavoro, due prove con il vsync hanno dato 20 fps su Wayland e meno di 5 su X11. Ripetute poco dopo, nelle stesse condizioni, la build di M3.2 e quella di M3.3 davano entrambe 76 fps sul monitor a 75 Hz: la finestra, quasi certamente, non era visibile. Nota tecnica in ARCHITECTURE.md §9.
+Il 13 dicembre, durante il lavoro, due prove con il vsync hanno dato 20 fps su Wayland e meno di 5 su X11. Ripetute poco dopo, nelle stesse condizioni, la build di M3.2 e quella di M3.3 davano entrambe 76 fps sul monitor a 75 Hz, e si era pensato a una finestra non visibile. La spiegazione era un'altra (corretta in M3.4): i 20 fps su Wayland si riproducono con una condivisione dello schermo di Discord attiva, mentre una finestra coperta non rallenta. Nota tecnica e problema noto in ARCHITECTURE.md §9.
 
 Test: 9 casi nuovi. In tutto 105 casi più 7 che cambiano l'ambiente, 2171 asserzioni, 10 voci di ctest.
 
@@ -777,26 +778,183 @@ Resta per dopo:
 - La prova a mano della sandbox con ImGui: trascinare la finestra, scrivere in un campo di testo della demo, la camera che ignora mouse e tastiera mentre servono a ImGui, F1.
 - La prova sulla Radeon 610M, e la cattura con RenderDoc delle etichette dei pass (da M3.2).
 
-### M3.4 · Pannello di debug, impostazioni e F5 (chiude M3)
+### M3.4 · Pannello di debug e impostazioni
+
+**Stato:** fatto
+
+All'inizio M3.4 comprendeva anche F5. Il 13 dicembre 2026, prima di cominciare, è stata divisa in due: pannello e impostazioni restano qui, F5 passa a M3.5. Sono lavori indipendenti, e F5 chiede pezzi nuovi in `rhi` (ricaricare le pipeline) e in `platform` (lanciare la build): insieme avrebbero fatto un commit troppo grande da rivedere.
+
+**Obiettivo.** La finestra ImGui della sandbox diventa il pannello di debug dell'engine, `render::DebugPanel`. Mostra:
+
+- i millisecondi di ogni pass, sulla GPU e sulla CPU;
+- gli fps a schermo e quelli possibili, e i tempi di CPU e GPU del frame;
+- la memoria video usata e il budget;
+- la GPU e il driver.
+
+Il pannello cambia anche le impostazioni di `render::RenderSettings`: vsync, anisotropia, risoluzione dell'immagine 3D e interruttori dei pass. L'immagine 3D si disegna in una texture "Scene" alla risoluzione scelta, e un pass "Output" la porta sullo schermo. In M5 "Output" diventa il pass di tonemapping.
+
+**Leggi prima:**
+
+- `kay/rhi/Device.h` (`DeviceDesc::vsync`, `GpuInfo`, `MemoryStats`, `FrameTimings`) e, in `Device.cpp`, la creazione della swapchain (`recreateSwapchain`, modi di presentazione);
+- in `DeviceTexture.cpp` i sampler fissi (`createBindlessResources`, `samplerSettings`) e `kay/rhi/Bindless.h`;
+- `kay/render/RenderGraph.h` ed `execute` in `RenderGraph.cpp`;
+- in `sandbox/src/main.cpp` `TimeSums`, `DisplayedTimes`, `showInterface` e il ciclo dei frame;
+- `shaders/fullscreen.slang`.
+
+**Decisioni già prese**
+
+- **`rhi`:**
+  - `Device::setVsync(bool)`: il modo di presentazione nuovo vale dal `beginFrame` successivo, che ricostruisce la swapchain (la GPU si ferma un istante, come in un resize). `isVsyncEnabled()` dice cosa è stato chiesto, `presentMode()` il modo della swapchain (`PresentMode`: `Fifo`, `FifoRelaxed`, `Mailbox`, `Immediate`). Con lo stesso valore non fa nulla.
+  - `Device::setAnisotropy(u32)`: l'anisotropia del sampler `kSamplerLinearRepeat`, tra 1 (spenta) e il limite della GPU (`maxAnisotropy()`); `anisotropy()` dice quella in uso. Il sampler si ricrea dopo aver aspettato la GPU (`vkDeviceWaitIdle`), perché i frame in volo lo usano: un cambio di impostazione è raro. Con lo stesso valore non fa nulla. Il valore iniziale viene da `DeviceDesc::anisotropy` (8, come prima); la costante `kSamplerAnisotropy` sparisce.
+- **`render`:**
+  - `RenderSettings` (`kay/render/RenderSettings.h`), dati semplici: `vsync`, `anisotropy`, `resolutionScale` (tra 0,25 e 1, la frazione di ogni lato) e gli interruttori dei pass, per nome. Chi costruisce il frame dichiara i pass che si possono spegnere (`declarePass`) e chiede `isPassEnabled` prima di aggiungerli. Un pass mai dichiarato è sempre acceso. `sceneExtent(dimensioneUscita)` dà la dimensione dell'immagine 3D. `applyDeviceSettings(device, settings)` passa vsync e anisotropia al device.
+  - `RenderGraph` misura il tempo della CPU di ogni pass: barriere, apertura del rendering e funzione. Lo dicono `passName(i)` e `passCpuMilliseconds(i)` dopo `execute`.
+  - `DebugPanel` (`kay/render/DebugPanel.h`):
+    - `update(device, graph)`, una volta per giro del ciclo, raccoglie i tempi: quelli del frame finito (`frameTimings`), i tempi CPU dei pass del grafo appena eseguito e il conto dei frame disegnati;
+    - una volta al secondo calcola le medie (`figures()`), che la sandbox usa anche per il titolo. Il calcolo delle medie sta in una classe a parte, `TimingAverages`, provata senza GPU;
+    - `draw(device, settings)` disegna la finestra con ImGui, tra `ImGuiRenderer::beginFrame` e `addPass`. La finestra si chiama `DebugPanel::kWindowName`: chi vuole aggiungere righe sue chiama `ImGui::Begin` con lo stesso nome, e ImGui le accoda.
+  - Nella tabella dei pass ci sono quelli che hanno girato e quelli dichiarati in `RenderSettings`, anche se spenti: altrimenti un pass spento sparirebbe e non si potrebbe riaccendere.
+- **Shader:** `fullscreen.slang` resta il triangolo a schermo intero, e il suo `psMain` ora copia una texture, indicata con l'indice bindless nelle push constant, con `kSamplerLinearClamp`: è il pass "Output".
+- **Sandbox:**
+  - Il cubo si disegna nella temporanea "Scene" (`Rgba16Float`, il formato di `hdr` in ARCHITECTURE.md §5) con la profondità, alla dimensione `sceneExtent`. "Output" la copia sulla backbuffer (in `DontCare`), filtrandola se è più piccola. Poi viene "ImGui".
+  - "Cube" si può spegnere: spento, il pass resta ma pulisce soltanto, perché "Output" ha bisogno di "Scene". "Output" non si spegne. Per "ImGui" c'è F1.
+  - `--no-vsync` imposta `RenderSettings::vsync`. Le impostazioni si applicano all'inizio di ogni giro, prima di `beginFrame`.
+  - La casella "ImGui demo" passa nel pannello; la posizione della camera resta, aggiunta dalla sandbox alla finestra del pannello.
+  - Il salvataggio delle impostazioni su file e i preset non fanno parte di M3.4.
+
+**Lavoro**
+
+- [x] `rhi`: `setVsync`, `isVsyncEnabled`, `presentMode`; `setAnisotropy`, `anisotropy`, `maxAnisotropy`, `DeviceDesc::anisotropy`.
+- [x] `render`: `RenderSettings`; tempi CPU dei pass nel grafo; `DebugPanel` e `TimingAverages`.
+- [x] Shader: `psMain` di `fullscreen.slang` copia una texture.
+- [x] Sandbox: "Scene" e "Output", impostazioni applicate, pannello al posto della finestra di M3.3.
+- [x] Misure: costo di "Output" e del pannello, effetto della risoluzione sul pass "Cube".
+
+**Test**
+
+- `rhi`:
+  - in un frame (`PresentFixture`): `setVsync(false)` e poi `true` cambiano `presentMode` dal frame successivo, senza messaggi;
+  - senza finestra: `setAnisotropy` resta tra 1 e `maxAnisotropy`. Un disegno con coordinate allungate su un solo asse, su una texture a righe con le mipmap, dà righe nette con anisotropia 16 e grigio con 1. Lo shader è `tests/shaders/sampling_test.slang`.
+- `render`, senza GPU:
+  - `RenderSettings`: dichiarazione e interruttori dei pass, `sceneExtent` con arrotondamenti e limiti;
+  - `TimingAverages`: medie, fps, fps possibili, tempi GPU solo dai frame che li hanno, pass uniti per nome, un frame contato una volta sola.
+- `render`, con la GPU:
+  - il grafo misura i tempi CPU dei suoi pass, con i loro nomi;
+  - il pannello si disegna in un target senza finestra, senza messaggi.
+
+**Fatto quando:** build e test verdi, anche con llvmpipe, con `SDL_VIDEO_DRIVER=wayland` e con i sanitizer; zero messaggi; nella sandbox il pannello mostra i ms di ogni pass, e vsync, anisotropia, risoluzione e l'interruttore di "Cube" funzionano mentre la sandbox gira.
+
+**Documenti:**
+
+- schede: `render.md` (impostazioni, pannello, tempi CPU dei pass), `rhi.md` (vsync e anisotropia), `shader.md` (`fullscreen.slang`), `sandbox.md` (pannello, pass, comandi), `Docs/Moduli/README.md`;
+- ARCHITECTURE.md §8 e §9;
+- README.md e il Quadro.
+
+**Commit:** `M3.4: pannello di debug e impostazioni`
+
+**Note di lavoro**
+
+Fatto il 14 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M. Build e test verdi nei preset `debug`, `profile` e `release`, con ASan e UBSan e con finestre Wayland (`SDL_VIDEO_DRIVER=wayland ctest --preset debug`), senza warning. Sandbox provata su Wayland, con e senza vsync, con e senza pannello, al 25, 50 e 100% della risoluzione, con `KAY_GPU=llvmpipe`, senza display, con `KAY_VRAM_BUDGET_MB=1740`, con i sanitizer e nei preset `profile` e `release`: zero messaggi. `--resolution 10` viene rifiutato con un messaggio (codice di uscita 2).
+
+I cambi di impostazione mentre la sandbox gira sono stati provati con una modifica temporanea del ciclo, non salvata, che cambiava `RenderSettings` a frame fissi: vsync spento e riacceso (la swapchain passa da "fifo" a "mailbox" e torna), anisotropia da 8 a 1 e poi a 16, risoluzione al 50%, al 25% e di nuovo al 100%, "Cube" spento e riacceso. Su Wayland con la RTX 4060 e senza display con llvmpipe: zero messaggi, uscita 0. Gli stessi campi li cambiano le caselle del pannello, che invece vanno ancora provate a mano.
+
+Dove sta il codice:
+
+- `rhi`:
+  - `PresentMode` e `toString`, i metodi nuovi di `Device` e `DeviceDesc::anisotropy` in `kay/rhi/Device.h`;
+  - `setVsync`, `isVsyncEnabled` e `presentMode` in `Device.cpp`: `setVsync` segna la swapchain come da ricostruire, come un ridimensionamento;
+  - `createSampler`, `writeSamplerDescriptor`, `setAnisotropy`, `anisotropy` e `maxAnisotropy` in `DeviceTexture.cpp`; `kSamplerAnisotropy` non c'è più in `kay/rhi/Bindless.h`.
+- `render`:
+  - `RenderSettings` e `applyDeviceSettings` in `kay/render/RenderSettings.h` e `src/RenderSettings.cpp`;
+  - `TimingAverages`, con `FrameFigures` e `PassFigures`, in `kay/render/TimingAverages.h` e `src/TimingAverages.cpp`;
+  - `DebugPanel` in `kay/render/DebugPanel.h` e `src/DebugPanel.cpp`: `update`, `draw` e una funzione per sezione (`drawFrameFigures`, `drawPasses`, `drawSettings`, `drawMemory`, `drawGpu`);
+  - il tempo della CPU dei pass in `RenderGraph::execute` (`Pass::cpuMilliseconds`), letto con `passName` e `passCpuMilliseconds`.
+- Shader: `shaders/fullscreen.slang`.
+- Sandbox, in `sandbox/src/main.cpp`: `kSceneFormat`, `kCubePass`, `--resolution` (`Options::resolutionPercent`), `createOutputPipeline` e `OutputPushConstants`, i pass "Cube", "Output" e "ImGui" nel ciclo, `windowTitle`, le statistiche per pass sulla GPU e sulla CPU (`PassTimes`, `FrameStatistics::pass`).
+- Test: in `tests/rhi/DrawTests.cpp` la copia di `fullscreen.slang` e l'anisotropia, con lo shader `tests/shaders/sampling_test.slang`; in `tests/rhi/PresentTests.cpp` il vsync; in `tests/render/RenderGraphGpuTests.cpp` i tempi della CPU dei pass; `tests/render/RenderSettingsTests.cpp`, `TimingAveragesTests.cpp` e `DebugPanelTests.cpp`.
+
+Scelte prese durante il lavoro:
+
+- **Immagine capovolta.** Con il viewport ad altezza negativa (Y in alto, ARCHITECTURE.md §4) il primo `fullscreen.slang` metteva in alto la riga in basso della texture. Le uv ora sono capovolte in verticale nel vertex shader. Il test "fullscreen.slang copies a texture onto the target, the right way up" copia un gradiente e confronta ogni pixel: senza la correzione fallisce.
+- **La prova dell'anisotropia** usa una texture 64×64 con righe bianche e nere larghe un texel al livello 0 e mipmap grigie, campionata con le coordinate allungate 16 volte in verticale. Con anisotropia 16 il sampler resta al livello 0 e vede le righe (contrasto 255 su entrambe le GPU), con 1 scende a una mipmap grigia (contrasto 0). Le soglie del test sono più larghe: sopra 128 e sotto 32.
+- **I tempi della CPU dei pass si azzerano subito dopo la compilazione del grafo**, non dopo l'acquisizione delle texture: altrimenti un `execute` fallito lascerebbe i tempi del frame prima.
+- **doctest e `toString`.** `CHECK(device.presentMode() == PresentMode::Fifo)` non compila: doctest, per stampare il valore, trova con l'ADL `kay::rhi::toString(PresentMode)`, che restituisce `std::string_view`, e non sa sommarlo alle sue stringhe. Il test confronta i nomi (`presentModeName`).
+- **Il pannello ha `ImGuiWindowFlags_AlwaysAutoResize`**, e ImGui non mostra queste finestre nel loro primo frame, mentre ne misura il contenuto: il test del pannello disegna tre frame prima di leggere i pixel.
+- **Le medie del titolo** le calcola il pannello anche quando è nascosto con F1: `update` gira sempre, `draw` solo con il pannello visibile.
+- **"Cube" spento pulisce soltanto**: "Output" legge comunque "Scene", che deve avere un contenuto definito.
+- **La risoluzione è un intero, in percento** (`SliderInt` da 25 a 100, con `ImGuiSliderFlags_AlwaysClamp`), così il valore scritto a mano resta nei limiti e `RenderSettings::resolutionScale` ha valori puliti.
+
+Misure sulla RTX 4060, finestra 1280×720, su Wayland, senza vsync, con il pannello aperto se non indicato:
+
+| Preset e prova | Frame | CPU | GPU | "Cube" GPU / CPU | "Output" GPU / CPU | "ImGui" GPU / CPU | fps a schermo / possibili |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `release` | 0,24–0,26 ms | 0,113–0,115 ms | 0,025 ms | 0,010 / 0,020 ms | 0,011 / 0,004 ms | 0,005 / 0,004 ms | 3840–4160 / 8700–8840 |
+| `release`, senza pannello | 0,19 ms | 0,064–0,070 ms | 0,020 ms | | | — | 5270–5390 / 14300–15600 |
+| `release`, risoluzione 50% | | | | 0,006 ms | | | 4050 |
+| `release`, risoluzione 25% | | | | 0,005 ms | | | 4050 |
+| `debug` | | 0,59 ms | | | | | 1290 |
+| `debug`, senza pannello | | 0,37 ms | | | | — | 1740 |
+| `debug`, vsync a 75 Hz | 13,3 ms | 0,77 ms | 0,115 ms | 0,042 / 0,147 ms | 0,049 / 0,070 ms | 0,025 / 0,059 ms | 75 / 1300 |
+| `profile` | | 0,136 ms | | | | | 4470 |
+| llvmpipe, `release` | | 0,168 ms | 5,93 ms | 1,90 ms | 2,19 ms | 1,26 ms | 161 |
+| llvmpipe, `release`, 50% / 25% | | | | 1,06 / 0,78 ms | 2,10 / 2,07 ms | | 188 / 198 |
+
+- Il pannello costa circa 0,045 ms di CPU per frame in `release`, 0,22 in `debug` e 0,1 su llvmpipe: il doppio della finestra di M3.3, per il testo e la tabella in più. La sua GPU è quella del pass "ImGui".
+- "Output" costa 0,010 ms sulla RTX 4060 e circa 2,1 ms su llvmpipe, a ogni risoluzione, perché scrive tutti i pixel della finestra. Sulla Radeon 610M va misurato: è il costo minimo di un pass a schermo intero, come il tonemapping di M5.
+- La risoluzione accorcia "Cube": al 25% su llvmpipe passa da 1,9 a 0,78 ms.
+- Con il vsync la GPU lavora a frequenze più basse e i suoi tempi crescono: 0,115 ms per frame contro 0,025.
+- La memoria video usata passa da 4,8 a 12,3 MiB: quasi tutto è "Scene", 1280×720 in `Rgba16Float` (7 MiB). Al 50% scende a 3,9 MiB, al 25% a 2,0.
+- Rispetto a M3.3, in `release` gli fps a schermo scendono da 6800–6900 a circa 4000, più di quanto crescono CPU e GPU: a questi ritmi pesano anche le attese di `beginFrame` e la presentazione, che i tempi della CPU non comprendono.
+
+**Vsync e condivisione dello schermo.** Durante il lavoro è emerso che, con una condivisione dello schermo di Discord attiva, la sandbox con il vsync scende a 20–30 fps (in qualche prova restava a 76). Misurato il 14 dicembre 2026, KWin 6.8.4 su Wayland, driver NVIDIA 620.85.02:
+
+- `pw-dump` mostrava il flusso video di `kwin_wayland` e quello di Discord che lo riceveva, cioè una cattura in corso;
+- in `debug` 20 fps con frame regolari di 50,4 ms, in `release` 20 fps, in un'altra prova 29: la CPU e la GPU lavorano meno di 1 ms per frame;
+- cinque campioni dello stack con gdb mostravano tutti il thread principale in `Device::beginFrame` → `vkAcquireNextImageKHR` → `drmSyncobjTimelineWait` del driver NVIDIA: la sandbox aspetta che KWin restituisca un'immagine della swapchain;
+- senza vsync (mailbox) nessun effetto: 3746 fps;
+- senza cattura: finestra visibile 75 fps sul monitor a 75 Hz e 143 su quello a 144 Hz; finestra coperta del tutto da altre 145 fps; ridotta a icona circa 30 fps (mediana 34 ms).
+
+Non è un errore dell'engine: KDE ha segnalazioni simili (ARCHITECTURE.md §9, "Problemi noti"). Il rimedio di oggi è spegnere il vsync dal pannello. Correggono la nota di M3.3, che attribuiva i 20 fps a una finestra non visibile. Le possibili soluzioni nell'engine sono nella tabella "Fuori dalle tappe".
+
+Test: 12 casi nuovi:
+
+- `rhi`: la copia di `fullscreen.slang`, l'anisotropia, il vsync tra un frame e l'altro;
+- `render`: i tempi della CPU dei pass nel grafo, 2 casi di `RenderSettings`, 4 di `TimingAverages`, 2 del pannello.
+
+In tutto 117 casi più 7 che cambiano l'ambiente, 2477 asserzioni, 10 voci di ctest.
+
+Resta per dopo:
+
+- La prova a mano del pannello: le caselle del vsync e di "Cube", la scelta dell'anisotropia (si vede guardando di taglio una faccia del cubo), il cursore della risoluzione, F1.
+- La prova sulla Radeon 610M, con il costo di "Output", e la cattura con RenderDoc delle etichette dei pass (da M3.2).
+- Il salvataggio delle impostazioni, i preset, la storia dei tempi in un grafico e un filtro di upscaling migliore del bilineare: elencati in `render.md`, "Cosa manca".
+- Un limite agli fps e la prova con più immagini nella swapchain durante una cattura: da decidere (vedi sopra).
+
+### M3.5 · Ricompilazione degli shader con F5 (chiude M3)
 
 **Stato:** da fare
 
-- Si parte da quanto lasciato da M3.3:
-  - la finestra "KayEngine" della sandbox (`showInterface` in `sandbox/src/main.cpp`), che il pannello sostituisce;
-  - i tempi di ogni pass, già in `Device::frameTimings().timers` e, con `--frames`, nelle statistiche della sandbox;
-  - F1, che nasconde l'interfaccia.
-- Il pannello mostra:
-  - i millisecondi di ogni pass sulla GPU e della CPU;
-  - gli fps a schermo e quelli possibili;
-  - la memoria video usata e il budget (M2.1);
-  - la GPU e il driver;
-  - un interruttore per il vsync.
-- `RenderSettings`, una struttura semplice in `render`: un interruttore per pass, l'anisotropia e la risoluzione. È la base dei preset per l'hardware debole.
-- F5, come da decisione.
-- **Documenti:**
-  - schede: `render.md` (pannello e `RenderSettings`), `sandbox.md`, `rhi.md`, `platform.md`;
-  - ARCHITECTURE.md §6 e §9;
-  - README.md.
+**Obiettivo.** Con la sandbox aperta, F5 ricompila gli shader e le pipeline passano allo SPIR-V nuovo senza riavviare. La decisione è dell'inizio di M3 (ARCHITECTURE.md §8): F5 lancia `cmake --build <cartella di build> --target kay-shaders`, poi `rhi` ricrea le pipeline dallo SPIR-V nuovo e distrugge le vecchie con la coda differita. Serve solo per lo sviluppo.
+
+**Proposta, da confermare all'inizio della sotto-tappa:**
+
+- `platform`: `Process`, che lancia un programma senza bloccare il ciclo dei frame e ne raccoglie l'output (stdout e stderr). Usa l'API dei processi di SDL3, così vale anche per il port Windows.
+- `rhi`:
+  - `GraphicsPipelineDesc` e `ComputePipelineDesc` ricevono `shaderPath`, il file da cui viene lo SPIR-V;
+  - `Device::reloadShaders()` rilegge i file. Se uno è cambiato, crea la pipeline nuova con lo stesso stato e la mette sotto lo stesso handle, così chi la usa non se ne accorge; la vecchia va nella coda differita. Se la creazione fallisce, resta la vecchia, con il motivo nel log.
+- `render`: `ImGuiRendererDesc` riceve anche il percorso dello shader, così F5 ricarica anche la pipeline di ImGui.
+- Sandbox:
+  - F5 lancia la build con il CMake e la cartella di build passati dalla build stessa (definizioni di compilazione);
+  - mentre la build gira, il pannello dice "Compilazione degli shader…";
+  - alla fine ricarica, oppure mostra gli errori del compilatore nel pannello e nel log.
+- Test:
+  - `Process` lancia `cmake -E echo` e ne legge l'output;
+  - un file SPIR-V di prova riscritto tra due ricariche cambia il colore disegnato, con lo stesso handle;
+  - un file rotto lascia la pipeline vecchia.
+
+**Documenti:** schede `platform.md`, `rhi.md`, `render.md`, `sandbox.md`, `shader.md`; ARCHITECTURE.md §9 (M3 chiusa); README.md e il Quadro. A sotto-tappa chiusa, `m3` si unisce a `main`.
+
+**Commit:** `M3.5: ricompilazione degli shader con F5, M3 chiusa`
 
 ---
 
@@ -880,6 +1038,7 @@ Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tapp
 | CPU della macchina minima | Il modello della CPU del portatile con la 610M non è ancora annotato | `lscpu` sul portatile, poi ARCHITECTURE.md §5 |
 | Equivalenti AMD e Intel delle GTX 10 | La tabella dei requisiti minimi oggi nomina solo NVIDIA e la 610M | |
 | Niente disegno a finestra nascosta | Risparmia GPU e batteria | `SDL_EVENT_WINDOW_OCCLUDED`; vedi ARCHITECTURE.md §9 |
+| Limite agli fps | Con il vsync spento la sandbox va a migliaia di fps e consuma GPU per nulla; spegnere il vsync è oggi il rimedio quando KWin cattura lo schermo (ARCHITECTURE.md §9, "Problemi noti") | Un campo di `RenderSettings` e un'attesa nel ciclo, magari alla frequenza del monitor, da chiedere a `platform`. Da provare anche una swapchain con 4 immagini durante una cattura. Da decidere se farne una sotto-tappa prima di M3.5 |
 | Fence di presentazione | Ricostruire la swapchain senza fermare la GPU | `VK_KHR_swapchain_maintenance1`; verificare che esista nel driver R580 |
 | Caricamento asincrono | Caricare senza bloccare i frame | Con il job system della v0.2 |
 | Scrittura diretta nella memoria video con la Resizable BAR | Più veloce dove c'è | Solo come ottimizzazione misurata, mai come requisito |

@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: MIT
+// The debug panel (kay::render::DebugPanel), drawn without a window into a texture read back afterwards. They
+// need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shader is the engine's
+// shaders/imgui.slang. The averages it shows are tested on their own in TimingAveragesTests.cpp.
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <thread>
+#include <vector>
+
+#include <doctest/doctest.h>
+#include <imgui.h>
+
+#include "kay/core/File.h"
+#include "kay/core/Time.h"
+#include "kay/core/Types.h"
+#include "kay/platform/Input.h"
+#include "kay/render/DebugPanel.h"
+#include "kay/render/ImGuiRenderer.h"
+#include "kay/render/RenderGraph.h"
+#include "kay/render/RenderSettings.h"
+#include "kay/render/TexturePool.h"
+#include "kay/rhi/CommandList.h"
+#include "kay/rhi/Device.h"
+
+#ifndef KAY_SHADER_DIR
+#    error "KAY_SHADER_DIR must name the compiled engine shaders (defined in tests/CMakeLists.txt)"
+#endif
+
+namespace
+{
+
+using kay::f32;
+using kay::u32;
+using kay::u8;
+using kay::usize;
+using kay::platform::Input;
+using kay::render::DebugPanel;
+using kay::render::FrameFigures;
+using kay::render::GraphTexture;
+using kay::render::ImGuiFrameDesc;
+using kay::render::ImGuiRenderer;
+using kay::render::RenderGraph;
+using kay::render::RenderSettings;
+using kay::render::TexturePool;
+using kay::render::TransientTextureDesc;
+using kay::rhi::CommandList;
+using kay::rhi::Device;
+using kay::rhi::DeviceDesc;
+using kay::rhi::Format;
+using kay::rhi::LoadOp;
+using kay::rhi::TextureDesc;
+using kay::rhi::TextureHandle;
+using kay::rhi::TextureState;
+using kay::rhi::TextureUsage;
+
+constexpr u32 kSize = 128;
+
+[[nodiscard]] std::optional<Device> createTestDevice()
+{
+    DeviceDesc desc;
+    desc.applicationName = "kay-tests";
+    return Device::create(desc);
+}
+
+void checkNoMessages(const Device& device)
+{
+    CHECK(device.validationMessageCount() == 0u);
+    CHECK(device.loaderMessageCount() == 0u);
+    CHECK(device.memoryBudgetOverruns() == 0u);
+}
+
+} // namespace
+
+TEST_CASE("render::DebugPanel: the panel draws its window and leaves the settings alone without input")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::optional<std::vector<std::byte>> shader =
+        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "imgui.spv");
+    REQUIRE(shader.has_value());
+    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, {*shader, Format::Rgba8Srgb, {}});
+    REQUIRE(imgui.has_value());
+    TextureDesc targetDesc;
+    targetDesc.width = kSize;
+    targetDesc.height = kSize;
+    targetDesc.format = Format::Rgba8Srgb;
+    targetDesc.usage = TextureUsage::ColorAttachment | TextureUsage::CopySource;
+    targetDesc.debugName = "test: panel target";
+    const TextureHandle target = device->createTexture(targetDesc);
+    REQUIRE(target.isValid());
+    TexturePool pool(*device);
+    RenderGraph graph;
+
+    // A window background whose 8-bit sRGB values are exact.
+    ImGui::GetStyle().Colors[ImGuiCol_WindowBg] = ImVec4(0.8f, 0.2f, 0.4f, 1.0f);
+    RenderSettings settings;
+    settings.vsync = false;
+    settings.anisotropy = 4;
+    settings.resolutionScale = 0.5f;
+    settings.declarePass("Cube");
+    DebugPanel panel;
+    Input input;
+    std::optional<std::vector<std::byte>> pixels;
+    // An auto-resizing window shows from its second frame, once ImGui knows its size.
+    for (u32 frame = 0; frame < 3; ++frame)
+    {
+        CAPTURE(frame);
+        imgui->beginFrame(input, ImGuiFrameDesc{{kSize, kSize}, {kSize, kSize}, 1.0f / 60.0f, true});
+        panel.draw(*device, settings);
+        // A program's own lines go into the panel's window.
+        if (ImGui::Begin(DebugPanel::kWindowName))
+        {
+            ImGui::TextUnformatted("A line of the program");
+        }
+        ImGui::End();
+
+        graph.clear();
+        const GraphTexture output = graph.importTexture(target, TextureState::ColorAttachment, "Target");
+        graph.addPass("Clear").colorAttachment(output, LoadOp::Clear, {0.0f, 0.0f, 0.0f, 1.0f});
+        imgui->addPass(graph, output);
+        bool executed = false;
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(target, TextureState::ColorAttachment);
+                executed = graph.execute(pool, commands);
+            }));
+        REQUIRE(executed);
+        // The first second has not passed: no figures yet.
+        CHECK_FALSE(panel.update(*device, &graph));
+        pixels = device->readTexture(target, 0);
+        REQUIRE(pixels.has_value());
+    }
+
+    // The window starts 12 pixels from the top-left corner. Left of its text, below its title bar, there is
+    // only its background.
+    const usize offset = (usize{40} * kSize + 14) * 4;
+    CHECK(std::to_integer<u8>((*pixels)[offset]) == 204);
+    CHECK(std::to_integer<u8>((*pixels)[offset + 1]) == 51);
+    CHECK(std::to_integer<u8>((*pixels)[offset + 2]) == 102);
+
+    CHECK_FALSE(settings.vsync);
+    CHECK(settings.anisotropy == 4u);
+    CHECK(settings.resolutionScale == 0.5f);
+    CHECK(settings.isPassEnabled("Cube"));
+    CHECK(panel.figures().timedFrames == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("render::DebugPanel: update averages the CPU times of the graph's passes once a second")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    TexturePool pool(*device);
+    RenderGraph graph;
+    DebugPanel panel;
+
+    // A graph with one pass, executed without a window: a headless device finishes no frames, so only the
+    // CPU times of the pass and the count of drawn frames reach the panel.
+    const auto execute = [&]
+    {
+        graph.clear();
+        const GraphTexture texture =
+            graph.createTexture(TransientTextureDesc{16, 16, Format::Rgba8Unorm, {}, "Texture"});
+        graph.addPass("Pass").colorAttachment(texture, LoadOp::Clear);
+        bool executed = false;
+        REQUIRE(device->submitImmediate([&](CommandList& commands)
+                                        { executed = graph.execute(pool, commands); }));
+        REQUIRE(executed);
+    };
+
+    execute();
+    // The first interval starts with the first update.
+    CHECK_FALSE(panel.update(*device, &graph));
+    kay::Stopwatch clock;
+    bool updated = false;
+    while (!updated && clock.elapsedSeconds() < 5.0)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        execute();
+        updated = panel.update(*device, &graph);
+    }
+    REQUIRE(updated);
+    const FrameFigures& figures = panel.figures();
+    CHECK(figures.framesPerSecond > 0.0);
+    CHECK(figures.timedFrames == 0u);
+    REQUIRE(figures.passes.size() == 1);
+    CHECK(figures.passes[0].name == "Pass");
+    CHECK(figures.passes[0].hasCpuTime);
+    CHECK(figures.passes[0].cpuMilliseconds > 0.0);
+    CHECK_FALSE(figures.passes[0].hasGpuTime);
+    // A new interval has begun.
+    CHECK_FALSE(panel.update(*device, nullptr));
+    checkNoMessages(*device);
+}

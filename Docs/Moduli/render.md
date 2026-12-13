@@ -1,11 +1,11 @@
 # render
 
-> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. La sandbox disegna il cubo e l'interfaccia attraverso il grafo. Mancano ancora i pass del renderer vero e proprio: G-buffer, illuminazione e tonemapping arrivano da M4 in poi.
+> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Mancano ancora i pass del renderer vero e proprio: G-buffer, illuminazione e tonemapping arrivano da M4 in poi.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::core` e Dear ImGui) |
-| Header | `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`; per le funzioni di ImGui `#include <imgui.h>` |
+| Header | `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`); per le funzioni di ImGui `#include <imgui.h>` |
 | Namespace | `kay::render` |
 | Dipende da | `core`, `platform` (l'input per ImGui), `rhi`, e `assets` quando servirà per caricare materiali e mesh |
 
@@ -19,6 +19,8 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame rice
 - **Texture temporanee** (`TexturePool`): esistono solo mentre il grafo esegue. Il pool le tiene tra un frame e l'altro e le riusa, e distrugge quelle che non servono più, per esempio dopo un resize.
 - Il calcolo delle barriere è logica pura, provata senza GPU; l'esecuzione è provata sulla GPU con la sync validation attiva.
 - **Dear ImGui** (`ImGuiRenderer`): passa a ImGui l'input di [platform](platform.md), crea e aggiorna le texture che ImGui chiede (l'atlante dei font) e disegna le sue finestre in un pass del grafo, di solito sulla swapchain. Il programma sa quando ImGui vuole per sé mouse, tastiera e testo.
+- **Impostazioni** (`RenderSettings`): vsync, anisotropia, risoluzione dell'immagine 3D e interruttori dei pass, dati semplici che il codice del frame legge. Vsync e anisotropia arrivano al device con `applyDeviceSettings`.
+- **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, logica pura provata senza GPU.
 
 ## Render graph
 
@@ -97,10 +99,12 @@ if (device->beginFrame(window->pixelSize()))
 
 1. Controlla, con un assert, che ogni importata sia nello stato dichiarato.
 2. Prende dal pool tutte le texture temporanee. Se una non si può creare, per esempio per mancanza di memoria, non registra nulla e restituisce `false` (con il motivo nel log).
-3. Per ogni pass: apre un'etichetta di debug e un timer della GPU con il nome del pass, registra le barriere, apre il rendering se il pass ha attachment, chiama la funzione, chiude il rendering, il timer e l'etichetta.
+3. Per ogni pass: apre un'etichetta di debug e un timer della GPU con il nome del pass, registra le barriere, apre il rendering se il pass ha attachment, chiama la funzione, chiude il rendering, il timer e l'etichetta. Misura il tempo della CPU di tutto questo.
 4. Registra le barriere finali e restituisce le temporanee al pool.
 
-I tempi dei pass arrivano con quelli del frame, in `Device::frameTimings().timers`, con il nome del pass ([rhi](rhi.md#tempi-della-cpu-e-della-gpu)). In `submitImmediate` i timer non registrano nulla. In RenderDoc i comandi di ogni pass sono raggruppati sotto il suo nome.
+I tempi della GPU dei pass arrivano con quelli del frame, in `Device::frameTimings().timers`, con il nome del pass ([rhi](rhi.md#tempi-della-cpu-e-della-gpu)). In `submitImmediate` i timer non registrano nulla. In RenderDoc i comandi di ogni pass sono raggruppati sotto il suo nome.
+
+I tempi della CPU si leggono subito dopo `execute`: `passCpuMilliseconds(i)` per il pass `i` (contati da 0 nell'ordine di `addPass`), con il suo nome in `passName(i)`; `passCount()` dice quanti sono. Sono il costo di registrare il pass, non di eseguirlo: la GPU lo esegue dopo. Valgono 0 prima di `execute`, e dopo un `execute` fallito.
 
 ### Il pool delle texture temporanee
 
@@ -209,6 +213,97 @@ La memoria video usata cresce di 0,7 MiB: i due buffer dei vertici, da 256 KiB l
 - `addPass` può caricare texture, cosa vietata dentro `Device::submitImmediate`: senza finestra, si chiama `addPass` prima e si esegue il grafo dentro `submitImmediate`, come fanno i test.
 - Le funzioni di ImGui si chiamano tra `beginFrame` e `addPass`, dal thread principale.
 
+## Impostazioni e pannello di debug
+
+```cpp
+#include "kay/render/DebugPanel.h"
+#include "kay/render/RenderSettings.h"
+
+// Una volta. Il device nasce con le impostazioni iniziali.
+kay::render::RenderSettings settings;
+settings.declarePass("Cube"); // un pass che il pannello può spegnere
+deviceDesc.vsync = settings.vsync;
+deviceDesc.anisotropy = settings.anisotropy;
+kay::render::DebugPanel panel;
+
+// A ogni giro del ciclo:
+kay::render::applyDeviceSettings(*device, settings); // vsync e anisotropia, se sono cambiati
+const bool drawing = device->beginFrame(window->pixelSize());
+if (drawing)
+{
+    imgui->beginFrame(input, frameDesc);
+    panel.draw(*device, settings); // i controlli scrivono in settings
+    // il grafo, con l'immagine 3D di dimensione settings.sceneExtent(device->backbufferSize())
+    // e il pass "Cube" solo se settings.isPassEnabled("Cube"); poi imgui->addPass, execute, endFrame
+}
+if (panel.update(*device, drawing ? &graph : nullptr))
+{
+    window->setTitle(std::format("{:.0f} fps", panel.figures().framesPerSecond)); // una volta al secondo
+}
+```
+
+### Le impostazioni
+
+`RenderSettings` è una struttura di dati semplici: il pannello la cambia, il codice che costruisce il frame la legge.
+
+| Campo | Default | Significato |
+| --- | --- | --- |
+| `vsync` | `true` | `rhi::Device::setVsync` |
+| `anisotropy` | `8` | `rhi::Device::setAnisotropy`: 1 la spegne, il limite della GPU la ferma |
+| `resolutionScale` | `1.0` | Frazione di ogni lato dell'uscita a cui si disegna l'immagine 3D, da `kMinResolutionScale` (0,25) a 1 |
+| `passes` | vuoto | Gli interruttori dei pass (`PassSwitch`: nome e acceso), nell'ordine in cui sono dichiarati |
+
+- `applyDeviceSettings(device, settings)` passa vsync e anisotropia al device. Se non sono cambiati non fa nulla, quindi si chiama a ogni giro, prima di `beginFrame`: un cambio di vsync vale da quel `beginFrame`, uno di anisotropia aspetta prima che la GPU finisca.
+- `sceneExtent(uscita)` dà la dimensione dell'immagine 3D: ogni lato per `resolutionScale` (portato tra 0,25 e 1), arrotondato, almeno 1 pixel. Sotto 1 la GPU colora meno pixel e l'immagine si stira sull'uscita con un filtro bilineare.
+- `declarePass(nome)` aggiunge un pass che si può spegnere, acceso; dichiararlo di nuovo non cambia nulla. `isPassEnabled(nome)` è falso solo per un pass dichiarato e spento: un pass mai dichiarato è sempre acceso. `setPassEnabled(nome, acceso)` lo cambia; con un nome mai dichiarato è un assert.
+- Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: il "Cube" della sandbox, spento, pulisce soltanto l'immagine, perché "Output" la legge comunque.
+- Le impostazioni vivono solo in memoria: a ogni avvio tornano ai valori di default.
+
+### Il pannello
+
+`DebugPanel` disegna la finestra "KayEngine" (`DebugPanel::kWindowName`), in alto a sinistra la prima volta:
+
+- gli fps a schermo, quelli possibili e chi limita, tra CPU e GPU; i tempi di CPU e GPU del frame;
+- la tabella dei pass: ms della GPU, ms della CPU e, per i pass dichiarati in `RenderSettings`, la casella che li accende e spegne. Un timer annidato dentro un altro è rientrato. Un pass che non gira ha "-" al posto dei tempi, ma resta in tabella al suo posto, così si può riaccendere;
+- le impostazioni: vsync con il modo di presentazione in uso, anisotropia (da "Off" al limite della GPU), risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita;
+- la memoria video usata, riservata e il budget, e quanti buffer e texture sono vivi;
+- la GPU, il driver, la versione di Vulkan e se la validation è attiva (sezione chiusa all'inizio);
+- la casella della demo di ImGui.
+
+`update(device, graph)` va chiamato a ogni giro, anche quando il frame è saltato (`nullptr` al posto del grafo) e con l'interfaccia nascosta: prende i tempi del frame finito ([rhi](rhi.md#tempi-della-cpu-e-della-gpu)) e quelli della CPU dei pass del grafo appena eseguito, e conta i frame disegnati. Una volta al secondo calcola le medie, legge di nuovo la memoria e restituisce `true`; `figures()` dà le medie dell'ultimo secondo intero (`FrameFigures`). Il primo secondo parte dalla prima chiamata, non dalla creazione del pannello.
+
+Un programma aggiunge righe sue al pannello aprendo, dopo `draw`, una finestra con lo stesso nome: ImGui le accoda. La sandbox ci mette la posizione della camera:
+
+```cpp
+if (ImGui::Begin(kay::render::DebugPanel::kWindowName))
+{
+    ImGui::Text("Camera %.1f %.1f %.1f", x, y, z);
+}
+ImGui::End();
+```
+
+### Le medie
+
+`TimingAverages` fa i conti del pannello, ed è usabile da sola:
+
+- `addFrameTimings(tempi)` aggiunge i tempi di un frame finito. Il device dà lo stesso frame finché non ne finisce un altro: un frame già aggiunto, e il frame 0 (nessuno finito), non contano.
+- `addPassCpuTimes(tempi)` aggiunge i tempi della CPU dei pass di un frame; `addDrawnFrame()` conta un frame disegnato.
+- `takeAverages(secondi)` dà le medie e riparte da zero. Un pass ha la media dei frame in cui ha girato; se in un frame compare due volte, i suoi tempi si sommano. Il tempo della GPU viene solo dai frame che la GPU ha misurato.
+- I pass restano nella lista anche quando smettono di girare, nell'ordine del frame: uno che compare dopo prende il suo posto dopo il pass che lo precede, invece di finire in fondo.
+- Gli fps possibili sono `1000 / max(ms CPU, ms GPU)`, come nel titolo della sandbox (vedi [rhi](rhi.md#tempi-della-cpu-e-della-gpu) per i limiti della stima).
+
+### Costo del pannello
+
+Misurato il 14 dicembre 2026 nella sandbox, confrontando prove con e senza interfaccia (`--no-interface`), senza vsync, a 1280×720:
+
+| Dove | GPU, pass "ImGui" | CPU in più per frame |
+| --- | --- | --- |
+| RTX 4060, `release` | 0,005 ms | 0,045 ms |
+| RTX 4060, `debug` | 0,005 ms | 0,22 ms |
+| llvmpipe, `release` | 1,3 ms | 0,1 ms |
+
+Il pannello costa circa il doppio della piccola finestra di M3.3, per il testo e la tabella in più. La CPU va quasi tutta nel costruire l'interfaccia con le funzioni di ImGui; il pass "ImGui" registra i suoi comandi in 0,004 ms (`release`). Con F1 il pannello sparisce, e con lui il suo costo, ma `update` continua a misurare per il titolo.
+
 ## Regole
 
 - Il grafo si riempie e si esegue dal thread principale, come `rhi`.
@@ -232,15 +327,15 @@ La memoria video usata cresce di 0,7 MiB: i due buffer dei vertici, da 256 KiB l
 | 4 | Esposizione e tonemapping | swapchain |
 | 5 | Interfaccia di debug (ImGui) | swapchain |
 
-Oggi esiste il pass 5, "ImGui" (M3.3). Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo (il timer del grafo), e si può spegnere: basta non aggiungerlo al grafo, e le impostazioni di M3.4 (`RenderSettings`) diranno quali pass aggiungere.
-
-Oggi `shaders/fullscreen.slang` contiene il triangolo a schermo intero che diventerà il pass di tonemapping (vedi [shader](shader.md)).
+Oggi esistono il pass 5, "ImGui" (M3.3), e al posto del 4 il pass "Output" della sandbox (M3.4), che copia l'immagine 3D sulla swapchain e in M5 diventa il tonemapping (`shaders/fullscreen.slang`, vedi [shader](shader.md)). Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: chi costruisce il frame lo dichiara in `RenderSettings` e chiede `isPassEnabled` prima di aggiungerlo.
 
 ## Cosa manca
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Pannello di debug con i tempi dei pass, `RenderSettings` | M3.4 | |
+| Impostazioni salvate su file, preset di qualità | Con il menu delle opzioni del gioco | Oggi `RenderSettings` vive solo in memoria e a ogni avvio torna ai default |
+| Storico dei tempi nel pannello | Se serve | Oggi il pannello mostra medie al secondo; un grafico degli ultimi frame mostrerebbe gli scatti |
+| Filtro migliore per la risoluzione ridotta | Con la TAA (v0.4) | Oggi l'immagine 3D si stira con un filtro bilineare; la risoluzione dinamica della v0.4 vorrà un upscaling migliore |
 | Aliasing della memoria delle temporanee | Quando la memoria lo chiede | Due temporanee che non servono mai insieme potrebbero condividere la memoria; conta sulla Radeon 610M |
 | Riordino dei pass, async compute | Dopo la v0.1 | Oggi i pass girano nell'ordine di dichiarazione, su una sola coda |
 | Texture temporanee con mipmap, buffer temporanei | Quando un pass li chiede | Oggi le temporanee sono texture 2D con un livello; i buffer si creano fuori dal grafo |
@@ -256,7 +351,7 @@ Oggi `shaders/fullscreen.slang` contiene il triangolo a schermo intero che diven
 | Tappa | Contenuto | Fatto quando |
 | --- | --- | --- |
 | M2 | Ancora niente: il cubo con texture si disegna direttamente con `rhi` | fatto |
-| M3 | Render graph (M3.2, fatto), tempi GPU (M3.1, in `rhi`), ImGui (M3.3, fatto), pannello di debug (M3.4) | Il cubo passa dal grafo e i ms di ogni pass sono a schermo |
+| M3 | Render graph (M3.2, fatto), tempi GPU (M3.1, in `rhi`), ImGui (M3.3, fatto), pannello di debug e impostazioni (M3.4, fatto), ricompilazione degli shader con F5 (M3.5) | Il cubo passa dal grafo e i ms di ogni pass sono a schermo |
 | M4 | G-buffer | La stanza è visibile e ogni target si può ispezionare a schermo |
 | M5 | PBR, luci, esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
 | M6 | Ombra spot, frustum culling | Da un clone pulito si compila e si esplora la stanza: v0.1 |

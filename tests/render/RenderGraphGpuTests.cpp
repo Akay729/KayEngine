@@ -4,12 +4,14 @@
 // validation layer checks the barriers the graph records, synchronization included. The shaders are
 // tests/shaders/graph_test.slang.
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -299,6 +301,36 @@ TEST_CASE("render::TexturePool reuses textures between executions and destroys t
     CHECK(swapped[1] == pair[0]);
     CHECK(pool.textureCount() == 2u);
     CHECK_FALSE(device->isAlive(first[0]));
+    checkNoMessages(*device);
+}
+
+TEST_CASE("render::RenderGraph: execute measures the CPU time of each pass")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    TexturePool pool(*device);
+    RenderGraph graph;
+
+    const GraphTexture texture =
+        graph.createTexture(TransientTextureDesc{kSize, kSize, Format::Rgba8Unorm, {}, "Texture"});
+    graph.addPass("Clear").colorAttachment(texture, LoadOp::Clear);
+    // The CPU time of a pass includes its function.
+    constexpr auto kPause = std::chrono::milliseconds(5);
+    graph.addPass("Slow")
+        .colorAttachment(texture, LoadOp::Load)
+        .execute([kPause](CommandList&) { std::this_thread::sleep_for(kPause); });
+    REQUIRE(graph.passCount() == 2u);
+    CHECK(graph.passName(0) == "Clear");
+    CHECK(graph.passName(1) == "Slow");
+    CHECK(graph.passCpuMilliseconds(0) == 0.0);
+    CHECK(graph.passCpuMilliseconds(1) == 0.0);
+
+    bool executed = false;
+    REQUIRE(
+        device->submitImmediate([&](CommandList& commands) { executed = graph.execute(pool, commands); }));
+    REQUIRE(executed);
+    CHECK(graph.passCpuMilliseconds(0) > 0.0);
+    CHECK(graph.passCpuMilliseconds(1) >= 5.0);
     checkNoMessages(*device);
 }
 

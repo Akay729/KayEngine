@@ -18,15 +18,12 @@ inline constexpr u32 kMaxBindlessTextures = 16384;
 inline constexpr u32 kMaxBindlessStorageTextures = 4096;
 
 // Indices of the fixed samplers in the sampler array. Every one filters mipmaps; only kSamplerLinearRepeat is
-// anisotropic.
+// anisotropic, as much as DeviceDesc::anisotropy and Device::setAnisotropy say.
 inline constexpr u32 kSamplerLinearRepeat = 0;  // surfaces: trilinear, anisotropic, repeated
 inline constexpr u32 kSamplerLinearClamp = 1;   // full-screen passes: trilinear, clamped to the edge
 inline constexpr u32 kSamplerNearestRepeat = 2; // pixel art, lookup tables
 inline constexpr u32 kSamplerNearestClamp = 3;  // reading one texel of a render target
 inline constexpr u32 kSamplerCount = 4;
-
-// Anisotropy of kSamplerLinearRepeat, lowered to the GPU's limit. It becomes a quality setting in M3.
-inline constexpr u32 kSamplerAnisotropy = 8;
 
 // Size of the push constant block of the single pipeline layout: the minimum Vulkan guarantees.
 inline constexpr u32 kPushConstantSize = 128;

@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT
+#include "kay/render/DebugPanel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <imgui.h>
+
+#include "kay/render/RenderGraph.h"
+
+namespace kay::render
+{
+namespace
+{
+
+// The figures are averages over this interval.
+constexpr f64 kRefreshSeconds = 1.0;
+constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
+
+[[nodiscard]] f64 mebibytes(u64 bytes)
+{
+    return static_cast<f64>(bytes) / kBytesPerMiB;
+}
+
+// "Off" for anisotropy 1, "8x" for 8.
+[[nodiscard]] std::string anisotropyLabel(u32 anisotropy)
+{
+    return anisotropy <= 1 ? std::string("Off") : std::format("{}x", anisotropy);
+}
+
+} // namespace
+
+bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph)
+{
+    if (!m_started)
+    {
+        // The first interval starts here, not when the panel was created: loading does not count.
+        m_started = true;
+        m_interval.reset();
+        m_memory = device.memoryStats();
+    }
+    m_averages.addFrameTimings(device.frameTimings());
+    if (drawnGraph != nullptr)
+    {
+        m_passTimes.clear();
+        for (u32 pass = 0; pass < drawnGraph->passCount(); ++pass)
+        {
+            m_passTimes.push_back({drawnGraph->passName(pass), drawnGraph->passCpuMilliseconds(pass)});
+        }
+        m_averages.addPassCpuTimes(m_passTimes);
+        m_averages.addDrawnFrame();
+    }
+
+    const f64 elapsed = m_interval.elapsedSeconds();
+    if (elapsed < kRefreshSeconds)
+    {
+        return false;
+    }
+    m_figures = m_averages.takeAverages(elapsed);
+    // Reading the memory statistics walks the allocator's blocks: once a second is enough.
+    m_memory = device.memoryStats();
+    m_interval.reset();
+    return true;
+}
+
+void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings)
+{
+    ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_FirstUseEver);
+    // Begin returns false while the window is collapsed; End goes with it either way.
+    if (ImGui::Begin(kWindowName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        drawFrameFigures();
+        drawPasses(settings);
+        drawSettings(device, settings);
+        drawMemory();
+        drawGpu(device);
+        ImGui::Separator();
+        ImGui::Checkbox("ImGui demo", &m_demoShown);
+    }
+    ImGui::End();
+    if (m_demoShown)
+    {
+        ImGui::ShowDemoWindow(&m_demoShown);
+    }
+}
+
+template <typename... Args>
+void DebugPanel::text(std::format_string<Args...> format, Args&&... args)
+{
+    m_text.clear();
+    std::format_to(std::back_inserter(m_text), format, std::forward<Args>(args)...);
+    ImGui::TextUnformatted(m_text.data(), m_text.data() + m_text.size());
+}
+
+void DebugPanel::drawFrameFigures()
+{
+    const FrameFigures& figures = m_figures;
+    if (figures.timedFrames == 0)
+    {
+        text("{:.0f} fps", figures.framesPerSecond);
+        ImGui::TextDisabled("Waiting for the first measurements");
+        return;
+    }
+    text("{:.0f} fps, {:.0f} possible (limited by the {})", figures.framesPerSecond,
+         figures.possibleFramesPerSecond, figures.limitedByGpu ? "GPU" : "CPU");
+    if (figures.hasGpuTime)
+    {
+        text("CPU {:.3f} ms, GPU {:.3f} ms per frame", figures.cpuMilliseconds, figures.gpuMilliseconds);
+    }
+    else
+    {
+        text("CPU {:.3f} ms per frame, GPU time not available", figures.cpuMilliseconds);
+    }
+}
+
+void DebugPanel::drawPasses(RenderSettings& settings)
+{
+    constexpr ImGuiTableFlags kFlags =
+        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV;
+    if (!ImGui::BeginTable("Passes", 4, kFlags))
+    {
+        return;
+    }
+    ImGui::TableSetupColumn("Pass");
+    ImGui::TableSetupColumn("GPU ms");
+    ImGui::TableSetupColumn("CPU ms");
+    ImGui::TableSetupColumn("On");
+    ImGui::TableHeadersRow();
+
+    // One row per pass: the name, the times and, for a pass declared in the settings, its switch.
+    const auto row = [this, &settings](std::string_view name, u32 depth, std::optional<f64> gpuMilliseconds,
+                                       std::optional<f64> cpuMilliseconds)
+    {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        text("{:{}}{}", "", 2 * depth, name); // nested timers are indented
+        ImGui::TableNextColumn();
+        if (gpuMilliseconds)
+        {
+            text("{:.3f}", *gpuMilliseconds);
+        }
+        else
+        {
+            ImGui::TextDisabled("-");
+        }
+        ImGui::TableNextColumn();
+        if (cpuMilliseconds)
+        {
+            text("{:.3f}", *cpuMilliseconds);
+        }
+        else
+        {
+            ImGui::TextDisabled("-");
+        }
+        ImGui::TableNextColumn();
+        const auto passSwitch = std::find_if(settings.passes.begin(), settings.passes.end(),
+                                             [name](const PassSwitch& pass) { return pass.name == name; });
+        if (passSwitch != settings.passes.end())
+        {
+            ImGui::PushID(passSwitch->name.c_str());
+            ImGui::Checkbox("##enabled", &passSwitch->enabled);
+            ImGui::PopID();
+        }
+    };
+
+    for (const PassFigures& pass : m_figures.passes)
+    {
+        row(pass.name, pass.depth, pass.hasGpuTime ? std::optional(pass.gpuMilliseconds) : std::nullopt,
+            pass.hasCpuTime ? std::optional(pass.cpuMilliseconds) : std::nullopt);
+    }
+    // Declared passes that have not been timed yet: they still need their switch.
+    for (const PassSwitch& pass : settings.passes)
+    {
+        const bool timed =
+            std::any_of(m_figures.passes.begin(), m_figures.passes.end(),
+                        [&pass](const PassFigures& figures) { return figures.name == pass.name; });
+        if (!timed)
+        {
+            row(pass.name, 0, std::nullopt, std::nullopt);
+        }
+    }
+    ImGui::EndTable();
+}
+
+void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& settings)
+{
+    if (!ImGui::CollapsingHeader("Settings", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        return;
+    }
+
+    ImGui::Checkbox("Vsync", &settings.vsync);
+    ImGui::SameLine();
+    const std::optional<rhi::PresentMode> presentMode = device.presentMode();
+    text("(present mode: {})", presentMode ? rhi::toString(*presentMode) : std::string_view("none"));
+
+    // The values the device uses, powers of two up to its limit (and the limit itself, should it be another
+    // number). The combo shows the anisotropy in use, which applyDeviceSettings sets at the next iteration.
+    const u32 maxAnisotropy = device.maxAnisotropy();
+    const u32 currentAnisotropy = device.anisotropy();
+    if (ImGui::BeginCombo("Anisotropy", anisotropyLabel(currentAnisotropy).c_str()))
+    {
+        for (u32 value = 1;; value = std::min(2 * value, maxAnisotropy))
+        {
+            const bool selected = value == currentAnisotropy;
+            if (ImGui::Selectable(anisotropyLabel(value).c_str(), selected))
+            {
+                settings.anisotropy = value;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+            if (value >= maxAnisotropy)
+            {
+                break;
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    int percent = static_cast<int>(std::lround(settings.resolutionScale * 100.0f));
+    const int minPercent = static_cast<int>(std::lround(RenderSettings::kMinResolutionScale * 100.0f));
+    if (ImGui::SliderInt("Resolution", &percent, minPercent, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp))
+    {
+        settings.resolutionScale = static_cast<f32>(percent) / 100.0f;
+    }
+    const platform::Extent2D output = device.backbufferSize();
+    const platform::Extent2D scene = settings.sceneExtent(output);
+    text("3D image {}x{}, output {}x{}", scene.width, scene.height, output.width, output.height);
+}
+
+void DebugPanel::drawMemory()
+{
+    if (!ImGui::CollapsingHeader("Memory", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        return;
+    }
+    const rhi::MemoryStats& memory = m_memory;
+    text("Video memory: {:.1f} MiB used, {:.1f} MiB reserved", mebibytes(memory.videoMemoryUsed),
+         mebibytes(memory.videoMemoryReserved));
+    text("Budget: {:.0f} MiB{}", mebibytes(memory.videoMemoryBudget),
+         memory.budgetSimulated ? " (simulated with KAY_VRAM_BUDGET_MB)" : "");
+    text("{} buffers, {} textures, {} objects waiting for the GPU", memory.liveBuffers, memory.liveTextures,
+         memory.pendingDestructions);
+}
+
+void DebugPanel::drawGpu(const rhi::Device& device)
+{
+    if (!ImGui::CollapsingHeader("GPU"))
+    {
+        return;
+    }
+    const rhi::GpuInfo& gpu = device.gpuInfo();
+    text("{} ({})", gpu.name, rhi::toString(gpu.type));
+    text("Driver: {}", gpu.driver);
+    text("Vulkan {}.{}.{}, {:.0f} MiB of video memory", gpu.apiVersionMajor, gpu.apiVersionMinor,
+         gpu.apiVersionPatch, mebibytes(gpu.deviceLocalMemory));
+    text("Validation: {}", device.isValidationEnabled() ? "on" : "off");
+}
+
+} // namespace kay::render

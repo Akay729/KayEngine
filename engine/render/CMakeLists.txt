@@ -4,16 +4,22 @@ add_library(kay::render ALIAS kay-render)
 
 target_sources(kay-render
     PRIVATE
+        src/DebugPanel.cpp
         src/ImGuiRenderer.cpp
         src/RenderGraph.cpp
+        src/RenderSettings.cpp
         src/TexturePool.cpp
+        src/TimingAverages.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/render/DebugPanel.h
             include/kay/render/ImGuiRenderer.h
             include/kay/render/RenderGraph.h
-            include/kay/render/TexturePool.h)
+            include/kay/render/RenderSettings.h
+            include/kay/render/TexturePool.h
+            include/kay/render/TimingAverages.h)
 
 # render does not know scene (ARCHITECTURE.md §3): every frame the program copies what render needs out of the
 # scene. It draws through rhi only, never with Vulkan directly. platform brings the input for ImGui, and

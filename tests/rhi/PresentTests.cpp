@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Presentation tests, with the window of PresentFixture.h.
 #include <optional>
+#include <string>
 
 #include <doctest/doctest.h>
 
@@ -17,8 +18,16 @@ using kay::u32;
 using kay::platform::Extent2D;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
+using kay::rhi::PresentMode;
 using kay::tests::kWindowWidth;
 using kay::tests::PresentFixture;
+
+// The present mode of the current swapchain by name, "none" without a swapchain: a string doctest can print.
+[[nodiscard]] std::string presentModeName(const Device& device)
+{
+    const std::optional<PresentMode> mode = device.presentMode();
+    return mode ? std::string(toString(*mode)) : std::string("none");
+}
 
 } // namespace
 
@@ -100,6 +109,46 @@ TEST_CASE("rhi::Device presents without vsync")
     fixture.device->waitIdle();
     CHECK(fixture.device->validationMessageCount() == 0u);
     CHECK(fixture.device->loaderMessageCount() == 0u);
+}
+
+TEST_CASE("rhi::Device turns vsync off and on between frames")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(true));
+    Device& device = *fixture.device;
+    CHECK(device.isVsyncEnabled());
+    // No swapchain before the first frame.
+    CHECK(presentModeName(device) == "none");
+    REQUIRE(fixture.renderFrame(0.1f));
+    CHECK(presentModeName(device) == "fifo");
+
+    // The new present mode comes with the swapchain of the next frame.
+    device.setVsync(false);
+    CHECK_FALSE(device.isVsyncEnabled());
+    CHECK(presentModeName(device) == "fifo");
+    REQUIRE(fixture.renderFrame(0.2f));
+    // Mailbox, otherwise immediate, otherwise FIFO: it depends on the window system.
+    const std::string withoutVsync = presentModeName(device);
+    MESSAGE("present mode without vsync: " << withoutVsync);
+    CHECK(withoutVsync != "none");
+    CHECK(withoutVsync != "fifo relaxed");
+
+    // Again the same value: nothing changes.
+    device.setVsync(false);
+    REQUIRE(fixture.renderFrame(0.3f));
+    CHECK(presentModeName(device) == withoutVsync);
+
+    device.setVsync(true);
+    CHECK(device.isVsyncEnabled());
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        CAPTURE(frame);
+        REQUIRE(fixture.renderFrame(0.4f));
+    }
+    CHECK(presentModeName(device) == "fifo");
+    device.waitIdle();
+    CHECK(device.validationMessageCount() == 0u);
+    CHECK(device.loaderMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::Device with a window works after a headless device without validation")

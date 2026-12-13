@@ -295,6 +295,22 @@ std::string_view toString(GpuType type)
     return "unknown";
 }
 
+std::string_view toString(PresentMode mode)
+{
+    switch (mode)
+    {
+        case PresentMode::Fifo:
+            return "fifo";
+        case PresentMode::FifoRelaxed:
+            return "fifo relaxed";
+        case PresentMode::Mailbox:
+            return "mailbox";
+        case PresentMode::Immediate:
+            return "immediate";
+    }
+    return "unknown";
+}
+
 Device::Impl::~Impl()
 {
     if (device.device != VK_NULL_HANDLE)
@@ -863,6 +879,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
 
     auto impl = std::make_unique<Impl>();
     impl->vsync = desc.vsync;
+    impl->anisotropy = desc.anisotropy; // clamped by createBindlessResources
     // Each step logs why it failed; ~Impl releases whatever the earlier steps created.
     if (!impl->readSimulatedBudget() || !impl->createInstance(desc))
     {
@@ -1251,6 +1268,50 @@ void Device::Impl::readFrameTimings(FrameSlot& slot)
         timer.milliseconds = milliseconds(timerBeginQuery(i));
         timer.depth = slot.timers[i].depth;
     }
+}
+
+void Device::setVsync(bool enabled)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    if (enabled == impl.vsync)
+    {
+        return;
+    }
+    impl.vsync = enabled;
+    // The present mode is fixed when the swapchain is created: the next beginFrame builds a new one.
+    impl.swapchainOutdated = true;
+    logDebug("Vsync {}: the swapchain is rebuilt at the next frame", enabled ? "on" : "off");
+}
+
+bool Device::isVsyncEnabled() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->vsync;
+}
+
+std::optional<PresentMode> Device::presentMode() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    if (m_impl->swapchain.swapchain == VK_NULL_HANDLE)
+    {
+        return std::nullopt;
+    }
+    switch (m_impl->swapchain.present_mode)
+    {
+        case VK_PRESENT_MODE_FIFO_KHR:
+            return PresentMode::Fifo;
+        case VK_PRESENT_MODE_FIFO_RELAXED_KHR:
+            return PresentMode::FifoRelaxed;
+        case VK_PRESENT_MODE_MAILBOX_KHR:
+            return PresentMode::Mailbox;
+        case VK_PRESENT_MODE_IMMEDIATE_KHR:
+            return PresentMode::Immediate;
+        default:
+            // rebuildSwapchain asks only for the modes above, and vk-bootstrap falls back to FIFO.
+            KAY_UNREACHABLE();
+    }
+    return std::nullopt;
 }
 
 const FrameTimings& Device::frameTimings() const
