@@ -24,6 +24,7 @@
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
+#include "kay/rhi/Buffer.h"
 #include "kay/rhi/Device.h"
 
 namespace
@@ -47,7 +48,9 @@ using kay::rhi::DeviceDesc;
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--frames N] [--no-vsync] [--help]\n"
     "\n"
-    "  --frames N  exit after N frames; exit code 1 if Vulkan reported validation or loader messages\n"
+    "  --frames N  exit after N frames; exit code 1 if Vulkan reported validation or loader messages, or "
+    "the\n"
+    "              video memory went over the budget simulated with KAY_VRAM_BUDGET_MB\n"
     "  --no-vsync  present as fast as possible instead of in step with the display\n"
     "  --help      show this help and exit\n";
 
@@ -249,6 +252,13 @@ struct Options
 
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
     device->waitIdle();
+    const kay::rhi::MemoryStats memory = device->memoryStats();
+    constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
+    kay::logInfo("Video memory: {:.1f} MiB used in {:.1f} MiB reserved, budget {:.0f} MiB{}; {} buffers",
+                 static_cast<f64>(memory.videoMemoryUsed) / kBytesPerMiB,
+                 static_cast<f64>(memory.videoMemoryReserved) / kBytesPerMiB,
+                 static_cast<f64>(memory.videoMemoryBudget) / kBytesPerMiB,
+                 memory.budgetSimulated ? " (simulated)" : "", memory.liveBuffers);
     // Validation and loader messages fail the run, so an automated smoke test (--frames N) catches them.
     int exitCode = 0;
     if (const u32 messages = device->validationMessageCount(); messages > 0)
@@ -261,6 +271,11 @@ struct Options
         kay::logError("The Vulkan loader reported {} messages, usually a problem of the installed drivers or "
                       "layers: see the log above and ARCHITECTURE.md §9",
                       messages);
+        exitCode = 1;
+    }
+    if (const u32 overruns = device->memoryBudgetOverruns(); overruns > 0)
+    {
+        kay::logError("Video memory went over the simulated budget {} times: see the log above", overruns);
         exitCode = 1;
     }
     return exitCode;

@@ -31,7 +31,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 
 | Tappa | Sotto-tappa | Stato |
 | --- | --- | --- |
-| M2 | M2.1 Memoria GPU e buffer | da fare |
+| M2 | M2.1 Memoria GPU e buffer | fatto |
 | | M2.2 Immagini, texture e bindless | da fare |
 | | M2.3 Pipeline, comandi di disegno e cubo | da fare |
 | | M2.4 Matematica, camera e controlli | da fare |
@@ -52,7 +52,8 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 - Dipendenze: solo quelle della tabella di ARCHITECTURE.md §2 (VMA, GLM, stb_image, Dear ImGui e cgltf sono già approvate), scaricate con URL e SHA256 fissi in `cmake/KayDependencies.cmake`. Ogni altra va chiesta.
 - Il codice di terze parti si include come `SYSTEM`, così i suoi warning non bloccano la build; i warning del nostro codice si correggono, non si nascondono.
 - Ogni test che crea un device controlla `validationMessageCount() == 0` e `loaderMessageCount() == 0`.
-- Da M2.1 in poi si prova anche il rasterizzatore software: `KAY_GPU=llvmpipe ctest --preset debug`.
+- Da M2.1 in poi si prova anche il rasterizzatore software: se llvmpipe è installato, `ctest --preset debug` ripete da solo l'intera suite con `KAY_GPU=llvmpipe` (voce `kay-tests-llvmpipe`).
+- Con le finestre `offscreen` dei test il driver NVIDIA non presenta, e i test con finestra girano su llvmpipe: per provare il ciclo dei frame sulla GPU NVIDIA si lancia anche `SDL_VIDEO_DRIVER=wayland ctest --preset debug`.
 
 ---
 
@@ -62,7 +63,7 @@ Criterio della tappa (ARCHITECTURE.md §6): un cubo con texture si esplora con m
 
 ### M2.1 · Memoria GPU e buffer
 
-**Stato:** da fare
+**Stato:** fatto (13 dicembre 2026)
 
 **Obiettivo.** `rhi` alloca la memoria con VMA, crea buffer che gli shader leggono tramite indirizzo GPU, ci carica dati passando da un buffer di staging, li rilegge e li distrugge solo quando la GPU ha finito di usarli. Dice quanta memoria video usa l'engine e può simulare il budget della 610M.
 
@@ -89,16 +90,16 @@ Criterio della tappa (ARCHITECTURE.md §6): un cubo con texture si esplora con m
 
 **Lavoro**
 
-- [ ] `core`: `Environment.h` con `environmentVariable(name) -> std::optional<std::string>` (su MSVC con `_dupenv_s`), con i test. `rhi` lo usa anche per `KAY_ALLOW_NO_VALIDATION`.
-- [ ] VMA in `KayDependencies.cmake`: target di interfaccia nostro, include `SYSTEM`.
-- [ ] Allocatore in `Device::Impl`: creato dopo il device, distrutto prima.
-- [ ] Header pubblico `kay/rhi/Buffer.h`: `BufferHandle`, `MemoryType`, `BufferDesc` (dimensione, memoria, `indexData`, `indirectArgs`, nome di debug).
-- [ ] Metodi di `Device`: `createBuffer`, `destroyBuffer`, `isAlive`, `bufferAddress`, `bufferSize`, `mappedMemory`, `uploadBuffer`, `flushUploads`, `readBuffer` (sincrono, per test e strumenti).
-- [ ] Nomi di debug con `vkSetDebugUtilsObjectNameEXT`, visibili in RenderDoc e nei messaggi della validation.
-- [ ] Coda di distruzione differita.
-- [ ] `memoryStats()`: memoria video allocata dall'engine, budget (reale da `VK_EXT_memory_budget` oppure simulato), buffer vivi, distruzioni in attesa.
-- [ ] `KAY_GPU` e `KAY_VRAM_BUDGET_MB`.
-- [ ] Sandbox: alla fine scrive nel log la memoria video usata; esce con codice 1 se `memoryBudgetOverruns() > 0`.
+- [x] `core`: `Environment.h` con `environmentVariable(name) -> std::optional<std::string>` (su MSVC con `_dupenv_s`), con i test. `rhi` lo usa anche per `KAY_ALLOW_NO_VALIDATION`.
+- [x] VMA in `KayDependencies.cmake`: target di interfaccia nostro, include `SYSTEM`.
+- [x] Allocatore in `Device::Impl`: creato dopo il device, distrutto prima.
+- [x] Header pubblico `kay/rhi/Buffer.h`: `BufferHandle`, `MemoryType`, `BufferDesc` (dimensione, memoria, `indexData`, `indirectArgs`, nome di debug).
+- [x] Metodi di `Device`: `createBuffer`, `destroyBuffer`, `isAlive`, `bufferAddress`, `bufferSize`, `mappedMemory`, `uploadBuffer`, `flushUploads`, `readBuffer` (sincrono, per test e strumenti).
+- [x] Nomi di debug con `vkSetDebugUtilsObjectNameEXT`, visibili in RenderDoc e nei messaggi della validation.
+- [x] Coda di distruzione differita.
+- [x] `memoryStats()`: memoria video allocata dall'engine, budget (reale da `VK_EXT_memory_budget` oppure simulato), buffer vivi, distruzioni in attesa.
+- [x] `KAY_GPU` e `KAY_VRAM_BUDGET_MB`.
+- [x] Sandbox: alla fine scrive nel log la memoria video usata; esce con codice 1 se `memoryBudgetOverruns() > 0`.
 
 **Test** (`tests/rhi/BufferTests.cpp` e `tests/core/EnvironmentTests.cpp`)
 
@@ -118,7 +119,37 @@ Criterio della tappa (ARCHITECTURE.md §6): un cubo con texture si esplora con m
 
 **Commit:** `M2.1: memoria GPU, buffer e caricamento con staging`
 
-**Note di lavoro:** —
+**Note di lavoro**
+
+Fatto il 13 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M.
+
+Dove sta il codice:
+
+- `Device::Impl` è in `engine/rhi/src/DeviceImpl.h`, condiviso da due file: `Device.cpp` (istanza, GPU, swapchain, frame) e `DeviceMemory.cpp` (VMA, buffer, caricamenti, distruzione differita, budget). Le texture di M2.2 possono stare in un terzo file, per esempio `DeviceTexture.cpp`.
+- `Vma.h` va incluso al posto di `vk_mem_alloc.h`: definisce le macro di configurazione, uguali in tutti i file.
+- `makeApiVersion` è in `VulkanCommon.h`; `kRequiredApiMajor` e `kRequiredApiMinor` sono in `DeviceImpl.h`, perché servono anche a VMA.
+- La fixture dei test con finestra è in `tests/rhi/PresentFixture.h` (`kay::tests::PresentFixture`), pronta per i test di M2.2 e M2.3.
+- Le voci di ctest con l'ambiente cambiato si aggiungono con `kay_add_environment_test(<voce> <caso di test> <VARIABILE=valore>...)` in `tests/CMakeLists.txt`.
+
+Scelte prese durante il lavoro:
+
+- Il comando buffer "immediato" (`beginImmediateCommands`, `submitImmediateCommandsAndWait` in `DeviceMemory.cpp`) registra, invia con una fence e aspetta. Inizia con una barriera globale, così le copie aspettano tutto il lavoro inviato prima, compresi i frame in volo, e finisce con una barriera che rende le scritture visibili al lavoro successivo e alla CPU. È uno stallo completo della GPU, accettabile finché i caricamenti sono sincroni (decisione in ARCHITECTURE.md §8). `submitImmediate` di M2.3 può costruirsi sopra queste due funzioni.
+- `flushUploads()` restituisce `void`, non `bool`: un invio fallito è un errore irrecuperabile del device (`panic`), quindi non c'è un caso da gestire.
+- `endFrame` chiama anche lui `flushUploads()` prima di inviare il frame: i dati caricati durante la registrazione di un frame arrivano alla GPU prima del frame stesso.
+- `destroyBuffer` invia le copie in sospeso prima di mettere il buffer in coda: una copia registrata ma non inviata potrebbe avere quel buffer come destinazione.
+- VMA alloca a blocchi di al massimo 64 MiB (`preferredLargeHeapBlockSize`; il default è 256 MiB), per una granularità più fine sulle GPU con poca memoria. I primi blocchi sono più piccoli: nel test del budget, un buffer da 1 MiB ha riservato 8 MiB e uno da 32 MiB altri 32 MiB, in tutto 40 MiB.
+- La memoria `Upload` si chiede a VMA con `HOST_ACCESS_SEQUENTIAL_WRITE` e uso `AUTO`: dove c'è memoria video visibile dalla CPU (la BAR), VMA la può scegliere, ma non è un requisito. La memoria `Readback` preferisce la memoria di sistema con cache.
+- Il budget simulato si confronta con la memoria *riservata* (i blocchi di VMA) negli heap `DEVICE_LOCAL`, non con quella occupata dai buffer: è quella che la GPU perde davvero. Ogni allocazione che lascia l'engine oltre il budget incrementa `memoryBudgetOverruns()`; il log riporta l'errore solo la prima volta che si supera la soglia.
+- Il buffer di staging conta nel budget come gli altri; di solito sta in memoria di sistema, ma su llvmpipe tutta la memoria è `DEVICE_LOCAL`.
+
+Problemi trovati:
+
+- Il driver NVIDIA 620.85.02 non supporta le superfici di `VK_EXT_headless_surface`: con le finestre `offscreen` l'unica GPU adatta è llvmpipe. I test con finestra (compreso quello della distruzione differita) sono stati quindi lanciati anche con `SDL_VIDEO_DRIVER=wayland` e `x11` sulla RTX 4060. Annotato in ARCHITECTURE.md §9 e in CLAUDE.md.
+
+Resta per dopo:
+
+- Caricamento asincrono con una coda di trasferimento: non pianificato (vedi "Fuori dalle tappe").
+- Nessuna funzione copia da buffer a buffer sulla GPU: arriverà con la `CommandList` di M2.3, se servirà.
 
 ### M2.2 · Immagini, texture e bindless
 

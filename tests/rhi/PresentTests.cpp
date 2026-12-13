@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Presentation tests. They open a window with SDL's "offscreen" video driver, which needs no display: SDL
-// creates the surface through VK_EXT_headless_surface. To run them against a real window instead, set
-// SDL_VIDEO_DRIVER (wayland, x11), which takes precedence over the driver the tests ask for.
+// Presentation tests, with the window of PresentFixture.h.
 #include <optional>
 
 #include <doctest/doctest.h>
 
+#include "PresentFixture.h"
 #include "kay/core/Types.h"
-#include "kay/platform/Input.h"
-#include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
 #include "kay/rhi/Device.h"
 
@@ -18,67 +15,10 @@ namespace
 using kay::f32;
 using kay::u32;
 using kay::platform::Extent2D;
-using kay::platform::Input;
-using kay::platform::Platform;
-using kay::platform::PlatformDesc;
-using kay::platform::Window;
-using kay::platform::WindowDesc;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
-
-constexpr u32 kWindowWidth = 320;
-constexpr u32 kWindowHeight = 240;
-
-// Platform, window and device of one test. Members are destroyed in reverse order: device, window, platform.
-struct PresentFixture
-{
-    std::optional<Platform> platform;
-    std::optional<Window> window;
-    std::optional<Device> device;
-    Input input;
-
-    [[nodiscard]] bool create(bool vsync)
-    {
-        PlatformDesc platformDesc;
-        platformDesc.appName = "kay-tests";
-        platformDesc.videoDriver = "offscreen";
-        platform = Platform::create(platformDesc);
-        if (!platform)
-        {
-            return false;
-        }
-
-        WindowDesc windowDesc;
-        windowDesc.title = "kay-tests";
-        windowDesc.width = kWindowWidth;
-        windowDesc.height = kWindowHeight;
-        window = Window::create(*platform, windowDesc);
-        if (!window)
-        {
-            return false;
-        }
-
-        DeviceDesc deviceDesc;
-        deviceDesc.applicationName = "kay-tests";
-        deviceDesc.window = &*window;
-        deviceDesc.vsync = vsync;
-        device = Device::create(deviceDesc);
-        return device.has_value();
-    }
-
-    // Processes window events, then renders one frame. False when the device skipped the frame.
-    [[nodiscard]] bool renderFrame(f32 shade)
-    {
-        platform->pumpEvents(*window, input);
-        if (!device->beginFrame(window->pixelSize()))
-        {
-            return false;
-        }
-        device->clearBackbuffer(shade, shade, shade);
-        device->endFrame();
-        return true;
-    }
-};
+using kay::tests::kWindowWidth;
+using kay::tests::PresentFixture;
 
 } // namespace
 

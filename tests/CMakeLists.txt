@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: MIT
 add_executable(kay-tests
     main.cpp
+    core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/LogTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
     platform/InputTests.cpp
+    rhi/BufferTests.cpp
     rhi/DeviceTests.cpp
+    rhi/PresentFixture.h
     rhi/PresentTests.cpp
     shaders/ShaderBuildTests.cpp)
 
@@ -23,8 +26,26 @@ add_test(NAME kay-tests COMMAND kay-tests)
 add_test(NAME kay-tests-first-instance
     COMMAND kay-tests "--test-case=rhi::Device with a window works after a headless device without validation")
 
-# Cases that need a changed environment: skipped in the normal run, each one run here on its own.
-# The paths use the ':' separator of Linux; on Windows these entries are not registered yet.
+# Cases that need a changed environment: skipped in the normal run, each one run in an entry of its own.
+# kay_add_environment_test(<entry> <test case> <VARIABLE=value>...)
+set(kay_environment_tests)
+function(kay_add_environment_test entry test_case)
+    add_test(NAME ${entry} COMMAND kay-tests --no-skip "--test-case=${test_case}")
+    set_property(TEST ${entry} PROPERTY ENVIRONMENT ${ARGN})
+    set(kay_environment_tests ${kay_environment_tests} ${entry} PARENT_SCOPE)
+endfunction()
+
+kay_add_environment_test(kay-tests-vram-budget
+    "rhi::Device: KAY_VRAM_BUDGET_MB counts the allocations over the budget"
+    "KAY_VRAM_BUDGET_MB=16")
+kay_add_environment_test(kay-tests-vram-budget-invalid
+    "rhi::Device: an invalid KAY_VRAM_BUDGET_MB makes create fail"
+    "KAY_VRAM_BUDGET_MB=16MB")
+kay_add_environment_test(kay-tests-unknown-gpu
+    "rhi::Device: KAY_GPU naming no GPU makes create fail"
+    "KAY_GPU=no GPU has this name")
+
+# The paths below use the ':' separator of Linux; on Windows these entries are not registered yet.
 if(NOT WIN32)
     set(kay_no_layers_dir "${CMAKE_CURRENT_BINARY_DIR}/no-vulkan-layers")
     file(MAKE_DIRECTORY "${kay_no_layers_dir}")
@@ -33,25 +54,15 @@ if(NOT WIN32)
             DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-${copy}")
     endforeach()
 
-    add_test(NAME kay-tests-no-validation-layer
-        COMMAND kay-tests --no-skip
-            "--test-case=rhi::Device: asking for validation without the layer fails")
-    set_property(TEST kay-tests-no-validation-layer PROPERTY ENVIRONMENT "VK_LAYER_PATH=${kay_no_layers_dir}")
-
-    add_test(NAME kay-tests-no-validation-layer-allowed
-        COMMAND kay-tests --no-skip
-            "--test-case=rhi::Device: KAY_ALLOW_NO_VALIDATION=1 starts without the validation layer")
-    set_property(TEST kay-tests-no-validation-layer-allowed
-        PROPERTY ENVIRONMENT "VK_LAYER_PATH=${kay_no_layers_dir}" "KAY_ALLOW_NO_VALIDATION=1")
-
-    add_test(NAME kay-tests-loader-messages
-        COMMAND kay-tests --no-skip
-            "--test-case=rhi::Device: loader warnings are counted apart from validation messages")
-    set_property(TEST kay-tests-loader-messages PROPERTY ENVIRONMENT
+    kay_add_environment_test(kay-tests-no-validation-layer
+        "rhi::Device: asking for validation without the layer fails"
+        "VK_LAYER_PATH=${kay_no_layers_dir}")
+    kay_add_environment_test(kay-tests-no-validation-layer-allowed
+        "rhi::Device: KAY_ALLOW_NO_VALIDATION=1 starts without the validation layer"
+        "VK_LAYER_PATH=${kay_no_layers_dir}" "KAY_ALLOW_NO_VALIDATION=1")
+    kay_add_environment_test(kay-tests-loader-messages
+        "rhi::Device: loader warnings are counted apart from validation messages"
         "VK_ADD_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-a:${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-b")
-
-    set(kay_environment_tests
-        kay-tests-no-validation-layer kay-tests-no-validation-layer-allowed kay-tests-loader-messages)
 endif()
 
 # A --test-case filter that matches nothing exits with 0, so these entries would pass without running
@@ -61,12 +72,28 @@ set_tests_properties(kay-tests-first-instance ${kay_environment_tests} PROPERTIE
     PASS_REGULAR_EXPRESSION "test cases: +1 \\| +1 passed \\| +0 failed"
     FAIL_REGULAR_EXPRESSION "Sanitizer|runtime error:")
 
+# The whole suite again on Mesa's software rasterizer (llvmpipe), when its driver is installed: a second
+# implementation catches what one driver lets through, and llvmpipe runs on any machine.
+set(kay_extra_suites)
+if(NOT WIN32)
+    file(GLOB kay_llvmpipe_icds
+        /usr/share/vulkan/icd.d/lvp_icd*.json /usr/local/share/vulkan/icd.d/lvp_icd*.json
+        /etc/vulkan/icd.d/lvp_icd*.json)
+    if(kay_llvmpipe_icds)
+        add_test(NAME kay-tests-llvmpipe COMMAND kay-tests)
+        set_property(TEST kay-tests-llvmpipe PROPERTY ENVIRONMENT "KAY_GPU=llvmpipe")
+        list(APPEND kay_extra_suites kay-tests-llvmpipe)
+    else()
+        message(STATUS "llvmpipe not found: the kay-tests-llvmpipe entry is not registered")
+    endif()
+endif()
+
 if(KAY_SANITIZERS)
     # Mesa's Vulkan drivers keep a little memory from one-time initialization. The loader unloads them when the
     # instance is destroyed, which leaves that memory unreachable, and LeakSanitizer reports it. Keeping the
     # drivers loaded until the process exits makes the memory reachable again. Leaks that stay inside a driver
     # anyway, like NVIDIA's, are listed in lsan.supp.
-    foreach(test IN ITEMS kay-tests kay-tests-first-instance LISTS kay_environment_tests)
+    foreach(test IN ITEMS kay-tests kay-tests-first-instance LISTS kay_environment_tests kay_extra_suites)
         set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
             "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1"
             "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")

@@ -67,6 +67,16 @@ FetchContent_Declare(vkbootstrap
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(vkbootstrap)
 
+# Vulkan Memory Allocator, header only: its implementation is compiled once, in engine/rhi/src/VmaUsage.cpp.
+# It gets the Vulkan headers and the function pointers from volk (vmaImportVulkanFunctionsFromVolk).
+set(VMA_ENABLE_INSTALL OFF)
+FetchContent_Declare(VulkanMemoryAllocator
+    URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz
+    URL_HASH SHA256=c5f3db848fca9cb9726b41f256cc3007773321fa92a86d1e0902e66474e8a9e3
+    SYSTEM
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(VulkanMemoryAllocator)
+
 if(KAY_BUILD_TESTS)
     set(DOCTEST_NO_INSTALL ON)
     set(DOCTEST_WITH_TESTS OFF)

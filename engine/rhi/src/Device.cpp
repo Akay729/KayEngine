@@ -3,9 +3,8 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
-#include <cstdlib>
+#include <cctype>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -15,8 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "DeviceImpl.h"
 #include "VulkanCommon.h"
 #include "kay/core/Assert.h"
+#include "kay/core/Environment.h"
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
@@ -26,13 +27,6 @@ namespace kay::rhi
 namespace
 {
 
-// Vulkan 1.3 is the minimum (ARCHITECTURE.md §2): dynamic rendering, synchronization2 and maintenance4 are
-// core.
-constexpr u32 kRequiredApiMajor = 1;
-constexpr u32 kRequiredApiMinor = 3;
-
-// Frames the CPU may record while the GPU still works on earlier ones (ARCHITECTURE.md §4).
-constexpr u32 kFramesInFlight = 2;
 // Swapchain images to ask for: one on screen, one waiting for its turn, one being drawn.
 constexpr u32 kDesiredSwapchainImages = 3;
 // Longest wait for a swapchain image. A compositor that stops handing images back (for a hidden window, say)
@@ -44,33 +38,8 @@ constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
 constexpr std::string_view kLoaderMessageIdName = "Loader Message";
 // Set to 1 to let a device that asks for validation start without it when the layer is not installed.
 constexpr const char* kAllowNoValidationVariable = "KAY_ALLOW_NO_VALIDATION";
-
-// Warnings and errors received by onDebugMessage, which may run on any thread.
-struct DebugMessageCounters
-{
-    std::atomic<u32> validation{0}; // from the validation layer
-    std::atomic<u32> loader{
-        0}; // from the Vulkan loader: usually a problem of the installed drivers or layers
-};
-
-// True when the environment variable `name` is exactly "1".
-[[nodiscard]] bool environmentFlag(const char* name)
-{
-#if defined(_MSC_VER)
-    char* value = nullptr;
-    usize size = 0;
-    if (_dupenv_s(&value, &size, name) != 0 || value == nullptr)
-    {
-        return false;
-    }
-    const bool set = std::string_view(value) == "1";
-    std::free(value);
-    return set;
-#else
-    const char* value = std::getenv(name);
-    return value != nullptr && std::string_view(value) == "1";
-#endif
-}
+// Picks the GPU whose name contains this text, among those that meet the requirements.
+constexpr const char* kGpuVariable = "KAY_GPU";
 
 // Value of the boolean layer settings below. vk-bootstrap copies the setting but not the value it points to,
 // so the value must outlive the builder: a constant does.
@@ -83,23 +52,24 @@ constexpr VkBool32 kLayerSettingTrue = VK_TRUE;
            (major == kRequiredApiMajor && apiVersionMinor(version) >= kRequiredApiMinor);
 }
 
-// Logs a failed Vulkan call. Returns true when `result` is VK_SUCCESS.
-[[nodiscard]] bool succeeded(VkResult result, std::string_view call)
-{
-    if (result == VK_SUCCESS)
-    {
-        return true;
-    }
-    logError("{} failed: {}", call, toString(result));
-    return false;
-}
-
 // Copies a fixed-size, NUL-terminated string from a Vulkan structure, stopping at the end of the array if the
 // terminator is missing.
 template <usize N>
 [[nodiscard]] std::string fixedString(const char (&text)[N])
 {
     return std::string(text, std::find(text, text + N, '\0'));
+}
+
+// True when `text` contains `part`, comparing ASCII letters without case.
+[[nodiscard]] bool containsIgnoringCase(std::string_view text, std::string_view part)
+{
+    const auto lower = [](char c)
+    {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    };
+    const auto found = std::search(text.begin(), text.end(), part.begin(), part.end(),
+                                   [&lower](char a, char b) { return lower(a) == lower(b); });
+    return found != text.end() || part.empty();
 }
 
 // True when the loader or a driver offers the instance extension. Layer extensions are left out on purpose:
@@ -322,66 +292,6 @@ std::string_view toString(GpuType type)
     return "unknown";
 }
 
-struct Device::Impl
-{
-    // Per-frame resources, reused every kFramesInFlight frames.
-    struct FrameSlot
-    {
-        VkCommandPool commandPool = VK_NULL_HANDLE;
-        VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-        // Signalled when the acquired swapchain image is ready to be drawn; this slot's submit waits for it.
-        VkSemaphore imageAcquired = VK_NULL_HANDLE;
-        // Frame timeline value reached when this slot's last submission has finished; 0 = never submitted.
-        u64 completionValue = 0;
-    };
-
-    Impl() = default;
-    ~Impl();
-    Impl(const Impl&) = delete;
-    Impl& operator=(const Impl&) = delete;
-    Impl(Impl&&) = delete;
-    Impl& operator=(Impl&&) = delete;
-
-    [[nodiscard]] bool createInstance(const DeviceDesc& desc);
-    [[nodiscard]] bool createSurface(const platform::Window& window);
-    [[nodiscard]] bool createDevice();
-    [[nodiscard]] bool createFrameResources();
-    // Builds the swapchain for `drawableSize`, replacing the current one. False when there is nothing to
-    // present to right now (zero-sized surface) or on failure (logged); the next beginFrame tries again.
-    [[nodiscard]] bool rebuildSwapchain(platform::Extent2D drawableSize);
-    void destroySwapchainImages();
-
-    vkb::Instance instance;
-    VkSurfaceKHR surface = VK_NULL_HANDLE; // null for a headless device
-    vkb::Device device;
-    VkQueue graphicsQueue = VK_NULL_HANDLE;
-    u32 graphicsQueueFamily = 0;
-    GpuInfo gpuInfo;
-    bool validationEnabled = false;
-    // Incremented by onDebugMessage. Its address is the messenger's user data, so Impl never moves (Device
-    // holds it through a pointer).
-    DebugMessageCounters debugMessages;
-
-    bool vsync = true;
-    vkb::Swapchain swapchain;
-    std::vector<VkImage> swapchainImages;
-    std::vector<VkImageView> swapchainViews;
-    // One per swapchain image: signalled by the submit that draws the image, waited on by its present. Per
-    // image and not per frame slot, because only re-acquiring an image proves that its previous present no
-    // longer waits on the semaphore.
-    std::vector<VkSemaphore> renderFinished;
-    platform::Extent2D requestedExtent; // drawable size the current swapchain was built for
-    bool swapchainOutdated = false;     // the window system asked for a new swapchain
-
-    std::array<FrameSlot, kFramesInFlight> frames{};
-    // Timeline semaphore that counts finished frames: it reaches n when the n-th submitted frame is done.
-    VkSemaphore frameTimeline = VK_NULL_HANDLE;
-    u64 submittedFrames = 0;
-    u32 frameSlot = 0;  // index into frames for the current frame
-    u32 imageIndex = 0; // swapchain image acquired for the current frame
-    bool frameInProgress = false;
-};
-
 Device::Impl::~Impl()
 {
     if (device.device != VK_NULL_HANDLE)
@@ -392,6 +302,7 @@ Device::Impl::~Impl()
         {
             logError("vkDeviceWaitIdle failed during shutdown: {}", toString(result));
         }
+        destroyMemoryResources();
         destroySwapchainImages();
         if (swapchain.swapchain != VK_NULL_HANDLE)
         {
@@ -493,6 +404,7 @@ bool Device::Impl::createInstance(const DeviceDesc& desc)
     {
         builder.enable_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME); // with validation, vk-bootstrap adds it
     }
+    debugUtilsEnabled = validationEnabled || loaderHasDebugUtils;
 
     vkb::Result<vkb::Instance> built = builder.build();
     if (!built)
@@ -579,8 +491,12 @@ bool Device::Impl::createDevice()
         return false;
     }
 
+    // KAY_GPU overrides the preference order: a way to run on a given GPU, llvmpipe included, on a machine
+    // that has several.
+    const std::optional<std::string> gpuFilter = environmentVariable(kGpuVariable);
     const vkb::PhysicalDevice* chosen = nullptr;
     u32 chosenFamily = 0;
+    std::string usableGpus;
     for (const vkb::PhysicalDevice& candidate : candidates.value())
     {
         const std::optional<u32> family = findQueueFamily(candidate, surface);
@@ -592,7 +508,17 @@ bool Device::Impl::createDevice()
         }
         logDebug("GPU candidate: {} ({})", candidate.name,
                  toString(toGpuType(candidate.properties.deviceType)));
-        if (chosen == nullptr || isPreferredGpu(candidate, *chosen))
+        usableGpus += usableGpus.empty() ? "" : ", ";
+        usableGpus += candidate.name;
+        if (gpuFilter.has_value())
+        {
+            if (chosen == nullptr && containsIgnoringCase(candidate.name, *gpuFilter))
+            {
+                chosen = &candidate;
+                chosenFamily = *family;
+            }
+        }
+        else if (chosen == nullptr || isPreferredGpu(candidate, *chosen))
         {
             chosen = &candidate;
             chosenFamily = *family;
@@ -600,12 +526,28 @@ bool Device::Impl::createDevice()
     }
     if (chosen == nullptr)
     {
-        logError("No GPU has a queue family with graphics, compute and presentation");
+        if (gpuFilter.has_value())
+        {
+            logError("{}={} matches none of the GPUs that meet the requirements: {}", kGpuVariable,
+                     *gpuFilter, usableGpus.empty() ? std::string("none") : usableGpus);
+        }
+        else
+        {
+            logError("No GPU has a queue family with graphics, compute and presentation");
+        }
         return false;
     }
+    if (gpuFilter.has_value())
+    {
+        logInfo("GPU chosen by {}={}", kGpuVariable, *gpuFilter);
+    }
+
+    // Optional: the driver's estimate of the video memory available to the process, for memoryStats.
+    vkb::PhysicalDevice selected = *chosen;
+    memoryBudgetExtension = selected.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
 
     // One queue, from the chosen family. vk-bootstrap would otherwise create a queue in every family.
-    vkb::DeviceBuilder builder(*chosen);
+    vkb::DeviceBuilder builder(selected);
     builder.custom_queue_setup(std::vector<vkb::CustomQueueDescription>{
         vkb::CustomQueueDescription(chosenFamily, std::vector<float>{1.0f})});
     vkb::Result<vkb::Device> built = builder.build();
@@ -621,7 +563,7 @@ bool Device::Impl::createDevice()
 
     graphicsQueueFamily = chosenFamily;
     vkGetDeviceQueue(device.device, graphicsQueueFamily, 0, &graphicsQueue);
-    gpuInfo = describeGpu(*chosen);
+    gpuInfo = describeGpu(selected);
     return true;
 }
 
@@ -816,7 +758,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     auto impl = std::make_unique<Impl>();
     impl->vsync = desc.vsync;
     // Each step logs why it failed; ~Impl releases whatever the earlier steps created.
-    if (!impl->createInstance(desc))
+    if (!impl->readSimulatedBudget() || !impl->createInstance(desc))
     {
         return std::nullopt;
     }
@@ -824,7 +766,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     {
         return std::nullopt;
     }
-    if (!impl->createDevice())
+    if (!impl->createDevice() || !impl->createAllocator())
     {
         return std::nullopt;
     }
@@ -839,6 +781,11 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
             gpu.apiVersionMajor, gpu.apiVersionMinor, gpu.apiVersionPatch, gpu.driver,
             static_cast<f64>(gpu.deviceLocalMemory) / kBytesPerMiB);
     logInfo("Vulkan validation: {}", impl->validationEnabled ? "on, with synchronization validation" : "off");
+    if (impl->simulatedBudget > 0)
+    {
+        logInfo("Video memory budget simulated with KAY_VRAM_BUDGET_MB: {:.0f} MiB",
+                static_cast<f64>(impl->simulatedBudget) / kBytesPerMiB);
+    }
     return Device(std::move(impl));
 }
 
@@ -919,6 +866,10 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
             panic("Waiting for frame {} failed: {}", slot.completionValue, toString(waited));
         }
     }
+    // Objects released during earlier frames that the GPU has now finished with.
+    impl.collectGarbage();
+    // Data uploaded since the last frame must be on the GPU before this frame's commands run.
+    flushUploads();
 
     const VkResult acquired =
         vkAcquireNextImageKHR(impl.device.device, impl.swapchain.swapchain, kAcquireTimeoutNs,
@@ -1004,6 +955,9 @@ void Device::endFrame()
     Impl& impl = *m_impl;
     KAY_ASSERT_MSG(impl.frameInProgress, "endFrame called without a successful beginFrame");
     Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    // Data uploaded while recording the frame must be on the GPU before the frame's commands run: the upload
+    // is submitted first.
+    flushUploads();
 
     // Hand the image to the presentation engine. No later command uses it: the submit's semaphore signal,
     // which covers all commands, orders the transition before the present.

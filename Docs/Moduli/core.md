@@ -1,6 +1,6 @@
 # core
 
-> **Stato: pronto.** Tipi, log, assert, handle, file e tempo funzionano e sono coperti da test. Il job system arriva nella v0.2.
+> **Stato: pronto.** Tipi, log, assert, handle, file, tempo e variabili d'ambiente funzionano e sono coperti da test. Il job system arriva nella v0.2.
 
 | | |
 | --- | --- |
@@ -23,6 +23,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `Handle.h` | Handle generazionali a 32 bit e il contenitore `HandlePool` |
 | `File.h` | Lettura e scrittura di file interi, senza eccezioni |
 | `Time.h` | Orologio monotono e `Stopwatch` |
+| `Environment.h` | Lettura delle variabili d'ambiente |
 | `Config.h` | Macro di piattaforma (`KAY_PLATFORM_LINUX`, `KAY_PLATFORM_WINDOWS`), di compilatore e degli assert |
 
 Il target definisce anche `KAY_VERSION_STRING`, oggi `"0.0.1"`.
@@ -152,6 +153,22 @@ frameTimer.reset();
 
 - `kay::monotonicNanoseconds()` legge un orologio che non torna mai indietro; ha senso solo la differenza tra due letture.
 - `Stopwatch` parte quando viene creato e `reset()` lo fa ripartire. `elapsedNanoseconds()`, `elapsedSeconds()` ed `elapsedMilliseconds()` danno il tempo trascorso.
+
+### Variabili d'ambiente
+
+```cpp
+#include "kay/core/Environment.h"
+
+if (const std::optional<std::string> gpu = kay::environmentVariable("KAY_GPU"))
+{
+    kay::logInfo("GPU richiesta: {}", *gpu);
+}
+const bool allowed = kay::environmentFlag("KAY_ALLOW_NO_VALIDATION"); // true solo se vale esattamente "1"
+```
+
+- `environmentVariable(nome)` restituisce `std::nullopt` se la variabile non esiste; una variabile vuota dà una stringa vuota.
+- `environmentFlag(nome)` è `true` solo con il valore `1`: `0`, `true` o una variabile vuota danno `false`.
+- Le variabili d'ambiente lette dall'engine sono elencate nelle schede dei moduli che le usano, per esempio [rhi](rhi.md#variabili-dambiente).
 
 ## Regole
 

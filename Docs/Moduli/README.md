@@ -2,15 +2,15 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate al 12 dicembre 2026, con la tappa M1 chiusa (versione 0.0.1). Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 13 dicembre 2026: tappa M1 chiusa (versione 0.0.1), M2 in corso con la sotto-tappa M2.1 fatta. Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 
 | Modulo | Stato | Cosa offre oggi | Prossimo passo |
 | --- | --- | --- | --- |
-| [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo | Job system (v0.2) |
+| [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo, variabili d'ambiente | Job system (v0.2) |
 | [platform](platform.md) | Pronto | Finestra, tastiera e mouse | Gamepad, non ancora pianificato |
-| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, sfondo a tinta unita | Buffer, texture, bindless, pipeline (M2) |
+| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU e buffer con indirizzo, budget della memoria video, sfondo a tinta unita | Texture e bindless (M2.2), pipeline e disegno (M2.3) |
 | [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione | Uso nelle pipeline (M2) |
 | [assets](assets.md) | Assente | — | Caricamento glTF (M4) |
 | [scene](scene.md) | Assente | — | Trasformazioni, istanze, luci, camera (M4) |

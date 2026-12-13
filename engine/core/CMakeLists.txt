@@ -6,6 +6,7 @@ target_sources(kay-core
     PRIVATE
         src/Log.cpp
         src/Assert.cpp
+        src/Environment.cpp
         src/File.cpp
         src/Time.cpp
     PUBLIC
@@ -14,6 +15,7 @@ target_sources(kay-core
         FILES
             include/kay/core/Assert.h
             include/kay/core/Config.h
+            include/kay/core/Environment.h
             include/kay/core/File.h
             include/kay/core/Handle.h
             include/kay/core/Log.h

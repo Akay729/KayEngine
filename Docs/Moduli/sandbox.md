@@ -13,7 +13,7 @@
 1. Controlla che `shaders/fullscreen.spv` sia accanto all'eseguibile e sia SPIR-V valido: una build incompleta si ferma qui, prima di aprire la finestra.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`.
 3. A ogni frame legge gli eventi, colora lo sfondo con un ciclo lento di colori scuri e presenta l'immagine. Il titolo della finestra mostra gli fps.
-4. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati.
+4. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, e quanta memoria video usava l'engine rispetto al budget. Oggi la sandbox non crea buffer, quindi la memoria usata è zero; i numeri diventano utili con il cubo di M2.3.
 
 | Tasto | Effetto |
 | --- | --- |
@@ -34,8 +34,12 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | --- | --- |
 | `SDL_VIDEO_DRIVER=offscreen` | Gira senza display, per esempio in uno script o via SSH |
 | `SDL_VIDEO_DRIVER=x11` | Usa X11, per esempio se RenderDoc non riesce a catturare su Wayland |
+| `KAY_GPU=<testo>` | Usa la GPU il cui nome contiene il testo, per esempio `KAY_GPU=llvmpipe` |
+| `KAY_VRAM_BUDGET_MB=<n>` | Simula una GPU con n MiB di memoria video, per esempio `1740` per la classe della Radeon 610M |
 
-Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader mancanti, messaggi della validation o del loader Vulkan); `2` per un'opzione sbagliata.
+Con `SDL_VIDEO_DRIVER=offscreen` la GPU NVIDIA non può presentare: il suo driver non supporta le superfici senza display (`VK_EXT_headless_surface`), quindi la sandbox gira su llvmpipe. Le variabili di `rhi` sono spiegate nella sua [scheda](rhi.md#variabili-dambiente).
+
+Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader mancanti, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato); `2` per un'opzione sbagliata.
 
 ## Un programma minimo
 

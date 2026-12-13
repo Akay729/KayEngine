@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
+#include "kay/rhi/Buffer.h"
 
 namespace kay::rhi
 {
@@ -58,10 +61,15 @@ struct DeviceDesc
 };
 
 // The Vulkan instance, the selected GPU, its graphics queue and, with a window, the swapchain and the frames
-// in flight.
+// in flight. It also owns the GPU resources (buffers) and their memory.
 //
 // One Device at a time per process: volk keeps the Vulkan function pointers in process-wide variables, loaded
 // for the most recently created device. Main thread only for now.
+//
+// Environment variables read by create():
+//   KAY_GPU=<text>            use the first suitable GPU whose name contains <text> (any case), e.g. llvmpipe
+//   KAY_VRAM_BUDGET_MB=<n>    simulate a video memory budget of <n> MiB (see memoryBudgetOverruns)
+//   KAY_ALLOW_NO_VALIDATION=1 start without validation when it is requested but not installed
 class Device
 {
 public:
@@ -87,6 +95,43 @@ public:
     [[nodiscard]] u32 loaderMessageCount() const;
     // Blocks until the GPU has finished all submitted work.
     void waitIdle();
+
+    // Buffers (see Buffer.h). Using an invalid or stale handle is a programming error (assert), except in
+    // destroyBuffer and isAlive.
+    //
+    // Creates a buffer; on failure logs why and returns an invalid handle.
+    [[nodiscard]] BufferHandle createBuffer(const BufferDesc& desc);
+    // The handle becomes stale at once; the memory is released when the GPU has finished the frames that may
+    // use the buffer. Invalid and stale handles are ignored.
+    void destroyBuffer(BufferHandle buffer);
+    // True while the handle refers to a buffer of this device.
+    [[nodiscard]] bool isAlive(BufferHandle buffer) const;
+    [[nodiscard]] u64 bufferSize(BufferHandle buffer) const;
+    // GPU address of the buffer's first byte, for shaders: pass it in push constants or store it in another
+    // buffer.
+    [[nodiscard]] u64 bufferAddress(BufferHandle buffer) const;
+    // CPU view of an Upload or Readback buffer (empty for GpuOnly). The memory is coherent: CPU writes need
+    // no flush, but the CPU must not touch data a frame in flight still reads or writes.
+    [[nodiscard]] std::span<std::byte> mappedMemory(BufferHandle buffer);
+
+    // Uploads, for loading data. uploadBuffer copies `data` into a staging buffer and records the copy into
+    // the buffer at `offset`; `data` can be freed as soon as it returns. The copies reach the GPU at the next
+    // flushUploads, beginFrame or endFrame, so a frame always sees the data uploaded before its endFrame.
+    // Returns false (logged) when the range does not fit the buffer or the staging buffer cannot be created.
+    [[nodiscard]] bool uploadBuffer(BufferHandle buffer, u64 offset, std::span<const std::byte> data);
+    // Submits the recorded uploads and waits for them; the copies first wait for the frames in flight. Blocks
+    // the CPU: meant for loading, not for every frame (data rewritten every frame belongs in an Upload
+    // buffer).
+    void flushUploads();
+    // Copies `out.size()` bytes of the buffer, from `offset`, into `out`. Waits for the GPU to finish all
+    // submitted work first: slow, for tests and tools. Returns false (logged) when the range does not fit.
+    [[nodiscard]] bool readBuffer(BufferHandle buffer, u64 offset, std::span<std::byte> out);
+
+    // Video memory used by the engine, and its budget.
+    [[nodiscard]] MemoryStats memoryStats() const;
+    // Allocations that left the engine over the budget simulated with KAY_VRAM_BUDGET_MB. Like validation
+    // messages, a non-zero count fails tests and the sandbox.
+    [[nodiscard]] u32 memoryBudgetOverruns() const;
 
     // Frame loop, for a device created with a window.
     //
