@@ -1,6 +1,6 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna con Vulkan un cubo con texture, con il buffer di profondità, che si esplora con una camera libera, con mouse e tastiera. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna con Vulkan un cubo con texture, con il buffer di profondità, che si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
@@ -13,7 +13,7 @@
 1. Legge `shaders/mesh.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug` e la [cache delle pipeline](#file-che-scrive).
 3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, e crea la pipeline di `mesh.slang`.
-4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il buffer di profondità segue la dimensione della finestra. Il titolo della finestra mostra gli fps e la posizione della camera.
+4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il buffer di profondità segue la dimensione della finestra. Il disegno del cubo sta in un timer della GPU chiamato "Cube". Il [titolo della finestra](#il-titolo-della-finestra) mostra fps, tempi e posizione della camera.
 5. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 2 buffer (vertici e indici del cubo) e 2 texture (la scacchiera e la profondità).
 
 La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto a sinistra e uno verde in quello in alto a destra: su ogni faccia del cubo si vede subito se le coordinate uv sono dritte. La crea lo script `content/textures/make_textures.py`, che usa solo la libreria standard di Python (`python3 -I content/textures/make_textures.py`).
@@ -37,7 +37,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 
 | Opzione | Effetto |
 | --- | --- |
-| `--frames N` | Esce da sola dopo N frame e scrive nel log le statistiche dei frame: utile per una prova automatica e per misurare |
+| `--frames N` | Esce da sola dopo N frame e scrive nel log le statistiche dei tempi dei frame, della CPU e della GPU: utile per una prova automatica e per misurare |
 | `--no-vsync` | Presenta il più in fretta possibile invece di seguire il refresh dello schermo |
 | `--help` | Elenca le opzioni |
 
@@ -52,18 +52,37 @@ Con `SDL_VIDEO_DRIVER=offscreen` la GPU NVIDIA non può presentare: il suo drive
 
 Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader o texture mancanti, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato); `2` per un'opzione sbagliata.
 
-## Statistiche dei frame
-
-Con `--frames N`, all'uscita il log riporta i millisecondi tra un frame disegnato e il successivo (il primo frame non conta):
+## Il titolo della finestra
 
 ```text
-[info ] Frame time over 4999 frames: mean 0.12 ms (8163 fps), median 0.10, p95 0.12, p99 0.93, max 6.19 ms (vsync off)
+KayEngine Sandbox | 144 fps (2380 possible) | CPU 0.42 ms | GPU 0.01 ms | camera 1.6 1.3 2.4
 ```
 
-- Media (con gli fps corrispondenti), mediana, 95° e 99° percentile, massimo. I percentili dicono quanto sono regolari i frame: un p99 molto più alto della mediana vuol dire scatti.
-- Con il vsync acceso i tempi seguono lo schermo: a 144 Hz la media è circa 6,9 ms, qualunque sia il lavoro. Per misurare la velocità dell'engine si usa `--no-vsync`.
+Si aggiorna una volta al secondo, con le medie dell'ultimo secondo:
+
+- **fps:** i frame disegnati davvero. Con il vsync seguono il monitor (75 o 144 sulle due schermate della macchina di sviluppo).
+- **possible:** gli fps che la macchina saprebbe preparare senza il vsync, `1000 / max(ms CPU, ms GPU)`. È una stima un po' ottimista: i dettagli sono in [rhi](rhi.md#tempi-della-cpu-e-della-gpu).
+- **CPU:** il lavoro della CPU per un frame, compreso quello tra un frame e l'altro, senza le attese del vsync.
+- **GPU:** il lavoro della GPU per un frame, dal primo all'ultimo comando. `n/a` se la GPU non scrive timestamp.
+- **camera:** la posizione della camera, in metri.
+
+## Statistiche dei frame
+
+Con `--frames N`, all'uscita il log riporta tre serie di millisecondi, poi gli fps:
+
+```text
+[info ] Frame time over 599 frames: mean 6.93 ms, median 6.96, p95 7.31, p99 7.71, max 8.99 ms (vsync on)
+[info ] CPU time over 597 frames: mean 0.42 ms, median 0.40, p95 0.56, p99 0.79, max 1.05 ms
+[info ] GPU time over 597 frames: mean 0.01 ms, median 0.01, p95 0.02, p99 0.02, max 0.07 ms
+[info ] Frame rate: 144 fps on screen, 2380 possible (limited by the CPU)
+```
+
+- **Frame time:** i millisecondi tra un frame disegnato e il successivo, quindi il ritmo reale, vsync compreso. Gli intervalli che comprendono frame saltati, per esempio con la finestra ridotta a icona, non contano: sono pause, non frame. **CPU time** e **GPU time:** i tempi di [rhi](rhi.md#tempi-della-cpu-e-della-gpu). Il primo frame non conta, perché crea anche la swapchain, e gli ultimi due non hanno ancora i tempi quando la sandbox esce.
+- Per ogni serie: media, mediana, 95° e 99° percentile, massimo. I percentili dicono quanto sono regolari i frame: un p99 molto più alto della mediana vuol dire scatti.
+- **Frame rate:** gli fps a schermo, dalla media dei frame time, e quelli possibili, dalle medie di CPU e GPU, con quale delle due limita.
+- Con il vsync acceso il frame time segue lo schermo: a 144 Hz la media è circa 6,9 ms, qualunque sia il lavoro. I tempi della CPU e della GPU invece restano quelli del lavoro, quindi gli fps possibili si leggono anche con il vsync.
 - I numeri dipendono dal preset: in `debug` la validation rallenta molto la CPU. Per misurare si usa `profile` o `release`.
-- Sulla RTX 4060, finestra 1280×720, senza vsync: 0,12 ms per frame in `release`, 0,31 ms in `debug`.
+- Sulla RTX 4060, finestra 1280×720, senza vsync: 0,11 ms per frame in `release` (circa 8900 fps, con 0,05 ms di CPU e 0,01 di GPU), 0,42 ms in `debug`.
 
 ## File che scrive
 
@@ -122,7 +141,7 @@ int main()
             window->requestClose();
         }
 
-        if (!window->isMinimized() && device->beginFrame(window->pixelSize()))
+        if (device->beginFrame(window->pixelSize())) // false se la finestra è ridotta a icona
         {
             device->clearBackbuffer(0.1f, 0.2f, 0.4f); // colore lineare
             device->endFrame();
@@ -165,5 +184,5 @@ Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirector
 
 | Funzione | Quando |
 | --- | --- |
-| Tempi di ogni pass a schermo | M3 |
+| Tempi di ogni pass in un pannello, con l'interruttore del vsync | M3.4 |
 | Stanza caricata da glTF | M4 |

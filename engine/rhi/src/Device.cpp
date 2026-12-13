@@ -20,6 +20,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/Environment.h"
 #include "kay/core/Log.h"
+#include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
 #include "kay/rhi/CommandList.h"
@@ -316,6 +317,7 @@ Device::Impl::~Impl()
         // Destroying a null handle is a no-op, so partly created slots need no special case.
         for (FrameSlot& slot : frames)
         {
+            vkDestroyQueryPool(device.device, slot.timestampPool, nullptr);
             vkDestroySemaphore(device.device, slot.imageAcquired, nullptr);
             vkDestroyCommandPool(device.device, slot.commandPool, nullptr);
         }
@@ -425,15 +427,16 @@ bool Device::Impl::createInstance(const DeviceDesc& desc)
     return true;
 }
 
-bool Device::Impl::createSurface(const platform::Window& window)
+bool Device::Impl::createSurface(const platform::Window& target)
 {
     // The bridge takes the VkInstance as void* and returns the VkSurfaceKHR as u64 (see Window.h).
-    const std::optional<u64> handle = window.createVulkanSurface(instance.instance);
+    const std::optional<u64> handle = target.createVulkanSurface(instance.instance);
     if (!handle)
     {
         return false; // the window has logged why
     }
     surface = std::bit_cast<VkSurfaceKHR>(*handle);
+    window = &target;
     return true;
 }
 
@@ -570,6 +573,13 @@ bool Device::Impl::createDevice()
     graphicsQueueFamily = chosenFamily;
     vkGetDeviceQueue(device.device, graphicsQueueFamily, 0, &graphicsQueue);
     gpuInfo = describeGpu(selected);
+
+    // GPU timers need timestamps on the graphics queue. Checked on the family rather than through
+    // timestampComputeAndGraphics, which speaks for every graphics and compute queue at once.
+    const u32 timestampBits = selected.get_queue_families()[graphicsQueueFamily].timestampValidBits;
+    timestampPeriodNs = static_cast<f64>(selected.properties.limits.timestampPeriod);
+    gpuTimers = timestampBits > 0 && timestampPeriodNs > 0.0;
+    timestampMask = timestampBits >= 64 ? std::numeric_limits<u64>::max() : (u64{1} << timestampBits) - 1;
     return true;
 }
 
@@ -619,6 +629,25 @@ bool Device::Impl::createFrameResources()
         {
             return false;
         }
+
+        if (gpuTimers)
+        {
+            VkQueryPoolCreateInfo queryInfo{};
+            queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+            queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            queryInfo.queryCount = kTimestampQueryCount;
+            if (!succeeded(vkCreateQueryPool(device.device, &queryInfo, nullptr, &slot.timestampPool),
+                           "vkCreateQueryPool"))
+            {
+                return false;
+            }
+            setDebugName(VK_OBJECT_TYPE_QUERY_POOL, std::bit_cast<u64>(slot.timestampPool),
+                         "Frame timestamps");
+        }
+    }
+    if (!gpuTimers)
+    {
+        logInfo("GPU times are not available: the graphics queue of {} writes no timestamps", gpuInfo.name);
     }
     return true;
 }
@@ -922,17 +951,34 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     KAY_ASSERT_MSG(impl.surface != VK_NULL_HANDLE, "beginFrame needs a device created with a window");
     KAY_ASSERT_MSG(!impl.frameInProgress, "beginFrame called again before endFrame");
 
-    // Zero while the window is minimized on some systems, or before it is first shown.
-    if (drawableSize.width == 0 || drawableSize.height == 0)
+    // The frame's CPU time runs from the end of the previous endFrame, or from here after a skipped frame
+    // (FrameTimings::cpuMilliseconds); the waits below are taken out of it.
+    if (!impl.cpuFrameStarted)
     {
+        impl.cpuFrameStart = monotonicNanoseconds();
+        impl.cpuFrameStarted = true;
+    }
+    impl.cpuFrameWaitNs = 0;
+    // A skipped frame: the application usually pauses before trying again, and the pause is not work.
+    const auto skipFrame = [&impl]
+    {
+        impl.cpuFrameStarted = false;
         return false;
+    };
+
+    // Nothing would be seen. The size is zero while the window is minimized on some systems, or before it is
+    // first shown; elsewhere a minimized window keeps its size (X11). Wayland reports neither
+    // (ARCHITECTURE.md §9): there, the timeout of the acquire below keeps the loop going.
+    if (drawableSize.width == 0 || drawableSize.height == 0 || impl.window->isMinimized())
+    {
+        return skipFrame();
     }
     if (impl.swapchain.swapchain == VK_NULL_HANDLE || impl.swapchainOutdated ||
         drawableSize != impl.requestedExtent)
     {
         if (!impl.rebuildSwapchain(drawableSize))
         {
-            return false;
+            return skipFrame();
         }
     }
 
@@ -945,21 +991,27 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
         waitInfo.semaphoreCount = 1;
         waitInfo.pSemaphores = &impl.frameTimeline;
         waitInfo.pValues = &slot.completionValue;
+        const u64 waitStart = monotonicNanoseconds();
         const VkResult waited =
             vkWaitSemaphores(impl.device.device, &waitInfo, std::numeric_limits<u64>::max());
         if (waited != VK_SUCCESS)
         {
             panic("Waiting for frame {} failed: {}", slot.completionValue, toString(waited));
         }
+        impl.cpuFrameWaitNs += monotonicNanoseconds() - waitStart;
     }
+    // The GPU has finished the slot's previous frame: its timestamps are ready.
+    impl.readFrameTimings(slot);
     // Objects released during earlier frames that the GPU has now finished with.
     impl.collectGarbage();
     // Data uploaded since the last frame must be on the GPU before this frame's commands run.
     flushUploads();
 
+    const u64 acquireStart = monotonicNanoseconds();
     const VkResult acquired =
         vkAcquireNextImageKHR(impl.device.device, impl.swapchain.swapchain, kAcquireTimeoutNs,
                               slot.imageAcquired, VK_NULL_HANDLE, &impl.imageIndex);
+    impl.cpuFrameWaitNs += monotonicNanoseconds() - acquireStart;
     switch (acquired)
     {
         case VK_SUCCESS:
@@ -971,12 +1023,12 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
         case VK_ERROR_OUT_OF_DATE_KHR:
             // No image was acquired, so the semaphore stays unsignalled and nothing needs undoing.
             impl.swapchainOutdated = true;
-            return false;
+            return skipFrame();
         case VK_TIMEOUT:
         case VK_NOT_READY:
             // The window system is holding every image, typically because the window is hidden.
             logTrace("No swapchain image available yet ({})", toString(acquired));
-            return false;
+            return skipFrame();
         default:
             panic("vkAcquireNextImageKHR failed: {}", toString(acquired));
     }
@@ -993,9 +1045,19 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     {
         panic("vkBeginCommandBuffer failed: {}", toString(begun));
     }
+    slot.timerCount = 0;
+    slot.openTimerCount = 0;
+    if (impl.gpuTimers)
+    {
+        // Queries must be reset before they are written again. The reset is ordered before the timestamps
+        // of the same queries recorded after it, with no barrier.
+        vkCmdResetQueryPool(slot.commandBuffer, slot.timestampPool, 0, kTimestampQueryCount);
+        vkCmdWriteTimestamp2(slot.commandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
+                             kFrameBeginQuery);
+    }
 
-    // The previous contents of the image are not needed, hence UNDEFINED. The source stage is the stage at
-    // which the submit waits for imageAcquired: that chains this transition after the acquire.
+    // The previous contents of the image are not needed, hence UNDEFINED. The submit waits for imageAcquired
+    // at every stage (see endFrame), so this source stage chains the transition after the acquire.
     transitionColorImage(slot.commandBuffer, impl.swapchainImages[impl.imageIndex], VK_IMAGE_LAYOUT_UNDEFINED,
                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
@@ -1041,6 +1103,7 @@ void Device::endFrame()
     KAY_ASSERT_MSG(impl.frameInProgress, "endFrame called without a successful beginFrame");
     KAY_ASSERT_MSG(!impl.recording.insideRendering, "endFrame called inside a rendering: call endRendering");
     Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    KAY_ASSERT_MSG(slot.openTimerCount == 0, "endFrame with a GPU timer still open: call endTimer");
     TextureRecord& backbufferRecord = *impl.textures.get(impl.swapchainTextures[impl.imageIndex]);
     // The backbuffer's only usage is ColorAttachment, so transition cannot have moved it anywhere else.
     KAY_ASSERT(backbufferRecord.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -1055,6 +1118,11 @@ void Device::endFrame()
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
     backbufferRecord.layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    if (impl.gpuTimers)
+    {
+        vkCmdWriteTimestamp2(slot.commandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
+                             kFrameEndQuery);
+    }
     impl.recording = CommandRecording{};
     if (const VkResult ended = vkEndCommandBuffer(slot.commandBuffer); ended != VK_SUCCESS)
     {
@@ -1065,7 +1133,9 @@ void Device::endFrame()
     VkSemaphoreSubmitInfo waitInfo{};
     waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     waitInfo.semaphore = slot.imageAcquired;
-    waitInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    // Every command of the frame waits for the image, not only the color output that writes it: the frame's
+    // first timestamp then comes after the wait, which never counts as GPU time (ARCHITECTURE.md §8).
+    waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
     std::array<VkSemaphoreSubmitInfo, 2> signalInfos{};
     signalInfos[0].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -1095,6 +1165,10 @@ void Device::endFrame()
     }
     impl.submittedFrames = frameValue;
     slot.completionValue = frameValue;
+    // The submission ends the frame's CPU time; the present below is left out.
+    const u64 cpuElapsed = monotonicNanoseconds() - impl.cpuFrameStart;
+    slot.cpuMilliseconds = static_cast<f64>(cpuElapsed - std::min(cpuElapsed, impl.cpuFrameWaitNs)) / 1e6;
+    slot.timingsPending = true;
 
     VkPresentInfoKHR present{};
     present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -1117,12 +1191,76 @@ void Device::endFrame()
 
     impl.frameSlot = (impl.frameSlot + 1) % kFramesInFlight;
     impl.frameInProgress = false;
+    // The next frame's CPU time starts here.
+    impl.cpuFrameStart = monotonicNanoseconds();
+    impl.cpuFrameStarted = true;
 }
 
 platform::Extent2D Device::backbufferSize() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return platform::Extent2D{m_impl->swapchain.extent.width, m_impl->swapchain.extent.height};
+}
+
+void Device::Impl::readFrameTimings(FrameSlot& slot)
+{
+    if (!slot.timingsPending)
+    {
+        return;
+    }
+    slot.timingsPending = false;
+    frameTimings.frameNumber = slot.completionValue;
+    frameTimings.cpuMilliseconds = slot.cpuMilliseconds;
+    frameTimings.gpuTimesAvailable = false;
+    frameTimings.gpuMilliseconds = 0.0;
+    if (!gpuTimers)
+    {
+        frameTimings.timers.clear();
+        return;
+    }
+
+    // Only the queries the frame wrote: the others were reset and never written, hence not available.
+    const u32 queryCount = timerBeginQuery(slot.timerCount);
+    std::array<u64, kTimestampQueryCount> ticks{};
+    const VkResult read =
+        vkGetQueryPoolResults(device.device, slot.timestampPool, 0, queryCount, queryCount * sizeof(u64),
+                              ticks.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT);
+    if (read != VK_SUCCESS)
+    {
+        // The GPU has finished the frame, so every query it wrote is available: this is not expected.
+        logWarn("Cannot read the GPU times of frame {}: {}", frameTimings.frameNumber, toString(read));
+        frameTimings.timers.clear();
+        return;
+    }
+    // Ticks wrap around past the valid bits; the masked difference is right across one wrap.
+    const auto milliseconds = [this, &ticks](u32 beginQuery)
+    {
+        const u64 elapsed = (ticks[beginQuery + 1] - ticks[beginQuery]) & timestampMask;
+        return static_cast<f64>(elapsed) * timestampPeriodNs / 1e6;
+    };
+    frameTimings.gpuTimesAvailable = true;
+    frameTimings.gpuMilliseconds = milliseconds(kFrameBeginQuery);
+    // Resized rather than cleared, so that the names keep their storage from frame to frame.
+    frameTimings.timers.resize(slot.timerCount);
+    for (u32 i = 0; i < slot.timerCount; ++i)
+    {
+        GpuTimerResult& timer = frameTimings.timers[i];
+        timer.name = slot.timers[i].name;
+        timer.milliseconds = milliseconds(timerBeginQuery(i));
+        timer.depth = slot.timers[i].depth;
+    }
+}
+
+const FrameTimings& Device::frameTimings() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->frameTimings;
+}
+
+bool Device::gpuTimersSupported() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->gpuTimers;
 }
 
 } // namespace kay::rhi

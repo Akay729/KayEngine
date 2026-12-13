@@ -1,6 +1,6 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`. Mancano i tempi della GPU (M3) e il blending (M3.3).
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Manca il blending (M3.3).
 
 | | |
 | --- | --- |
@@ -29,6 +29,7 @@
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
 - **Disegno:** una `CommandList` registra transizioni delle texture, rendering (con il dynamic rendering), push constant, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
+- **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
 
 ## Come si usa
 
@@ -66,7 +67,7 @@ while (!window->shouldClose())
 {
     platform->pumpEvents(*window, input);
 
-    if (!window->isMinimized() && device->beginFrame(window->pixelSize()))
+    if (device->beginFrame(window->pixelSize()))
     {
         device->clearBackbuffer(0.02f, 0.03f, 0.05f); // colore lineare
         device->endFrame();
@@ -80,7 +81,7 @@ device->waitIdle();
 ```
 
 - `beginFrame(dimensione)` aspetta che uno dei due frame sia libero e prende un'immagine della swapchain. Se la dimensione è cambiata, o se il sistema delle finestre lo chiede, prima ricostruisce la swapchain.
-- Se `beginFrame` restituisce `false` non c'è niente su cui disegnare: salta il frame e riprova al giro successivo. Succede con la finestra a dimensione zero, quando la swapchain va ricostruita, o se un'immagine non arriva entro 100 ms, per esempio con la finestra nascosta su Wayland. Così il ciclo non si blocca mai.
+- Se `beginFrame` restituisce `false` non c'è niente su cui disegnare: salta il frame e riprova al giro successivo. Succede con la finestra ridotta a icona o a dimensione zero, quando la swapchain va ricostruita, o se un'immagine non arriva entro 100 ms, per esempio con la finestra nascosta su Wayland. Così il ciclo non si blocca mai. Conviene chiamarlo a ogni giro, senza controllare prima la finestra: anche i [tempi della CPU](#tempi-della-cpu-e-della-gpu) ne tengono conto.
 - Dopo un `true`, registra il frame e chiama `endFrame()` una volta sola: manda il lavoro alla GPU e presenta l'immagine.
 - `clearBackbuffer(r, g, b)` vuole un colore **lineare**: la swapchain è sRGB e la conversione la fa la GPU. Un colore preso da un selettore di colori (sRGB) va convertito prima, altrimenti appare più chiaro. È una scorciatoia: per disegnare qualcosa di più di un colore di fondo si usa la `CommandList` (vedi [Disegnare](#disegnare)).
 - `backbufferSize()` è la dimensione delle immagini della swapchain. Può differire da quella della finestra, se il sistema ne impone una diversa.
@@ -331,6 +332,34 @@ if (const std::optional<std::filesystem::path> userData = platform->userDataPath
 - Se il file non si può scrivere, il log riporta un avviso e il programma continua.
 - Ogni driver decide cosa conservare: llvmpipe non salva nulla oltre all'intestazione di 32 byte.
 
+### Tempi della CPU e della GPU
+
+```cpp
+kay::rhi::CommandList commands = device->commandList();
+commands.beginTimer("Cube");
+// ... i comandi del cubo ...
+commands.endTimer();
+device->endFrame();
+
+// In qualunque momento, per esempio per il pannello di debug:
+const kay::rhi::FrameTimings& timings = device->frameTimings();
+kay::logInfo("frame {}: CPU {:.2f} ms, GPU {:.2f} ms", timings.frameNumber, timings.cpuMilliseconds,
+             timings.gpuMilliseconds);
+for (const kay::rhi::GpuTimerResult& timer : timings.timers)
+{
+    kay::logInfo("{:{}}{}: {:.3f} ms", "", timer.depth * 2, timer.name, timer.milliseconds);
+}
+```
+
+- `beginTimer(nome)` ed `endTimer()` misurano il lavoro della GPU registrato tra le due chiamate. I timer si annidano e si possono aprire e chiudere dentro o fuori da un rendering, ma vanno chiusi tutti prima di `endFrame`. Al massimo `kMaxGpuTimers` (64) per frame, e solo nei frame: non in `submitImmediate`.
+- I risultati arrivano dopo, perché la GPU lavora un paio di frame dietro la CPU. `beginFrame` li legge quando lo slot del frame torna libero, quindi senza aspettare la GPU. `frameTimings()` restituisce i tempi dell'ultimo frame finito, di solito di due frame prima; `frameNumber` dice di quale frame sono, contando da 1, ed è 0 finché nessun frame è finito. I tempi di ogni frame arrivano una volta sola e in ordine: per raccoglierli tutti basta guardare quando `frameNumber` cambia.
+- Il tempo della GPU del frame (`gpuMilliseconds`) va dal suo primo comando all'ultimo. L'attesa dell'immagine della swapchain non conta, perché il frame aspetta l'immagine prima di cominciare.
+- Ogni timestamp aspetta la fine di tutto il lavoro registrato prima: due timer consecutivi non si sovrappongono, e un timer non supera mai quello che lo contiene né il frame. Il lavoro che la GPU esegue in parallelo a cavallo tra due timer conta nel primo.
+- Il tempo della CPU (`cpuMilliseconds`) va dalla fine dell'`endFrame` precedente all'invio del frame, meno le attese di `beginFrame`: che uno slot si liberi e che arrivi l'immagine della swapchain. Conta quindi anche il lavoro dell'applicazione tra un frame e l'altro, come eventi e aggiornamento della scena, ma non i tempi morti del vsync. La presentazione resta fuori: con il vsync alcuni driver aspettano il monitor proprio lì (Mesa con Wayland), e su NVIDIA costa meno di 0,1 ms. Dopo un frame saltato il conteggio riparte da `beginFrame`, così la pausa del ciclo non conta. Una pausa in cui il programma non chiama affatto `beginFrame`, invece, finisce nel tempo del frame successivo: per questo `beginFrame` va chiamato a ogni giro, anche con la finestra ridotta a icona.
+- Gli **fps possibili**, cioè quanti frame la macchina saprebbe preparare senza il vsync, si stimano come `1000 / max(ms CPU, ms GPU)`. La stima è un po' ottimista, perché lascia fuori la presentazione e le attese di `beginFrame`, che anche senza vsync non sono zero: sulla RTX 4060 valgono insieme circa 0,15 ms per frame in `debug` e 0,06 ms in `release`. Con il cubo, che costa 0,26 ms di CPU in `debug`, la stima dice circa 3800 fps contro i 2300 reali senza vsync; con frame più pesanti la differenza pesa sempre meno.
+- Con il vsync la GPU resta quasi sempre ferma e lavora a frequenze più basse, quindi i suoi tempi crescono: con il cubo, sulla RTX 4060, da 0,01 ms fino a circa 0,2 ms.
+- Se la coda grafica non scrive timestamp, `gpuTimersSupported()` è `false` e il log lo dice alla creazione del device. Allora i timer non registrano nulla, `gpuTimesAvailable` è `false`, il tempo della GPU è zero e la lista dei timer è vuota; il tempo della CPU c'è sempre.
+
 ### Memoria video
 
 ```cpp
@@ -379,7 +408,8 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
 - Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, `transition` verso uno stato senza l'uso corrispondente.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering ancora aperto.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering o un timer ancora aperti.
+- Anche i timer della GPU hanno i loro assert: `beginTimer` in `submitImmediate`, più di 64 timer in un frame, `endTimer` senza un timer aperto.
 - Anche gli errori nei comandi sono assert: disegnare fuori da un rendering o senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, `transition` o `dispatch` dentro un rendering, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
 - Un errore grave di Vulkan, come la perdita del device, chiude il programma con `panic`.
@@ -389,7 +419,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Tempi GPU per pass | M3 | Usati dal render graph |
+| Tempi della GPU in `submitImmediate` | Se servono | Oggi i timer funzionano solo nei frame |
 | Blending e scissor per disegno | M3.3 | Li chiede ImGui; oggi il colore scritto sostituisce quello del target e lo scissor copre tutto |
 | Caricamento asincrono | Con il job system (v0.2) | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
 | Transizioni calcolate | M3 | Oggi sono esplicite (`CommandList::transition`) e conservano sempre il contenuto; il render graph le calcolerà dagli usi dichiarati, scartando il contenuto quando non serve |

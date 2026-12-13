@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappe M1 e M2 completate** (aggiornato al 13 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera. M1 è provata su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe, M2 per ora su RTX 4060 e llvmpipe. La prossima tappa, M3, porta il render graph, i tempi della GPU e ImGui: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+> **Stato: tappe M1 e M2 completate** (aggiornato al 13 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera. M1 è provata su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe, M2 per ora su RTX 4060 e llvmpipe. È in corso la tappa M3: i tempi della CPU e della GPU ci sono già, e la sandbox mostra quanti fps raggiunge e quanti ne potrebbe raggiungere senza il vsync; seguono il render graph e ImGui. Il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -100,7 +100,7 @@ cmake --workflow --preset debug              # configura, compila e lancia i tes
 ./build/debug/bin/kay-sandbox                # apre la sandbox: tasto destro e W A S D per muoversi, Esc per uscire
 ```
 
-La sandbox accetta `--frames N`, per uscire da sola dopo N frame e scrivere nel log le statistiche dei tempi per frame, e `--no-vsync`; `--help` elenca le opzioni.
+La sandbox accetta `--frames N`, per uscire da sola dopo N frame e scrivere nel log le statistiche dei tempi per frame, della CPU e della GPU, e `--no-vsync`; `--help` elenca le opzioni. Il titolo della finestra mostra gli fps, quelli possibili senza il vsync e i millisecondi di CPU e GPU.
 
 Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug) e `release`. Le build finiscono in `build/<preset>/`.
 

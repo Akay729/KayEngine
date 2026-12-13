@@ -1,6 +1,6 @@
 # render
 
-> **Stato: assente.** Non c'è ancora codice: oggi l'unica cosa che si disegna è lo sfondo, con `rhi::Device::clearBackbuffer`. Il modulo nasce in M3 con il render graph.
+> **Stato: assente.** Non c'è ancora codice: oggi la sandbox disegna il cubo direttamente con la `CommandList` di [rhi](rhi.md). Il modulo nasce in M3.2 con il render graph.
 
 | | |
 | --- | --- |
@@ -39,7 +39,7 @@ Il renderer è deferred fin da subito, anche se per poche luci basterebbe un for
 
 ## Cosa c'è già
 
-- `rhi::Device::clearBackbuffer`, il segnaposto che colora lo sfondo (vedi [rhi](rhi.md)).
+- In [rhi](rhi.md): la `CommandList` con transizioni, rendering, pipeline grafiche e compute, e i timer della GPU (`beginTimer`, `endTimer`) che il grafo metterà intorno a ogni pass. I tempi arrivano con `Device::frameTimings`.
 - `shaders/fullscreen.slang`, il triangolo a schermo intero che diventerà il pass di tonemapping (vedi [shader](shader.md)).
 
 ## Quando arriva

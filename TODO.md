@@ -35,7 +35,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M2.2 Immagini, texture e bindless | fatto |
 | | M2.3 Pipeline, comandi di disegno e cubo | fatto |
 | | M2.4 Matematica, camera e controlli | fatto |
-| M3 | M3.1 Tempi della GPU e della CPU | da fare |
+| M3 | M3.1 Tempi della GPU e della CPU | fatto |
 | | M3.2 Render graph | da fare |
 | | M3.3 ImGui | da fare |
 | | M3.4 Pannello di debug, impostazioni e F5 | da fare |
@@ -442,21 +442,91 @@ Resta per dopo:
 
 Criterio della tappa: il cubo passa dal render graph e i millisecondi di ogni pass sono a schermo.
 
-**Decisioni da prendere all'inizio di M3**, con la raccomandazione:
+**Decisioni prese all'inizio di M3** (13 dicembre 2026): si seguono le due raccomandazioni del piano.
 
-- **ImGui.** *Raccomandato:* un renderer nostro sopra `rhi`, con i vertici letti tramite indirizzo e l'atlante dei font nel set globale. Il backend Vulkan ufficiale porta descriptor set e pipeline layout propri, contro la regola di un solo layout. L'input arriva da `platform::Input`, non dal backend SDL ufficiale, perché SDL si usa solo in `platform`.
-- **F5.** *Raccomandato:* la sandbox lancia la compilazione degli shader (`cmake --build <cartella di build> --target kay-shaders`), poi `rhi` ricrea le pipeline dallo SPIR-V nuovo e distrugge le vecchie con la coda differita. Solo per lo sviluppo.
+- **ImGui:** un renderer nostro sopra `rhi`, con i vertici letti tramite indirizzo e l'atlante dei font nel set globale. Il backend Vulkan ufficiale porta descriptor set e pipeline layout propri, contro la regola di un solo layout. L'input arriva da `platform::Input`, non dal backend SDL ufficiale, perché SDL si usa solo in `platform`.
+- **F5:** la sandbox lancia la compilazione degli shader (`cmake --build <cartella di build> --target kay-shaders`), poi `rhi` ricrea le pipeline dallo SPIR-V nuovo e distrugge le vecchie con la coda differita. Solo per lo sviluppo.
+
+Il lavoro di M3 si fa sul branch `m3`, unito a `main` quando la tappa si chiude (come M2 con il branch `m2`).
 
 ### M3.1 · Tempi della GPU e della CPU
 
-**Stato:** da fare
+**Stato:** fatto (13 dicembre 2026)
 
-- Query di timestamp per frame in `rhi`: un pool per frame in volo, con `timestampPeriod`. Se manca `timestampComputeAndGraphics`, i tempi della GPU non sono disponibili e il log lo dice.
-- API: `CommandList::beginTimer(nome)` e `endTimer()`. I risultati si leggono quando lo stesso slot di frame torna libero, senza fermare la GPU.
-- Tempo della CPU per frame, dall'inizio del frame all'invio.
-- **fps a schermo e fps possibili** (richiesta del 13 dicembre): con il vsync gli fps a schermo seguono il monitor; quelli possibili si stimano come `1000 / max(ms CPU, ms GPU)`. Entrambi vanno nel titolo della sandbox e poi nel pannello di M3.4.
-- La sandbox misura già i tempi tra un frame e l'altro e, con `--frames N`, ne scrive media, percentili e massimo (`logFrameStatistics`, M2.3): i tempi della CPU e della GPU possono finire nello stesso riepilogo.
-- Test: i tempi non sono negativi, e un lavoro più lungo misura di più.
+**Obiettivo.** `rhi` misura quanto lavora la GPU in ogni frame e nelle sue parti, con timer che hanno un nome, e quanto lavora la CPU per preparare ogni frame. La sandbox mostra gli fps a schermo e quelli possibili (richiesta del 13 dicembre): con il vsync gli fps a schermo seguono il monitor, quelli possibili dicono quanti frame la macchina saprebbe preparare.
+
+**Leggi prima:** `engine/rhi/src/Device.cpp` (`beginFrame`, `endFrame`, `createFrameResources`), `engine/rhi/src/DeviceImpl.h` (`FrameSlot`), `engine/rhi/src/CommandList.cpp`, `tests/rhi/PresentFixture.h`, `sandbox/src/main.cpp` (`logFrameStatistics` e il titolo della finestra).
+
+**Decisioni già prese**
+
+- Query di timestamp in `rhi`: un pool per slot di frame, con 2 query per il frame intero e 2 per ogni timer, al massimo `kMaxGpuTimers` (64) timer per frame. Il pool si azzera con `vkCmdResetQueryPool` all'inizio del command buffer del frame, così non serve la funzione `hostQueryReset`.
+- I timestamp si scrivono con `vkCmdWriteTimestamp2` allo stadio `ALL_COMMANDS`: ogni timestamp aspetta la fine di tutto il lavoro registrato prima. Così i timer consecutivi non si sovrappongono e nessun timer supera il frame che lo contiene.
+- I risultati si leggono in `beginFrame`, quando lo slot del frame torna libero: la GPU ha già finito quel frame, quindi la lettura non la ferma. Arrivano con `kFramesInFlight` frame di ritardo.
+- Disponibilità: la famiglia della coda grafica deve avere `timestampValidBits` diverso da zero, e `timestampPeriod` deve essere positivo. Altrimenti il log lo dice una volta, i timer non registrano nulla e i tempi della GPU restano a zero. Il controllo per famiglia è più preciso di `timestampComputeAndGraphics`, che vale per tutte le code insieme.
+- Timer solo nei frame, non in `submitImmediate`. Si possono annidare; ogni timer aperto va chiuso prima di `endFrame` (`KAY_ASSERT`).
+- Tempo della CPU di un frame: dal ritorno dell'`endFrame` precedente all'invio del frame, meno le attese di `beginFrame` (slot del frame libero, immagine della swapchain). Cambia il piano, che diceva "dall'inizio del frame all'invio": così conta anche il lavoro dell'applicazione tra un frame e l'altro, come eventi e aggiornamento della scena, ma non i tempi morti del vsync. La presentazione resta fuori, perché con il vsync alcuni driver aspettano lì.
+- fps possibili = `1000 / max(ms CPU, ms GPU)`. Vanno nel titolo della sandbox e poi nel pannello di M3.4.
+
+**Lavoro**
+
+- [x] Query pool per slot, lettura dei risultati, `FrameTimings`, `Device::frameTimings()` e `Device::gpuTimersSupported()`.
+- [x] `CommandList::beginTimer(nome)` e `endTimer()`.
+- [x] Tempo della CPU in `beginFrame` ed `endFrame`.
+- [x] Sandbox: un timer attorno al cubo; nel titolo fps a schermo, fps possibili, millisecondi di CPU e GPU; con `--frames N` anche le statistiche dei tempi di CPU e GPU (la funzione `logFrameStatistics` di M2.3 già scrive media, percentili e massimo dei tempi tra un frame e l'altro).
+
+**Test** (`tests/rhi/TimerTests.cpp`, con la finestra di `PresentFixture`)
+
+- I tempi di un frame: il numero del frame avanza, i tempi di CPU e GPU non sono negativi, i timer arrivano nell'ordine, con il loro nome e la loro profondità.
+- Un timer attorno a più lavoro misura di più: un compute shader con un ciclo lungo contro lo stesso con un ciclo corto. Un timer annidato non supera quello esterno, e il frame non è più corto dei suoi timer.
+- Una pausa tra due frame conta nel tempo della CPU.
+
+**Fatto quando:** build e test verdi, anche con llvmpipe e con `SDL_VIDEO_DRIVER=wayland`; zero messaggi; la sandbox mostra fps, fps possibili e tempi, con e senza vsync.
+
+**Documenti:** `Docs/Moduli/rhi.md` (tempi), `Docs/Moduli/sandbox.md` (titolo e statistiche), ritocchi a `platform.md`, `render.md` e `Docs/Moduli/README.md`, ARCHITECTURE.md §8 e §9, README.md, il Quadro.
+
+**Commit:** `M3.1: tempi della GPU e della CPU`
+
+**Note di lavoro**
+
+Fatto il 13 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M. Sandbox provata su Wayland e su X11, con e senza vsync, con `KAY_GPU=llvmpipe`, con `KAY_VRAM_BUDGET_MB=1740`, con i sanitizer e riducendo a icona la finestra su X11: zero messaggi.
+
+Dove sta il codice:
+
+- API pubblica: `FrameTimings`, `GpuTimerResult` e `kMaxGpuTimers` in `kay/rhi/Device.h`, con `Device::frameTimings()` e `Device::gpuTimersSupported()`; `CommandList::beginTimer` ed `endTimer` in `kay/rhi/CommandList.h`.
+- Stato privato in `Device::Impl::FrameSlot` (`DeviceImpl.h`): il pool dei timestamp, nomi e profondità dei timer, la pila dei timer aperti, il tempo della CPU del frame. `kFrameBeginQuery`, `kFrameEndQuery` e `timerBeginQuery(i)` dicono quale query misura cosa.
+- `Device.cpp`: il supporto dei timestamp si legge in `createDevice` (`timestampValidBits` della famiglia della coda, `timestampPeriod`); i pool nascono in `createFrameResources`; `beginFrame` legge i risultati dello slot (`Impl::readFrameTimings`), azzera il pool e scrive il primo timestamp; `endFrame` scrive l'ultimo e calcola il tempo della CPU. `CommandList.cpp` ha `beginTimer` ed `endTimer`.
+- Test in `tests/rhi/TimerTests.cpp`, con lo shader `tests/shaders/timer_test.slang`: un compute shader con un ciclo lungo quanto si vuole, per avere lavori di peso noto.
+- Sandbox: `possibleFps`, `TimeSums` e `windowTitle` per il titolo; `FrameStatistics`, `logTimeStatistics` e `logFrameStatistics` per il riepilogo di `--frames`.
+
+Scelte prese durante il lavoro:
+
+- Il frame aspetta l'immagine della swapchain a ogni stadio (`ALL_COMMANDS`) e non solo all'uscita del colore (decisione in ARCHITECTURE.md §8). Sulla RTX 4060 il tempo della GPU con il vsync non era gonfiato neanche prima, ma la specifica non lo garantisce: un altro driver potrebbe cominciare il frame, e scriverne il primo timestamp, prima che l'immagine sia pronta.
+- La presentazione resta fuori dal tempo della CPU (decisione in §8). Con una strumentazione temporanea, sulla RTX 4060: con il vsync la CPU aspetta il monitor nell'acquisizione dell'immagine e nell'attesa dello slot, e la presentazione costa 0,06–0,1 ms senza bloccare. Su Mesa va verificato (ARCHITECTURE.md §9).
+- `beginFrame` salta da sé il frame quando la finestra è ridotta a icona: la sandbox prima controllava `isMinimized()` e non chiamava `beginFrame`, così tutta la pausa finiva nel tempo della CPU del frame successivo. Il device ora conserva il puntatore alla finestra (`Impl::window`).
+- Le statistiche della sandbox scartano anche gli intervalli che comprendono frame saltati: prima, con la finestra ridotta a icona per tre secondi, il frame time massimo era di 2994 ms e gli fps a schermo scendevano a 109 invece di 144.
+- `FrameTimings::gpuTimesAvailable` distingue un tempo zero da un tempo non misurato: la sandbox non mette nelle medie i frame senza tempi della GPU.
+- I nomi dei timer si copiano, in `std::string` riusate di frame in frame: chi chiama può passare stringhe temporanee, come faranno i pass del render graph.
+- I tempi di un frame si leggono una volta sola (`FrameSlot::timingsPending`), anche quando `beginFrame` li legge e poi salta il frame, e lo slot si riusa al giro dopo.
+- Nella sandbox il primo frame resta fuori dalle statistiche di CPU e GPU, come già dal frame time, perché crea anche la swapchain.
+
+Misure sulla RTX 4060, finestra 1280×720, su Wayland:
+
+| Preset e vsync | Frame | CPU | GPU | fps a schermo | fps possibili |
+| --- | --- | --- | --- | --- | --- |
+| `debug`, vsync a 144 Hz | 6,93 ms | 0,42 ms | 0,01 ms | 144 | 2380 |
+| `debug`, senza vsync | 0,43 ms | 0,26 ms | 0,01 ms | 2300 | 3800 |
+| `release`, vsync a 144 Hz | 6,93 ms | 0,10 ms | 0,01 ms | 144 | 10300 |
+| `release`, senza vsync | 0,11 ms | 0,05 ms | 0,01 ms | 8900 | 20700 |
+
+Con llvmpipe il frame è limitato dalla GPU: 1,9 ms, circa 500 fps possibili contro i 380–440 reali senza vsync. Gli fps possibili sono più alti di quelli reali soprattutto con frame così leggeri, perché la stima lascia fuori presentazione e attese (circa 0,15 ms per frame in `debug`, 0,06 in `release`).
+
+Test aggiunti: `tests/rhi/TimerTests.cpp` (2 casi). In tutto 86 casi più 7 che cambiano l'ambiente, 1874 asserzioni, 10 voci di ctest.
+
+Resta per dopo:
+
+- Il render graph (M3.2) mette un timer intorno a ogni pass; il pannello di M3.4 mostra i tempi dei pass, che oggi la sandbox non elenca.
+- Tempi della GPU in `submitImmediate`, se serviranno.
+- La prova sulla Radeon 610M: dove aspetta il driver con il vsync, su Wayland e su X11, e se i tempi tornano.
 
 ### M3.2 · Render graph, prima versione
 
@@ -576,7 +646,7 @@ Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tapp
 | Lavoro | Perché | Note |
 | --- | --- | --- |
 | CI su GitHub Actions | Con più persone, "i test passano" deve valere per tutti, non solo in locale | Linux: build e ctest con llvmpipe e validation in un container Fedora. Windows: solo compilazione con MSVC |
-| Branch e pull request | Il codice entra in `main` solo con la CI verde | Oggi si fa push direttamente su `main` |
+| Pull request e CI | Il codice entra in `main` solo con la CI verde | Oggi ogni tappa ha il suo branch (`m2`, `m3`), unito a `main` a tappa chiusa, senza pull request né CI |
 | CONTRIBUTING.md | Le regole di lavoro oggi stanno in CLAUDE.md, scritto per Claude | Preparazione della macchina, definizione di "fatto", aggiornamento di §9 e delle schede, stile dei commit |
 | Port Windows | Molte macchine vecchie usano Windows | Prima la sola compilazione nella CI |
 | CPU della macchina minima | Il modello della CPU del portatile con la 610M non è ancora annotato | `lscpu` sul portatile, poi ARCHITECTURE.md §5 |

@@ -91,7 +91,7 @@ while (!window->shouldClose())
 - `shouldClose()` diventa vero quando l'utente chiude la finestra; `requestClose()` fa lo stesso dal codice.
 - `pixelSize()` è la dimensione in pixel della superficie in cui si disegna. Su uno schermo HiDPI può essere più grande di quella chiesta in `WindowDesc`, che è in coordinate della finestra.
 - `consumeResized()` restituisce `true` una sola volta dopo ogni cambio della dimensione in pixel.
-- `isMinimized()` è vero mentre la finestra è ridotta a icona. **Su Wayland può restare falso** anche a finestra ridotta, perché il protocollo non ha questo stato: per decidere se disegnare non basta, e infatti se ne occupa anche `rhi::Device::beginFrame` (vedi [rhi](rhi.md)).
+- `isMinimized()` è vero mentre la finestra è ridotta a icona. **Su Wayland può restare falso** anche a finestra ridotta, perché il protocollo non ha questo stato. Per decidere se disegnare non serve: `rhi::Device::beginFrame` lo controlla da sé, insieme alla dimensione della finestra e al tempo di attesa delle immagini (vedi [rhi](rhi.md)).
 - `setTitle(testo)` cambia il titolo (UTF-8).
 - `setSize(larghezza, altezza)` chiede una nuova dimensione, in coordinate della finestra. Il sistema può modificarla o ignorarla, per esempio se la finestra è massimizzata; la nuova dimensione in pixel arriva con gli eventi.
 - `setRelativeMouseMode(true)` nasconde il cursore, lo blocca nella finestra e riporta solo il movimento: serve per una camera in prima persona. Restituisce `false` se non riesce.

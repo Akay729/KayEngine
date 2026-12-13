@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <string_view>
 #include <type_traits>
 
 #include "kay/core/Types.h"
@@ -104,6 +105,15 @@ public:
                      u32 firstInstance = 0);
     // Runs a compute pipeline over groupsX * groupsY * groupsZ workgroups. Outside renderings only.
     void dispatch(u32 groupsX, u32 groupsY = 1, u32 groupsZ = 1);
+
+    // GPU timers: beginTimer starts timing the GPU work recorded until the matching endTimer, and the result
+    // arrives in Device::frameTimings once the GPU has finished the frame. Timers nest, can start and end
+    // inside or outside renderings, and must all end before endFrame. Frames only (not submitImmediate), at
+    // most kMaxGpuTimers per frame. Each timestamp waits for all the work recorded before it, so consecutive
+    // timers do not overlap. When the GPU cannot time its work (Device::gpuTimersSupported) they record
+    // nothing.
+    void beginTimer(std::string_view name);
+    void endTimer();
 
 private:
     friend class Device;

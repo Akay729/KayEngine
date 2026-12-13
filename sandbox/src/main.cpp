@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // KayEngine sandbox: opens a window and draws a textured cube with Vulkan, with a depth buffer, over a
-// background that slowly changes color. A free camera explores it with mouse and keyboard.
+// background that slowly changes color. A free camera explores it with mouse and keyboard. The title shows
+// the frame rate, the frame rate the machine could reach and the CPU and GPU time of a frame.
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <numeric>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -64,9 +66,9 @@ using kay::scene::FlyCameraInput;
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--frames N] [--no-vsync] [--help]\n"
     "\n"
-    "  --frames N  exit after N frames and print frame time statistics; exit code 1 if Vulkan reported\n"
-    "              validation or loader messages, or the video memory went over the budget simulated with\n"
-    "              KAY_VRAM_BUDGET_MB\n"
+    "  --frames N  exit after N frames and print statistics of the frame, CPU and GPU times; exit code 1 if\n"
+    "              Vulkan reported validation or loader messages, or the video memory went over the budget\n"
+    "              simulated with KAY_VRAM_BUDGET_MB\n"
     "  --no-vsync  present as fast as possible instead of in step with the display\n"
     "  --help      show this help and exit\n"
     "\n"
@@ -267,12 +269,21 @@ struct Cube
     return depth.isValid();
 }
 
-// Mean, median, 95th and 99th percentiles and maximum of the frame times, in the log.
-void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
+// The frame rate the CPU and the GPU could sustain without waiting for the display: the slower of the two
+// sets the pace. 0 when there is no time to go by.
+[[nodiscard]] f64 possibleFps(f64 cpuMilliseconds, f64 gpuMilliseconds)
+{
+    const f64 slowest = std::max(cpuMilliseconds, gpuMilliseconds);
+    return slowest > 0.0 ? 1000.0 / slowest : 0.0;
+}
+
+// Logs the mean, median, 95th and 99th percentiles and maximum of a series of times in milliseconds, and
+// returns the mean; nothing is logged, and 0 returned, for an empty series.
+f64 logTimeStatistics(std::string_view what, std::vector<f64> milliseconds, std::string_view note = {})
 {
     if (milliseconds.empty())
     {
-        return;
+        return 0.0;
     }
     std::sort(milliseconds.begin(), milliseconds.end());
     const usize count = milliseconds.size();
@@ -283,11 +294,73 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
         return milliseconds[std::clamp<usize>(rank, 1, count) - 1];
     };
     const f64 mean = std::accumulate(milliseconds.begin(), milliseconds.end(), 0.0) / static_cast<f64>(count);
-    kay::logInfo(
-        "Frame time over {} frames: mean {:.2f} ms ({:.0f} fps), median {:.2f}, p95 {:.2f}, p99 {:.2f}, "
-        "max {:.2f} ms ({})",
-        count, mean, 1000.0 / mean, percentile(50.0), percentile(95.0), percentile(99.0), milliseconds.back(),
-        vsync ? "vsync on" : "vsync off");
+    kay::logInfo("{} over {} frames: mean {:.2f} ms, median {:.2f}, p95 {:.2f}, p99 {:.2f}, max {:.2f} ms{}",
+                 what, count, mean, percentile(50.0), percentile(95.0), percentile(99.0), milliseconds.back(),
+                 note);
+    return mean;
+}
+
+// The times collected with --frames, kept for the statistics at exit.
+struct FrameStatistics
+{
+    std::vector<f64> frameTimes; // milliseconds between consecutive drawn frames
+    std::vector<f64> cpuTimes;   // FrameTimings::cpuMilliseconds
+    std::vector<f64> gpuTimes;   // FrameTimings::gpuMilliseconds, when the GPU can time its work
+};
+
+// Statistics of the frame, CPU and GPU times, then the frame rate on screen and the one the machine could
+// reach.
+void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSupported)
+{
+    const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes),
+                                            vsync ? " (vsync on)" : " (vsync off)");
+    const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
+    const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
+    if (!gpuTimersSupported)
+    {
+        kay::logInfo("GPU time: not available on this GPU");
+    }
+    if (frameMean > 0.0 && cpuMean > 0.0)
+    {
+        kay::logInfo("Frame rate: {:.0f} fps on screen, {:.0f} possible (limited by the {})",
+                     1000.0 / frameMean, possibleFps(cpuMean, gpuMean), cpuMean >= gpuMean ? "CPU" : "GPU");
+    }
+}
+
+// The CPU and GPU times that arrived since the window title last changed.
+struct TimeSums
+{
+    f64 cpuMilliseconds = 0.0;
+    f64 gpuMilliseconds = 0.0;
+    u32 frames = 0;
+    u32 gpuFrames = 0; // frames with a GPU time
+
+    void add(const kay::rhi::FrameTimings& timings)
+    {
+        cpuMilliseconds += timings.cpuMilliseconds;
+        ++frames;
+        if (timings.gpuTimesAvailable)
+        {
+            gpuMilliseconds += timings.gpuMilliseconds;
+            ++gpuFrames;
+        }
+    }
+};
+
+// "KayEngine Sandbox | 144 fps (4700 possible) | CPU 0.21 ms | GPU 0.05 ms | camera 1.6 1.3 2.4"
+[[nodiscard]] std::string windowTitle(f64 fps, const TimeSums& times, const Vec3& cameraPosition)
+{
+    std::string title = std::format("KayEngine Sandbox | {:.0f} fps", fps);
+    if (times.frames > 0)
+    {
+        const f64 cpu = times.cpuMilliseconds / static_cast<f64>(times.frames);
+        const f64 gpu = times.gpuFrames > 0 ? times.gpuMilliseconds / static_cast<f64>(times.gpuFrames) : 0.0;
+        title += std::format(" ({:.0f} possible) | CPU {:.2f} ms", possibleFps(cpu, gpu), cpu);
+        title += times.gpuFrames > 0 ? std::format(" | GPU {:.2f} ms", gpu) : std::string(" | GPU n/a");
+    }
+    title +=
+        std::format(" | camera {:.1f} {:.1f} {:.1f}", cameraPosition.x, cameraPosition.y, cameraPosition.z);
+    return title;
 }
 
 [[nodiscard]] int runSandbox(const Options& options)
@@ -353,18 +426,25 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
     kay::Stopwatch clock;
     kay::Stopwatch titleStopwatch;
     kay::Stopwatch frameStopwatch;
+    // frameStopwatch measures the interval since the previous drawn frame, with no skipped frame in between.
+    bool frameIntervalValid = false;
     kay::Stopwatch stepStopwatch;
     TextureHandle depth;
     Extent2D depthSize;
     u64 frameCount = 0;
     u64 drawnFrames = 0;
     u32 framesSinceTitleUpdate = 0;
-    // Milliseconds between consecutive drawn frames, kept with --frames for the statistics at exit.
-    const bool collectFrameTimes = options.frameLimit != std::numeric_limits<u64>::max();
-    std::vector<f64> frameTimes;
-    if (collectFrameTimes)
+    TimeSums titleTimes;
+    u64 lastTimedFrame = 0; // FrameTimings::frameNumber of the last times taken in
+    // With --frames, the times are kept for the statistics at exit.
+    const bool collectStatistics = options.frameLimit != std::numeric_limits<u64>::max();
+    FrameStatistics statistics;
+    if (collectStatistics)
     {
-        frameTimes.reserve(static_cast<usize>(std::min<u64>(options.frameLimit, kMaxFrameTimes)));
+        const auto capacity = static_cast<usize>(std::min<u64>(options.frameLimit, kMaxFrameTimes));
+        statistics.frameTimes.reserve(capacity);
+        statistics.cpuTimes.reserve(capacity);
+        statistics.gpuTimes.reserve(capacity);
     }
 
     while (!window->shouldClose() && frameCount < options.frameLimit)
@@ -391,9 +471,9 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
         }
         kay::scene::applyFlyInput(camera, flyInputFrom(input, looking), step);
 
-        // A minimized window may still report its old size (Wayland has no minimized state), so beginFrame
-        // also decides on its own whether there is anything to draw into.
-        const bool drawing = !window->isMinimized() && device->beginFrame(window->pixelSize());
+        // beginFrame decides whether there is anything to draw into: not while the window is minimized or has
+        // zero size. Calling it at every iteration also keeps the pauses out of the CPU times.
+        const bool drawing = device->beginFrame(window->pixelSize());
         if (drawing)
         {
             if (!updateDepthBuffer(*device, depth, depthSize))
@@ -418,6 +498,7 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
             constants.albedoTexture = device->textureIndex(cube->albedo);
 
             CommandList commands = device->commandList();
+            commands.beginTimer("Cube");
             // Every frame: the depth buffer is shared by the frames in flight, and the barrier also orders
             // this frame's depth writes after the previous frame's.
             commands.transition(depth, kay::rhi::TextureState::DepthAttachment);
@@ -430,18 +511,40 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
             commands.bindIndexBuffer(cube->indices);
             commands.drawIndexed(cube->indexCount);
             commands.endRendering();
+            commands.endTimer();
             device->endFrame();
 
-            if (collectFrameTimes && drawnFrames > 0 && frameTimes.size() < kMaxFrameTimes)
+            // A pause, such as a minimized window, is not a frame time: the interval counts only when no
+            // frame was skipped since the previous drawn one. The first interval also holds the start-up.
+            if (collectStatistics && frameIntervalValid && statistics.frameTimes.size() < kMaxFrameTimes)
             {
-                frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
+                statistics.frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
             }
             frameStopwatch.reset();
+            frameIntervalValid = true;
             ++drawnFrames;
         }
         else
         {
+            frameIntervalValid = false;
             std::this_thread::sleep_for(kIdleSleep);
+        }
+
+        // beginFrame brings the times of a finished frame, usually two frames old.
+        const kay::rhi::FrameTimings& timings = device->frameTimings();
+        if (timings.frameNumber != lastTimedFrame)
+        {
+            lastTimedFrame = timings.frameNumber;
+            titleTimes.add(timings);
+            // The first frame also creates the swapchain: left out, like its frame time.
+            if (collectStatistics && timings.frameNumber > 1 && statistics.cpuTimes.size() < kMaxFrameTimes)
+            {
+                statistics.cpuTimes.push_back(timings.cpuMilliseconds);
+                if (timings.gpuTimesAvailable)
+                {
+                    statistics.gpuTimes.push_back(timings.gpuMilliseconds);
+                }
+            }
         }
 
         ++frameCount;
@@ -453,15 +556,15 @@ void logFrameStatistics(std::vector<f64> milliseconds, bool vsync)
         if (elapsed >= 1.0)
         {
             const f64 fps = static_cast<f64>(framesSinceTitleUpdate) / elapsed;
-            window->setTitle(std::format("KayEngine Sandbox | {:.0f} fps | camera {:.1f} {:.1f} {:.1f}", fps,
-                                         camera.position.x, camera.position.y, camera.position.z));
+            window->setTitle(windowTitle(fps, titleTimes, camera.position));
             framesSinceTitleUpdate = 0;
+            titleTimes = TimeSums{};
             titleStopwatch.reset();
         }
     }
 
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
-    logFrameStatistics(std::move(frameTimes), options.vsync);
+    logFrameStatistics(std::move(statistics), options.vsync, device->gpuTimersSupported());
     device->waitIdle();
     const kay::rhi::MemoryStats memory = device->memoryStats();
     constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;

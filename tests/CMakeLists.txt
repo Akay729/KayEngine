@@ -18,6 +18,7 @@ add_executable(kay-tests
     rhi/PresentFixture.h
     rhi/PresentTests.cpp
     rhi/TextureTests.cpp
+    rhi/TimerTests.cpp
     scene/CameraTests.cpp
     shaders/ShaderBuildTests.cpp)
 
@@ -32,7 +33,7 @@ target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders
     OUTPUT_DIR "${kay_test_shader_dir}"
-    SOURCES shaders/draw_test.slang)
+    SOURCES shaders/draw_test.slang shaders/timer_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', and of this folder, whose data/
 # subfolders hold the test files.

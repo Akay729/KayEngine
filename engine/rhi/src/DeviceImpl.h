@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Private to rhi: the state behind Device, shared by the files that implement it.
-//   Device.cpp          instance, GPU selection, device, swapchain, frame loop
+//   Device.cpp          instance, GPU selection, device, swapchain, frame loop and frame timing
 //   DeviceMemory.cpp    VMA, buffers, uploads and readback, deferred destruction, memory budget
 //   DeviceTexture.cpp   textures, the bindless descriptor set, samplers, the pipeline layout
 //   DevicePipeline.cpp  graphics and compute pipelines, the pipeline cache
-//   CommandList.cpp     command recording, submitImmediate
+//   CommandList.cpp     command recording, GPU timers, submitImmediate
 #pragma once
 
 #include <array>
 #include <atomic>
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -35,6 +36,18 @@ inline constexpr u32 kRequiredApiMinor = 3;
 
 // Frames the CPU may record while the GPU still works on earlier ones (ARCHITECTURE.md §4).
 inline constexpr u32 kFramesInFlight = 2;
+
+// Queries of a frame slot's timestamp pool: the whole frame first, then a begin and an end for each GPU
+// timer.
+inline constexpr u32 kFrameBeginQuery = 0;
+inline constexpr u32 kFrameEndQuery = 1;
+inline constexpr u32 kTimestampQueryCount = 2 + 2 * kMaxGpuTimers;
+
+// The begin query of GPU timer `timer`; its end query is the next one.
+[[nodiscard]] constexpr u32 timerBeginQuery(u32 timer)
+{
+    return 2 + 2 * timer;
+}
 
 // Size of the staging buffer that uploads go through. Bigger uploads are split; a full buffer is flushed.
 inline constexpr u64 kStagingBufferSize = 32ull * 1024 * 1024;
@@ -157,6 +170,22 @@ struct Device::Impl
         VkSemaphore imageAcquired = VK_NULL_HANDLE;
         // Frame timeline value reached when this slot's last submission has finished; 0 = never submitted.
         u64 completionValue = 0;
+
+        // Timing of the slot's last frame. The pool holds kTimestampQueryCount queries (see
+        // kFrameBeginQuery); null when the GPU writes no timestamps (gpuTimers).
+        VkQueryPool timestampPool = VK_NULL_HANDLE;
+        struct Timer
+        {
+            std::string name; // kept between frames, so assigning a new name rarely allocates
+            u32 depth = 0;
+        };
+        std::array<Timer, kMaxGpuTimers> timers{};
+        u32 timerCount = 0;                          // timers begun in the frame
+        std::array<u32, kMaxGpuTimers> openTimers{}; // indices into timers of the open ones, innermost last
+        u32 openTimerCount = 0;
+        f64 cpuMilliseconds = 0.0; // see FrameTimings::cpuMilliseconds
+        // The frame has been submitted and its times not yet copied into Impl::frameTimings.
+        bool timingsPending = false;
     };
 
     Impl() = default;
@@ -168,7 +197,9 @@ struct Device::Impl
 
     // Device.cpp
     [[nodiscard]] bool createInstance(const DeviceDesc& desc);
-    [[nodiscard]] bool createSurface(const platform::Window& window);
+    // Creates the surface of `target` and remembers the window, which beginFrame asks whether it is
+    // minimized.
+    [[nodiscard]] bool createSurface(const platform::Window& target);
     [[nodiscard]] bool createDevice();
     [[nodiscard]] bool createFrameResources();
     // Picks the swapchain format, B8G8R8A8_SRGB or else R8G8B8A8_SRGB, so that pipelines can be created
@@ -178,6 +209,9 @@ struct Device::Impl
     // present to right now (zero-sized surface) or on failure (logged); the next beginFrame tries again.
     [[nodiscard]] bool rebuildSwapchain(platform::Extent2D drawableSize);
     void destroySwapchainImages();
+    // Copies the times of the slot's last frame into frameTimings, unless they were copied already. The GPU
+    // must have finished the frame.
+    void readFrameTimings(FrameSlot& slot);
 
     // DeviceMemory.cpp
     // Reads KAY_VRAM_BUDGET_MB. False, after logging why, when the value is not a positive number of MiB.
@@ -239,7 +273,8 @@ struct Device::Impl
     void checkDraw() const;
 
     vkb::Instance instance;
-    VkSurfaceKHR surface = VK_NULL_HANDLE; // null for a headless device
+    VkSurfaceKHR surface = VK_NULL_HANDLE;    // null for a headless device
+    const platform::Window* window = nullptr; // the window presented to; null for a headless device
     vkb::Device device;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     u32 graphicsQueueFamily = 0;
@@ -274,6 +309,15 @@ struct Device::Impl
     u32 frameSlot = 0;  // index into frames for the current frame
     u32 imageIndex = 0; // swapchain image acquired for the current frame
     bool frameInProgress = false;
+
+    // Frame timing (Device.cpp; the timers in CommandList.cpp).
+    bool gpuTimers = false;       // the graphics queue writes timestamps: the slots have timestamp pools
+    f64 timestampPeriodNs = 0.0;  // nanoseconds per timestamp tick
+    u64 timestampMask = 0;        // the valid bits of a timestamp
+    FrameTimings frameTimings;    // the most recent finished frame's, see Device::frameTimings
+    bool cpuFrameStarted = false; // cpuFrameStart holds when the CPU work of the next frame began
+    u64 cpuFrameStart = 0;        // monotonicNanoseconds
+    u64 cpuFrameWaitNs = 0;       // time the current frame's beginFrame spent waiting
 
     // Memory (DeviceMemory.cpp).
     VmaAllocator allocator = VK_NULL_HANDLE;

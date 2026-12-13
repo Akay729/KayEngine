@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Command recording: CommandList, the frame's command list and submitImmediate. See DeviceImpl.h for the
-// state.
+// Command recording: CommandList with its GPU timers, the frame's command list and submitImmediate. See
+// DeviceImpl.h for the state.
 #include "kay/rhi/CommandList.h"
 
 #include <array>
 #include <cstddef>
 #include <functional>
 #include <span>
+#include <string_view>
 
 #include "DeviceImpl.h"
 #include "kay/core/Assert.h"
@@ -287,6 +288,46 @@ void CommandList::dispatch(u32 groupsX, u32 groupsY, u32 groupsZ)
     KAY_ASSERT_MSG(pipeline != nullptr && pipeline->bindPoint == VK_PIPELINE_BIND_POINT_COMPUTE,
                    "dispatch without a compute pipeline bound");
     vkCmdDispatch(commands, groupsX, groupsY, groupsZ);
+}
+
+void CommandList::beginTimer(std::string_view name)
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    KAY_ASSERT_MSG(impl.frameInProgress && !impl.insideSubmitImmediate,
+                   "GPU timers are available only in frames, not in submitImmediate");
+    Device::Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    KAY_ASSERT_MSG(slot.timerCount < kMaxGpuTimers, "beginTimer: more than {} GPU timers in a frame",
+                   kMaxGpuTimers);
+    Device::Impl::FrameSlot::Timer& timer = slot.timers[slot.timerCount];
+    timer.name.assign(name);
+    timer.depth = slot.openTimerCount;
+    slot.openTimers[slot.openTimerCount] = slot.timerCount;
+    ++slot.openTimerCount;
+    if (impl.gpuTimers)
+    {
+        // ALL_COMMANDS: the timestamp is written once all the work recorded before it has finished.
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
+                             timerBeginQuery(slot.timerCount));
+    }
+    ++slot.timerCount;
+}
+
+void CommandList::endTimer()
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    KAY_ASSERT_MSG(impl.frameInProgress && !impl.insideSubmitImmediate,
+                   "GPU timers are available only in frames, not in submitImmediate");
+    Device::Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    KAY_ASSERT_MSG(slot.openTimerCount > 0, "endTimer without beginTimer");
+    --slot.openTimerCount;
+    const u32 timer = slot.openTimers[slot.openTimerCount];
+    if (impl.gpuTimers)
+    {
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
+                             timerBeginQuery(timer) + 1);
+    }
 }
 
 CommandList Device::commandList()

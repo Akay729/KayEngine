@@ -53,6 +53,39 @@ struct MemoryStats
     u32 pendingDestructions = 0;
 };
 
+// GPU timers a frame can hold, at most (CommandList::beginTimer).
+inline constexpr u32 kMaxGpuTimers = 64;
+
+// A GPU timer of a finished frame (CommandList::beginTimer).
+struct GpuTimerResult
+{
+    std::string name;
+    f64 milliseconds = 0.0;
+    // Timers that were open around this one: 0 for an outermost timer.
+    u32 depth = 0;
+};
+
+// What a finished frame cost the CPU and the GPU (Device::frameTimings).
+struct FrameTimings
+{
+    // The frame these times belong to, counting submitted frames from 1. 0 until a frame has finished.
+    u64 frameNumber = 0;
+    // CPU time of the frame: from the end of the previous endFrame to the submission of this frame, minus
+    // the time beginFrame waited for a free frame slot and for the swapchain image. It covers what the
+    // application does between two frames (events, updates) as well as recording, but not the present, where
+    // some drivers wait for the display. After a skipped frame (beginFrame returned false) it starts at
+    // beginFrame, so the pause before the next attempt does not count. A pause in which the application does
+    // not call beginFrame at all does count: call it at every iteration.
+    f64 cpuMilliseconds = 0.0;
+    // False when the GPU cannot time its work (Device::gpuTimersSupported): the GPU time is zero and there
+    // are no timers.
+    bool gpuTimesAvailable = false;
+    // GPU time of the frame, from its first command to its last.
+    f64 gpuMilliseconds = 0.0;
+    // The frame's timers, in the order they began.
+    std::vector<GpuTimerResult> timers;
+};
+
 // The selected GPU, for logs and the debug UI.
 struct GpuInfo
 {
@@ -205,9 +238,9 @@ public:
     //
     // beginFrame waits until a frame slot is free and acquires the next swapchain image. It rebuilds the
     // swapchain first when `drawableSize` (Window::pixelSize) has changed or the window system asked for it.
-    // It returns false when there is nothing to draw into this time, for example while the window has zero
-    // size: skip the frame and call beginFrame again on the next iteration. After true, record the frame and
-    // call endFrame.
+    // It returns false when there is nothing to draw into this time, for example while the window is
+    // minimized or has zero size: skip the frame and call beginFrame again on the next iteration. After true,
+    // record the frame and call endFrame.
     [[nodiscard]] bool beginFrame(platform::Extent2D drawableSize);
     // The commands of the current frame, between beginFrame and endFrame (needs kay/rhi/CommandList.h).
     [[nodiscard]] CommandList commandList();
@@ -224,6 +257,14 @@ public:
     // Size of the swapchain images; zero before the first frame. It can differ from the drawable size when
     // the window system imposes its own.
     [[nodiscard]] platform::Extent2D backbufferSize() const;
+
+    // The times of the most recent frame the GPU has finished (see FrameTimings). beginFrame reads them when
+    // the frame's slot comes round again, usually two frames after the frame was submitted: reading them then
+    // never waits for the GPU. The reference stays valid, and its contents change at each beginFrame.
+    [[nodiscard]] const FrameTimings& frameTimings() const;
+    // True when the GPU can time its work, for CommandList timers and FrameTimings: the graphics queue writes
+    // timestamps. A few GPUs cannot; then timers record nothing.
+    [[nodiscard]] bool gpuTimersSupported() const;
 
 private:
     friend class CommandList;
