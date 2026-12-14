@@ -1228,7 +1228,7 @@ Criterio della tappa: la stanza è visibile e ogni target del G-buffer si può i
 
 **Chiusa il 14 dicembre 2026** con M4.4: la stanza di prova si esplora nella sandbox (`--scene`), e il pannello ("View") o `--view` mostrano ogni target del G-buffer. Provata sulla Radeon 610M e su llvmpipe; resta da provare sulla RTX 4060 (ARCHITECTURE.md §9).
 
-Il lavoro di M4 si fa sul branch `m4`, da creare da `main` all'inizio di M4.1, pubblicare su GitHub a ogni sotto-tappa e unire a `main` quando la tappa si chiude, come M2 e M3.
+Il lavoro di M4 si fa sul branch `m4`, da creare da `main` all'inizio di M4.1, pubblicare su GitHub a ogni sotto-tappa e unire a `main` quando la tappa si chiude, come M2 e M3. Unito il 14 dicembre 2026.
 
 **Decisioni da prendere prima di M4**, con la raccomandazione:
 
