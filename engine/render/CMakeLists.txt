@@ -5,12 +5,14 @@ add_library(kay::render ALIAS kay-render)
 target_sources(kay-render
     PRIVATE
         src/DebugPanel.cpp
+        src/FrameConstantsBuffer.cpp
         src/GBufferPass.cpp
         src/GBufferViewPass.cpp
         src/GpuAssets.cpp
         src/GpuTypes.h
         src/ImGuiRenderer.cpp
         src/RenderGraph.cpp
+        src/Renderer.cpp
         src/RenderSettings.cpp
         src/TexturePool.cpp
         src/TimingAverages.cpp
@@ -19,11 +21,13 @@ target_sources(kay-render
         BASE_DIRS include
         FILES
             include/kay/render/DebugPanel.h
+            include/kay/render/FrameConstantsBuffer.h
             include/kay/render/GBufferPass.h
             include/kay/render/GBufferViewPass.h
             include/kay/render/GpuAssets.h
             include/kay/render/ImGuiRenderer.h
             include/kay/render/RenderGraph.h
+            include/kay/render/Renderer.h
             include/kay/render/RenderSettings.h
             include/kay/render/RenderView.h
             include/kay/render/TexturePool.h

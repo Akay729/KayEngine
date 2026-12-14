@@ -1,0 +1,531 @@
+// SPDX-License-Identifier: MIT
+// The standard frame of render::Renderer and the constants of the frame. The frame draws a cube, seen from a
+// corner, into a 64x64 sRGB image of the test, in place of the backbuffer; the tests read the image back. The
+// constants of the frame are read on the GPU by tests/shaders/frame_test.slang. The renderer's pipelines are
+// rebuilt when their shader files change (F5), in a folder of the test.
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include <doctest/doctest.h>
+
+#include "ScopedLogLevel.h"
+#include "ScratchDirectory.h"
+#include "kay/assets/Mesh.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/File.h"
+#include "kay/core/Types.h"
+#include "kay/math/Math.h"
+#include "kay/render/FrameConstantsBuffer.h"
+#include "kay/render/GBufferPass.h"
+#include "kay/render/GpuAssets.h"
+#include "kay/render/RenderGraph.h"
+#include "kay/render/RenderSettings.h"
+#include "kay/render/RenderView.h"
+#include "kay/render/Renderer.h"
+#include "kay/render/TexturePool.h"
+#include "kay/rhi/Buffer.h"
+#include "kay/rhi/CommandList.h"
+#include "kay/rhi/Device.h"
+#include "kay/rhi/Pipeline.h"
+
+#ifndef KAY_SHADER_DIR
+#    error "KAY_SHADER_DIR must name the compiled engine shaders (defined in tests/CMakeLists.txt)"
+#endif
+#ifndef KAY_TEST_SHADER_DIR
+#    error "KAY_TEST_SHADER_DIR must name the compiled test shaders (defined in tests/CMakeLists.txt)"
+#endif
+
+namespace
+{
+
+using kay::f32;
+using kay::u32;
+using kay::u64;
+using kay::u8;
+using kay::usize;
+using kay::math::Mat4;
+using kay::math::Vec3;
+using kay::render::FrameConstantsBuffer;
+using kay::render::FrameResult;
+using kay::render::GBufferPass;
+using kay::render::GBufferView;
+using kay::render::GpuAssets;
+using kay::render::GraphTexture;
+using kay::render::Renderer;
+using kay::render::RenderGraph;
+using kay::render::RenderSettings;
+using kay::render::RenderView;
+using kay::render::TexturePool;
+using kay::rhi::CommandList;
+using kay::rhi::Device;
+using kay::rhi::Format;
+using kay::rhi::PipelineHandle;
+using kay::rhi::TextureHandle;
+using kay::rhi::TextureState;
+using kay::rhi::TextureUsage;
+
+constexpr u32 kSize = 64;
+constexpr Format kOutputFormat = Format::Rgba8Srgb;
+// Linear colors, and their sRGB bytes in the output.
+constexpr std::array<f32, 3> kBackground = {0.25f, 0.5f, 0.75f};
+constexpr std::array<u8, 3> kBackgroundBytes = {137, 188, 225};
+constexpr std::array<f32, 4> kCubeColor = {0.5f, 0.25f, 1.0f, 1.0f};
+constexpr std::array<u8, 3> kCubeBytes = {188, 137, 255};
+constexpr f32 kCubeRoughness = 0.8f;
+
+using Pixels = std::vector<std::byte>; // the output, RGBA8 sRGB, row by row
+
+[[nodiscard]] std::optional<Device> createTestDevice()
+{
+    kay::rhi::DeviceDesc desc;
+    desc.applicationName = "kay-tests";
+    return Device::create(desc);
+}
+
+// The cube of assets::makeCube, one meter wide, with a material of one color.
+[[nodiscard]] kay::assets::SceneAsset cubeAsset()
+{
+    const kay::assets::Mesh cube = kay::assets::makeCube(1.0f);
+    kay::assets::SceneAsset asset;
+    kay::assets::SceneMesh& mesh = asset.meshes.emplace_back();
+    mesh.name = "test: cube";
+    mesh.vertices = cube.vertices;
+    mesh.indices.assign(cube.indices.begin(), cube.indices.end());
+    kay::assets::MeshPart part;
+    part.indexCount = static_cast<u32>(mesh.indices.size());
+    part.material = 0;
+    mesh.parts.push_back(part);
+    kay::assets::Material& material = asset.materials.emplace_back();
+    material.baseColorFactor = kCubeColor;
+    material.metallicFactor = 0.0f;
+    material.roughnessFactor = kCubeRoughness;
+    return asset;
+}
+
+// The cube at the origin, seen from a corner: it covers the middle of the image, and the background its
+// corners.
+[[nodiscard]] RenderView cubeView(u32 mesh)
+{
+    RenderView view;
+    view.camera.position = Vec3(1.6f, 1.3f, 2.4f);
+    view.camera.view = glm::lookAt(view.camera.position, Vec3(0.0f), Vec3(0.0f, 1.0f, 0.0f));
+    view.camera.nearPlane = 0.1f;
+    view.camera.projection = kay::math::perspectiveReverseZ(kay::math::radians(60.0f), 1.0f, 0.1f);
+    view.instances.push_back(kay::render::RenderInstance{mesh, Mat4(1.0f)});
+    view.background = Vec3(kBackground[0], kBackground[1], kBackground[2]);
+    return view;
+}
+
+// The device, the cube on it, the output image and the renderer, destroyed in the reverse order.
+struct RendererFixture
+{
+    std::optional<Device> device;
+    std::optional<GpuAssets> assets;
+    TextureHandle output;
+    std::optional<Renderer> renderer;
+    RenderView view;
+    RenderSettings settings;
+
+    RendererFixture()
+    {
+        device = createTestDevice();
+        REQUIRE(device.has_value());
+        assets.emplace(*device);
+        const std::optional<u32> mesh = assets->addAsset(cubeAsset());
+        REQUIRE(mesh.has_value());
+        view = cubeView(*mesh);
+        kay::rhi::TextureDesc outputDesc;
+        outputDesc.width = kSize;
+        outputDesc.height = kSize;
+        outputDesc.format = kOutputFormat;
+        outputDesc.usage = TextureUsage::ColorAttachment | TextureUsage::CopySource;
+        outputDesc.debugName = "test: output";
+        output = device->createTexture(outputDesc);
+        REQUIRE(output.isValid());
+        kay::render::RendererDesc desc;
+        desc.shaderFolder = KAY_SHADER_DIR;
+        desc.outputFormat = kOutputFormat;
+        desc.extraUsage = TextureUsage::CopySource;
+        renderer = Renderer::create(*device, desc);
+        REQUIRE(renderer.has_value());
+        renderer->declarePasses(settings);
+    }
+};
+
+// Executes `graph`, which ends in `output`, and reads `output` back.
+[[nodiscard]] Pixels execute(Device& device, RenderGraph& graph, TexturePool& pool, TextureHandle output)
+{
+    bool executed = false;
+    REQUIRE(device.submitImmediate(
+        [&](CommandList& commands)
+        {
+            // The graph imports the output in this state.
+            commands.transition(output, TextureState::ColorAttachment);
+            executed = graph.execute(pool, commands);
+        }));
+    REQUIRE(executed);
+    std::optional<Pixels> pixels = device.readTexture(output, 0);
+    REQUIRE(pixels.has_value());
+    REQUIRE(pixels->size() == usize{kSize} * kSize * 4);
+    return std::move(*pixels);
+}
+
+// The frame of the renderer, with the settings of the fixture. `result` gets what addFrame returned, and
+// `image` the pixels of FrameResult::image, RGBA16F, when it is given.
+[[nodiscard]] Pixels drawFrame(RendererFixture& fixture, FrameResult* result = nullptr,
+                               std::vector<std::byte>* image = nullptr)
+{
+    Device& device = *fixture.device;
+    TexturePool pool(device);
+    RenderGraph graph;
+    const GraphTexture output =
+        graph.importTexture(fixture.output, TextureState::ColorAttachment, "test: output");
+    const std::optional<FrameResult> frame = fixture.renderer->addFrame(
+        graph, {output, {kSize, kSize}}, fixture.view, *fixture.assets, fixture.settings);
+    REQUIRE(frame.has_value());
+    Pixels pixels = execute(device, graph, pool, fixture.output);
+    if (result != nullptr)
+    {
+        *result = *frame;
+    }
+    if (image != nullptr)
+    {
+        std::optional<std::vector<std::byte>> bytes = device.readTexture(graph.texture(frame->image), 0);
+        REQUIRE(bytes.has_value());
+        *image = std::move(*bytes);
+    }
+    return pixels;
+}
+
+// Mirror of the push constants of shaders/fullscreen.slang: 4 bytes.
+struct OutputConstants
+{
+    u32 sourceTexture = 0;
+};
+
+// The same frame built by hand from the passes, as the sandbox built it before the Renderer: the G-buffer
+// pass draws the view, and a full-screen triangle of shaders/fullscreen.slang copies hdr onto the output.
+[[nodiscard]] Pixels drawByHand(RendererFixture& fixture)
+{
+    Device& device = *fixture.device;
+    std::optional<FrameConstantsBuffer> frameConstants = FrameConstantsBuffer::create(device);
+    REQUIRE(frameConstants.has_value());
+    const std::optional<std::vector<std::byte>> gbufferShader =
+        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "gbuffer.spv");
+    const std::optional<std::vector<std::byte>> outputShader =
+        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "fullscreen.spv");
+    REQUIRE(gbufferShader.has_value());
+    REQUIRE(outputShader.has_value());
+    kay::render::GBufferPassDesc gbufferDesc;
+    gbufferDesc.shader = *gbufferShader;
+    std::optional<GBufferPass> gbufferPass = GBufferPass::create(device, gbufferDesc);
+    REQUIRE(gbufferPass.has_value());
+    kay::rhi::GraphicsPipelineDesc outputDesc;
+    outputDesc.shader = *outputShader;
+    outputDesc.colorFormats = {kOutputFormat};
+    outputDesc.cullMode = kay::rhi::CullMode::None;
+    outputDesc.debugName = "test: output by hand";
+    const PipelineHandle outputPipeline = device.createGraphicsPipeline(outputDesc);
+    REQUIRE(outputPipeline.isValid());
+
+    TexturePool pool(device);
+    RenderGraph graph;
+    const GraphTexture output =
+        graph.importTexture(fixture.output, TextureState::ColorAttachment, "test: output");
+    const kay::render::GBufferTargets gbuffer = kay::render::createGBufferTargets(graph, {kSize, kSize});
+    const u64 constants = frameConstants->write(fixture.view.camera, gbuffer.size, 0);
+    kay::render::GBufferPassParams params;
+    params.background = {kBackground[0], kBackground[1], kBackground[2], 1.0f};
+    REQUIRE(gbufferPass->addPass(graph, gbuffer, constants, fixture.view, *fixture.assets, params));
+    graph.addPass("Output")
+        .read(gbuffer.hdr)
+        .colorAttachment(output, kay::rhi::LoadOp::DontCare)
+        .execute(
+            [&](CommandList& commands)
+            {
+                commands.bindPipeline(outputPipeline);
+                commands.pushConstants(OutputConstants{device.textureIndex(graph.texture(gbuffer.hdr))});
+                commands.draw(3);
+            });
+    Pixels pixels = execute(device, graph, pool, fixture.output);
+    device.destroyPipeline(outputPipeline);
+    return pixels;
+}
+
+// The RGB bytes of pixel (x, y).
+[[nodiscard]] std::array<u8, 3> pixelAt(const Pixels& pixels, u32 x, u32 y)
+{
+    const usize offset = (usize{y} * kSize + x) * 4;
+    return {std::to_integer<u8>(pixels[offset]), std::to_integer<u8>(pixels[offset + 1]),
+            std::to_integer<u8>(pixels[offset + 2])};
+}
+
+void checkPixel(const Pixels& pixels, u32 x, u32 y, const std::array<u8, 3>& expected)
+{
+    CAPTURE(x);
+    CAPTURE(y);
+    const std::array<u8, 3> actual = pixelAt(pixels, x, y);
+    for (usize channel = 0; channel < 3; ++channel)
+    {
+        CAPTURE(channel);
+        CHECK(std::abs(int{actual[channel]} - int{expected[channel]}) <= 1);
+    }
+}
+
+// The number of pixels whose bytes are `expected`, within 1.
+[[nodiscard]] u32 countPixels(const Pixels& pixels, const std::array<u8, 3>& expected)
+{
+    u32 count = 0;
+    for (u32 y = 0; y < kSize; ++y)
+    {
+        for (u32 x = 0; x < kSize; ++x)
+        {
+            const std::array<u8, 3> actual = pixelAt(pixels, x, y);
+            bool same = true;
+            for (usize channel = 0; channel < 3; ++channel)
+            {
+                same = same && std::abs(int{actual[channel]} - int{expected[channel]}) <= 1;
+            }
+            count += same ? 1u : 0u;
+        }
+    }
+    return count;
+}
+
+void checkNoMessages(const Device& device)
+{
+    CHECK(device.validationMessageCount() == 0u);
+    CHECK(device.loaderMessageCount() == 0u);
+    CHECK(device.memoryBudgetOverruns() == 0u);
+}
+
+// Mirror of the push constants of tests/shaders/frame_test.slang: 16 bytes.
+struct FrameTestConstants
+{
+    u64 frame = 0;  // FrameConstantsBuffer::write
+    u64 values = 0; // Device::bufferAddress of kFrameTestValues u32
+};
+constexpr usize kFrameTestValues = 6 * 16 + 3 + 1 + 2 + 1;
+
+// Element (row, column) of the matrix that starts at `values[first]`, as frame_test.slang wrote it.
+[[nodiscard]] Mat4 matrixAt(const std::vector<u32>& values, usize first)
+{
+    Mat4 matrix(0.0f);
+    for (usize row = 0; row < 4; ++row)
+    {
+        for (usize column = 0; column < 4; ++column)
+        {
+            // GLM indexes a column first.
+            matrix[static_cast<Mat4::length_type>(column)][static_cast<Mat4::length_type>(row)] =
+                std::bit_cast<f32>(values[first + row * 4 + column]);
+        }
+    }
+    return matrix;
+}
+
+void checkIdentity(const Mat4& matrix)
+{
+    for (Mat4::length_type column = 0; column < 4; ++column)
+    {
+        for (Mat4::length_type row = 0; row < 4; ++row)
+        {
+            CAPTURE(column);
+            CAPTURE(row);
+            CHECK(matrix[column][row] ==
+                  doctest::Approx(column == row ? 1.0f : 0.0f).epsilon(1e-4).scale(1.0));
+        }
+    }
+}
+
+} // namespace
+
+TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the image of the frame")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    std::optional<FrameConstantsBuffer> frameConstants = FrameConstantsBuffer::create(*device);
+    REQUIRE(frameConstants.has_value());
+    const std::optional<std::vector<std::byte>> shader =
+        kay::readBinaryFile(std::filesystem::path(KAY_TEST_SHADER_DIR) / "frame_test.spv");
+    REQUIRE(shader.has_value());
+    kay::rhi::ComputePipelineDesc pipelineDesc;
+    pipelineDesc.shader = *shader;
+    pipelineDesc.debugName = "test: frame constants";
+    const PipelineHandle pipeline = device->createComputePipeline(pipelineDesc);
+    REQUIRE(pipeline.isValid());
+    kay::rhi::BufferDesc valuesDesc;
+    valuesDesc.size = kFrameTestValues * sizeof(u32);
+    valuesDesc.debugName = "test: frame values";
+    const kay::rhi::BufferHandle valuesBuffer = device->createBuffer(valuesDesc);
+    REQUIRE(valuesBuffer.isValid());
+
+    kay::render::RenderCamera camera;
+    camera.position = Vec3(1.0f, 2.0f, 3.0f);
+    camera.view = glm::lookAt(camera.position, Vec3(0.0f, 0.5f, 0.0f), Vec3(0.0f, 1.0f, 0.0f));
+    camera.nearPlane = 0.05f;
+    camera.projection = kay::math::perspectiveReverseZ(kay::math::radians(70.0f), 16.0f / 9.0f, 0.05f);
+    const u64 address = frameConstants->write(camera, {640, 360}, 7);
+    CHECK(address != 0);
+
+    FrameTestConstants constants;
+    constants.frame = address;
+    constants.values = device->bufferAddress(valuesBuffer);
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.bindPipeline(pipeline);
+            commands.pushConstants(constants);
+            commands.dispatch(1);
+        }));
+    std::vector<std::byte> bytes(kFrameTestValues * sizeof(u32));
+    REQUIRE(device->readBuffer(valuesBuffer, 0, bytes));
+    std::vector<u32> values(kFrameTestValues);
+    std::memcpy(values.data(), bytes.data(), bytes.size());
+
+    // The matrices arrive as the CPU wrote them, every element in its place.
+    const Mat4 viewFromWorld = matrixAt(values, 0);
+    const Mat4 clipFromView = matrixAt(values, 16);
+    const Mat4 clipFromWorld = matrixAt(values, 32);
+    const Mat4 worldFromView = matrixAt(values, 48);
+    const Mat4 viewFromClip = matrixAt(values, 64);
+    const Mat4 worldFromClip = matrixAt(values, 80);
+    CHECK(viewFromWorld == camera.view);
+    CHECK(clipFromView == camera.projection);
+    CHECK(clipFromWorld == camera.projection * camera.view);
+    // The inverses undo their matrices.
+    checkIdentity(worldFromView * viewFromWorld);
+    checkIdentity(viewFromClip * clipFromView);
+    checkIdentity(worldFromClip * clipFromWorld);
+    CHECK(std::bit_cast<f32>(values[96]) == 1.0f);
+    CHECK(std::bit_cast<f32>(values[97]) == 2.0f);
+    CHECK(std::bit_cast<f32>(values[98]) == 3.0f);
+    CHECK(std::bit_cast<f32>(values[99]) == 0.05f);
+    CHECK(values[100] == 640u);
+    CHECK(values[101] == 360u);
+    CHECK(values[102] == 7u);
+
+    // Each frame in flight has its buffer: the next write goes to another one, the one after back to the
+    // first.
+    CHECK(frameConstants->write(camera, {640, 360}, 8) != address);
+    CHECK(frameConstants->write(camera, {640, 360}, 9) == address);
+
+    device->destroyPipeline(pipeline);
+    device->destroyBuffer(valuesBuffer);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("render::Renderer: the standard frame of a cube")
+{
+    RendererFixture fixture;
+    REQUIRE(fixture.settings.passes.size() == 1);
+    CHECK(fixture.settings.passes[0].name == GBufferPass::kName);
+
+    FrameResult result;
+    std::vector<std::byte> image;
+    const Pixels pixels = drawFrame(fixture, &result, &image);
+    CHECK(fixture.renderer->drawCount() == 1);
+    CHECK(fixture.renderer->skippedInstances() == 0);
+    CHECK(result.imageSize.width == kSize);
+    CHECK(result.imageSize.height == kSize);
+    // The cube in the middle, lit by the ambient light alone until M5.2, and the background in the corners.
+    checkPixel(pixels, kSize / 2, kSize / 2, kCubeBytes);
+    checkPixel(pixels, 0, 0, kBackgroundBytes);
+    checkPixel(pixels, kSize - 1, kSize - 1, kBackgroundBytes);
+    // The frame's image, hdr, can be read back (RendererDesc::extraUsage): the linear color of the cube.
+    REQUIRE(image.size() == usize{kSize} * kSize * 8);
+    std::array<kay::u16, 4> middle{};
+    std::memcpy(middle.data(), image.data() + (usize{kSize / 2} * kSize + kSize / 2) * 8, 8);
+    for (usize channel = 0; channel < 4; ++channel)
+    {
+        CAPTURE(channel);
+        CHECK(kay::math::halfToFloat(middle[channel]) == doctest::Approx(kCubeColor[channel]).epsilon(0.002));
+    }
+
+    SUBCASE("the same pixels as the frame built by hand from the passes")
+    {
+        CHECK(drawByHand(fixture) == pixels);
+    }
+    SUBCASE("with the pass GBuffer off only the background is left")
+    {
+        fixture.settings.setPassEnabled(GBufferPass::kName, false);
+        CHECK(countPixels(drawFrame(fixture), kBackgroundBytes) == kSize * kSize);
+        CHECK(fixture.renderer->drawCount() == 0);
+    }
+    SUBCASE("a view of the G-buffer shows its target, black where nothing was drawn")
+    {
+        // The roughness, 0.8, as the gray the screen shows.
+        fixture.settings.gbufferView = GBufferView::Roughness;
+        const Pixels view = drawFrame(fixture);
+        checkPixel(view, kSize / 2, kSize / 2, {204, 204, 204});
+        checkPixel(view, 0, 0, {0, 0, 0});
+    }
+    SUBCASE("at half resolution the image is stretched over the whole output")
+    {
+        fixture.settings.resolutionScale = 0.5f;
+        const Pixels half = drawFrame(fixture, &result);
+        CHECK(result.imageSize.width == kSize / 2);
+        CHECK(result.imageSize.height == kSize / 2);
+        checkPixel(half, kSize / 2, kSize / 2, kCubeBytes);
+        checkPixel(half, 0, 0, kBackgroundBytes);
+        checkPixel(half, kSize - 1, kSize - 1, kBackgroundBytes);
+    }
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 rebuilds them")
+{
+    // The renderer's shaders, copied into a folder of the test, where one of them then changes.
+    const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
+    for (const char* name : {"gbuffer.spv", "gbuffer_view.spv", "fullscreen.spv"})
+    {
+        std::error_code error;
+        std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
+                                   error);
+        REQUIRE_FALSE(error);
+    }
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    kay::render::RendererDesc desc;
+    desc.shaderFolder = scratch.path();
+    desc.outputFormat = kOutputFormat;
+    std::optional<Renderer> renderer = Renderer::create(*device, desc);
+    REQUIRE(renderer.has_value());
+
+    // The six pipelines of "GBuffer", the one of "GBufferView" and the one of "Output": none has changed.
+    kay::rhi::ShaderReloadResult result = device->reloadShaders();
+    CHECK(result.checked == 8);
+    CHECK(result.reloaded == 0);
+    // The shader of "Output" changes into another one with the same entry points: the view's.
+    std::error_code error;
+    std::filesystem::copy_file(scratch.path() / "gbuffer_view.spv", scratch.path() / "fullscreen.spv",
+                               std::filesystem::copy_options::overwrite_existing, error);
+    REQUIRE_FALSE(error);
+    result = device->reloadShaders();
+    CHECK(result.checked == 8);
+    CHECK(result.reloaded == 1);
+    CHECK(result.failed == 0);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("render::Renderer: without its shaders it is not created")
+{
+    const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    kay::render::RendererDesc desc;
+    desc.shaderFolder = scratch.path(); // empty
+    desc.outputFormat = kOutputFormat;
+    {
+        const kay::tests::ExpectedErrors expectedErrors; // the files that cannot be read
+        CHECK_FALSE(Renderer::create(*device, desc).has_value());
+    }
+    checkNoMessages(*device);
+}

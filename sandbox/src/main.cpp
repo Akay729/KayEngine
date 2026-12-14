@@ -2,15 +2,16 @@
 // KayEngine sandbox: opens a window and draws a glTF scene (--scene), or a textured cube, over a background
 // that slowly changes color. The cube is a scene asset, like a room loaded from glTF: the meshes, materials
 // and images go to the GPU (render::GpuAssets), and a scene::Scene places them and holds the camera. Every
-// frame what render draws is copied out of the scene into a render::RenderView (SceneView.h), and the frame
-// goes through the render graph: the pass "GBuffer" draws the RenderView into the G-buffer, at the resolution
-// of the settings; the pass "Output" copies its hdr target onto the backbuffer, or, to inspect the G-buffer,
-// the image of the pass "GBufferView"; the pass "ImGui" draws the debug panel over it. Until the lights of
-// M5, hdr holds the albedo lit by a constant ambient light. A free camera explores the scene with mouse and
-// keyboard, when ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the
-// frame and of each pass, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer,
-// the pass "GBuffer"); the title shows the frame rate and the times of the frame. F5 rebuilds the shaders
-// and reloads the pipelines without restarting.
+// frame what render draws is copied out of the scene into a render::RenderView (SceneView.h), and
+// render::Renderer adds the standard frame to the render graph, ending in the backbuffer: the pass "GBuffer"
+// draws the RenderView into the G-buffer, at the resolution of the settings; the pass "Output" copies its hdr
+// target onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView". The sandbox
+// adds the pass "ImGui", which draws the debug panel over it. Until the lights of M5, hdr holds the albedo
+// lit by a constant ambient light. A free camera explores the scene with mouse and keyboard, when ImGui does
+// not want them. The panel shows the frame rate and the CPU and GPU times of the frame and of each pass, and
+// changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the pass "GBuffer"); the
+// title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines
+// without restarting.
 
 #include <algorithm>
 #include <array>
@@ -25,7 +26,6 @@
 #include <limits>
 #include <numeric>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -51,12 +51,12 @@
 #include "kay/platform/Window.h"
 #include "kay/render/DebugPanel.h"
 #include "kay/render/GBufferPass.h"
-#include "kay/render/GBufferViewPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
+#include "kay/render/Renderer.h"
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -93,19 +93,17 @@ using kay::platform::WindowDesc;
 using kay::render::DebugPanel;
 using kay::render::FrameFigures;
 using kay::render::FrameRateLimit;
-using kay::render::GBufferPass;
 using kay::render::GBufferView;
-using kay::render::GBufferViewPass;
 using kay::render::GpuAssets;
 using kay::render::GraphTexture;
 using kay::render::ImGuiRenderer;
+using kay::render::Renderer;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
 using kay::render::TexturePool;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
-using kay::rhi::PipelineHandle;
 using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
 
@@ -345,13 +343,6 @@ struct Options
     return fly;
 }
 
-// Mirror of the push constants of shaders/fullscreen.slang: 4 bytes.
-struct OutputPushConstants
-{
-    u32 sourceTexture = 0; // Device::textureIndex
-};
-static_assert(sizeof(OutputPushConstants) == 4, "must match PushConstants in shaders/fullscreen.slang");
-
 // The cube (assets::makeCube) as a scene asset, as if it came from a glTF file: one mesh with one part, a
 // material with `checker` as its base color, and a node at the origin. It goes to the GPU and into the scene
 // the way a room does.
@@ -383,19 +374,6 @@ static_assert(sizeof(OutputPushConstants) == 4, "must match PushConstants in sha
     node.worldTransform = kIdentity;
     node.mesh = 0;
     return asset;
-}
-
-// The pipeline of the pass "Output": a full-screen triangle that copies the 3D image onto the backbuffer.
-[[nodiscard]] PipelineHandle createOutputPipeline(Device& device, std::span<const std::byte> shader,
-                                                  const std::filesystem::path& shaderPath)
-{
-    kay::rhi::GraphicsPipelineDesc desc;
-    desc.shader = shader;
-    desc.shaderPath = shaderPath; // F5 reloads it
-    desc.colorFormats = {device.backbufferFormat()};
-    desc.cullMode = kay::rhi::CullMode::None;
-    desc.debugName = "Output";
-    return device.createGraphicsPipeline(desc);
 }
 
 // The asset the sandbox draws: the glTF scene that `sceneArgument` names (--scene; SceneSetup.h says where it
@@ -709,19 +687,13 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         return 1; // Platform::create has already logged why
     }
 
-    // Read before the window opens, so a broken build or a missing scene does not flash an empty window on
-    // screen. The pipelines remember the paths, so that F5 can reload them.
+    // Read before the window opens, like the scene, so that a broken build or a missing scene does not flash
+    // an empty window on screen. The Renderer reads the shaders of its passes from the same folder. The
+    // pipelines remember the paths, so that F5 can reload them.
     const std::filesystem::path shaderFolder = platform->basePath() / "shaders";
-    const std::filesystem::path gbufferShaderPath = shaderFolder / "gbuffer.spv";
-    const std::filesystem::path gbufferViewShaderPath = shaderFolder / "gbuffer_view.spv";
-    const std::filesystem::path outputShaderPath = shaderFolder / "fullscreen.spv";
     const std::filesystem::path imguiShaderPath = shaderFolder / "imgui.spv";
-    const std::optional<std::vector<std::byte>> gbufferShader = kay::readBinaryFile(gbufferShaderPath);
-    const std::optional<std::vector<std::byte>> gbufferViewShader =
-        kay::readBinaryFile(gbufferViewShaderPath);
-    const std::optional<std::vector<std::byte>> outputShader = kay::readBinaryFile(outputShaderPath);
     const std::optional<std::vector<std::byte>> imguiShader = kay::readBinaryFile(imguiShaderPath);
-    if (!gbufferShader || !gbufferViewShader || !outputShader || !imguiShader)
+    if (!imguiShader)
     {
         return 1; // readBinaryFile has already logged why
     }
@@ -750,7 +722,6 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     settings.customFrameRate = options.customFrameRate;
     settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
     settings.gbufferView = options.view;
-    settings.declarePass(GBufferPass::kName);
 
     // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
     DeviceDesc deviceDesc;
@@ -769,8 +740,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         return 1; // Device::create has already logged why
     }
-    // The asset on the GPU: the number of its first mesh goes to the scene below. The G-buffer pass draws it,
-    // and the pass "GBufferView" shows the targets. They are declared after the device, so they go first.
+    // The asset on the GPU: the number of its first mesh goes to the scene below. The Renderer draws it.
+    // Both are declared after the device, so they go first.
     GpuAssets gpuAssets(*device);
     const kay::Stopwatch uploadStopwatch;
     const std::optional<u32> firstMesh = gpuAssets.addAsset(*asset);
@@ -781,19 +752,22 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                      uploadStopwatch.elapsedMilliseconds(), gpuAssets.meshCount(), gpuAssets.materialCount(),
                      gpuAssets.textureCount());
     }
-    kay::render::GBufferPassDesc gbufferDesc;
-    gbufferDesc.shader = *gbufferShader;
-    gbufferDesc.shaderPath = gbufferShaderPath;
-    std::optional<GBufferPass> gbufferPass = GBufferPass::create(*device, gbufferDesc);
-    kay::render::GBufferViewPassDesc gbufferViewDesc;
-    gbufferViewDesc.shader = *gbufferViewShader;
-    gbufferViewDesc.shaderPath = gbufferViewShaderPath;
-    std::optional<GBufferViewPass> gbufferViewPass = GBufferViewPass::create(*device, gbufferViewDesc);
-    const PipelineHandle outputPipeline = createOutputPipeline(*device, *outputShader, outputShaderPath);
-    if (!firstMesh || !gbufferPass || !gbufferViewPass || !outputPipeline)
+    // With --capture, the image each frame shows can be read back; the one of the last frame is written at
+    // exit.
+    const bool capturing = !options.capturePath.empty();
+    const kay::rhi::TextureUsage captureUsage =
+        capturing ? kay::rhi::TextureUsage::CopySource : kay::rhi::TextureUsage::None;
+    kay::render::RendererDesc rendererDesc;
+    rendererDesc.shaderFolder = shaderFolder;
+    rendererDesc.outputFormat = device->backbufferFormat();
+    rendererDesc.extraUsage = captureUsage;
+    std::optional<Renderer> renderer = Renderer::create(*device, rendererDesc);
+    if (!firstMesh || !renderer)
     {
-        return 1; // the device has already logged why
+        return 1; // the device or the Renderer has already logged why
     }
+    // The panel lists the passes that can be turned off.
+    renderer->declarePasses(settings);
     // The frame's passes, rebuilt every frame, and their temporary textures (the G-buffer), kept between
     // frames. The pool is declared after the device, so it goes first.
     RenderGraph graph;
@@ -867,11 +841,6 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     u64 lastTimedFrame = 0; // FrameTimings::frameNumber of the last times taken into the statistics
     // With --frames, the times are kept for the statistics at exit.
     const bool collectStatistics = options.frameLimit != std::numeric_limits<u64>::max();
-    // With --capture, the image each frame shows can be read back; the one of the last frame is written at
-    // exit.
-    const bool capturing = !options.capturePath.empty();
-    const kay::rhi::TextureUsage captureUsage =
-        capturing ? kay::rhi::TextureUsage::CopySource : kay::rhi::TextureUsage::None;
     kay::rhi::TextureHandle capturedTexture;
     Extent2D capturedSize;
     FrameStatistics statistics;
@@ -958,63 +927,31 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                 ImGui::End();
             }
 
+            // The 3D image has the backbuffer's proportions, at the resolution of the settings: the
+            // projection takes the backbuffer's aspect, so the stretched image keeps the right shape.
+            const Extent2D outputSize = device->backbufferSize();
+            const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
+            scene.updateTransforms();
+            kay::sandbox::fillRenderView(scene, aspect, renderView);
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
             // check that keyboard input reaches the loop. Linear values: the sRGB swapchain encodes them.
             const auto phase = static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
             const f32 brightness = keyboardFree && input.isKeyDown(Key::Space) ? 3.0f : 1.0f;
-            const std::array<f32, 4> background = {
-                brightness * (0.02f + 0.015f * (1.0f + std::sin(phase))),
-                brightness * (0.02f + 0.015f * (1.0f + std::sin(phase + 2.1f))),
-                brightness * (0.04f + 0.015f * (1.0f + std::sin(phase + 4.2f))), 1.0f};
+            renderView.background = Vec3(brightness * (0.02f + 0.015f * (1.0f + std::sin(phase))),
+                                         brightness * (0.02f + 0.015f * (1.0f + std::sin(phase + 2.1f))),
+                                         brightness * (0.04f + 0.015f * (1.0f + std::sin(phase + 4.2f))));
 
-            // The 3D image has the backbuffer's proportions, at the resolution of the settings: the
-            // projection takes the backbuffer's aspect, so the stretched image keeps the right shape.
-            const Extent2D outputSize = device->backbufferSize();
-            const Extent2D sceneSize = settings.sceneExtent(outputSize);
-            const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
-            scene.updateTransforms();
-            kay::sandbox::fillRenderView(scene, aspect, renderView);
-
-            // The G-buffer is made of temporary textures of the graph: the pool keeps them between frames and
-            // replaces them when the size changes. The graph also times each pass and labels it for
-            // RenderDoc.
+            // The Renderer adds the frame's passes, ending in the backbuffer; the graph times each pass and
+            // labels it for RenderDoc.
             graph.clear();
             const GraphTexture backbuffer = graph.importTexture(
                 device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
-            const kay::render::GBufferTargets gbuffer =
-                kay::render::createGBufferTargets(graph, sceneSize, captureUsage);
-            // Turned off from the panel, the pass only clears the G-buffer: "Output" still needs it. Until
-            // the lights of M5, the image is the albedo lit by the constant ambient light alone.
-            kay::render::GBufferPassParams gbufferParams;
-            gbufferParams.background = background;
-            gbufferParams.drawInstances = settings.isPassEnabled(GBufferPass::kName);
-            if (!gbufferPass->addPass(graph, gbuffer, renderView, gpuAssets, gbufferParams))
+            const std::optional<kay::render::FrameResult> frame =
+                renderer->addFrame(graph, {backbuffer, outputSize}, renderView, gpuAssets, settings);
+            if (!frame)
             {
-                return 1; // the pass has already logged why
+                return 1; // the Renderer has already logged why
             }
-            // The image "Output" shows: hdr, or a target of the G-buffer as the pass "GBufferView" draws it.
-            GraphTexture shown = gbuffer.hdr;
-            if (settings.gbufferView != GBufferView::Final)
-            {
-                kay::render::GBufferViewParams viewParams;
-                viewParams.view = settings.gbufferView;
-                viewParams.nearPlane = camera.nearPlane;
-                viewParams.depthRange = settings.depthViewRange;
-                viewParams.extraUsage = captureUsage;
-                shown = gbufferViewPass->addPass(graph, gbuffer, viewParams);
-            }
-            // Every pixel of the backbuffer is written: its old contents are not needed.
-            graph.addPass("Output")
-                .read(shown)
-                .colorAttachment(backbuffer, kay::rhi::LoadOp::DontCare)
-                .execute(
-                    [&device, &graph, shown, outputPipeline](CommandList& commands)
-                    {
-                        commands.bindPipeline(outputPipeline);
-                        commands.pushConstants(
-                            OutputPushConstants{device->textureIndex(graph.texture(shown))});
-                        commands.draw(3);
-                    });
             if (interfaceShown)
             {
                 imgui->addPass(graph, backbuffer);
@@ -1028,8 +965,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             if (capturing)
             {
                 // The pool keeps the texture after the last frame, until it is destroyed.
-                capturedTexture = graph.texture(shown);
-                capturedSize = sceneSize;
+                capturedTexture = graph.texture(frame->image);
+                capturedSize = frame->imageSize;
             }
             // Text arrives only while an ImGui text field wants it: elsewhere the keys are the camera's.
             window->setTextInput(interfaceShown && imgui->wantsTextInput());

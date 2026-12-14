@@ -32,9 +32,6 @@ struct GBufferViewParams
 {
     // The target to show; not GBufferView::Final, which needs no pass: the program shows hdr.
     GBufferView view = GBufferView::Albedo;
-    // The near plane of the projection that drew the G-buffer (scene::Camera::nearPlane), in meters: the
-    // depth is turned back into a distance with it.
-    f32 nearPlane = 0.1f;
     // Distance shown white by GBufferView::Depth, in meters (RenderSettings::depthViewRange).
     f32 depthRange = 20.0f;
     // Added to the usages of the image the pass draws, for example CopySource to read it back.
@@ -65,9 +62,10 @@ public:
     GBufferViewPass& operator=(const GBufferViewPass&) = delete;
 
     // Adds the pass to `graph`, after the one that draws `targets`, and returns the image it draws: a new
-    // temporary texture of the graph, as large as the targets, in kGBufferHdrFormat. `graph` must live until
-    // it has executed.
-    [[nodiscard]] GraphTexture addPass(RenderGraph& graph, const GBufferTargets& targets,
+    // temporary texture of the graph, as large as the targets, in kGBufferHdrFormat. `frameConstants` is the
+    // address FrameConstantsBuffer::write returned for the frame that draws the targets: the depth is turned
+    // back into a distance with the near plane of its camera. `graph` must live until it has executed.
+    [[nodiscard]] GraphTexture addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
                                        const GBufferViewParams& params) const;
 
 private:

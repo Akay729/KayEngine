@@ -66,7 +66,7 @@ GBufferViewPass& GBufferViewPass::operator=(GBufferViewPass&& other) noexcept
     return *this;
 }
 
-GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& targets,
+GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
                                       const GBufferViewParams& params) const
 {
     KAY_ASSERT_MSG(m_pipeline, "GBufferViewPass::addPass on a moved-from pass");
@@ -74,8 +74,8 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     const GraphTexture image = graph.createTexture(TransientTextureDesc{
         targets.size.width, targets.size.height, kGBufferHdrFormat, params.extraUsage, "GBuffer view"});
     GBufferViewPushConstants constants;
+    constants.frame = frameConstants;
     constants.view = static_cast<u32>(params.view);
-    constants.nearPlane = params.nearPlane;
     constants.depthRange = params.depthRange;
     // Every pixel is drawn: the old contents are not needed.
     graph.addPass(kName)

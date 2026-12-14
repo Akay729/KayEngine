@@ -1,6 +1,6 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna attraverso il render graph e il G-buffer una scena glTF, per esempio la [stanza di prova](#la-stanza-di-prova) (`--scene`), oppure un cubo con texture; la scena si esplora con una camera libera, con mouse e tastiera, e ogni target del G-buffer si può guardare a schermo. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer e il pass "GBuffer" mentre la sandbox gira. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna una scena glTF con il frame standard di [render](render.md#il-frame-standard), attraverso il render graph e il G-buffer, per esempio la [stanza di prova](#la-stanza-di-prova) (`--scene`), oppure un cubo con texture; la scena si esplora con una camera libera, con mouse e tastiera, e ogni target del G-buffer si può guardare a schermo. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer e il pass "GBuffer" mentre la sandbox gira. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
@@ -10,18 +10,18 @@
 
 ## Cosa fa
 
-1. Legge `shaders/gbuffer.spv`, `shaders/gbuffer_view.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e la scena: il file glTF di `--scene` (`assets::loadGltf`) o, senza, `content/textures/checker.png` per il cubo. La build li copia accanto all'eseguibile: una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Le pipeline ricordano il file del loro shader, per F5.
+1. Legge `shaders/imgui.spv` e la scena: il file glTF di `--scene` (`assets::loadGltf`) o, senza, `content/textures/checker.png` per il cubo. La build li copia accanto all'eseguibile: una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
-3. Senza `--scene` costruisce il cubo come una piccola scena glTF (`makeCubeAsset`: la mesh di `assets::makeCube`, un materiale con la scacchiera come colore di base, un nodo nell'origine). Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato; poi libera la copia nella memoria della CPU. Crea il pass del G-buffer (`render::GBufferPass`, da `gbuffer.slang`), quello della vista del G-buffer (`render::GBufferViewPass`, da `gbuffer_view.slang`), la pipeline di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
-4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo), poi disegna la scena sopra uno sfondo che cambia lentamente colore. Per il cubo la camera parte da un punto da cui si vedono tre facce; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
-5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame con tre pass:
+3. Senza `--scene` costruisce il cubo come una piccola scena glTF (`makeCubeAsset`: la mesh di `assets::makeCube`, un materiale con la scacchiera come colore di base, un nodo nell'origine). Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato; poi libera la copia nella memoria della CPU. Crea il `render::Renderer` ([render](render.md#il-frame-standard)), che legge da `shaders/` gli shader dei suoi pass (`gbuffer.spv`, `gbuffer_view.spv`, `fullscreen.spv`) e dichiara nelle impostazioni l'interruttore del pass "GBuffer"; poi il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
+4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo), poi disegna la scena sopra uno sfondo che cambia lentamente colore: lo mette nella `RenderView` (`background`). Per il cubo la camera parte da un punto da cui si vedono tre facce; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
+5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame: il `Renderer` vi aggiunge il frame standard, che finisce sull'immagine della swapchain, e la sandbox il pass di ImGui:
    - "GBuffer" disegna le istanze della `RenderView` nel G-buffer ([render](render.md#il-g-buffer)): cinque texture temporanee alla risoluzione delle impostazioni. Spento dal pannello, pulisce soltanto. Finché non ci sono luci (M5), il target `hdr` contiene l'albedo per la luce ambiente costante: la scena si vede piatta, il cubo con tutte le facce della stessa luminosità.
    - "GBufferView", solo quando nel pannello ("View") o con `--view` è scelto un target del G-buffer: lo disegna in un'immagine che prende il posto di `hdr` ([render](render.md#la-vista-del-g-buffer)).
-   - "Output" copia `hdr`, o l'immagine della vista, sull'immagine della swapchain con un triangolo a schermo intero (`fullscreen.slang`), stirandola con un filtro bilineare se è più piccola. In M5 diventerà il pass di tonemapping.
-   - "ImGui" disegna il pannello sopra.
+   - "Output" copia `hdr`, o l'immagine della vista, sull'immagine della swapchain con un triangolo a schermo intero (`fullscreen.slang`), stirandola con un filtro bilineare se è più piccola. In M5.4 diventerà il pass di tonemapping.
+   - "ImGui", aggiunto dalla sandbox, disegna il pannello sopra.
 
    Il grafo registra barriere e rendering, mette ogni pass in un timer della GPU e in un'etichetta di debug, visibile in RenderDoc, e misura il tempo della CPU di ogni pass. Le temporanee vengono dal pool di texture del grafo, che le tiene tra un frame e l'altro e le sostituisce quando cambiano la dimensione della finestra o la risoluzione.
-6. All'uscita scrive, con `--capture`, l'immagine dell'ultimo frame, poi nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi. Per il cubo: 7 buffer (vertici e indici del cubo, la tabella dei materiali, i due buffer delle istanze del G-buffer e i due di ImGui, uno per frame in volo) e 7 texture (la scacchiera, i cinque target del G-buffer e l'atlante dei font di ImGui). Con il pannello nascosto dall'avvio (`--no-interface`) restano 5 buffer e 6 texture; una vista del G-buffer aggiunge la sua immagine.
+6. All'uscita scrive, con `--capture`, l'immagine dell'ultimo frame, poi nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi. Per il cubo: 9 buffer (vertici e indici del cubo, la tabella dei materiali, e due per ciascuno di questi, uno per frame in volo: le istanze del G-buffer, le costanti del frame, ImGui) e 7 texture (la scacchiera, i cinque target del G-buffer e l'atlante dei font di ImGui). Con il pannello nascosto dall'avvio (`--no-interface`) restano 7 buffer e 6 texture; una vista del G-buffer aggiunge la sua immagine.
 
 La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto a sinistra e uno verde in quello in alto a destra: su ogni faccia del cubo si vede subito se le coordinate uv sono dritte. La crea lo script `content/textures/make_textures.py`, che usa solo la libreria standard di Python (`python3 -I content/textures/make_textures.py`).
 
@@ -127,7 +127,7 @@ I frame mostrati vengono dai frame callback di Wayland che la sandbox riceve, le
 Si modifica uno shader in `shaders/`, si preme F5 nella sandbox, e il frame dopo la fine della ricompilazione disegna con lo shader nuovo:
 
 1. F5 lancia `cmake --build <cartella di build> --target kay-shaders` con il CMake e la cartella che hanno compilato la sandbox: la build li scrive nel programma (le definizioni `KAY_CMAKE_COMMAND` e `KAY_BUILD_DIR` in `sandbox/CMakeLists.txt`). Il comando gira in un processo a parte ([platform](platform.md#lanciare-un-programma)) e la sandbox continua a disegnare; mentre gira, il pannello dice da quanti secondi. Un secondo F5 durante la ricompilazione non fa nulla.
-2. Se la ricompilazione riesce, la sandbox chiama `Device::reloadShaders` ([rhi](rhi.md#ricaricare-gli-shader)): le pipeline del cubo, del pass "Output" e di ImGui il cui SPIR-V è cambiato si ricostruiscono, e il frame successivo le usa. Il log e il pannello dicono quante sono, per esempio "Built in 0.5 s: 1 of 3 pipelines reloaded".
+2. Se la ricompilazione riesce, la sandbox chiama `Device::reloadShaders` ([rhi](rhi.md#ricaricare-gli-shader)): le pipeline dei pass ("GBuffer", che ne ha sei, "GBufferView", "Output" e "ImGui") il cui SPIR-V è cambiato si ricostruiscono, e il frame successivo le usa. Il log e il pannello dicono quante sono, per esempio "Built in 0.5 s: 1 of 9 pipelines reloaded" dopo una modifica a `fullscreen.slang`.
 3. Se la ricompilazione fallisce, per esempio per un errore di sintassi, le pipeline restano quelle di prima. L'output del compilatore va nel log, come errore, e nel pannello. Se uno shader compila ma non va bene per la sua pipeline, per esempio perché manca un entry point, quella pipeline tiene lo shader vecchio e il log dice perché.
 
 Gli shader si ricompilano con le stesse regole della build: validazione con `spirv-val` e avvisi trattati come errori. Sulla Radeon 610M, in `debug`, ricompilare `mesh.slang` richiede circa mezzo secondo, e ricostruire la pipeline 9 ms, durante i quali il frame si ferma.
@@ -199,7 +199,7 @@ I file si possono cancellare in ogni momento; se la cartella non si può creare,
 
 ## Un programma minimo
 
-Lo scheletro della sandbox, ridotto all'essenziale: apre una finestra e la colora. È il punto di partenza per un programma tuo; compila con le regole dell'engine e gira senza messaggi di validation. Per disegnare geometria, il passo successivo è il [render graph](render.md#render-graph), con i comandi di [rhi](rhi.md#disegnare); un esempio completo è il sorgente della sandbox.
+Lo scheletro della sandbox, ridotto all'essenziale: apre una finestra e la colora. È il punto di partenza per un programma tuo; compila con le regole dell'engine e gira senza messaggi di validation. Per disegnare una scena basta aggiungere il `Renderer` ([Disegnare una scena](#disegnare-una-scena), qui sotto); per disegnare a mano, il passo successivo è il [render graph](render.md#render-graph), con i comandi di [rhi](rhi.md#disegnare). Un esempio completo è il sorgente della sandbox.
 
 ```cpp
 // SPDX-License-Identifier: MIT
@@ -267,6 +267,57 @@ int main()
 
 L'ordine delle dichiarazioni conta: le regole sono in [platform](platform.md) e [rhi](rhi.md).
 
+### Disegnare una scena
+
+Per disegnare una scena glTF con il frame standard bastano poche righe in più, attorno a quelle dello scheletro. Il `Renderer` di [render](render.md#il-frame-standard) costruisce il frame; il programma carica la scena, la copia a ogni frame nella `RenderView` ed esegue il grafo. Gli shader devono essere in `bin/shaders/`, accanto all'eseguibile, dove li mette la build (`add_dependencies(demo kay-shaders)`, sotto).
+
+```cpp
+// Dopo il device. Gli oggetti si distruggono in ordine inverso, tutti prima del device.
+std::optional<kay::assets::SceneAsset> asset = kay::assets::loadGltf("stanza.glb");
+kay::render::GpuAssets gpuAssets(*device);
+const std::optional<kay::u32> firstMesh = asset ? gpuAssets.addAsset(*asset) : std::nullopt;
+kay::render::RendererDesc rendererDesc;
+rendererDesc.shaderFolder = platform->basePath() / "shaders";
+rendererDesc.outputFormat = device->backbufferFormat();
+std::optional<kay::render::Renderer> renderer = kay::render::Renderer::create(*device, rendererDesc);
+if (!firstMesh || !renderer)
+{
+    return 1; // il motivo è già nel log
+}
+kay::scene::Scene scene;
+kay::scene::AssetPlacement placement;
+placement.firstMesh = *firstMesh;
+static_cast<void>(scene.addAsset(*asset, placement));
+kay::render::RenderSettings settings;
+kay::render::RenderView view;
+kay::render::RenderGraph graph;
+kay::render::TexturePool pool(*device);
+
+// Nel ciclo, al posto di clearBackbuffer.
+if (device->beginFrame(window->pixelSize()))
+{
+    const Extent2D size = device->backbufferSize();
+    scene.updateTransforms();
+    const kay::f32 aspect = static_cast<kay::f32>(size.width) / static_cast<kay::f32>(size.height);
+    kay::sandbox::fillRenderView(scene, aspect, view);
+    graph.clear();
+    const kay::render::GraphTexture backbuffer =
+        graph.importTexture(device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
+    if (!renderer->addFrame(graph, {backbuffer, size}, view, gpuAssets, settings))
+    {
+        return 1;
+    }
+    kay::rhi::CommandList commands = device->commandList();
+    if (!graph.execute(pool, commands))
+    {
+        return 1;
+    }
+    device->endFrame();
+}
+```
+
+`fillRenderView` viene da `sandbox/src/SceneView.cpp`, da copiare nel programma ([più sotto](#aggiungere-un-programma-tuo)); la camera della scena va messa dove guarda la stanza, per esempio con `sandbox::startingView`. Gli include sono quelli dei moduli nominati: `kay/assets/SceneAsset.h`, `kay/render/GpuAssets.h`, `kay/render/Renderer.h`, `kay/render/RenderGraph.h`, `kay/render/TexturePool.h`, `kay/scene/Scene.h`. Il resto della sandbox, cioè pannello, comandi della camera, F5 e cattura, si aggiunge sopra questo.
+
 ## Aggiungere un programma tuo
 
 Per ora un programma nuovo vive nel repository, accanto alla sandbox:
@@ -280,7 +331,7 @@ Per ora un programma nuovo vive nel repository, accanto alla sandbox:
    add_dependencies(demo kay-shaders kay-content)            # se il programma carica shader e file di content/
    ```
 
-   `kay::render` serve per il render graph; chi disegna solo con `rhi` collega `kay::rhi`. `kay::assets` serve solo per caricare immagini e mesh. `kay-content` copia i file di `content/` in `bin/content/`, e c'è quando si compila anche la sandbox (`KAY_BUILD_SANDBOX`, acceso di default).
+   `kay::render` serve per il `Renderer` e il render graph; chi disegna solo con `rhi` collega `kay::rhi`. Per una scena serve anche `kay::scene`. `kay::assets` serve solo per caricare immagini e mesh. `kay-content` copia i file di `content/` in `bin/content/`, e c'è quando si compila anche la sandbox (`KAY_BUILD_SANDBOX`, acceso di default).
 
 3. Aggiungi `add_subdirectory(demo)` al `CMakeLists.txt` principale, dopo `add_subdirectory(shaders)`.
 4. Compila con `cmake --build --preset debug`. L'eseguibile finisce in `build/debug/bin/`, accanto agli shader.

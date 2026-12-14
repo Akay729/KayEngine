@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Fullscreen triangle and the pass "Output" of the sandbox: it copies the 3D image, drawn at the resolution of
-// the settings, onto the backbuffer, stretching it when it is smaller. In M5 psMain becomes the tonemapping.
+// Fullscreen triangle and the pass "Output" of render::Renderer: it copies the 3D image, drawn at the
+// resolution of the settings, onto the output (the backbuffer), stretching it when it is smaller. In M5.4
+// psMain becomes the tonemapping.
 //
 // Conventions for every KayEngine shader (compiler flags in cmake/KayShaders.cmake):
 // - Matrices are column-major in memory: write mul(M, v) to transform the column vector v.
@@ -11,7 +12,7 @@
 
 import common.bindless;
 
-// Scalar layout, 4 bytes. Mirrored by OutputPushConstants in sandbox/src/main.cpp.
+// Scalar layout, 4 bytes. Mirrored by OutputPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     uint sourceTexture; // Device::textureIndex of the image to copy

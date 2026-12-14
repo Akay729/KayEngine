@@ -5,6 +5,7 @@
 // infinity) every view but the depth is black.
 
 import common.bindless;
+import common.frame;
 import common.gbuffer;
 import common.math;
 
@@ -16,16 +17,17 @@ static const uint kViewRoughness = 4;
 static const uint kViewMetallic = 5;
 static const uint kViewDepth = 6;
 
-// Scalar layout, 28 bytes. Mirrored by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 32 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20, view at 24,
+// depthRange at 28. Mirrored by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
-    uint albedo;      // Device::textureIndex of each target
+    FrameConstants* frame; // the constants of the frame that drew the G-buffer: its near plane
+    uint albedo;           // Device::textureIndex of each target
     uint normal;
     uint material;
     uint depth;
-    uint view;        // kView*
-    float nearPlane;  // of the projection that drew the G-buffer: depth = nearPlane / distance
-    float depthRange; // distance shown white by kViewDepth, in meters
+    uint view;             // kView*
+    float depthRange;      // distance shown white by kViewDepth, in meters
 };
 
 [[vk::push_constant]]
@@ -58,7 +60,7 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
     {
         // Reversed Z with the far plane at infinity (math::perspectiveReverseZ). Where nothing was drawn
         // the depth is 0, the distance infinite, and the pixel white.
-        let distance = depth > 0.0 ? pushConstants.nearPlane / depth : pushConstants.depthRange;
+        let distance = depth > 0.0 ? pushConstants.frame->nearPlane / depth : pushConstants.depthRange;
         return shown(float3(distance / pushConstants.depthRange));
     }
     if (depth == 0.0)

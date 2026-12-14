@@ -2,7 +2,8 @@
 // The G-buffer on the GPU: GpuAssets loads meshes, materials and images, and GBufferPass draws a RenderView
 // into the five targets, which the tests read back. Most scenes are a square from (-1, -1) to (1, 1) seen by
 // a camera whose view and projection are the identity: world coordinates are clip coordinates, so the square
-// fills the 16x16 targets at the depth of its z. The shader is shaders/gbuffer.slang.
+// fills the 16x16 targets at the depth of its z. The pass reads the camera from the constants of the frame
+// (FrameConstantsBuffer). The shader is shaders/gbuffer.slang.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -21,6 +22,7 @@
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderGraph.h"
@@ -44,6 +46,7 @@ using kay::f32;
 using kay::i16;
 using kay::u16;
 using kay::u32;
+using kay::u64;
 using kay::u8;
 using kay::usize;
 using kay::assets::AlphaMode;
@@ -54,6 +57,7 @@ using kay::assets::SceneImage;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::math::Vec4;
+using kay::render::FrameConstantsBuffer;
 using kay::render::GBufferPass;
 using kay::render::GBufferPassParams;
 using kay::render::GBufferTargets;
@@ -77,17 +81,20 @@ constexpr std::array<f32, 4> kBackground = {0.25f, 0.5f, 0.75f, 1.0f};
     return Device::create(desc);
 }
 
-// The device, the assets on it and the pass, destroyed in the reverse order.
+// The device, the assets on it, the constants of the frame and the pass, destroyed in the reverse order.
 struct GBufferFixture
 {
     std::optional<Device> device;
     std::optional<GpuAssets> assets;
+    std::optional<FrameConstantsBuffer> frameConstants;
     std::optional<GBufferPass> pass;
 
     explicit GBufferFixture(std::optional<Device> created) : device(std::move(created))
     {
         REQUIRE(device.has_value());
         assets.emplace(*device);
+        frameConstants = FrameConstantsBuffer::create(*device);
+        REQUIRE(frameConstants.has_value());
         const std::optional<std::vector<std::byte>> shader =
             kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "gbuffer.spv");
         REQUIRE(shader.has_value());
@@ -177,7 +184,8 @@ struct GBufferPixel
     RenderGraph graph;
     const GBufferTargets targets =
         kay::render::createGBufferTargets(graph, {kSize, kSize}, TextureUsage::CopySource);
-    REQUIRE(fixture.pass->addPass(graph, targets, view, *fixture.assets, params));
+    const u64 frameConstants = fixture.frameConstants->write(view.camera, targets.size, 0);
+    REQUIRE(fixture.pass->addPass(graph, targets, frameConstants, view, *fixture.assets, params));
     bool executed = false;
     REQUIRE(device.submitImmediate([&](CommandList& commands) { executed = graph.execute(pool, commands); }));
     REQUIRE(executed);
@@ -470,8 +478,11 @@ TEST_CASE("render::GBufferPass: in frames, with the instance buffer growing")
     REQUIRE(present.create(/*vsync=*/false));
     Device& device = *present.device;
     std::optional<GpuAssets> assets;
+    std::optional<FrameConstantsBuffer> frameConstants;
     std::optional<GBufferPass> pass;
     assets.emplace(device);
+    frameConstants = FrameConstantsBuffer::create(device);
+    REQUIRE(frameConstants.has_value());
     const std::optional<std::vector<std::byte>> shader =
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "gbuffer.spv");
     REQUIRE(shader.has_value());
@@ -497,7 +508,8 @@ TEST_CASE("render::GBufferPass: in frames, with the instance buffer growing")
         view.instances.assign(drawn * 40 + 1, RenderInstance{*mesh, Mat4(1.0f)});
         graph.clear();
         const GBufferTargets targets = kay::render::createGBufferTargets(graph, {kSize, kSize});
-        REQUIRE(pass->addPass(graph, targets, view, *assets, GBufferPassParams{}));
+        const u64 constants = frameConstants->write(view.camera, targets.size, drawn);
+        REQUIRE(pass->addPass(graph, targets, constants, view, *assets, GBufferPassParams{}));
         CHECK(pass->drawCount() == view.instances.size());
         device.clearBackbuffer(0.0f, 0.0f, 0.0f);
         CommandList commands = device.commandList();

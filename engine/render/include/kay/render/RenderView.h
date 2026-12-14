@@ -16,6 +16,8 @@ struct RenderCamera
     math::Mat4 view{1.0f};       // from world space to the camera's, where it looks along -Z
     math::Mat4 projection{1.0f}; // from the camera's space to clip space: reversed Z, far plane at infinity
     math::Vec3 position{0.0f};   // in world space, meters
+    // The near plane of `projection`, in meters: a depth d is at the distance nearPlane / d from the camera.
+    f32 nearPlane = 0.1f;
 };
 
 // A mesh to draw, placed in the world.
@@ -50,12 +52,15 @@ struct RenderView
     RenderCamera camera;
     std::vector<RenderInstance> instances;
     std::vector<RenderLight> lights;
+    // Linear color of the image where nothing is drawn.
+    math::Vec3 background{0.0f};
 
     void clear()
     {
         camera = {};
         instances.clear();
         lights.clear();
+        background = math::Vec3(0.0f);
     }
 };
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Private to render: the C++ mirrors of what shaders/gbuffer.slang, shaders/gbuffer_view.slang and
-// shaders/common/gbuffer.slang read from buffers and push constants, in the scalar layout. Change both sides
-// together: the asserts below catch a size or an offset that moved on this side only.
+// Private to render: the C++ mirrors of what the shaders read from buffers and push constants, in the scalar
+// layout: shaders/common/frame.slang, shaders/common/gbuffer.slang, shaders/gbuffer.slang,
+// shaders/gbuffer_view.slang and shaders/fullscreen.slang. Change both sides together: the asserts below
+// catch a size or an offset that moved on this side only.
 #pragma once
 
 #include <array>
@@ -12,6 +13,28 @@
 
 namespace kay::render
 {
+
+// FrameConstants in common/frame.slang: 412 bytes, written once per frame by FrameConstantsBuffer.
+struct FrameConstants
+{
+    math::Mat4 viewFromWorld{1.0f};
+    math::Mat4 clipFromView{1.0f};
+    math::Mat4 clipFromWorld{1.0f}; // clipFromView * viewFromWorld
+    math::Mat4 worldFromView{1.0f};
+    math::Mat4 viewFromClip{1.0f};
+    math::Mat4 worldFromClip{1.0f};
+    math::Vec3 cameraPosition{0.0f};
+    f32 nearPlane = 0.0f;
+    std::array<u32, 2> sceneSize = {0, 0};
+    u32 frameNumber = 0;
+};
+static_assert(sizeof(FrameConstants) == 412, "must match FrameConstants in shaders/common/frame.slang");
+static_assert(offsetof(FrameConstants, clipFromWorld) == 128 &&
+                  offsetof(FrameConstants, worldFromClip) == 320 &&
+                  offsetof(FrameConstants, cameraPosition) == 384 &&
+                  offsetof(FrameConstants, nearPlane) == 396 && offsetof(FrameConstants, sceneSize) == 400 &&
+                  offsetof(FrameConstants, frameNumber) == 408,
+              "must match FrameConstants in shaders/common/frame.slang");
 
 // common/gbuffer.slang: a material slot without a texture, and the bits of GpuMaterial::flags.
 inline constexpr u32 kNoTexture = 0xFFFF'FFFFu;
@@ -51,11 +74,11 @@ struct GpuInstance
 };
 static_assert(sizeof(GpuInstance) == 100, "must match Instance in shaders/gbuffer.slang");
 
-// PushConstants in gbuffer.slang: 104 bytes.
+// PushConstants in gbuffer.slang: 48 bytes.
 struct GBufferPushConstants
 {
-    math::Mat4 clipFromWorld{1.0f};
-    u64 instances = 0; // Device::bufferAddress of this frame's GpuInstance array
+    u64 frame = 0;     // Device::bufferAddress of this frame's FrameConstants
+    u64 instances = 0; // of this frame's GpuInstance array
     u64 vertices = 0;  // of the mesh's vertex buffer
     u64 materials = 0; // of GpuAssets' GpuMaterial table
     u32 instance = 0;
@@ -63,24 +86,34 @@ struct GBufferPushConstants
     f32 ambient = 0.0f;
     u32 flags = 0; // kInstanceMirrored
 };
-static_assert(sizeof(GBufferPushConstants) == 104, "must match PushConstants in shaders/gbuffer.slang");
-static_assert(offsetof(GBufferPushConstants, instances) == 64 &&
-                  offsetof(GBufferPushConstants, instance) == 88 &&
-                  offsetof(GBufferPushConstants, flags) == 100,
+static_assert(sizeof(GBufferPushConstants) == 48, "must match PushConstants in shaders/gbuffer.slang");
+static_assert(offsetof(GBufferPushConstants, instances) == 8 &&
+                  offsetof(GBufferPushConstants, instance) == 32 &&
+                  offsetof(GBufferPushConstants, flags) == 44,
               "must match PushConstants in shaders/gbuffer.slang");
 
-// PushConstants in gbuffer_view.slang: 28 bytes.
+// PushConstants in gbuffer_view.slang: 32 bytes.
 struct GBufferViewPushConstants
 {
+    u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
     u32 albedo = 0; // Device::textureIndex of each target
     u32 normal = 0;
     u32 material = 0;
     u32 depth = 0;
     u32 view = 0; // GBufferView
-    f32 nearPlane = 0.0f;
     f32 depthRange = 0.0f;
 };
-static_assert(sizeof(GBufferViewPushConstants) == 28,
+static_assert(sizeof(GBufferViewPushConstants) == 32,
               "must match PushConstants in shaders/gbuffer_view.slang");
+static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
+                  offsetof(GBufferViewPushConstants, view) == 24,
+              "must match PushConstants in shaders/gbuffer_view.slang");
+
+// PushConstants in fullscreen.slang, the pass "Output": 4 bytes.
+struct OutputPushConstants
+{
+    u32 sourceTexture = 0; // Device::textureIndex of the image to copy
+};
+static_assert(sizeof(OutputPushConstants) == 4, "must match PushConstants in shaders/fullscreen.slang");
 
 } // namespace kay::render

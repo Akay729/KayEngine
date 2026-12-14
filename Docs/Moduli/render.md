@@ -1,17 +1,17 @@
 # render
 
-> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Da M4.3 `GpuAssets` porta sulla GPU mesh, materiali e immagini delle scene glTF, e il pass "GBuffer" (`GBufferPass`) disegna la `RenderView` nel G-buffer con i materiali PBR. Da M4.4 il pass di debug "GBufferView" (`GBufferViewPass`) mostra al posto dell'immagine uno dei target del G-buffer, scelto nel pannello. Mancano illuminazione e tonemapping (M5).
+> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Da M4.3 `GpuAssets` porta sulla GPU mesh, materiali e immagini delle scene glTF, e il pass "GBuffer" (`GBufferPass`) disegna la `RenderView` nel G-buffer con i materiali PBR. Da M4.4 il pass di debug "GBufferView" (`GBufferViewPass`) mostra al posto dell'immagine uno dei target del G-buffer, scelto nel pannello. Da M5.1 il frame standard lo costruisce il `Renderer`, non più la sandbox: possiede i pass "GBuffer", "GBufferView" e "Output" e li aggiunge al grafo a partire da una `RenderView`; i pass leggono la camera dalle costanti del frame (`FrameConstantsBuffer`). Mancano l'illuminazione, l'occlusione ambientale, l'esposizione e il tonemapping (M5.2–M5.5).
 
 | | |
 | --- | --- |
 | Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::assets`, `kay::math`, `kay::core` e Dear ImGui) |
-| Header | `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/GBufferViewPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
+| Header | `#include "kay/render/Renderer.h"`, `#include "kay/render/FrameConstantsBuffer.h"`, `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/GBufferViewPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
 | Namespace | `kay::render` |
 | Dipende da | `core`, `math` (le matrici della `RenderView`), `platform` (l'input per ImGui), `rhi`, `assets` (mesh, materiali, immagini e tipi delle luci) |
 
 ## A cosa serve
 
-Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame riceverà una `RenderView` (camera, istanze, luci) e non conosce [scene](scene.md). Disegna solo attraverso [rhi](rhi.md): non usa Vulkan.
+Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `Renderer` riceve una `RenderView` (camera, istanze, luci): `render` non conosce [scene](scene.md). Disegna solo attraverso [rhi](rhi.md): non usa Vulkan.
 
 ## Cosa fa già
 
@@ -24,6 +24,8 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame rice
 - **Mesh e materiali sulla GPU** (`GpuAssets`): le mesh, i materiali e le immagini di una `assets::SceneAsset` in buffer e texture della GPU, con le mesh numerate come le istanze della scena.
 - **G-buffer** (`GBufferPass`): il pass "GBuffer" disegna le istanze della `RenderView` nei cinque target di ARCHITECTURE.md §5, con i materiali PBR metallic-roughness: texture, normal map, alpha mask, materiali a doppia faccia, istanze specchiate.
 - **Vista del G-buffer** (`GBufferViewPass`): il pass "GBufferView" disegna uno dei target (albedo, occlusione, normale, rugosità, metallo, profondità) in un'immagine che il programma mostra al posto di quella finale, per controllare a occhio cosa ha scritto il pass "GBuffer".
+- **Frame standard** (`Renderer`): possiede i pass del frame e a ogni frame li aggiunge al grafo, a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Oggi sono "GBuffer", "GBufferView" quando una vista è scelta e "Output", che copia l'immagine sull'uscita; il programma aggiunge i suoi, come ImGui.
+- **Costanti del frame** (`FrameConstantsBuffer`): la camera (vista, proiezione, le loro inverse, posizione e piano vicino), la dimensione dell'immagine 3D e il numero del frame, scritte una volta per frame in un buffer che i pass leggono tramite il suo indirizzo.
 
 ## Render graph
 
@@ -319,6 +321,82 @@ Misurato il 14 dicembre 2026 nella sandbox, confrontando prove con e senza inter
 
 Il pannello costa circa il doppio della piccola finestra di M3.3, per il testo e la tabella in più. La CPU va quasi tutta nel costruire l'interfaccia con le funzioni di ImGui; il pass "ImGui" registra i suoi comandi in 0,004 ms (`release`). Con F1 il pannello sparisce, e con lui il suo costo, ma `update` continua a misurare per il titolo.
 
+## Il frame standard
+
+```cpp
+#include "kay/render/Renderer.h"
+
+// Alla partenza, dopo il device.
+kay::render::RendererDesc desc;
+desc.shaderFolder = platform->basePath() / "shaders"; // bin/shaders/, dove la build mette gli SPIR-V
+desc.outputFormat = device->backbufferFormat();
+std::optional<kay::render::Renderer> renderer = kay::render::Renderer::create(*device, desc);
+if (!renderer)
+{
+    return false; // il motivo è già nel log
+}
+renderer->declarePasses(settings); // gli interruttori dei pass, per il pannello di debug
+
+// A ogni frame, dopo beginFrame e dopo aver riempito la RenderView.
+graph.clear();
+const kay::render::GraphTexture backbuffer =
+    graph.importTexture(device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
+const std::optional<kay::render::FrameResult> frame =
+    renderer->addFrame(graph, {backbuffer, device->backbufferSize()}, renderView, gpuAssets, settings);
+if (!frame)
+{
+    return false; // il motivo è già nel log; il grafo è incompleto e non va eseguito
+}
+imgui->addPass(graph, backbuffer); // i pass del programma, sopra il frame
+kay::rhi::CommandList commands = device->commandList();
+graph.execute(pool, commands);
+device->endFrame();
+```
+
+Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [Pass della v0.1](#pass-della-v01) qui sotto): possiede i pass e le loro pipeline, e a ogni frame li aggiunge al grafo a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Il programma tiene la finestra, l'input, la scena, l'interfaccia e la cattura: riempie la `RenderView`, importa nel grafo l'immagine in cui il frame finisce, chiama `addFrame`, aggiunge i suoi pass, come ImGui, ed esegue il grafo.
+
+- `create` legge dalla cartella `shaderFolder` gli SPIR-V dei pass (`gbuffer.spv`, `gbuffer_view.spv` e `fullscreen.spv`) e crea pipeline e buffer. Le pipeline ricordano i loro file, così F5 (`Device::reloadShaders`) le ricostruisce quando cambiano. Se manca uno shader, o una pipeline o un buffer non si crea, restituisce `nullopt` e il motivo è nel log.
+- `outputFormat` è il formato dell'immagine in cui il frame finisce: quello della swapchain, o quello di un'immagine di prova nei test.
+- `extraUsage` si aggiunge agli usi del G-buffer e dell'immagine della vista, per esempio `CopySource` per rileggere l'immagine del frame: è così che la sandbox fa `--capture`.
+- `addFrame` lavora alla risoluzione delle impostazioni (`RenderSettings::sceneExtent` dell'uscita) e aggiunge questi pass:
+  1. "GBuffer" disegna la `RenderView` nel G-buffer ([Il G-buffer](#il-g-buffer)), sopra lo sfondo `RenderView::background`. Spento dal pannello, pulisce soltanto.
+  2. "GBufferView", solo se `RenderSettings::gbufferView` sceglie un target ([La vista del G-buffer](#la-vista-del-g-buffer)).
+  3. "Output" copia `hdr`, o l'immagine della vista, sull'uscita, con un triangolo a schermo intero (`shaders/fullscreen.slang`). Se l'immagine è più piccola la stira, con un filtro bilineare. In M5.4 diventa il tonemapping.
+- `FrameResult` dice quale immagine il frame mostra (`image`, una texture del grafo nel formato di `hdr`, con i colori lineari) e quanto è grande (`imageSize`). Dopo `execute`, `graph.texture(frame->image)` la dà, per esempio per una cattura.
+- `drawCount()` e `skippedInstances()` riguardano il pass "GBuffer" dell'ultimo frame.
+- `addFrame` scrive subito i dati del frame, cioè le costanti del frame e le istanze, in buffer che ruotano sui `rhi::kFramesInFlight` frame. Va quindi chiamato una volta per frame, tra `beginFrame` e l'esecuzione del grafo. La `RenderView` e le `GpuAssets` devono vivere finché il grafo non è eseguito.
+- Se un buffer del frame non si crea, `addFrame` restituisce `nullopt` e il motivo è nel log: il grafo resta incompleto e non va eseguito.
+- I pass che M5 e M6 aggiungono entrano nel `Renderer`: un programma che lo usa non deve aggiungerli da sé.
+
+I pass restano pubblici. Un test, o un programma che vuole un frame diverso, li usa uno per uno come nelle sezioni che seguono, con un suo `FrameConstantsBuffer`.
+
+## Le costanti del frame
+
+```cpp
+#include "kay/render/FrameConstantsBuffer.h"
+
+// Alla partenza, dopo il device.
+std::optional<kay::render::FrameConstantsBuffer> frameConstants =
+    kay::render::FrameConstantsBuffer::create(*device);
+
+// A ogni frame, una volta, prima dei pass che le leggono.
+const kay::u64 constants = frameConstants->write(renderView.camera, gbuffer.size, frameNumber);
+gbufferPass->addPass(graph, gbuffer, constants, renderView, gpuAssets, params);
+```
+
+Le costanti del frame sono ciò che ogni pass sa del frame: la camera e l'immagine. `write` le scrive in un buffer in memoria `Upload` e restituisce l'indirizzo del buffer, che i pass ricevono nelle push constant: è il parametro `frameConstants` del loro `addPass`. C'è un buffer per ogni frame in volo: `write` scrive quello letto dal frame di `rhi::kFramesInFlight` frame prima, che la GPU ha già finito, e per questo si chiama una volta per frame. Il `Renderer` ha il suo; un programma che costruisce il frame dai pass ne crea uno.
+
+| Campo | Contenuto |
+| --- | --- |
+| `viewFromWorld`, `clipFromView`, `clipFromWorld` | La vista, la proiezione (Z invertita, piano lontano all'infinito) e il loro prodotto |
+| `worldFromView`, `viewFromClip`, `worldFromClip` | Le tre inverse: servono, per esempio, a ricostruire la posizione di un pixel dalla sua profondità |
+| `cameraPosition` | La posizione della camera nel mondo, in metri |
+| `nearPlane` | Il piano vicino della proiezione, in metri: una profondità `d` è a `nearPlane / d` dalla camera |
+| `sceneSize` | L'immagine 3D, grande come il G-buffer, in pixel |
+| `frameNumber` | Il numero del frame: il `Renderer` lo conta da 0 |
+
+Il nome di una matrice dice da quale spazio a quale porta un punto: `viewFromWorld` lo porta dal mondo allo spazio della camera. Negli shader si importa `common.frame`, si mette un campo `FrameConstants* frame` nelle push constant e si legge `pushConstants.frame->clipFromWorld` (scheda [shader](shader.md#costanti-del-frame)). La struttura ha il layout scalar e misura 412 byte; la sua copia in C++ è `FrameConstants` in `engine/render/src/GpuTypes.h`, con gli `static_assert` su dimensione e offset. M5.4 vi aggiunge l'esposizione, M6.4 il jitter della TAA.
+
 ## Mesh e materiali sulla GPU
 
 ```cpp
@@ -347,6 +425,8 @@ I materiali con `AlphaMode::Blend` si disegnano per ora come maschere, con sogli
 
 ## Il G-buffer
 
+Il [`Renderer`](#il-frame-standard) crea e usa questo pass da solo: l'esempio serve a chi costruisce un frame suo, come i test.
+
 ```cpp
 #include "kay/render/GBufferPass.h"
 
@@ -358,10 +438,11 @@ std::optional<kay::render::GBufferPass> gbufferPass = kay::render::GBufferPass::
 
 // A ogni frame, dopo aver riempito la RenderView.
 const kay::render::GBufferTargets gbuffer = kay::render::createGBufferTargets(graph, sceneSize);
+const kay::u64 constants = frameConstants->write(renderView.camera, gbuffer.size, frameNumber);
 kay::render::GBufferPassParams params;
 params.background = sfondo; // colore lineare di hdr dove non si disegna nulla
 params.drawInstances = settings.isPassEnabled(kay::render::GBufferPass::kName);
-gbufferPass->addPass(graph, gbuffer, renderView, gpuAssets, params);
+gbufferPass->addPass(graph, gbuffer, constants, renderView, gpuAssets, params);
 // poi i pass che leggono il G-buffer, per esempio gbuffer.hdr
 ```
 
@@ -375,7 +456,7 @@ gbufferPass->addPass(graph, gbuffer, renderView, gpuAssets, params);
 | `hdr` | `Rgba16Float` | Luce emessa più la luce ambiente costante (`ambient` × albedo × occlusione della mappa); l'illuminazione di M5 ci si sommerà |
 | `depth` | `D32Float` | Profondità, con la Z invertita |
 
-`addPass` aggiunge il pass "GBuffer": pulisce i target (`hdr` al colore di sfondo, la profondità al piano lontano) e disegna ogni istanza della `RenderView` la cui mesh è in `GpuAssets`, con una chiamata di disegno per ogni parte della mesh e il materiale della parte. Non c'è culling: il frustum culling arriva in M6.
+`addPass` aggiunge il pass "GBuffer": pulisce i target (`hdr` al colore di sfondo, la profondità al piano lontano) e disegna ogni istanza della `RenderView` la cui mesh è in `GpuAssets`, vista dalla camera delle [costanti del frame](#le-costanti-del-frame), con una chiamata di disegno per ogni parte della mesh e il materiale della parte. Non c'è culling: il frustum culling arriva in M6.
 
 - I dati delle istanze (matrice nel mondo e matrice delle normali) vanno in un buffer del frame, scritto subito: `addPass` si chiama una volta per frame, prima di eseguire il grafo. I buffer ruotano sui `rhi::kFramesInFlight` frame e crescono quando servono.
 - Le pipeline sono sei varianti di `shaders/gbuffer.slang`: facce dietro scartate; facce davanti scartate, per le istanze la cui matrice specchia la mesh (determinante negativo), che rende orarie le facce visibili; nessun culling, per i materiali a doppia faccia. Ognuna esiste opaca e con l'alpha mask, perché `discard` toglierebbe il test di profondità anticipato anche ai materiali opachi.
@@ -387,6 +468,8 @@ gbufferPass->addPass(graph, gbuffer, renderView, gpuAssets, params);
 
 ## La vista del G-buffer
 
+Anche questo pass lo usa il [`Renderer`](#il-frame-standard), quando `RenderSettings::gbufferView` sceglie un target.
+
 ```cpp
 #include "kay/render/GBufferViewPass.h"
 
@@ -396,17 +479,16 @@ desc.shader = *viewSpirv;                             // bin/shaders/gbuffer_vie
 desc.shaderPath = shaderFolder / "gbuffer_view.spv"; // per F5
 std::optional<kay::render::GBufferViewPass> viewPass = kay::render::GBufferViewPass::create(*device, desc);
 
-// A ogni frame, dopo il pass "GBuffer".
+// A ogni frame, dopo il pass "GBuffer", con le stesse costanti del frame.
 kay::render::GraphTexture shown = gbuffer.hdr;
 if (settings.gbufferView != kay::render::GBufferView::Final)
 {
     kay::render::GBufferViewParams params;
     params.view = settings.gbufferView;
-    params.nearPlane = camera.nearPlane; // del piano vicino della proiezione che ha disegnato il G-buffer
     params.depthRange = settings.depthViewRange;
-    shown = viewPass->addPass(graph, gbuffer, params);
+    shown = viewPass->addPass(graph, gbuffer, constants, params);
 }
-// "Output" copia `shown` sulla swapchain
+// "Output" copia `shown` sull'uscita
 ```
 
 `addPass` aggiunge il pass "GBufferView", che legge i quattro target e disegna quello scelto in un'immagine nuova del grafo, grande come il G-buffer e nel formato di `hdr`, e la restituisce: il programma la mostra al posto di `hdr`. Così la risoluzione ridotta, che stira l'immagine sull'uscita, e la cattura della sandbox funzionano come con l'immagine finale.
@@ -422,7 +504,7 @@ if (settings.gbufferView != kay::render::GBufferView::Final)
 
 - I valori escono come lo schermo deve mostrarli: decodificati da sRGB, perché l'uscita sRGB li codifica, così una rugosità di 0,5 è grigio medio (128). L'albedo esce lineare, e lo schermo mostra il colore memorizzato.
 - Un texel per pixel, senza filtri: la normale ottaedrica non si può interpolare dove l'ottaedro si piega.
-- La profondità torna distanza con `nearPlane`: con la Z invertita e il piano lontano all'infinito vale `near / depth`.
+- La profondità torna distanza con il piano vicino della camera, preso dalle costanti del frame: con la Z invertita e il piano lontano all'infinito vale `nearPlane / depth`.
 - Dove il pass "GBuffer" non ha disegnato nulla (profondità 0) ogni vista è nera, tranne la profondità, bianca.
 - `extraUsage` aggiunge usi all'immagine, per esempio `CopySource` per rileggerla.
 - Il pass esiste solo mentre una vista è scelta, quindi non ha un interruttore: sulla Radeon 610M costa 0,25–0,56 ms a 1280×720.
@@ -438,7 +520,9 @@ view.clear();
 view.camera.view = camera.viewMatrix();
 view.camera.projection = camera.projectionMatrix(aspect);
 view.camera.position = camera.position;
+view.camera.nearPlane = camera.nearPlane;
 view.instances.push_back(kay::render::RenderInstance{numeroDellaMesh, trasformazioneNelMondo});
+view.background = sfondo; // colore lineare dove non si disegna nulla
 ```
 
 `render` non conosce [scene](scene.md): a ogni frame il programma copia ciò che serve in una `RenderView`, fatta solo di dati semplici. Così il renderer si prova da solo, con viste costruite a mano, e in futuro potrà girare su un altro thread, su una copia della vista.
@@ -448,8 +532,10 @@ view.instances.push_back(kay::render::RenderInstance{numeroDellaMesh, trasformaz
 | `camera.view` | Dal mondo allo spazio della camera, che guarda lungo -Z |
 | `camera.projection` | Dallo spazio della camera a quello di clip: Z invertita, piano lontano all'infinito |
 | `camera.position` | Posizione della camera nel mondo, in metri |
+| `camera.nearPlane` | Il piano vicino della proiezione, in metri (0,1 se non lo si dà): con lui la profondità torna distanza |
 | `instances` | Le mesh da disegnare: per ciascuna `mesh`, il numero che il programma le ha dato (lo stesso dato alla scena), e `world`, la trasformazione dallo spazio della mesh al mondo. Un determinante negativo specchia la mesh e rende orarie le facce davanti |
 | `lights` | Le luci nel mondo: `type` (`assets::LightType`), `position`, `direction` (lunga 1, verso cui la luce illumina), `color` (RGB lineare), `intensity` (candele, o lux per le direzionali), `range` (0: nessun limite), `innerConeAngle` e `outerConeAngle` per gli spot |
+| `background` | Il colore lineare dell'immagine dove non si disegna nulla: il pass "GBuffer" ci pulisce `hdr`. `clear()` lo riporta a nero |
 
 `clear()` svuota le liste senza liberarne la memoria. Il pass "GBuffer" disegna le istanze della `RenderView`, con le mesh e i materiali di `GpuAssets`; le luci serviranno all'illuminazione di M5.
 
@@ -471,12 +557,14 @@ view.instances.push_back(kay::render::RenderInstance{numeroDellaMesh, trasformaz
 | # | Pass | Scrive |
 | --- | --- | --- |
 | 1 | Ombra di una luce spot | profondità `D32`, 2048×2048 |
-| 2 | G-buffer | albedo, normale, materiale, profondità |
-| 3 | Illuminazione deferred, fino a 32 luci | `hdr` |
-| 4 | Esposizione e tonemapping | swapchain |
-| 5 | Interfaccia di debug (ImGui) | swapchain |
+| 2 | G-buffer, con 2, 4 o 8 campioni per pixel quando l'MSAA è acceso | albedo, normale, materiale, profondità; `velocity` con la TAA |
+| 3 | Occlusione ambientale (GTAO) e il suo filtro | `ambientOcclusion` |
+| 4 | Illuminazione deferred, fino a 32 luci | si somma a `hdr` |
+| 5 | TAA, l'antialiasing di default | un'immagine della storia, che prende il posto di `hdr` |
+| 6 | Esposizione e tonemapping | swapchain |
+| 7 | Interfaccia di debug (ImGui) | swapchain |
 
-Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 5, "ImGui" (M3.3), e al posto del 4 il pass "Output" della sandbox (M3.4), che copia `hdr` sulla swapchain e in M5 diventa il tonemapping (`shaders/fullscreen.slang`, vedi [shader](shader.md)). Il pass di debug "GBufferView" (M4.4), quando una vista è scelta, sta tra il 2 e il 4 e dà a "Output" la sua immagine al posto di `hdr`. Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: chi costruisce il frame lo dichiara in `RenderSettings` e chiede `isPassEnabled` prima di aggiungerlo.
+Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 7, "ImGui" (M3.3), e al posto del 6 il pass "Output" (M3.4), che copia `hdr` sull'uscita e in M5.4 diventa il tonemapping (`shaders/fullscreen.slang`, vedi [shader](shader.md)). Il pass di debug "GBufferView" (M4.4), quando una vista è scelta, sta tra il 2 e il 6 e dà a "Output" la sua immagine al posto di `hdr`. Da M5.1 i pass dall'1 al 6 li aggiunge il [`Renderer`](#il-frame-standard), man mano che arrivano; il 7 lo aggiunge il programma. Il piano di M5 e M6 aggiunge anche il pass compute "Exposure", prima del tonemapping, e "DebugDraw", solo per lo sviluppo. Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: il `Renderer` lo dichiara in `RenderSettings` (`declarePasses`) e chiede `isPassEnabled` prima di aggiungerlo.
 
 ## Cosa manca
 
@@ -505,7 +593,7 @@ Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 5, "ImGui" (M3.3), e al posto
 | M2 | Ancora niente: il cubo con texture si disegna direttamente con `rhi` | fatto |
 | M3 | Render graph (M3.2), tempi GPU (M3.1, in `rhi`), ImGui (M3.3), pannello di debug e impostazioni (M3.4), limite agli fps (M3.5), ricompilazione degli shader con F5 (M3.6, in `rhi` e nella sandbox) | fatto |
 | M4 | `RenderView` (M4.2), mesh e materiali sulla GPU e G-buffer (M4.3), ispezione dei target (M4.4) | fatto |
-| M5 | PBR, luci, occlusione ambientale (GTAO), esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
+| M5 | `Renderer` e costanti del frame (M5.1, fatta il 15 dicembre 2026), PBR, luci, occlusione ambientale (GTAO), esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
 | M6 | Ombra spot, frustum culling, disegno di debug, antialiasing (TAA e MSAA) | Da un clone pulito si compila e si esplora la stanza: v0.1 |
 | v0.2 | Luci clustered, portali e celle | |
 | v0.3 | Livelli (M12), lightmap (M14) e sonde (M15), calcolate da [bake](bake.md); streaming delle texture (M15.3) | |

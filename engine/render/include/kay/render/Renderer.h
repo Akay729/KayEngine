@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+
+#include "kay/core/Types.h"
+#include "kay/platform/Window.h"
+#include "kay/render/GpuAssets.h"
+#include "kay/render/RenderGraph.h"
+#include "kay/render/RenderSettings.h"
+#include "kay/render/RenderView.h"
+#include "kay/rhi/Device.h"
+#include "kay/rhi/Texture.h"
+
+namespace kay::render
+{
+
+struct RendererDesc
+{
+    // The folder of the compiled shaders, bin/shaders/ next to the program: the Renderer reads the SPIR-V of
+    // its passes from there, and its pipelines remember the paths, so that Device::reloadShaders (F5)
+    // rebuilds them when the files change.
+    std::filesystem::path shaderFolder;
+    // The format of the texture the frame ends in: Device::backbufferFormat, or a test image's.
+    rhi::Format outputFormat = rhi::Format::Undefined;
+    // Added to the usages of the G-buffer and of the image of the G-buffer view, for example CopySource to
+    // read the frame's image back (FrameResult::image).
+    rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
+};
+
+// The texture the frame ends in, imported into the graph in state ColorAttachment: the backbuffer, or a test
+// image. Its format is RendererDesc::outputFormat.
+struct FrameOutput
+{
+    GraphTexture texture;
+    platform::Extent2D size; // in pixels
+};
+
+// What Renderer::addFrame added to the graph.
+struct FrameResult
+{
+    // The image the pass "Output" copies onto the output: hdr, or the image of the G-buffer view
+    // (RenderSettings::gbufferView), both in kGBufferHdrFormat with linear colors. A texture of the graph:
+    // RenderGraph::texture gives it after execute, for example to capture it.
+    GraphTexture image;
+    // The size of the 3D image and of the G-buffer: RenderSettings::sceneExtent of the output.
+    platform::Extent2D imageSize;
+};
+
+// Builds the standard frame (ARCHITECTURE.md §5) out of a RenderView: it owns the passes and their pipelines
+// and adds them to the render graph of every frame. The program keeps the window, the input, the scene, the
+// interface and the capture: it fills the RenderView, imports its output into the graph, calls addFrame,
+// adds its own passes (ImGui) and executes the graph. Created after the Device and destroyed before it.
+//
+// The frame today: "GBuffer" draws the view into the G-buffer, at the resolution of the settings;
+// "GBufferView" draws a target of the G-buffer when the settings ask for one; "Output" copies hdr, or that
+// image, onto the output, stretching it when it is smaller. M5 and M6 add the lighting, the ambient
+// occlusion, the exposure, the tonemapping, the shadows and the antialiasing.
+class Renderer
+{
+public:
+    // Reads the shaders of the passes from desc.shaderFolder and creates the passes; nullopt (logged) when a
+    // shader is missing or a pipeline or buffer cannot be created.
+    [[nodiscard]] static std::optional<Renderer> create(rhi::Device& device, const RendererDesc& desc);
+    // Destroys the passes; the device lets their pipelines and buffers go once the GPU has finished with
+    // them.
+    ~Renderer();
+    Renderer(Renderer&& other) noexcept;
+    Renderer& operator=(Renderer&& other) noexcept;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    // Declares in `settings` the passes that can be turned off (RenderSettings::declarePass), so that the
+    // debug panel lists them: today "GBuffer", which then only clears the G-buffer.
+    void declarePasses(RenderSettings& settings) const;
+
+    // Adds the passes of the frame to `graph`, ending in `output`, and returns the image the frame shows.
+    // `view` is drawn with the meshes and materials of `assets`, at the resolution, with the passes and the
+    // view of the G-buffer that `settings` ask for. The frame's data (the constants of the frame, the
+    // instances) goes into buffers of this frame now, so call it once per frame, between Device::beginFrame
+    // and the execution of the graph; `view` and `assets` must live until the graph has executed. nullopt
+    // (logged) when a buffer of the frame cannot be created: then the graph is incomplete and must not be
+    // executed.
+    [[nodiscard]] std::optional<FrameResult> addFrame(RenderGraph& graph, const FrameOutput& output,
+                                                      const RenderView& view, const GpuAssets& assets,
+                                                      const RenderSettings& settings);
+
+    // About the last addFrame: the draw calls of the pass "GBuffer", and the instances it skipped because
+    // their mesh is not in the GpuAssets.
+    [[nodiscard]] u32 drawCount() const;
+    [[nodiscard]] u32 skippedInstances() const;
+
+private:
+    struct Impl;
+    explicit Renderer(std::unique_ptr<Impl> impl);
+
+    std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace kay::render

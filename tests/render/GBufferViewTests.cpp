@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The view of the G-buffer: the targets are cleared to known values, GBufferViewPass draws each view, and the
 // tests read its image back. The image holds linear colors, which an sRGB output encodes: what the screen
-// shows is that encoding, which must be the stored value. The shader is shaders/gbuffer_view.slang.
+// shows is that encoding, which must be the stored value. The depth view takes the near plane from the
+// constants of the frame (FrameConstantsBuffer). The shader is shaders/gbuffer_view.slang.
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -17,10 +18,12 @@
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
+#include "kay/render/RenderView.h"
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -35,8 +38,10 @@ namespace
 using kay::f32;
 using kay::u16;
 using kay::u32;
+using kay::u64;
 using kay::usize;
 using kay::math::Vec3;
+using kay::render::FrameConstantsBuffer;
 using kay::render::GBufferTargets;
 using kay::render::GBufferView;
 using kay::render::GBufferViewParams;
@@ -52,10 +57,11 @@ using kay::rhi::TextureUsage;
 constexpr u32 kSize = 8;
 using Color = std::array<f32, 4>;
 
-// The device and the pass, destroyed in the reverse order.
+// The device, the constants of the frame and the pass, destroyed in the reverse order.
 struct ViewFixture
 {
     std::optional<Device> device;
+    std::optional<FrameConstantsBuffer> frameConstants;
     std::optional<GBufferViewPass> pass;
 
     ViewFixture()
@@ -64,6 +70,8 @@ struct ViewFixture
         desc.applicationName = "kay-tests";
         device = Device::create(desc);
         REQUIRE(device.has_value());
+        frameConstants = FrameConstantsBuffer::create(*device);
+        REQUIRE(frameConstants.has_value());
         const std::optional<std::vector<std::byte>> shader =
             kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "gbuffer_view.spv");
         REQUIRE(shader.has_value());
@@ -83,7 +91,8 @@ struct TargetValues
     f32 depth = 0.25f;                         // 0: nothing drawn
 };
 
-// The view's image, every pixel, in linear RGBA.
+// The view's image, every pixel, in linear RGBA. The camera that "drew" the targets has its near plane at
+// 0.1 m.
 [[nodiscard]] std::vector<Color> drawView(ViewFixture& fixture, const TargetValues& values,
                                           GBufferViewParams params)
 {
@@ -91,6 +100,9 @@ struct TargetValues
     TexturePool pool(device);
     RenderGraph graph;
     const GBufferTargets targets = kay::render::createGBufferTargets(graph, {kSize, kSize});
+    kay::render::RenderCamera camera;
+    camera.nearPlane = 0.1f;
+    const u64 frameConstants = fixture.frameConstants->write(camera, targets.size, 0);
     // A pass with no function only clears its attachments. hdr is not used: it gets no texture.
     graph.addPass("Fill")
         .colorAttachment(targets.albedo, LoadOp::Clear, values.albedo)
@@ -98,7 +110,7 @@ struct TargetValues
         .colorAttachment(targets.material, LoadOp::Clear, values.material)
         .depthAttachment(targets.depth, LoadOp::Clear, values.depth);
     params.extraUsage = TextureUsage::CopySource;
-    const GraphTexture image = fixture.pass->addPass(graph, targets, params);
+    const GraphTexture image = fixture.pass->addPass(graph, targets, frameConstants, params);
     bool executed = false;
     REQUIRE(device.submitImmediate([&](CommandList& commands) { executed = graph.execute(pool, commands); }));
     REQUIRE(executed);
@@ -125,7 +137,6 @@ struct TargetValues
 {
     GBufferViewParams params;
     params.view = view;
-    params.nearPlane = 0.1f;
     params.depthRange = depthRange;
     const std::vector<Color> pixels = drawView(fixture, values, params);
     for (const Color& pixel : pixels)

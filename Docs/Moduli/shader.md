@@ -1,6 +1,6 @@
 # Shader
 
-> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `gbuffer.slang` disegna le mesh con i loro materiali PBR nel G-buffer, `gbuffer_view.slang` ne mostra un target al posto dell'immagine, `fullscreen.slang` copia l'immagine sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui. Con la sandbox aperta, F5 li ricompila e le pipeline passano allo SPIR-V nuovo senza riavviare.
+> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `gbuffer.slang` disegna le mesh con i loro materiali PBR nel G-buffer, con la camera presa dalle costanti del frame (`common/frame.slang`), `gbuffer_view.slang` ne mostra un target al posto dell'immagine, `fullscreen.slang` copia l'immagine sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui. Con la sandbox aperta, F5 li ricompila e le pipeline passano allo SPIR-V nuovo senza riavviare.
 
 | | |
 | --- | --- |
@@ -24,10 +24,11 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 
 | File | Contenuto |
 | --- | --- |
-| `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e `psMain`, che copia una texture sul target: l'indice della texture arriva nelle push constant (`uint sourceTexture`, 4 byte), il campionamento è bilineare con `kSamplerLinearClamp`, quindi un'immagine più piccola del target viene stirata. Le uv sono capovolte in verticale per il viewport con l'altezza negativa: la riga 0 della texture finisce in alto. La sandbox lo usa nel pass "Output"; in M5 diventerà il pass di tonemapping |
-| `gbuffer.slang` | Il pass del G-buffer ([render](render.md#il-g-buffer)): legge vertici, istanze e materiali tramite i loro indirizzi, campiona le texture del materiale dal set globale e scrive i quattro target di colore del G-buffer. Applica la normal map con lo spazio tangente dei vertici (`tangent.w` è l'orientamento, 0 se la mesh non ha tangenti), gira la normale delle facce dietro dei materiali a doppia faccia e inverte l'orientamento per le istanze specchiate. Ha due fragment shader: `psMain` per i materiali opachi e `psMainMasked`, che scarta i frammenti sotto la soglia dell'alpha |
-| `gbuffer_view.slang` | La vista del G-buffer ([render](render.md#la-vista-del-g-buffer)): un triangolo a schermo intero, come `fullscreen.slang`, e `psMain`, che legge con `Load` il texel dei target sotto il pixel, senza campionare, e mostra albedo, occlusione, normale (da [−1, 1] a [0, 1]), roughness, metallic o distanza. Le push constant (28 byte) portano gli indici dei quattro target, la vista, il near plane della proiezione e la distanza che diventa bianca. I valori passano da `srgbToLinear` prima di uscire, perché l'uscita sRGB della sandbox li ricodifica: una roughness di 0,5 arriva sullo schermo come grigio medio (128). Dove il G-buffer non ha disegnato niente (profondità 0) le viste sono nere, tranne la distanza, che è bianca |
+| `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e `psMain`, che copia una texture sul target: l'indice della texture arriva nelle push constant (`uint sourceTexture`, 4 byte), il campionamento è bilineare con `kSamplerLinearClamp`, quindi un'immagine più piccola del target viene stirata. Le uv sono capovolte in verticale per il viewport con l'altezza negativa: la riga 0 della texture finisce in alto. Lo usa il pass "Output" del `Renderer` ([render](render.md#il-frame-standard)); in M5.4 diventerà il pass di tonemapping |
+| `gbuffer.slang` | Il pass del G-buffer ([render](render.md#il-g-buffer)): legge le costanti del frame, vertici, istanze e materiali tramite i loro indirizzi, campiona le texture del materiale dal set globale e scrive i quattro target di colore del G-buffer. Applica la normal map con lo spazio tangente dei vertici (`tangent.w` è l'orientamento, 0 se la mesh non ha tangenti), gira la normale delle facce dietro dei materiali a doppia faccia e inverte l'orientamento per le istanze specchiate. Ha due fragment shader: `psMain` per i materiali opachi e `psMainMasked`, che scarta i frammenti sotto la soglia dell'alpha |
+| `gbuffer_view.slang` | La vista del G-buffer ([render](render.md#la-vista-del-g-buffer)): un triangolo a schermo intero, come `fullscreen.slang`, e `psMain`, che legge con `Load` il texel dei target sotto il pixel, senza campionare, e mostra albedo, occlusione, normale (da [−1, 1] a [0, 1]), roughness, metallic o distanza. Le push constant (32 byte) portano l'indirizzo delle costanti del frame, da cui prende il piano vicino della camera, gli indici dei quattro target, la vista e la distanza che diventa bianca. I valori passano da `srgbToLinear` prima di uscire, perché l'uscita sRGB li ricodifica: una roughness di 0,5 arriva sullo schermo come grigio medio (128). Dove il G-buffer non ha disegnato niente (profondità 0) le viste sono nere, tranne la distanza, che è bianca |
 | `imgui.slang` | Le liste di Dear ImGui, per il renderer di [render](render.md#imgui). Legge i vertici di ImGui (`ImDrawVert`: posizione, uv e colore in 20 byte) tramite il loro indirizzo, porta la posizione da coordinate della finestra a quelle di clip con una scala e una traslazione, converte il colore da sRGB a lineare e lo moltiplica per la texture, campionata con `kSamplerLinearClamp` |
+| `common/frame.slang` | Le costanti del frame ([render](render.md#le-costanti-del-frame)): la struttura `FrameConstants` (412 byte, specchio di `FrameConstants` in `engine/render/src/GpuTypes.h`) con vista, proiezione, le loro inverse, posizione e piano vicino della camera, dimensione dell'immagine 3D e numero del frame. Vedi [Costanti del frame](#costanti-del-frame) |
 | `common/math.slang` | `kPi`, `srgbToLinear` e `linearToSrgb`, con la curva sRGB esatta, la stessa che usa la GPU |
 | `common/gbuffer.slang` | Il G-buffer visto dagli shader: la struttura `Material` della tabella dei materiali (72 byte, specchio di `GpuMaterial` in `engine/render/src/GpuTypes.h`), `kNoTexture`, i bit dei materiali, e `octahedralEncode` e `octahedralDecode` per le normali. Lo importa anche `gbuffer_view.slang`, il primo pass che legge il G-buffer |
 | `common/bindless.slang` | Il descriptor set globale: `gTextures[]`, `gSamplers[]`, `gStorageTexturesRgba16f[]`, gli indici dei sampler fissi (`kSamplerLinearRepeat`, ...) e `sampleTexture`. È lo specchio di `kay/rhi/Bindless.h` |
@@ -107,11 +108,11 @@ struct Vertex // kay::assets::MeshVertex: 48 byte
 
 struct PushConstants // lo specchio C++ deve coincidere byte per byte
 {
-    float4x4 clipFromWorld; // offset 0
-    Instance* instances;    // offset 64: Device::bufferAddress
-    Vertex* vertices;       // offset 72
-    Material* materials;    // offset 80
-    uint instance;          // offset 88
+    FrameConstants* frame; // offset 0: le costanti del frame (vedi sotto)
+    Instance* instances;   // offset 8: Device::bufferAddress
+    Vertex* vertices;      // offset 16
+    Material* materials;   // offset 24
+    uint instance;         // offset 32
     // ...
 };
 [[vk::push_constant]] PushConstants pushConstants;
@@ -129,6 +130,33 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
 - Lo shader usa la capacità SPIR-V `DrawParameters`, coperta dalla funzione `shaderDrawParameters` che il device chiede sempre.
 - L'esempio viene da `gbuffer.slang`. Lo shader del cubo usato fino a M4.2, `mesh.slang`, è diventato uno shader dei test, `tests/shaders/mesh_test.slang`.
 - `discard` diventa in SPIR-V 1.6 `OpDemoteToHelperInvocation`, che chiede la funzione `shaderDemoteToHelperInvocation` di Vulkan 1.3: il device la chiede sempre.
+
+### Costanti del frame
+
+Ciò che vale per tutto il frame, cioè la camera e l'immagine, sta in un buffer che `render::FrameConstantsBuffer` scrive una volta per frame. Lo shader ne riceve l'indirizzo nelle push constant e legge i campi tramite il puntatore:
+
+```slang
+import common.frame;
+
+struct PushConstants
+{
+    FrameConstants* frame; // offset 0: l'indirizzo restituito da FrameConstantsBuffer::write
+    // ... i campi del pass
+};
+[[vk::push_constant]] PushConstants pushConstants;
+
+[shader("vertex")]
+VertexOutput vsMain(uint vertexId : SV_VertexID)
+{
+    // ...
+    output.position = mul(pushConstants.frame->clipFromWorld, world);
+}
+```
+
+- Il puntatore occupa 8 byte delle push constant: per convenzione è il primo campo, a offset 0.
+- Le matrici si chiamano con lo spazio di arrivo prima di quello di partenza: `clipFromWorld` porta un punto dal mondo allo spazio di clip, `worldFromClip` fa il contrario.
+- Il piano vicino (`nearPlane`) riporta la profondità a distanza: con la Z invertita e il piano lontano all'infinito, una profondità `d` è a `nearPlane / d` dalla camera.
+- Un test (`tests/render/RendererTests.cpp`, con lo shader `tests/shaders/frame_test.slang`) legge ogni campo sulla GPU e lo confronta con ciò che la CPU ha scritto: se il layout C++ e quello di Slang divergono, fallisce.
 
 ### Convenzioni
 

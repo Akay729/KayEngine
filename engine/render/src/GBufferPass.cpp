@@ -164,8 +164,8 @@ GBufferPass& GBufferPass::operator=(GBufferPass&& other) noexcept
     return *this;
 }
 
-bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, const RenderView& view,
-                          const GpuAssets& assets, const GBufferPassParams& params)
+bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
+                          const RenderView& view, const GpuAssets& assets, const GBufferPassParams& params)
 {
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
@@ -244,7 +244,7 @@ bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, con
                      [](const Draw& a, const Draw& b) { return a.variant < b.variant; });
 
     GBufferPushConstants constants;
-    constants.clipFromWorld = view.camera.projection * view.camera.view;
+    constants.frame = frameConstants;
     constants.instances = device.bufferAddress(frame.buffer);
     constants.materials = device.bufferAddress(assets.materialBuffer());
     constants.ambient = params.ambient;

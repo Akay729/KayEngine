@@ -85,13 +85,14 @@ public:
     GBufferPass& operator=(const GBufferPass&) = delete;
 
     // Adds the pass to `graph`: it clears the targets (hdr to params.background, depth to the far plane) and
-    // draws every instance of `view` whose mesh `assets` has. The data of the instances goes into a buffer of
-    // this frame now, so call it once per frame, before executing the graph (the buffers rotate over
-    // rhi::kFramesInFlight frames); `view` and `assets` must live until the graph has executed. Instances
-    // whose mesh is not in `assets` are skipped. Returns false (logged) when the buffer of the instances
-    // cannot be created; then the pass only clears.
-    bool addPass(RenderGraph& graph, const GBufferTargets& targets, const RenderView& view,
-                 const GpuAssets& assets, const GBufferPassParams& params);
+    // draws every instance of `view` whose mesh `assets` has, seen by the camera of `frameConstants`: the
+    // address FrameConstantsBuffer::write returned for this frame. The data of the instances goes into a
+    // buffer of this frame now, so call it once per frame, before executing the graph (the buffers rotate
+    // over rhi::kFramesInFlight frames); `view` and `assets` must live until the graph has executed.
+    // Instances whose mesh is not in `assets` are skipped. Returns false (logged) when the buffer of the
+    // instances cannot be created; then the pass only clears.
+    bool addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
+                 const RenderView& view, const GpuAssets& assets, const GBufferPassParams& params);
 
     // About the last addPass: the draw calls recorded, and the instances skipped because their mesh is
     // unknown.

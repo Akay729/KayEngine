@@ -53,7 +53,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M4.2 Modulo scene | fatto |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | fatto |
 | | M4.4 Ispezione dei target e stanza di prova | fatto |
-| M5 | M5.1 Frame standard in render e costanti del frame | da fare |
+| M5 | M5.1 Frame standard in render e costanti del frame | fatto |
 | | M5.2 Pass di illuminazione e BRDF | da fare |
 | | M5.3 Occlusione ambientale (GTAO) | da fare |
 | | M5.4 Esposizione e tonemapping | da fare |
@@ -1784,7 +1784,7 @@ Il lavoro di M5 si fa sul branch `m5`, come per M2–M4:
 
 ### M5.1 · Frame standard in render e costanti del frame
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** La costruzione del frame passa dalla sandbox a `render::Renderer`, e i pass leggono la camera da un buffer di costanti del frame. L'immagine non cambia: questa sotto-tappa prepara il posto ai pass di M5 e M6.
 
@@ -1817,9 +1817,9 @@ Il lavoro di M5 si fa sul branch `m5`, come per M2–M4:
 
 **Lavoro**
 
-- [ ] `kay/render/Renderer.h` e `Renderer.cpp`: il `Renderer` possiede `GBufferPass`, `GBufferViewPass` e il pass "Output", che oggi sta nella sandbox.
-- [ ] `FrameConstants` e `shaders/common/frame.slang`; i pass leggono la camera da lì.
-- [ ] La sandbox usa il `Renderer`, e `main.cpp` perde la costruzione del grafo.
+- [x] `kay/render/Renderer.h` e `Renderer.cpp`: il `Renderer` possiede `GBufferPass`, `GBufferViewPass` e il pass "Output", che oggi sta nella sandbox.
+- [x] `FrameConstants` e `shaders/common/frame.slang`; i pass leggono la camera da lì.
+- [x] La sandbox usa il `Renderer`, e `main.cpp` perde la costruzione del grafo.
 
 **Test**
 
@@ -1840,7 +1840,38 @@ Il lavoro di M5 si fa sul branch `m5`, come per M2–M4:
 
 **Note di lavoro**
 
-—
+Fatta il 15 dicembre 2026, sul branch `m5`.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi nomi.
+  - `render::Renderer` (`kay/render/Renderer.h`): `create(device, RendererDesc)`, con `shaderFolder`, `outputFormat` ed `extraUsage`; `declarePasses(settings)`; `addFrame(graph, FrameOutput{texture, size}, view, assets, settings)`, che restituisce `std::optional<FrameResult>` con l'immagine mostrata (`image`) e la sua dimensione (`imageSize`). `drawCount()` e `skippedInstances()` riguardano il pass "GBuffer". `extraUsage` vale per il G-buffer e per l'immagine della vista, come prima `captureUsage` nella sandbox. ImGui resta fuori.
+  - `render::FrameConstantsBuffer` (`kay/render/FrameConstantsBuffer.h`) è pubblico, perché i test e chi costruisce un frame suo usano i pass uno per uno: `create(device)` e `write(camera, sceneSize, frameNumber)`, che restituisce l'indirizzo del buffer. Un buffer `Upload` per frame in volo, come le istanze del pass "GBuffer".
+  - `FrameConstants`, 412 byte in layout scalar, in `GpuTypes.h` e `shaders/common/frame.slang`: `viewFromWorld`, `clipFromView`, `clipFromWorld`, le tre inverse, `cameraPosition`, `nearPlane`, `sceneSize`, `frameNumber`. `worldFromClip` è il prodotto delle due inverse, non l'inversa di `clipFromWorld`.
+  - Lo sfondo passa dalla sandbox alla `RenderView` (`background`, colore lineare, che `clear()` riporta a nero). La camera porta il suo piano vicino (`RenderCamera::nearPlane`), copiato da `SceneView.cpp`; `GBufferViewParams::nearPlane` non c'è più, perché la vista lo legge dalle costanti del frame.
+  - Le push constant di "GBuffer" scendono da 104 a 48 byte, perché l'indirizzo delle costanti prende il posto della matrice; quelle di "GBufferView" passano da 28 a 32. Per convenzione l'indirizzo delle costanti è il primo campo.
+  - La sandbox legge ancora `imgui.spv` prima di aprire la finestra; gli shader del frame li legge il `Renderer`, dopo. Una build senza shader si ferma comunque prima della finestra, perché manca anche `imgui.spv`.
+- **Sandbox:** `main.cpp` scende da 1152 a 1089 righe; `createOutputPipeline` e `OutputPushConstants` sono passati nel `Renderer` e in `GpuTypes.h`.
+- **Test:** 4 casi nuovi in `tests/render/RendererTests.cpp`.
+  - Le costanti del frame lette sulla GPU, campo per campo, da `tests/shaders/frame_test.slang`, con le inverse controllate e la rotazione dei buffer.
+  - Il frame del cubo: uguale byte per byte al frame costruito a mano dai pass; solo sfondo con "GBuffer" spento; la vista della rugosità; l'immagine al 50% della risoluzione, stirata sull'uscita.
+  - F5: in una cartella del test, le 8 pipeline del `Renderer` ricordano i loro file, e cambiando `fullscreen.spv` se ne ricostruisce una.
+  - `create` senza shader restituisce `nullopt`.
+  - I test di `GBufferPass` e `GBufferViewPass` hanno un loro `FrameConstantsBuffer` e gli stessi valori attesi. Quello di `fillRenderView` controlla anche il piano vicino e lo sfondo.
+- **Mutazioni:** sei, tutte scoperte dai test: `worldFromClip` moltiplicato nell'ordine sbagliato, i lati di `sceneSize` scambiati, l'interruttore di "GBuffer" ignorato, l'immagine della vista non mostrata, i canali dello sfondo scambiati, la vista della profondità che legge un altro campo delle costanti.
+- **L'immagine non cambia:** 17 catture (`--capture`, build `release`) confrontate con quelle di `main` (6d16e69) sulla stessa macchina. Sono il cubo e la stanza in ogni vista su llvmpipe senza display, e il cubo, la stanza e la profondità della stanza sulla RTX 4060 con Wayland. Tutte identiche byte per byte. Nel cubo cambia solo lo sfondo, che dipende dal tempo, come tra due esecuzioni della build di prima: il confronto accetta come unica differenza un colore uniforme che occupa la stessa regione nelle due immagini.
+- **Misure sulla RTX 4060**, stanza di prova, `release`, finestra Wayland 1280×720 senza vsync e senza pannello, 1200 frame, due prove per build:
+
+  | | Prima (M4.4) | Dopo (M5.1) |
+  | --- | --- | --- |
+  | CPU per frame | 0,086–0,087 ms | 0,086–0,088 ms |
+  | Pass "GBuffer", GPU | 0,334 ms (mediana 0,329) | 0,339–0,340 ms (mediana 0,334–0,337) |
+  | Pass "Output", GPU | 0,014 ms | 0,014 ms |
+  | Buffer vivi all'uscita | 131 | 133 |
+
+  - "GBuffer" costa 0,005 ms in più, l'1,5%, in entrambe le prove: il vertex shader legge `clipFromWorld` dalla memoria invece che dalle push constant. È il prezzo delle costanti in un buffer; da rimisurare sulla Radeon 610M.
+  - Gli altri numeri della stanza sulla RTX 4060, che mancavano dopo M4.4: lettura del `.glb` 2,5 s, caricamento sulla GPU 63 ms, 201 MiB di memoria video, circa 2100 fps (0,47 ms per frame). Sulla 610M il pass "GBuffer" costa 7,3 ms.
+- **Verifica:** build `debug`, `profile` e `release` senza warning. `ctest --preset debug` è verde con finestre `offscreen`, con finestre Wayland (`SDL_VIDEO_DRIVER=wayland`) e su llvmpipe; l'intera suite è verde anche con ASan e UBSan. La sandbox `debug` gira senza messaggi di validation sulla RTX 4060 con Wayland (il cubo, la stanza, la stanza con la vista della profondità al 50%) e su llvmpipe senza display. Non ancora provata sulla Radeon 610M.
+
+158 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M5.2 · Pass di illuminazione e BRDF
 

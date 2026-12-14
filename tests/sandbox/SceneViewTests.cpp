@@ -48,6 +48,7 @@ TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scen
     Scene scene;
     scene.camera().position = Vec3(1.0f, 2.0f, 3.0f);
     scene.camera().lookAt(Vec3(0.0f));
+    scene.camera().nearPlane = 0.05f;
     const NodeHandle parent = createNode(scene, {}, glm::translate(Mat4(1.0f), Vec3(2.0f, 0.0f, 0.0f)));
     const NodeHandle child = createNode(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
     static_cast<void>(scene.createMeshInstance(parent, 3));
@@ -72,12 +73,16 @@ TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scen
     // What a previous frame left is cleared.
     RenderView view;
     view.instances.push_back(RenderInstance{99, Mat4(1.0f)});
+    view.background = Vec3(1.0f);
     const f32 aspect = 16.0f / 9.0f;
     kay::sandbox::fillRenderView(scene, aspect, view);
 
     CHECK(view.camera.view == scene.camera().viewMatrix());
     CHECK(view.camera.projection == scene.camera().projectionMatrix(aspect));
     checkNear(view.camera.position, {1.0f, 2.0f, 3.0f});
+    CHECK(view.camera.nearPlane == 0.05f);
+    // The background is the program's: the scene has none.
+    CHECK(view.background == Vec3(0.0f));
 
     REQUIRE(view.instances.size() == 2);
     std::vector<RenderInstance> instances = view.instances;

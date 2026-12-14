@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // The G-buffer pass (render::GBufferPass): draws the meshes of render::GpuAssets with their PBR
-// metallic-roughness materials into the targets of common/gbuffer.slang. Vertices, instances and materials
-// are read through buffer addresses; textures through the bindless set.
+// metallic-roughness materials into the targets of common/gbuffer.slang. The camera comes from the frame
+// constants (common/frame.slang); they, vertices, instances and materials are read through buffer addresses,
+// textures through the bindless set.
 
 import common.bindless;
+import common.frame;
 import common.gbuffer;
 
 // kay::assets::MeshVertex: 48 bytes, scalar layout.
@@ -25,19 +27,19 @@ struct Instance
 // Bit of PushConstants::flags: the instance's transform mirrors the mesh (negative determinant).
 static const uint kInstanceMirrored = 1;
 
-// Scalar layout, 104 bytes: clipFromWorld at 0, instances at 64, vertices at 72, materials at 80, instance at
-// 88, material at 92, ambient at 96, flags at 100. Mirrored by GBufferPushConstants in
+// Scalar layout, 48 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
+// material at 36, ambient at 40, flags at 44. Mirrored by GBufferPushConstants in
 // engine/render/src/GpuTypes.h.
 struct PushConstants
 {
-    float4x4 clipFromWorld; // projection * view
-    Instance* instances;    // this frame's instances
-    Vertex* vertices;       // the mesh's vertex buffer
-    Material* materials;    // GpuAssets' material table
-    uint instance;          // into instances
-    uint material;          // into materials
-    float ambient;          // constant ambient light, multiplied by albedo and occlusion into hdr
-    uint flags;             // kInstanceMirrored
+    FrameConstants* frame; // this frame's constants: the camera
+    Instance* instances;   // this frame's instances
+    Vertex* vertices;      // the mesh's vertex buffer
+    Material* materials;   // GpuAssets' material table
+    uint instance;         // into instances
+    uint material;         // into materials
+    float ambient;         // constant ambient light, multiplied by albedo and occlusion into hdr
+    uint flags;            // kInstanceMirrored
 };
 
 [[vk::push_constant]]
@@ -61,7 +63,7 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
     let m = instance.worldFromObject;
     let worldFromObject3 = float3x3(m[0].xyz, m[1].xyz, m[2].xyz);
     VertexOutput output;
-    output.position = mul(pushConstants.clipFromWorld, world);
+    output.position = mul(pushConstants.frame->clipFromWorld, world);
     output.normal = mul(instance.normalFromObject, vertex.normal);
     output.tangent = float4(mul(worldFromObject3, vertex.tangent.xyz), vertex.tangent.w);
     output.uv = vertex.uv;
