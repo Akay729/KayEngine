@@ -302,6 +302,30 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     const platform::Extent2D output = device.backbufferSize();
     const platform::Extent2D scene = settings.sceneExtent(output);
     text("3D image {}x{}, output {}x{}", scene.width, scene.height, output.width, output.height);
+
+    // The final image or a target of the G-buffer (GBufferViewPass); the depth shows up to a range.
+    if (ImGui::BeginCombo("View", toString(settings.gbufferView).data()))
+    {
+        for (const GBufferView view : kGBufferViews)
+        {
+            const bool selected = view == settings.gbufferView;
+            if (ImGui::Selectable(toString(view).data(), selected))
+            {
+                settings.gbufferView = view;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (settings.gbufferView == GBufferView::Depth)
+    {
+        ImGui::SliderFloat("Depth range", &settings.depthViewRange, RenderSettings::kMinDepthViewRange,
+                           RenderSettings::kMaxDepthViewRange, "%.1f m",
+                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    }
 }
 
 void DebugPanel::drawMemory()

@@ -17,6 +17,7 @@ add_executable(kay-tests
     platform/ProcessTests.cpp
     render/DebugPanelTests.cpp
     render/GBufferTests.cpp
+    render/GBufferViewTests.cpp
     render/ImGuiRendererTests.cpp
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
@@ -30,6 +31,7 @@ add_executable(kay-tests
     rhi/ShaderReloadTests.cpp
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
+    sandbox/SceneSetupTests.cpp
     sandbox/SceneViewTests.cpp
     scene/CameraTests.cpp
     scene/SceneTests.cpp
@@ -42,9 +44,10 @@ target_link_libraries(kay-tests
             kay-warnings kay-sanitizers)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-# The sandbox's bridge between scene and render is compiled into the tests too, which check it
-# (tests/sandbox/).
-target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp")
+# The sandbox's bridge between scene and render, and the setup of the scenes it loads, are compiled into the
+# tests too, which check them (tests/sandbox/).
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")

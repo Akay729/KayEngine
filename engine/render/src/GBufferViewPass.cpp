@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+#include "kay/render/GBufferViewPass.h"
+
+#include <optional>
+#include <utility>
+
+#include "GpuTypes.h"
+#include "kay/core/Assert.h"
+#include "kay/rhi/CommandList.h"
+
+namespace kay::render
+{
+
+// The shader tells the views apart by these numbers (kView* in shaders/gbuffer_view.slang).
+static_assert(static_cast<u32>(GBufferView::Albedo) == 1 && static_cast<u32>(GBufferView::Occlusion) == 2 &&
+                  static_cast<u32>(GBufferView::Normal) == 3 &&
+                  static_cast<u32>(GBufferView::Roughness) == 4 &&
+                  static_cast<u32>(GBufferView::Metallic) == 5 && static_cast<u32>(GBufferView::Depth) == 6,
+              "must match kView* in shaders/gbuffer_view.slang");
+
+std::optional<GBufferViewPass> GBufferViewPass::create(rhi::Device& device, const GBufferViewPassDesc& desc)
+{
+    rhi::GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.shader = desc.shader;
+    pipelineDesc.shaderPath = desc.shaderPath;
+    pipelineDesc.colorFormats = {kGBufferHdrFormat};
+    pipelineDesc.cullMode = rhi::CullMode::None;
+    pipelineDesc.debugName = "GBufferView";
+    const rhi::PipelineHandle pipeline = device.createGraphicsPipeline(pipelineDesc);
+    if (!pipeline)
+    {
+        return std::nullopt; // createGraphicsPipeline has logged why
+    }
+    return GBufferViewPass(device, pipeline);
+}
+
+GBufferViewPass::GBufferViewPass(rhi::Device& device, rhi::PipelineHandle pipeline)
+    : m_device(&device), m_pipeline(pipeline)
+{
+}
+
+GBufferViewPass::~GBufferViewPass()
+{
+    if (m_pipeline)
+    {
+        m_device->destroyPipeline(m_pipeline);
+    }
+}
+
+GBufferViewPass::GBufferViewPass(GBufferViewPass&& other) noexcept
+    : m_device(other.m_device), m_pipeline(std::exchange(other.m_pipeline, rhi::PipelineHandle{}))
+{
+}
+
+GBufferViewPass& GBufferViewPass::operator=(GBufferViewPass&& other) noexcept
+{
+    if (this != &other)
+    {
+        if (m_pipeline)
+        {
+            m_device->destroyPipeline(m_pipeline);
+        }
+        m_device = other.m_device;
+        m_pipeline = std::exchange(other.m_pipeline, rhi::PipelineHandle{});
+    }
+    return *this;
+}
+
+GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& targets,
+                                      const GBufferViewParams& params) const
+{
+    KAY_ASSERT_MSG(m_pipeline, "GBufferViewPass::addPass on a moved-from pass");
+    KAY_ASSERT_MSG(params.view != GBufferView::Final, "GBufferViewPass shows a target, not the final image");
+    const GraphTexture image = graph.createTexture(TransientTextureDesc{
+        targets.size.width, targets.size.height, kGBufferHdrFormat, params.extraUsage, "GBuffer view"});
+    GBufferViewPushConstants constants;
+    constants.view = static_cast<u32>(params.view);
+    constants.nearPlane = params.nearPlane;
+    constants.depthRange = params.depthRange;
+    // Every pixel is drawn: the old contents are not needed.
+    graph.addPass(kName)
+        .read(targets.albedo)
+        .read(targets.normal)
+        .read(targets.material)
+        .read(targets.depth)
+        .colorAttachment(image, rhi::LoadOp::DontCare)
+        .execute(
+            [device = m_device, &graph, targets, constants,
+             pipeline = m_pipeline](rhi::CommandList& commands) mutable
+            {
+                constants.albedo = device->textureIndex(graph.texture(targets.albedo));
+                constants.normal = device->textureIndex(graph.texture(targets.normal));
+                constants.material = device->textureIndex(graph.texture(targets.material));
+                constants.depth = device->textureIndex(graph.texture(targets.depth));
+                commands.bindPipeline(pipeline);
+                commands.pushConstants(constants);
+                commands.draw(3);
+            });
+    return image;
+}
+
+} // namespace kay::render

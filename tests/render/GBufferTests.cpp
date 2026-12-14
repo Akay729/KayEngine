@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
-#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -159,23 +158,6 @@ struct SquareOptions
     return view;
 }
 
-[[nodiscard]] f32 halfToFloat(u16 half)
-{
-    const f32 sign = (half & 0x8000u) != 0 ? -1.0f : 1.0f;
-    const u32 exponent = (half >> 10) & 0x1Fu;
-    const u32 mantissa = half & 0x3FFu;
-    if (exponent == 0)
-    {
-        return sign * std::ldexp(static_cast<f32>(mantissa), -24);
-    }
-    if (exponent == 31)
-    {
-        return mantissa == 0 ? sign * std::numeric_limits<f32>::infinity()
-                             : std::numeric_limits<f32>::quiet_NaN();
-    }
-    return sign * std::ldexp(static_cast<f32>(mantissa + 1024), static_cast<int>(exponent) - 25);
-}
-
 // The middle pixel of every target, decoded.
 struct GBufferPixel
 {
@@ -223,7 +205,7 @@ struct GBufferPixel
     std::memcpy(hdr.data(), read(targets.hdr, 8).data(), 8);
     for (usize i = 0; i < 4; ++i)
     {
-        result.hdr[i] = halfToFloat(hdr[i]);
+        result.hdr[i] = kay::math::halfToFloat(hdr[i]);
     }
     std::memcpy(&result.depth, read(targets.depth, 4).data(), 4);
     return result;

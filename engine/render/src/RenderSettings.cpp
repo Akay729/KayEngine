@@ -2,7 +2,9 @@
 #include "kay/render/RenderSettings.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <optional>
 #include <string_view>
 
 #include "kay/core/Assert.h"
@@ -10,6 +12,47 @@
 
 namespace kay::render
 {
+
+std::string_view toString(GBufferView view)
+{
+    switch (view)
+    {
+        case GBufferView::Final:
+            return "Final";
+        case GBufferView::Albedo:
+            return "Albedo";
+        case GBufferView::Occlusion:
+            return "Occlusion";
+        case GBufferView::Normal:
+            return "Normal";
+        case GBufferView::Roughness:
+            return "Roughness";
+        case GBufferView::Metallic:
+            return "Metallic";
+        case GBufferView::Depth:
+            return "Depth";
+    }
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
+std::optional<GBufferView> gbufferViewFromString(std::string_view name)
+{
+    const auto lower = [](char c)
+    {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    };
+    for (const GBufferView view : kGBufferViews)
+    {
+        const std::string_view candidate = toString(view);
+        if (std::equal(candidate.begin(), candidate.end(), name.begin(), name.end(),
+                       [&lower](char a, char b) { return lower(a) == lower(b); }))
+        {
+            return view;
+        }
+    }
+    return std::nullopt;
+}
 
 void RenderSettings::declarePass(std::string_view name)
 {

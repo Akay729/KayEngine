@@ -48,7 +48,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M4 | M4.1 Caricamento glTF | fatto |
 | | M4.2 Modulo scene | fatto |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | fatto |
-| | M4.4 Ispezione dei target e stanza di prova | da fare |
+| | M4.4 Ispezione dei target e stanza di prova | fatto |
 
 ## Regole che valgono per ogni sotto-tappa
 
@@ -1226,6 +1226,8 @@ Resta per dopo:
 
 Criterio della tappa: la stanza è visibile e ogni target del G-buffer si può ispezionare a schermo.
 
+**Chiusa il 14 dicembre 2026** con M4.4: la stanza di prova si esplora nella sandbox (`--scene`), e il pannello ("View") o `--view` mostrano ogni target del G-buffer. Provata sulla Radeon 610M e su llvmpipe; resta da provare sulla RTX 4060 (ARCHITECTURE.md §9).
+
 Il lavoro di M4 si fa sul branch `m4`, da creare da `main` all'inizio di M4.1, pubblicare su GitHub a ogni sotto-tappa e unire a `main` quando la tappa si chiude, come M2 e M3.
 
 **Decisioni da prendere prima di M4**, con la raccomandazione:
@@ -1234,6 +1236,8 @@ Il lavoro di M4 si fa sul branch `m4`, da creare da `main` all'inizio di M4.1, p
   - texture fino a 1024×1024;
   - memoria video entro il budget della 610M: per esempio la stanza intera deve passare con `KAY_VRAM_BUDGET_MB=1024`;
   - posizione: `content/scenes/`.
+
+  *Decisa in M4.4 (14 dicembre 2026):* la "Shapespark example room", CC0 1.0, scaricata dalla fonte con `content/scenes/download.cmake` e non messa nel repository. Le texture più grandi di 1024 pixel le riduce il caricatore; con `KAY_VRAM_BUDGET_MB=1024` la stanza passa, con 207 MiB usati. Dettagli in M4.4.
 - **Tangenti.** *Raccomandato:* esportarle da Blender, con l'opzione del glTF exporter, invece di calcolarle con MikkTSpace, che sarebbe una dipendenza nuova. *Deciso all'inizio di M4.1 (14 dicembre 2026), come raccomandato:* il caricatore legge le tangenti del file e non le calcola; dove mancano restano a zero, con un avviso se servono a una normal map.
 
 ### M4.1 · Caricamento glTF in assets
@@ -1388,7 +1392,7 @@ Test: 6 casi nuovi (5 del G-buffer, 1 di `math`). In tutto 147 casi più 7 che c
 
 ### M4.4 · Ispezione dei target e stanza di prova (chiude M4)
 
-**Stato:** da fare
+**Stato:** fatto (14 dicembre 2026)
 
 - Un pass di debug mostra a schermo il target scelto nel pannello: albedo, normale, materiale, profondità linearizzata o hdr.
 - Sandbox: `--scene <file>` carica la stanza da `content/scenes/`.
@@ -1397,6 +1401,75 @@ Test: 6 casi nuovi (5 del G-buffer, 1 di `math`). In tutto 147 casi più 7 che c
   - schede: `assets.md`, `scene.md`, `render.md`, `sandbox.md`;
   - ARCHITECTURE.md §6 e §9;
   - README.md.
+
+**Decisioni prese durante il lavoro** (ARCHITECTURE.md §8):
+
+- **La stanza di prova:** la "Shapespark example room" del repository [shapespark/shapespark-assets](https://github.com/shapespark/shapespark-assets), CC0 1.0. È un soggiorno con balcone di circa 8 × 14 m, esportato da Blender: 64 mesh, 1,15 milioni di triangoli, 74 materiali, 31 immagini dentro un `.glb` da 63 MB. Scartata Sponza, la cui licenza (Crytek) non è chiara.
+  - Non entra nel repository, per il peso e perché alcune foto dei quadri vengono da Unsplash, che non è CC0. `cmake -P content/scenes/download.cmake` la scarica da un URL fisso al commit `0e55e423` e ne controlla lo SHA256.
+  - Lo script scarica in un file `.part`. Se la connessione si ferma, chiede al server i byte mancanti (`RANGE_START` di `file(DOWNLOAD)`), fino a 10 volte, e rilanciato riprende allo stesso modo. Se lo SHA256 è sbagliato cancella il file.
+  - La build copia `content/scenes/` in `bin/content/scenes/` come il resto di `content/`. `.gitignore` esclude la cartella, tranne lo script e il `README.md`, che dice fonte, licenza, contenuto e limiti.
+- **`render::GBufferViewPass`**, il pass "GBufferView" (`shaders/gbuffer_view.slang`):
+  - disegna il target scelto in un'immagine nuova del grafo, grande come il G-buffer e nel formato di `hdr`, che la sandbox mostra al posto di `hdr`: "Output" la copia sulla swapchain come prima. Così la risoluzione ridotta e la cattura funzionano allo stesso modo per ogni vista;
+  - legge un texel per pixel (`Load`, senza filtri), perché la normale ottaedrica non si può interpolare dove l'ottaedro si piega;
+  - le viste (`GBufferView`) sono `Final` (nessun pass), `Albedo`, `Occlusion`, `Normal`, `Roughness`, `Metallic` e `Depth`;
+  - i valori escono decodificati da sRGB, così lo schermo, che li codifica, mostra il valore memorizzato: una rugosità di 0,5 è grigio medio, e la normale va da -1 a 1 come colore da 0 a 1. L'albedo esce lineare, e lo schermo mostra il colore memorizzato;
+  - la profondità torna distanza (`near / depth`, con la Z invertita e il piano lontano all'infinito) e si mostra in grigio, nero alla camera e bianco da `RenderSettings::depthViewRange` in poi (20 m di default; nel pannello da 1 a 1000 m);
+  - dove il G-buffer è vuoto (profondità 0) ogni vista è nera, tranne la profondità, bianca;
+  - non ha un interruttore: c'è solo quando una vista è scelta, e allora costa 0,25–0,56 ms sulla 610M a 1280×720.
+- **`RenderSettings`:** `gbufferView` (l'enum `GBufferView` con `kGBufferViews`, `toString` e `gbufferViewFromString`, che non distingue maiuscole e minuscole) e `depthViewRange`. Il pannello ha la scelta "View" e, per la profondità, "Depth range".
+- **`GBufferTargets::size`:** la misura dei target, che il pass della vista usa per la sua immagine.
+- **`math::halfToFloat`** (con `glm::unpackHalf1x16`), per rileggere i target RGBA16F. La usano la cattura della sandbox e i test, che prima ne avevano una copia loro.
+- **Sandbox:**
+  - `--scene FILE`: un percorso, o il nome di un file in `bin/content/scenes/` (`sandbox::resolveScenePath`); senza, il cubo. Il file si legge prima di aprire la finestra. Dopo il caricamento sulla GPU e nella scena, la copia nella memoria della CPU si libera.
+  - La camera parte da `sandbox::startingView`, calcolata sul box della scena (`sandbox::sceneBounds`, i box delle mesh portati dai nodi):
+    - in una scena alta, larga e profonda almeno 2 m, una stanza, sta al centro del box, che in una stanza è circa all'altezza degli occhi, e guarda lungo il lato orizzontale più lungo, verso -Z o -X;
+    - davanti a un oggetto più piccolo sta fuori, alla distanza a cui la sfera attorno al box riempie il campo verticale.
+  - `--view NAME` sceglie la vista all'avvio.
+  - `--capture FILE` scrive alla fine, in un PPM binario, l'immagine 3D dell'ultimo frame, quella che "Output" copia, senza interfaccia, in sRGB a 8 bit. Serve a confrontare macchine e versioni e a guardare un cambiamento senza display.
+    - La swapchain non si può rileggere (ha solo l'uso `COLOR_ATTACHMENT`): si rilegge l'immagine del grafo, creata con `CopySource` solo quando si cattura.
+  - Il log dà i tempi di lettura e di caricamento sulla GPU, i numeri della scena e il suo box; il pannello mostra il nome della scena.
+  - `sandbox/src/SceneSetup.cpp` si compila anche nei test, come `SceneView.cpp`.
+
+**Test:**
+
+- `tests/render/GBufferViewTests.cpp`, sulla GPU. I target si puliscono a valori noti, poi ogni vista si rilegge e si confronta con il valore memorizzato, come lo mostrerebbe lo schermo:
+  - albedo, occlusione, rugosità e metallo;
+  - una normale con z negativa, ripiegata dall'ottaedro;
+  - la profondità con tre intervalli diversi;
+  - dove non c'è niente, nero, e bianco per la profondità;
+  - tutti i pixel uguali, alpha 1, l'immagine grande come i target.
+- `RenderSettingsTests`: i nomi delle viste, nell'ordine dell'enum, letti anche con maiuscole e minuscole diverse.
+- `tests/sandbox/SceneSetupTests.cpp`:
+  - il percorso della scena;
+  - il box di una scena con un nodo spostato e uno ruotato e scalato, e un nodo senza mesh che non conta;
+  - la vista iniziale in due stanze, davanti a un oggetto e senza niente.
+- `math::halfToFloat`: valori normali, subnormali, infiniti e NaN.
+
+**Note di lavoro**
+
+- **Mutazioni:** senza la decodifica sRGB dei valori falliscono i controlli di occlusione, rugosità, metallo, normale e profondità. Con la profondità linearizzata al contrario (`depth / near`) falliscono 6 asserzioni.
+- **doctest e `toString`:** doctest stampa i valori di una `CHECK` con la `toString` che trova accanto al tipo (ricerca ADL). Per `GBufferView` trova `render::toString`, che restituisce una `std::string_view` che doctest non sa stampare, e una `CHECK(a == b)` tra due viste non compila. I test confrontano le viste con una funzione d'aiuto.
+- **Il vetro delle finestre** ha alpha 0,1, ma nel file è `OPAQUE`, come lo esporta Blender: si disegna opaco, come vuole glTF. Lo stesso per i bicchieri. I 9 materiali `BLEND` (quadri, cornici, lampade) si disegnano come maschere, con un avviso ciascuno; le 17 immagini più grandi di 1024 pixel si riducono, con un avviso ciascuna.
+- **La prima prova dello script di download** sulla connessione del portatile (circa 70 KB/s) si è fermata dopo 14 minuti, a 48 MB su 63, con "Timeout was reached", e la versione senza ripresa avrebbe ricominciato da zero. Da qui la ripresa con le richieste a intervalli. `file(DOWNLOAD)` fermato tiene i byte ricevuti: un inizio corretto del file, verificato. Ripresa provata: dal file parziale di 48 MB lo script ha continuato dal byte 48.237.954 e ha finito in 6 minuti e 20 secondi, con lo SHA256 atteso.
+- **Misure sulla Radeon 610M** (finestra 1280×720 senza display, senza vsync, 600 frame):
+
+  | | `debug` | `release` |
+  | --- | --- | --- |
+  | Lettura del file | 7,5 s | 2,1–2,3 s |
+  | Caricamento sulla GPU | 0,36 s | 0,17–0,37 s |
+  | Pass "GBuffer", GPU | 7,6 ms | 7,3 ms (mediana 7,1) |
+
+  - La lettura è quasi tutta decodifica delle 31 immagini e generazione delle mipmap.
+  - In `release` il pass "GBuffer" costa 6,4 ms al 50% della risoluzione e 4,7 al 25%: circa 4,7 ms sono di geometria, perché si disegnano tutti gli 1,15 milioni di triangoli e il culling arriva in M6. Il resto cresce con i pixel.
+  - La CPU lavora 0,35 ms per frame, 0,11 dei quali nel pass "GBuffer". 130 fps, limitati dalla GPU; "Output" 0,31 ms.
+  - Su Wayland, in una finestra vera di 1280×720 con il pannello aperto (`release`, 600 frame): 131 fps, pass "GBuffer" 7,2 ms di GPU (mediana 7,1), CPU 0,62 ms per frame. Per la GPU è come senza display.
+  - Memoria video 206 MiB: 131 buffer e 36 texture, con l'interfaccia nascosta. Con `KAY_VRAM_BUDGET_MB=1024` nessun superamento.
+  - Obiettivo della 610M (ARCHITECTURE.md §5): 30 fps a 1280×720, cioè 33 ms per frame. Il G-buffer ne usa 7,3: c'è margine, ma mancano ancora luci, ombre e post-processing.
+- **RTX 4060:** le misure sono da fare sull'altra macchina, come la prova di M4.2–M4.4.
+
+Test: 7 casi nuovi (2 della vista del G-buffer, 1 delle impostazioni, 3 della sandbox, 1 di `math`). In tutto 154 casi più 7 che cambiano l'ambiente, 5080 asserzioni sulla 610M. Build senza warning e test verdi nei preset `debug`, `profile` e `release` e con ASan e UBSan (nessuna segnalazione, anche per la sandbox con la stanza), con `offscreen` (610M e llvmpipe) e con finestre Wayland (`SDL_VIDEO_DRIVER=wayland ctest --preset debug`). La sandbox gira senza messaggi, con la stanza e con ogni vista, senza display e su Wayland.
+
+**Commit:** `M4.4: ispezione dei target del G-buffer e stanza di prova`
 
 ---
 

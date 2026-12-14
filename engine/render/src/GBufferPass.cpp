@@ -103,6 +103,7 @@ GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
     targets.material = target(kGBufferMaterialFormat, "GBuffer material");
     targets.hdr = target(kGBufferHdrFormat, "HDR");
     targets.depth = target(kGBufferDepthFormat, "Depth");
+    targets.size = size;
     return targets;
 }
 

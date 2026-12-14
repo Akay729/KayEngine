@@ -18,8 +18,9 @@ class RenderGraph;
 
 // The engine's debug panel, an ImGui window. It shows the frame rate on screen and the one the machine could
 // reach; the CPU and GPU time of the frame and of each pass; the video memory; and the GPU and its driver.
-// Its controls change a RenderSettings: vsync, anisotropy, the resolution of the 3D image, and the passes
-// that can be turned off. The figures are averages over one second. Every iteration of the frame loop:
+// Its controls change a RenderSettings: vsync, the frame-rate limit, anisotropy, the resolution of the 3D
+// image, what the frame shows (its image or a target of the G-buffer), and the passes that can be turned off.
+// The figures are averages over one second. Every iteration of the frame loop:
 //
 //     applyDeviceSettings(device, settings);
 //     const bool drawing = device.beginFrame(window.pixelSize());

@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+// The view of the G-buffer (render::GBufferViewPass): draws one target of the G-buffer as an image to look at,
+// at the size of the G-buffer, one pixel per texel. The program shows that image in place of the final one,
+// to check what the G-buffer pass wrote. Where the G-buffer pass drew nothing (depth 0, the far plane at
+// infinity) every view but the depth is black.
+
+import common.bindless;
+import common.gbuffer;
+import common.math;
+
+// What psMain shows: the values of render::GBufferView.
+static const uint kViewAlbedo = 1;
+static const uint kViewOcclusion = 2;
+static const uint kViewNormal = 3;
+static const uint kViewRoughness = 4;
+static const uint kViewMetallic = 5;
+static const uint kViewDepth = 6;
+
+// Scalar layout, 28 bytes. Mirrored by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
+struct PushConstants
+{
+    uint albedo;      // Device::textureIndex of each target
+    uint normal;
+    uint material;
+    uint depth;
+    uint view;        // kView*
+    float nearPlane;  // of the projection that drew the G-buffer: depth = nearPlane / distance
+    float depthRange; // distance shown white by kViewDepth, in meters
+};
+
+[[vk::push_constant]]
+PushConstants pushConstants;
+
+// Draw 3 vertices with no vertex buffer and culling disabled: one triangle that covers the viewport (the
+// same as shaders/fullscreen.slang). psMain reads the targets by pixel, so it needs no texture coordinates.
+[shader("vertex")]
+float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
+{
+    let corner = float2(float((vertexId << 1) & 2), float(vertexId & 2));
+    return float4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// A value the screen must show as it is, such as a roughness of 0.5 as middle gray (128): the target holds
+// linear colors, which the program's sRGB output encodes on the way to the display, so the value is decoded
+// first.
+float4 shown(float3 value)
+{
+    return float4(srgbToLinear(saturate(value)), 1.0);
+}
+
+// The fragment's pixel is the texel of the targets: they have the same size.
+[shader("fragment")]
+float4 psMain(float4 position : SV_Position) : SV_Target0
+{
+    let texel = int3(int2(position.xy), 0);
+    let depth = gTextures[pushConstants.depth].Load(texel).r;
+    if (pushConstants.view == kViewDepth)
+    {
+        // Reversed Z with the far plane at infinity (math::perspectiveReverseZ). Where nothing was drawn
+        // the depth is 0, the distance infinite, and the pixel white.
+        let distance = depth > 0.0 ? pushConstants.nearPlane / depth : pushConstants.depthRange;
+        return shown(float3(distance / pushConstants.depthRange));
+    }
+    if (depth == 0.0)
+    {
+        return float4(0.0, 0.0, 0.0, 1.0); // nothing drawn here
+    }
+    switch (pushConstants.view)
+    {
+        case kViewAlbedo:
+            // Sampling the sRGB target has decoded it: the output encodes it again, and the screen shows the
+            // stored colors.
+            return float4(gTextures[pushConstants.albedo].Load(texel).rgb, 1.0);
+        case kViewOcclusion:
+            return shown(float3(gTextures[pushConstants.albedo].Load(texel).a));
+        case kViewNormal:
+        {
+            let normal = octahedralDecode(gTextures[pushConstants.normal].Load(texel).xy);
+            return shown(normal * 0.5 + 0.5);
+        }
+        case kViewRoughness:
+            return shown(float3(gTextures[pushConstants.material].Load(texel).r));
+        case kViewMetallic:
+            return shown(float3(gTextures[pushConstants.material].Load(texel).g));
+        default:
+            return float4(1.0, 0.0, 1.0, 1.0); // an unknown view: magenta
+    }
+}

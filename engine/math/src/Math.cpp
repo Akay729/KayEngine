@@ -3,6 +3,8 @@
 
 #include <cmath>
 
+#include <glm/gtc/packing.hpp>
+
 #include "kay/core/Assert.h"
 
 namespace kay::math
@@ -39,6 +41,11 @@ Mat4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up)
 {
     // The right-handed variant explicitly, whatever GLM's default handedness.
     return glm::lookAtRH(eye, target, up);
+}
+
+f32 halfToFloat(u16 half)
+{
+    return glm::unpackHalf1x16(half);
 }
 
 } // namespace kay::math

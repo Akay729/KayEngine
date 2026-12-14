@@ -6,4 +6,5 @@ kay_add_shaders(kay-shaders
     SOURCES
         fullscreen.slang
         gbuffer.slang
+        gbuffer_view.slang
         imgui.slang)

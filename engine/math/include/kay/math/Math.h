@@ -64,4 +64,8 @@ inline constexpr f32 kPi = 3.14159265358979323846f;
 // `up`. `up` must not be parallel to the view direction.
 [[nodiscard]] Mat4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up);
 
+// The value of an IEEE 754 half-precision float, as RGBA16_SFLOAT textures store it: exact, infinities and
+// NaN included.
+[[nodiscard]] f32 halfToFloat(u16 half);
+
 } // namespace kay::math

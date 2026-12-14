@@ -36,6 +36,7 @@ struct GBufferTargets
     GraphTexture material;
     GraphTexture hdr;
     GraphTexture depth;
+    platform::Extent2D size; // of every target, in pixels
 };
 
 // Declares the G-buffer as temporary textures of `graph`, `size` pixels each. `extraUsage` is added to every

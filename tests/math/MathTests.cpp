@@ -131,3 +131,19 @@ TEST_CASE("math::normalMatrix: normals stay perpendicular to the surface")
     const Mat4 flat = glm::scale(Mat4(1.0f), Vec3(1.0f, 0.0f, 1.0f));
     CHECK(kay::math::normalMatrix(flat) == Mat3(flat));
 }
+
+TEST_CASE("math::halfToFloat: normal, subnormal and special values")
+{
+    using kay::math::halfToFloat;
+    CHECK(halfToFloat(0x0000) == 0.0f);
+    CHECK(std::signbit(halfToFloat(0x8000)));
+    CHECK(halfToFloat(0x3C00) == 1.0f);
+    CHECK(halfToFloat(0xC000) == -2.0f);
+    CHECK(halfToFloat(0x3555) == doctest::Approx(0.333251953125f).epsilon(1e-9));
+    CHECK(halfToFloat(0x7BFF) == 65504.0f);              // the largest half
+    CHECK(halfToFloat(0x0001) == std::ldexp(1.0f, -24)); // the smallest subnormal
+    CHECK(halfToFloat(0x0400) == std::ldexp(1.0f, -14)); // the smallest normal
+    CHECK(std::isinf(halfToFloat(0x7C00)));
+    CHECK(halfToFloat(0xFC00) < 0.0f);
+    CHECK(std::isnan(halfToFloat(0x7E00)));
+}

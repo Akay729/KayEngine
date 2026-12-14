@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +26,29 @@ enum class FrameRateLimit : u8
     Custom,  // RenderSettings::customFrameRate
 };
 
+// What the frame shows: its final image or, to inspect the G-buffer, one of its targets as GBufferViewPass
+// draws it. Each value is a word, also on the command line (gbufferViewFromString).
+enum class GBufferView : u8
+{
+    Final,     // the frame's image: until the lights of M5, the hdr target
+    Albedo,    // base color
+    Occlusion, // ambient occlusion, gray
+    Normal,    // world-space normal: x, y and z from -1 to 1 as red, green and blue from 0 to 1
+    Roughness, // gray
+    Metallic,  // gray
+    Depth, // distance along the camera's axis, gray: black at the camera, white at depthViewRange and beyond
+};
+
+// Every GBufferView, in the order of the enum: for menus and for parsing.
+inline constexpr std::array kGBufferViews = {
+    GBufferView::Final,     GBufferView::Albedo,   GBufferView::Occlusion, GBufferView::Normal,
+    GBufferView::Roughness, GBufferView::Metallic, GBufferView::Depth};
+
+// "Final", "Albedo", "Occlusion", "Normal", "Roughness", "Metallic", "Depth".
+[[nodiscard]] std::string_view toString(GBufferView view);
+// The view whose toString is `name`, ignoring case; nullopt for any other text.
+[[nodiscard]] std::optional<GBufferView> gbufferViewFromString(std::string_view name);
+
 // A pass that can be turned off (RenderSettings::declarePass).
 struct PassSwitch
 {
@@ -41,6 +66,9 @@ struct RenderSettings
     // Range of customFrameRate, in frames per second.
     static constexpr u32 kMinFrameRate = 10;
     static constexpr u32 kMaxFrameRate = 1000;
+    // Range of depthViewRange, in meters.
+    static constexpr f32 kMinDepthViewRange = 1.0f;
+    static constexpr f32 kMaxDepthViewRange = 1000.0f;
 
     bool vsync = true;  // rhi::Device::setVsync
     u32 anisotropy = 8; // rhi::Device::setAnisotropy: 1 turns it off, the GPU's limit caps it
@@ -55,6 +83,11 @@ struct RenderSettings
     f32 resolutionScale = 1.0f;
     // The passes that can be turned off, in the order they were declared.
     std::vector<PassSwitch> passes;
+    // What the frame shows: its image or a target of the G-buffer.
+    GBufferView gbufferView = GBufferView::Final;
+    // Distance shown white by GBufferView::Depth, in meters, between kMinDepthViewRange and
+    // kMaxDepthViewRange.
+    f32 depthViewRange = 20.0f;
 
     // Adds a pass that can be turned off, switched on. A name already declared keeps its state.
     void declarePass(std::string_view name);

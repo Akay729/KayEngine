@@ -6,6 +6,7 @@ target_sources(kay-render
     PRIVATE
         src/DebugPanel.cpp
         src/GBufferPass.cpp
+        src/GBufferViewPass.cpp
         src/GpuAssets.cpp
         src/GpuTypes.h
         src/ImGuiRenderer.cpp
@@ -19,6 +20,7 @@ target_sources(kay-render
         FILES
             include/kay/render/DebugPanel.h
             include/kay/render/GBufferPass.h
+            include/kay/render/GBufferViewPass.h
             include/kay/render/GpuAssets.h
             include/kay/render/ImGuiRenderer.h
             include/kay/render/RenderGraph.h

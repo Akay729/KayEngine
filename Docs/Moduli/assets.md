@@ -146,6 +146,8 @@ Ogni fattore moltiplica la sua texture; una texture assente (`kNoIndex`) lascia 
 
 Unità e assi sono quelli del glTF, gli stessi dell'engine: metri, sistema destrorso, Y in alto.
 
+Con la stanza di prova (M4.4: un `.glb` da 63 MB, 1,15 milioni di triangoli, 74 materiali, 31 immagini JPEG e PNG; vedi [sandbox](sandbox.md#la-stanza-di-prova)) `loadGltf` impiega circa 2 s in `release` e 7,5 in `debug`, quasi tutti per decodificare le immagini e generare le mipmap. Il log ha un avviso per ognuna delle 17 immagini più grandi di 1024 pixel e per ognuno dei 9 materiali `BLEND`; `KHR_materials_clearcoat`, usata senza essere richiesta, e il secondo set di uv si ignorano senza avvisi.
+
 Il caricamento fallisce, con il motivo nel log, se il file o uno dei suoi buffer non si legge, se il file non è glTF 2.0 valido, o se richiede un'estensione che l'engine non legge, come la compressione Draco o meshopt. Le estensioni lette sono `KHR_lights_punctual`, `KHR_materials_emissive_strength` e `KHR_mesh_quantization`; le altre, se il file le usa senza richiederle, si ignorano, come glTF permette (`KHR_texture_transform` con un avviso).
 
 ### Mesh

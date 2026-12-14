@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The renderer's settings (kay::render::RenderSettings): plain data, tested without a GPU.
 #include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include <doctest/doctest.h>
 
@@ -12,9 +15,18 @@ namespace
 {
 
 using kay::f32;
+using kay::usize;
 using kay::platform::Extent2D;
 using kay::render::FrameRateLimit;
 using kay::render::RenderSettings;
+
+// True when `text` names `view`. Comparing views in CHECK itself does not compile: doctest prints the values
+// with the toString it finds next to the enum, which returns a std::string_view it cannot print.
+[[nodiscard]] bool namesView(std::string_view text, kay::render::GBufferView view)
+{
+    const std::optional<kay::render::GBufferView> parsed = kay::render::gbufferViewFromString(text);
+    return parsed.has_value() && *parsed == view;
+}
 
 } // namespace
 
@@ -95,4 +107,28 @@ TEST_CASE("render::RenderSettings: frameRateLimitFor follows the choice, the dis
     CHECK(settings.frameRateLimitFor(144.0f) == static_cast<double>(RenderSettings::kMinFrameRate));
     settings.customFrameRate = 5000;
     CHECK(settings.frameRateLimitFor(144.0f) == static_cast<double>(RenderSettings::kMaxFrameRate));
+}
+
+TEST_CASE("render::GBufferView: every view once, by its name in any case")
+{
+    using kay::render::GBufferView;
+    using kay::render::gbufferViewFromString;
+    for (usize index = 0; index < kay::render::kGBufferViews.size(); ++index)
+    {
+        const GBufferView view = kay::render::kGBufferViews[index];
+        const std::string name(kay::render::toString(view));
+        CAPTURE(name);
+        CHECK(static_cast<usize>(view) == index); // in the order of the enum, which the shader numbers
+        CHECK(namesView(kay::render::toString(view), view));
+    }
+    CHECK(kay::render::kGBufferViews.size() == 7);
+    CHECK(std::string(kay::render::toString(GBufferView::Final)) == "Final");
+    CHECK(std::string(kay::render::toString(GBufferView::Occlusion)) == "Occlusion");
+    CHECK(namesView("normal", GBufferView::Normal));
+    CHECK(namesView("DEPTH", GBufferView::Depth));
+    CHECK_FALSE(gbufferViewFromString("").has_value());
+    CHECK_FALSE(gbufferViewFromString("norm").has_value());
+    CHECK_FALSE(gbufferViewFromString("normals").has_value());
+    // The frame shows its image until the panel or --view chooses otherwise.
+    CHECK(std::string(kay::render::toString(RenderSettings{}.gbufferView)) == "Final");
 }

@@ -1,26 +1,27 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture attraverso il render graph e il G-buffer, come disegnerà una stanza; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D e il pass "GBuffer" mentre la sandbox gira. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna attraverso il render graph e il G-buffer una scena glTF, per esempio la [stanza di prova](#la-stanza-di-prova) (`--scene`), oppure un cubo con texture; la scena si esplora con una camera libera, con mouse e tastiera, e ogni target del G-buffer si può guardare a schermo. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer e il pass "GBuffer" mentre la sandbox gira. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | `sandbox/src/main.cpp`; `sandbox/src/SceneView.cpp` copia la scena nella `RenderView` |
+| Sorgente | `sandbox/src/main.cpp`; `sandbox/src/SceneView.cpp` copia la scena nella `RenderView`; `sandbox/src/SceneSetup.cpp` trova il file di `--scene`, calcola il box della scena e la vista iniziale |
 | Usa | `core`, `math`, `platform`, `rhi`, `assets`, `scene`, `render`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
-1. Legge `shaders/gbuffer.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra. Le pipeline ricordano il file del loro shader, per F5.
+1. Legge `shaders/gbuffer.spv`, `shaders/gbuffer_view.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e la scena: il file glTF di `--scene` (`assets::loadGltf`) o, senza, `content/textures/checker.png` per il cubo. La build li copia accanto all'eseguibile: una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
-3. Costruisce il cubo come una piccola scena glTF (`makeCubeAsset`: la mesh di `assets::makeCube`, un materiale con la scacchiera come colore di base, un nodo nell'origine), lo carica sulla GPU con `render::GpuAssets` e lo aggiunge alla scena (`scene::Scene`, che tiene anche la camera) con il numero di mesh che `GpuAssets` gli ha dato. Crea il pass del G-buffer (`render::GBufferPass`, da `gbuffer.slang`), la pipeline di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
-4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo), poi disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
+3. Senza `--scene` costruisce il cubo come una piccola scena glTF (`makeCubeAsset`: la mesh di `assets::makeCube`, un materiale con la scacchiera come colore di base, un nodo nell'origine). Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato; poi libera la copia nella memoria della CPU. Crea il pass del G-buffer (`render::GBufferPass`, da `gbuffer.slang`), quello della vista del G-buffer (`render::GBufferViewPass`, da `gbuffer_view.slang`), la pipeline di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
+4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo), poi disegna la scena sopra uno sfondo che cambia lentamente colore. Per il cubo la camera parte da un punto da cui si vedono tre facce; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
 5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame con tre pass:
-   - "GBuffer" disegna le istanze della `RenderView` (il cubo, nell'origine) nel G-buffer ([render](render.md#il-g-buffer)): cinque texture temporanee alla risoluzione delle impostazioni. Spento dal pannello, pulisce soltanto. Finché non ci sono luci (M5), il target `hdr` contiene l'albedo per la luce ambiente costante: il cubo si vede piatto, con tutte le facce della stessa luminosità.
-   - "Output" copia `hdr` sull'immagine della swapchain con un triangolo a schermo intero (`fullscreen.slang`), stirandola con un filtro bilineare se è più piccola. In M5 diventerà il pass di tonemapping.
+   - "GBuffer" disegna le istanze della `RenderView` nel G-buffer ([render](render.md#il-g-buffer)): cinque texture temporanee alla risoluzione delle impostazioni. Spento dal pannello, pulisce soltanto. Finché non ci sono luci (M5), il target `hdr` contiene l'albedo per la luce ambiente costante: la scena si vede piatta, il cubo con tutte le facce della stessa luminosità.
+   - "GBufferView", solo quando nel pannello ("View") o con `--view` è scelto un target del G-buffer: lo disegna in un'immagine che prende il posto di `hdr` ([render](render.md#la-vista-del-g-buffer)).
+   - "Output" copia `hdr`, o l'immagine della vista, sull'immagine della swapchain con un triangolo a schermo intero (`fullscreen.slang`), stirandola con un filtro bilineare se è più piccola. In M5 diventerà il pass di tonemapping.
    - "ImGui" disegna il pannello sopra.
 
    Il grafo registra barriere e rendering, mette ogni pass in un timer della GPU e in un'etichetta di debug, visibile in RenderDoc, e misura il tempo della CPU di ogni pass. Le temporanee vengono dal pool di texture del grafo, che le tiene tra un frame e l'altro e le sostituisce quando cambiano la dimensione della finestra o la risoluzione.
-6. All'uscita scrive nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi: 7 buffer (vertici e indici del cubo, la tabella dei materiali, i due buffer delle istanze del G-buffer e i due di ImGui, uno per frame in volo) e 7 texture (la scacchiera, i cinque target del G-buffer e l'atlante dei font di ImGui). Con il pannello nascosto dall'avvio (`--no-interface`) restano 5 buffer e 6 texture.
+6. All'uscita scrive, con `--capture`, l'immagine dell'ultimo frame, poi nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi. Per il cubo: 7 buffer (vertici e indici del cubo, la tabella dei materiali, i due buffer delle istanze del G-buffer e i due di ImGui, uno per frame in volo) e 7 texture (la scacchiera, i cinque target del G-buffer e l'atlante dei font di ImGui). Con il pannello nascosto dall'avvio (`--no-interface`) restano 5 buffer e 6 texture; una vista del G-buffer aggiunge la sua immagine.
 
 La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto a sinistra e uno verde in quello in alto a destra: su ogni faccia del cubo si vede subito se le coordinate uv sono dritte. La crea lo script `content/textures/make_textures.py`, che usa solo la libreria standard di Python (`python3 -I content/textures/make_textures.py`).
 
@@ -52,6 +53,9 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--fps-limit N` o `--fps-limit display` | Parte con un limite agli fps: N da 10 a 1000, oppure la frequenza del monitor su cui sta la finestra, che segue la finestra quando cambia monitor. Con `--no-vsync --fps-limit display` i frame seguono il monitor anche mentre lo schermo è condiviso (vedi [Vsync e cattura dello schermo](#vsync-e-cattura-dello-schermo)). Il pannello lo cambia |
 | `--no-interface` | Parte con il pannello nascosto, come dopo F1: confrontando due prove si misura quanto costa |
 | `--resolution PERCENT` | Disegna l'immagine 3D a PERCENT di ogni lato della finestra, da 25 a 100 (di default 100): per misurare quanto costa la risoluzione. Il pannello la cambia |
+| `--scene FILE` | Disegna una scena glTF (`.gltf` o `.glb`) invece del cubo. FILE è un percorso, oppure il nome di un file in `bin/content/scenes/`, dove la build copia le scene di `content/scenes/`: `--scene shapespark-example-room.glb` (vedi [La stanza di prova](#la-stanza-di-prova)) |
+| `--view NAME` | Parte mostrando un target del G-buffer invece dell'immagine finale: `final` (il default), `albedo`, `occlusion`, `normal`, `roughness`, `metallic` o `depth`, senza distinzione tra maiuscole e minuscole. Il pannello la cambia |
+| `--capture FILE` | All'uscita scrive in FILE l'immagine 3D dell'ultimo frame, senza l'interfaccia, come PPM binario in sRGB: quella che si vede, compresa la vista del G-buffer. Per confrontare macchine e versioni e guardare un cambiamento anche senza display; `magick FILE immagine.png` la converte |
 | `--help` | Elenca le opzioni |
 
 | Variabile d'ambiente | Effetto |
@@ -63,7 +67,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 
 Con `SDL_VIDEO_DRIVER=offscreen` la GPU NVIDIA non può presentare: il suo driver non supporta le superfici senza display (`VK_EXT_headless_surface`), quindi la sandbox gira su llvmpipe. Le variabili di `rhi` sono spiegate nella sua [scheda](rhi.md#variabili-dambiente).
 
-Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader o texture mancanti, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato); `2` per un'opzione sbagliata.
+Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader, texture o scena mancanti o illeggibili, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato, cattura non scritta); `2` per un'opzione sbagliata.
 
 ## Il titolo della finestra
 
@@ -83,11 +87,11 @@ Le medie del titolo le calcola il pannello di debug (`DebugPanel::figures`), anc
 
 ## Il pannello di debug
 
-La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine ([render](render.md#il-pannello)), con in fondo una riga della sandbox: la posizione della camera. Mostra, con le medie dell'ultimo secondo:
+La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine ([render](render.md#il-pannello)), con in fondo due righe della sandbox: la scena (il nome del file o "cube") e la posizione della camera. Mostra, con le medie dell'ultimo secondo:
 
 - gli fps a schermo e quelli possibili, e i tempi della CPU e della GPU del frame;
-- la tabella dei pass "GBuffer", "Output" e "ImGui", con i millisecondi della GPU e della CPU di ciascuno; la casella della colonna "On" spegne "GBuffer", che allora pulisce soltanto il G-buffer;
-- le impostazioni: il vsync, con il modo di presentazione in uso ("fifo" con il vsync, di solito "mailbox" senza); il limite agli fps ("Frame limit": Off, Display, cioè la frequenza del monitor, oppure 30, 60, 120 o 240), con accanto il limite in uso; l'anisotropia, da "Off" a "16x", che si vede guardando una faccia del cubo di taglio; la risoluzione dell'immagine 3D, dal 25% al 100%, che sotto il 100% fa vedere i pixel ingranditi;
+- la tabella dei pass "GBuffer", "GBufferView" (quando c'è), "Output" e "ImGui", con i millisecondi della GPU e della CPU di ciascuno; la casella della colonna "On" spegne "GBuffer", che allora pulisce soltanto il G-buffer;
+- le impostazioni: il vsync, con il modo di presentazione in uso ("fifo" con il vsync, di solito "mailbox" senza); il limite agli fps ("Frame limit": Off, Display, cioè la frequenza del monitor, oppure 30, 60, 120 o 240), con accanto il limite in uso; l'anisotropia, da "Off" a "16x", che si vede guardando una faccia del cubo di taglio; la risoluzione dell'immagine 3D, dal 25% al 100%, che sotto il 100% fa vedere i pixel ingranditi; la vista ("View"): l'immagine finale o un target del G-buffer, con l'intervallo della profondità ("Depth range") quando si guarda la profondità;
 - la memoria video, la GPU e il driver, e la casella "ImGui demo", che apre la finestra dimostrativa di ImGui con tutti i suoi elementi;
 - in fondo, dopo la posizione della camera, la sezione "Shaders" della sandbox: il pulsante "Rebuild (F5)", che fa ciò che fa F5, l'esito dell'ultima ricompilazione e, se è fallita, l'output del compilatore in un riquadro che scorre.
 
@@ -158,6 +162,31 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 - I pass, sulla RTX 4060 in `release`: "Cube" 0,010 ms di GPU e 0,020 di CPU, "Output" 0,010 e 0,004, "ImGui" 0,005 e 0,004. Con la risoluzione al 50% "Cube" scende a 0,006 ms e al 25% a 0,005; "Output" resta a 0,010, perché scrive comunque tutti i pixel della finestra.
 - Su llvmpipe, che fa il lavoro della GPU sul processore e dà un'idea di una GPU debole, in `release`: "Cube" 1,9 ms al 100%, 1,06 al 50%, 0,78 al 25%; "Output" circa 2,1 ms a ogni risoluzione; "ImGui" 1,3 ms.
 - Sulla Radeon 610M, in `release`, il 14 dicembre 2026: 0,13 ms di CPU e 0,32 di GPU per frame, circa 2500 fps a schermo, e qui il limite è la GPU. "Cube" costa 0,13 ms al 100%, 0,07 al 50% e 0,02 al 25%; "Output" 0,15 ms al 100%, 0,13 al 50% e 0,11 al 25%; "ImGui" 0,03. "Output" è il costo minimo di ogni pass a schermo intero, compreso il tonemapping di M5: a 1280×720 vale 0,15 ms, a 2560×1440 si può stimare quattro volte tanto, circa 0,6 ms. Le misure complete sono nelle note di lavoro di M3.6 in [TODO.md](../../TODO.md).
+
+## La stanza di prova
+
+La stanza di prova è la "Shapespark example room": un soggiorno con balcone di circa 8 × 14 m, CC0 1.0, con 1,15 milioni di triangoli, 74 materiali e 31 immagini in un `.glb` da 63 MB. Non sta nel repository: si scarica una volta dalla fonte, con lo SHA256 controllato (fonte, licenza e contenuto in `content/scenes/README.md`).
+
+```sh
+cmake -P content/scenes/download.cmake       # in content/scenes/; se la connessione cade, riprende da dove era
+cmake --build --preset release               # la copia in build/release/bin/content/scenes/
+./build/release/bin/kay-sandbox --scene shapespark-example-room.glb
+```
+
+- La lettura del file costa circa 2 s in `release` e 7,5 in `debug`, quasi tutti per decodificare le immagini e generare le mipmap; il caricamento sulla GPU 0,2–0,4 s. Il log li riporta, con il numero di nodi, mesh, triangoli, materiali e immagini.
+- Il caricatore avvisa per ognuna delle 17 immagini più grandi di 1024 pixel, che riduce, e per ognuno dei 9 materiali `BLEND`, che disegna come maschere (vedi [assets](assets.md)).
+- Senza luci (M5) la stanza si vede piatta: albedo per la luce ambiente costante. Le sfere del lampadario, emissive, sono bianche.
+- Sulla Radeon 610M, a 1280×720 in `release`, il pass "GBuffer" costa 7,3 ms e la sandbox gira a circa 130 fps senza vsync; 206 MiB di memoria video (ARCHITECTURE.md §9).
+
+### La vista iniziale
+
+La camera parte dalla vista di `sandbox::startingView`, calcolata sul box della scena (`sandbox::sceneBounds`: i box delle mesh portati dalle trasformazioni dei nodi), che il log riporta:
+
+- in una scena alta, larga e profonda almeno 2 m (`kMinWalkableSize`), cioè una stanza, la camera sta al centro del box, che in una stanza è circa all'altezza degli occhi, e guarda lungo il lato orizzontale più lungo, verso -Z o -X. Nella stanza di prova parte da (-0,2; 1,5; 0,4) e guarda il divano, la libreria e la stufa;
+- davanti a un oggetto più piccolo sta fuori, davanti, a destra e in alto, alla distanza a cui la sfera attorno al box riempie il campo verticale, e guarda il centro;
+- una scena senza mesh lascia la camera nell'origine, verso -Z.
+
+Le camere dei file glTF non si leggono ancora.
 
 ## File che scrive
 
@@ -260,11 +289,11 @@ Per avere le stesse regole dell'engine (avvisi trattati come errori nei preset, 
 
 Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirectory` o `FetchContent`, non è ancora provato.
 
-Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo.
+Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo. `sandbox/src/SceneSetup.h` e `SceneSetup.cpp` danno il box di una `assets::SceneAsset` e una vista iniziale da cui guardarla.
 
 ## Cosa manca
 
 | Funzione | Quando |
 | --- | --- |
 | Impostazioni ricordate da un avvio all'altro | Con il menu delle opzioni del gioco |
-| Stanza caricata da glTF | M4 |
+| Camera letta dal file glTF | Quando una scena di prova ne avrà una: oggi la vista iniziale si calcola dal box della scena |

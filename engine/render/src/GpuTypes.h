@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Private to render: the C++ mirrors of what shaders/gbuffer.slang and shaders/common/gbuffer.slang read from
-// buffers and push constants, in the scalar layout. Change both sides together: the asserts below catch a
-// size or an offset that moved on this side only.
+// Private to render: the C++ mirrors of what shaders/gbuffer.slang, shaders/gbuffer_view.slang and
+// shaders/common/gbuffer.slang read from buffers and push constants, in the scalar layout. Change both sides
+// together: the asserts below catch a size or an offset that moved on this side only.
 #pragma once
 
 #include <array>
@@ -68,5 +68,19 @@ static_assert(offsetof(GBufferPushConstants, instances) == 64 &&
                   offsetof(GBufferPushConstants, instance) == 88 &&
                   offsetof(GBufferPushConstants, flags) == 100,
               "must match PushConstants in shaders/gbuffer.slang");
+
+// PushConstants in gbuffer_view.slang: 28 bytes.
+struct GBufferViewPushConstants
+{
+    u32 albedo = 0; // Device::textureIndex of each target
+    u32 normal = 0;
+    u32 material = 0;
+    u32 depth = 0;
+    u32 view = 0; // GBufferView
+    f32 nearPlane = 0.0f;
+    f32 depthRange = 0.0f;
+};
+static_assert(sizeof(GBufferViewPushConstants) == 28,
+              "must match PushConstants in shaders/gbuffer_view.slang");
 
 } // namespace kay::render
