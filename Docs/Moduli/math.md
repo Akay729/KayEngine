@@ -1,6 +1,6 @@
 # math
 
-> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita e la matrice di vista. Coperto da test.
+> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita, la matrice di vista e la matrice delle normali. Coperto da test.
 
 | | |
 | --- | --- |
@@ -16,9 +16,10 @@ Dà a tutti i moduli gli stessi tipi matematici, con le stesse convenzioni della
 
 ## Cosa fa già
 
-- **Tipi:** `Vec2`, `Vec3`, `Vec4`, `Mat4`, `Quat`, cioè i tipi `float` di GLM. Non hanno spazi in memoria: `Vec3` occupa 12 byte, `Mat4` 64, come nello scalar layout degli shader.
+- **Tipi:** `Vec2`, `Vec3`, `Vec4`, `Mat3`, `Mat4`, `Quat`, cioè i tipi `float` di GLM. Non hanno spazi in memoria: `Vec3` occupa 12 byte, `Mat3` 36, `Mat4` 64, come nello scalar layout degli shader.
 - **Proiezione:** `perspectiveReverseZ(fovY, aspect, nearPlane)`, con la Z invertita e il piano lontano all'infinito.
 - **Vista:** `lookAt(eye, target, up)`, destrorsa.
+- **Normali:** `normalMatrix(transform)`, l'inversa trasposta della parte 3×3 di una trasformazione. Porta le normali attraverso la trasformazione e le tiene perpendicolari alla superficie anche con una scala non uniforme; i risultati vanno normalizzati. Una trasformazione che schiaccia lo spazio (determinante 0) non ha inversa: torna la sua parte 3×3. Il G-buffer la usa per ogni istanza.
 - **Angoli:** `radians` e `degrees` (anche in `constexpr`), e la costante `kPi`.
 - **Tutto GLM:** prodotti, normalizzazioni, trasformazioni, quaternioni si scrivono con le funzioni di GLM (`glm::dot`, `glm::normalize`, `glm::translate`, ...), che lavorano direttamente su questi tipi.
 

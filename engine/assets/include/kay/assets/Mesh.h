@@ -10,7 +10,7 @@ namespace kay::assets
 {
 
 // One vertex of a mesh: 48 bytes without padding, the layout shaders read through the vertex buffer's GPU
-// address (scalar layout, e.g. the Vertex struct of shaders/mesh.slang).
+// address (scalar layout, e.g. the Vertex struct of shaders/gbuffer.slang).
 struct MeshVertex
 {
     std::array<f32, 3> position; // meters, object space: right-handed, Y up

@@ -528,6 +528,9 @@ bool Device::Impl::createDevice()
     features13.synchronization2 = VK_TRUE;
     features13.dynamicRendering = VK_TRUE;
     features13.maintenance4 = VK_TRUE;
+    // discard in Slang shaders, which SPIR-V 1.6 expresses as OpDemoteToHelperInvocation (alpha masks of the
+    // G-buffer). Every Vulkan 1.3 device has it.
+    features13.shaderDemoteToHelperInvocation = VK_TRUE;
 
     vkb::PhysicalDeviceSelector selector(instance);
     selector.set_minimum_version(kRequiredApiMajor, kRequiredApiMinor)

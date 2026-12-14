@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// A textured mesh, as the sandbox draws the cube in M2: vertices read through the vertex buffer's GPU address,
-// the albedo from the bindless set and a fixed light that only tells the faces apart. The G-buffer pass of M4
-// replaces it.
+// Shader of the cube test in tests/rhi/DrawTests.cpp: a textured mesh, as the sandbox drew the cube from M2 to
+// M4.2, with vertices read through the vertex buffer's GPU address, the albedo from the bindless set and a
+// fixed light that only tells the faces apart. Since M4.3 the engine draws meshes with shaders/gbuffer.slang.
 
 import common.bindless;
 
@@ -15,7 +15,7 @@ struct Vertex
 };
 
 // Scalar layout, 80 bytes: clipFromObject at 0, vertices at 64, albedoTexture at 72, padding at 76. The C++
-// mirror (MeshPushConstants in the sandbox and in the tests) must match it byte for byte.
+// mirror (MeshConstants in DrawTests.cpp) must match it byte for byte.
 struct PushConstants
 {
     float4x4 clipFromObject; // projection * view * model

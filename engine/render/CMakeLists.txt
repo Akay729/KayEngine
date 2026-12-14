@@ -5,6 +5,9 @@ add_library(kay::render ALIAS kay-render)
 target_sources(kay-render
     PRIVATE
         src/DebugPanel.cpp
+        src/GBufferPass.cpp
+        src/GpuAssets.cpp
+        src/GpuTypes.h
         src/ImGuiRenderer.cpp
         src/RenderGraph.cpp
         src/RenderSettings.cpp
@@ -15,6 +18,8 @@ target_sources(kay-render
         BASE_DIRS include
         FILES
             include/kay/render/DebugPanel.h
+            include/kay/render/GBufferPass.h
+            include/kay/render/GpuAssets.h
             include/kay/render/ImGuiRenderer.h
             include/kay/render/RenderGraph.h
             include/kay/render/RenderSettings.h

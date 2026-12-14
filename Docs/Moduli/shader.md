@@ -1,6 +1,6 @@
 # Shader
 
-> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox, `fullscreen.slang` copia l'immagine 3D sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui. Con la sandbox aperta, F5 li ricompila e le pipeline passano allo SPIR-V nuovo senza riavviare.
+> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `gbuffer.slang` disegna le mesh con i loro materiali PBR nel G-buffer, `fullscreen.slang` copia l'immagine sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui. Con la sandbox aperta, F5 li ricompila e le pipeline passano allo SPIR-V nuovo senza riavviare.
 
 | | |
 | --- | --- |
@@ -25,9 +25,10 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 | File | Contenuto |
 | --- | --- |
 | `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e `psMain`, che copia una texture sul target: l'indice della texture arriva nelle push constant (`uint sourceTexture`, 4 byte), il campionamento è bilineare con `kSamplerLinearClamp`, quindi un'immagine più piccola del target viene stirata. Le uv sono capovolte in verticale per il viewport con l'altezza negativa: la riga 0 della texture finisce in alto. La sandbox lo usa nel pass "Output"; in M5 diventerà il pass di tonemapping |
-| `mesh.slang` | Mesh con texture, usata dalla sandbox per il cubo. Legge i vertici tramite il loro indirizzo (vedi sotto), campiona l'albedo dal set globale e applica una luce fissa (N·L più una parte ambiente) che serve solo a distinguere le facce. In M4 la sostituisce il pass del G-buffer |
+| `gbuffer.slang` | Il pass del G-buffer ([render](render.md#il-g-buffer)): legge vertici, istanze e materiali tramite i loro indirizzi, campiona le texture del materiale dal set globale e scrive i quattro target di colore del G-buffer. Applica la normal map con lo spazio tangente dei vertici (`tangent.w` è l'orientamento, 0 se la mesh non ha tangenti), gira la normale delle facce dietro dei materiali a doppia faccia e inverte l'orientamento per le istanze specchiate. Ha due fragment shader: `psMain` per i materiali opachi e `psMainMasked`, che scarta i frammenti sotto la soglia dell'alpha |
 | `imgui.slang` | Le liste di Dear ImGui, per il renderer di [render](render.md#imgui). Legge i vertici di ImGui (`ImDrawVert`: posizione, uv e colore in 20 byte) tramite il loro indirizzo, porta la posizione da coordinate della finestra a quelle di clip con una scala e una traslazione, converte il colore da sRGB a lineare e lo moltiplica per la texture, campionata con `kSamplerLinearClamp` |
 | `common/math.slang` | `kPi`, `srgbToLinear` e `linearToSrgb`, con la curva sRGB esatta, la stessa che usa la GPU |
+| `common/gbuffer.slang` | Il G-buffer visto dagli shader: la struttura `Material` della tabella dei materiali (72 byte, specchio di `GpuMaterial` in `engine/render/src/GpuTypes.h`), `kNoTexture`, i bit dei materiali, e `octahedralEncode` e `octahedralDecode` per le normali. Lo importeranno anche i pass che leggono il G-buffer |
 | `common/bindless.slang` | Il descriptor set globale: `gTextures[]`, `gSamplers[]`, `gStorageTexturesRgba16f[]`, gli indici dei sampler fissi (`kSamplerLinearRepeat`, ...) e `sampleTexture`. È lo specchio di `kay/rhi/Bindless.h` |
 
 ## Come si usa
@@ -103,12 +104,14 @@ struct Vertex // kay::assets::MeshVertex: 48 byte
     float4 tangent; // in w l'orientamento dello spazio tangente; tutta a zero se la mesh non ha tangenti
 };
 
-struct PushConstants // 80 byte; lo specchio C++ deve coincidere
+struct PushConstants // lo specchio C++ deve coincidere byte per byte
 {
-    float4x4 clipFromObject; // offset 0
-    Vertex* vertices;        // offset 64: Device::bufferAddress
-    uint albedoTexture;      // offset 72: Device::textureIndex
-    uint padding;            // offset 76
+    float4x4 clipFromWorld; // offset 0
+    Instance* instances;    // offset 64: Device::bufferAddress
+    Vertex* vertices;       // offset 72
+    Material* materials;    // offset 80
+    uint instance;          // offset 88
+    // ...
 };
 [[vk::push_constant]] PushConstants pushConstants;
 
@@ -123,12 +126,14 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
 - Con `drawIndexed`, `vertexId` è l'indice letto dall'index buffer.
 - `SV_VertexID` parte da 0 in ogni disegno: Slang gli sottrae il `vertexOffset` di `drawIndexed` (e il `firstVertex` di `draw`), come in Direct3D. Per mettere più mesh nello stesso buffer, passa la posizione del primo vertice nelle push constant, oppure un indirizzo già spostato.
 - Lo shader usa la capacità SPIR-V `DrawParameters`, coperta dalla funzione `shaderDrawParameters` che il device chiede sempre.
+- L'esempio viene da `gbuffer.slang`. Lo shader del cubo usato fino a M4.2, `mesh.slang`, è diventato uno shader dei test, `tests/shaders/mesh_test.slang`.
+- `discard` diventa in SPIR-V 1.6 `OpDemoteToHelperInvocation`, che chiede la funzione `shaderDemoteToHelperInvocation` di Vulkan 1.3: il device la chiede sempre.
 
 ### Convenzioni
 
 - Le matrici sono per colonne in memoria: si scrive `mul(M, v)`.
 - I nomi degli entry point restano nello SPIR-V: le pipeline li cercano per nome (`vsMain`, `psMain`, ...).
-- Buffer e push constant usano lo scalar block layout, e le push constant stanno in 128 byte. La struttura C++ corrispondente deve coincidere byte per byte: scrivi gli offset in un commento, come in `mesh.slang`, e controllali in C++ con `static_assert` su `sizeof` e `offsetof`.
+- Buffer e push constant usano lo scalar block layout, e le push constant stanno in 128 byte. La struttura C++ corrispondente deve coincidere byte per byte: scrivi gli offset in un commento, come in `gbuffer.slang`, e controllali in C++ con `static_assert` su `sizeof` e `offsetof`.
 - I calcoli della luce si fanno in spazio lineare. Le texture di colore `*_SRGB` vengono convertite dalla GPU in lettura, la swapchain in scrittura; per le conversioni a mano usa `srgbToLinear` e `linearToSrgb`.
 
 ### Dove si trova slangc

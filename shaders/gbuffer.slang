@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// The G-buffer pass (render::GBufferPass): draws the meshes of render::GpuAssets with their PBR
+// metallic-roughness materials into the targets of common/gbuffer.slang. Vertices, instances and materials
+// are read through buffer addresses; textures through the bindless set.
+
+import common.bindless;
+import common.gbuffer;
+
+// kay::assets::MeshVertex: 48 bytes, scalar layout.
+struct Vertex
+{
+    float3 position;
+    float3 normal;
+    float2 uv;
+    float4 tangent; // xyz along u; w the handedness, 0 when the mesh has no tangents
+};
+
+// Scalar layout, 100 bytes. Mirrored by GpuInstance in engine/render/src/GpuTypes.h.
+struct Instance
+{
+    float4x4 worldFromObject;
+    float3x3 normalFromObject; // math::normalMatrix(worldFromObject)
+};
+
+// Bit of PushConstants::flags: the instance's transform mirrors the mesh (negative determinant).
+static const uint kInstanceMirrored = 1;
+
+// Scalar layout, 104 bytes: clipFromWorld at 0, instances at 64, vertices at 72, materials at 80, instance at
+// 88, material at 92, ambient at 96, flags at 100. Mirrored by GBufferPushConstants in
+// engine/render/src/GpuTypes.h.
+struct PushConstants
+{
+    float4x4 clipFromWorld; // projection * view
+    Instance* instances;    // this frame's instances
+    Vertex* vertices;       // the mesh's vertex buffer
+    Material* materials;    // GpuAssets' material table
+    uint instance;          // into instances
+    uint material;          // into materials
+    float ambient;          // constant ambient light, multiplied by albedo and occlusion into hdr
+    uint flags;             // kInstanceMirrored
+};
+
+[[vk::push_constant]]
+PushConstants pushConstants;
+
+struct VertexOutput
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;    // world space
+    float4 tangent : TANGENT;  // world space; w the handedness
+    float2 uv : TEXCOORD0;
+};
+
+[shader("vertex")]
+VertexOutput vsMain(uint vertexId : SV_VertexID)
+{
+    let vertex = pushConstants.vertices[vertexId];
+    let instance = pushConstants.instances[pushConstants.instance];
+    let world = mul(instance.worldFromObject, float4(vertex.position, 1.0));
+    // The upper-left 3x3 of the world transform, which carries directions such as the tangent.
+    let m = instance.worldFromObject;
+    let worldFromObject3 = float3x3(m[0].xyz, m[1].xyz, m[2].xyz);
+    VertexOutput output;
+    output.position = mul(pushConstants.clipFromWorld, world);
+    output.normal = mul(instance.normalFromObject, vertex.normal);
+    output.tangent = float4(mul(worldFromObject3, vertex.tangent.xyz), vertex.tangent.w);
+    output.uv = vertex.uv;
+    return output;
+}
+
+struct GBufferOutput
+{
+    float4 albedo : SV_Target0;
+    float2 normal : SV_Target1;
+    float4 material : SV_Target2;
+    float4 hdr : SV_Target3;
+};
+
+GBufferOutput shade(VertexOutput input, bool isFrontFace, bool masked)
+{
+    let material = pushConstants.materials[pushConstants.material];
+    var baseColor = material.baseColorFactor;
+    if (material.baseColorTexture != kNoTexture)
+    {
+        baseColor *= sampleTexture(material.baseColorTexture, kSamplerLinearRepeat, input.uv);
+    }
+    if (masked && baseColor.a < material.alphaCutoff)
+    {
+        discard;
+    }
+
+    // A mirroring transform turns the winding: the faces the camera sees are clockwise, and the handedness
+    // of the tangent space flips with it.
+    let mirrored = (pushConstants.flags & kInstanceMirrored) != 0;
+    let frontFace = isFrontFace != mirrored;
+    var normal = normalize(input.normal);
+    if (!frontFace)
+    {
+        normal = -normal; // the back face of a double-sided material: the others are culled
+    }
+    if (material.normalTexture != kNoTexture && input.tangent.w != 0.0)
+    {
+        // The tangent made perpendicular to the normal, which interpolation may have bent.
+        let tangent = normalize(input.tangent.xyz - normal * dot(normal, input.tangent.xyz));
+        let handedness = (input.tangent.w < 0.0 ? -1.0 : 1.0) * (mirrored ? -1.0 : 1.0);
+        let bitangent = cross(normal, tangent) * handedness;
+        let xy = (sampleTexture(material.normalTexture, kSamplerLinearRepeat, input.uv).xy * 2.0 - 1.0) *
+                 material.normalScale;
+        let z = sqrt(saturate(1.0 - dot(xy, xy)));
+        normal = normalize(tangent * xy.x + bitangent * xy.y + normal * z);
+    }
+
+    var roughness = material.roughnessFactor;
+    var metallic = material.metallicFactor;
+    if (material.metallicRoughnessTexture != kNoTexture)
+    {
+        let sample = sampleTexture(material.metallicRoughnessTexture, kSamplerLinearRepeat, input.uv);
+        roughness *= sample.g;
+        metallic *= sample.b;
+    }
+    var occlusion = 1.0;
+    if (material.occlusionTexture != kNoTexture)
+    {
+        let sample = sampleTexture(material.occlusionTexture, kSamplerLinearRepeat, input.uv).r;
+        occlusion = lerp(1.0, sample, material.occlusionStrength);
+    }
+    var emissive = material.emissive;
+    if (material.emissiveTexture != kNoTexture)
+    {
+        emissive *= sampleTexture(material.emissiveTexture, kSamplerLinearRepeat, input.uv).rgb;
+    }
+
+    GBufferOutput output;
+    output.albedo = float4(baseColor.rgb, occlusion);
+    output.normal = octahedralEncode(normal);
+    output.material = float4(roughness, metallic, 0.0, 0.0);
+    output.hdr = float4(emissive + pushConstants.ambient * baseColor.rgb * occlusion, 1.0);
+    return output;
+}
+
+// Opaque materials.
+[shader("fragment")]
+GBufferOutput psMain(VertexOutput input, bool isFrontFace : SV_IsFrontFace)
+{
+    return shade(input, isFrontFace, false);
+}
+
+// Materials with AlphaMode::Mask: a pipeline of its own, so that opaque ones keep the early depth test that
+// discard would turn off.
+[shader("fragment")]
+GBufferOutput psMainMasked(VertexOutput input, bool isFrontFace : SV_IsFrontFace)
+{
+    return shade(input, isFrontFace, true);
+}

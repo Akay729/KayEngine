@@ -2,7 +2,7 @@
 // Drawing and compute: pipelines, command lists, transitions, the frame's command list, the pipeline cache
 // and the anisotropy of the surface sampler. Most tests draw without a window into small textures and read
 // the pixels back. They need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shaders are
-// tests/shaders/draw_test.slang and sampling_test.slang, and the engine's shaders/mesh.slang and
+// tests/shaders/draw_test.slang, sampling_test.slang and mesh_test.slang, and the engine's
 // fullscreen.slang.
 #include <algorithm>
 #include <array>
@@ -84,7 +84,7 @@ struct RectConstants
 };
 static_assert(sizeof(RectConstants) == 48);
 
-// Mirror of the push constants of shaders/mesh.slang: 80 bytes, scalar layout.
+// Mirror of the push constants of tests/shaders/mesh_test.slang: 80 bytes, scalar layout.
 struct MeshConstants
 {
     std::array<f32, 16> clipFromObject{}; // column-major
@@ -683,11 +683,11 @@ TEST_CASE("rhi::CommandList: a compute shader fills a storage texture through th
     checkNoMessages(*device);
 }
 
-TEST_CASE("rhi::CommandList: the cube of mesh.slang covers the center of the image but not the corners")
+TEST_CASE("rhi::CommandList: the cube of mesh_test.slang covers the center of the image but not the corners")
 {
     std::optional<Device> device = createTestDevice();
     REQUIRE(device.has_value());
-    const std::vector<std::byte> shader = readShader(KAY_SHADER_DIR, "mesh.spv");
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "mesh_test.spv");
     REQUIRE_FALSE(shader.empty());
 
     // The cube's vertices and indices, as the sandbox loads them.

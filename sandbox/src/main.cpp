@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
-// KayEngine sandbox: opens a window and draws a textured cube, with a depth buffer, over a background that
-// slowly changes color. The frame goes through the render graph: the pass "Cube" draws the 3D image into the
-// temporary texture "Scene", at the resolution of the settings; the pass "Output" copies it onto the
-// backbuffer; the pass "ImGui" draws the debug panel over it. A free camera explores the scene with mouse and
-// keyboard, when ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the
-// frame and of each pass, and changes the settings (vsync, anisotropy, resolution, the pass "Cube"); the
-// title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines
-// without restarting. The cube is a mesh instance of a scene::Scene, which also holds the camera: every frame
-// what render draws is copied out of the scene into a render::RenderView (SceneView.h), and the pass "Cube"
-// draws the RenderView's instances.
+// KayEngine sandbox: opens a window and draws a textured cube over a background that slowly changes color.
+// The cube is a scene asset, like a room loaded from glTF: its mesh, material and image are on the GPU
+// (render::GpuAssets), and a scene::Scene places it and holds the camera. Every frame what render draws is
+// copied out of the scene into a render::RenderView (SceneView.h), and the frame goes through the render
+// graph: the pass "GBuffer" draws the RenderView into the G-buffer, at the resolution of the settings; the
+// pass "Output" copies its hdr target onto the backbuffer; the pass "ImGui" draws the debug panel over it.
+// Until the lights of M5, hdr holds the albedo lit by a constant ambient light. A free camera explores the
+// scene with mouse and keyboard, when ImGui does not want them. The panel shows the frame rate and the CPU
+// and GPU times of the frame and of each pass, and changes the settings (vsync, anisotropy, resolution, the
+// pass "GBuffer"); the title shows the frame rate and the times of the frame. F5 rebuilds the shaders and
+// reloads the pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -44,6 +45,8 @@
 #include "kay/platform/Process.h"
 #include "kay/platform/Window.h"
 #include "kay/render/DebugPanel.h"
+#include "kay/render/GBufferPass.h"
+#include "kay/render/GpuAssets.h"
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
@@ -82,18 +85,17 @@ using kay::platform::WindowDesc;
 using kay::render::DebugPanel;
 using kay::render::FrameFigures;
 using kay::render::FrameRateLimit;
+using kay::render::GBufferPass;
+using kay::render::GpuAssets;
 using kay::render::GraphTexture;
 using kay::render::ImGuiRenderer;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
 using kay::render::TexturePool;
-using kay::rhi::BufferHandle;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
-using kay::rhi::Format;
 using kay::rhi::PipelineHandle;
-using kay::rhi::TextureHandle;
 using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
 
@@ -121,7 +123,7 @@ constexpr const char* kUsage =
     "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
     "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
     "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image and turns the pass\n"
-    "\"Cube\" off. F5 rebuilds the shaders with the build folder the sandbox comes from and reloads the\n"
+    "\"GBuffer\" off. F5 rebuilds the shaders with the build folder the sandbox comes from and reloads the\n"
     "pipelines whose SPIR-V has changed; the panel shows the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
@@ -138,13 +140,6 @@ constexpr f32 kFastMoveSpeed = 12.0f;         // with Shift
 // Longest time step the camera moves by: after a stall (a window drag, a breakpoint) it does not jump away.
 constexpr f32 kMaxCameraStep = 0.1f;
 
-// Format of the 3D image, the "hdr" format of ARCHITECTURE.md §5: the pass "Output" turns it into the
-// backbuffer's (in M5 with tonemapping).
-constexpr Format kSceneFormat = Format::Rgba16Float;
-// The pass the debug panel can turn off: off, it only clears the 3D image.
-constexpr std::string_view kCubePass = "Cube";
-// The cube's number for the scene and the RenderView: the only mesh the sandbox draws.
-constexpr u32 kCubeMesh = 0;
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
 // Height of the panel's box with the output of a failed shader build, in pixels.
@@ -289,16 +284,6 @@ struct Options
     return fly;
 }
 
-// Mirror of the push constants of shaders/mesh.slang: 80 bytes, scalar layout.
-struct MeshPushConstants
-{
-    kay::math::Mat4 clipFromObject{};
-    u64 vertices = 0;      // Device::bufferAddress
-    u32 albedoTexture = 0; // Device::textureIndex
-    u32 padding = 0;
-};
-static_assert(sizeof(MeshPushConstants) == 80, "must match PushConstants in shaders/mesh.slang");
-
 // Mirror of the push constants of shaders/fullscreen.slang: 4 bytes.
 struct OutputPushConstants
 {
@@ -306,76 +291,37 @@ struct OutputPushConstants
 };
 static_assert(sizeof(OutputPushConstants) == 4, "must match PushConstants in shaders/fullscreen.slang");
 
-// The GPU resources of the cube. The device destroys them when it goes.
-struct Cube
+// The cube (assets::makeCube) as a scene asset, as if it came from a glTF file: one mesh with one part, a
+// material with `checker` as its base color, and a node at the origin. It goes to the GPU and into the scene
+// the way a room does.
+[[nodiscard]] kay::assets::SceneAsset makeCubeAsset(kay::assets::Image checker)
 {
-    BufferHandle vertices;
-    BufferHandle indices;
-    u32 indexCount = 0;
-    TextureHandle albedo;
-    PipelineHandle pipeline;
-};
+    const kay::assets::Mesh cube = kay::assets::makeCube(1.0f);
+    kay::assets::SceneAsset asset;
+    kay::assets::SceneMesh& mesh = asset.meshes.emplace_back();
+    mesh.name = "Cube";
+    mesh.vertices = cube.vertices;
+    mesh.indices.assign(cube.indices.begin(), cube.indices.end());
+    kay::assets::MeshPart part;
+    part.indexCount = static_cast<u32>(mesh.indices.size());
+    part.material = 0;
+    mesh.parts.push_back(part);
 
-// Uploads the cube and its texture and creates its pipeline from `shader`, read from `shaderPath`. Logs why
-// and returns nullopt on failure.
-[[nodiscard]] std::optional<Cube> createCube(Device& device, const kay::assets::Image& image,
-                                             std::span<const std::byte> shader,
-                                             const std::filesystem::path& shaderPath)
-{
-    const kay::assets::Mesh mesh = kay::assets::makeCube(1.0f);
-    Cube cube;
-    cube.indexCount = static_cast<u32>(mesh.indices.size());
+    kay::assets::Material& material = asset.materials.emplace_back();
+    material.name = "Checker";
+    material.baseColorTexture = 0;
+    material.metallicFactor = 0.0f; // glTF's default is 1: a metal
+    material.roughnessFactor = 0.8f;
+    asset.images.push_back(kay::assets::SceneImage{"checker.png", std::move(checker)});
 
-    kay::rhi::BufferDesc vertexDesc;
-    vertexDesc.size = mesh.vertices.size() * sizeof(kay::assets::MeshVertex);
-    vertexDesc.debugName = "Cube vertices";
-    cube.vertices = device.createBuffer(vertexDesc);
-    kay::rhi::BufferDesc indexDesc;
-    indexDesc.size = mesh.indices.size() * sizeof(kay::u16);
-    indexDesc.indexData = true;
-    indexDesc.debugName = "Cube indices";
-    cube.indices = device.createBuffer(indexDesc);
-    if (!cube.vertices || !cube.indices ||
-        !device.uploadBuffer(cube.vertices, 0, std::as_bytes(std::span(mesh.vertices))) ||
-        !device.uploadBuffer(cube.indices, 0, std::as_bytes(std::span(mesh.indices))))
-    {
-        return std::nullopt;
-    }
-
-    kay::rhi::TextureDesc textureDesc;
-    textureDesc.width = image.width;
-    textureDesc.height = image.height;
-    textureDesc.mipLevels = static_cast<u32>(image.levels.size());
-    textureDesc.format = Format::Rgba8Srgb;
-    textureDesc.usage = kay::rhi::TextureUsage::Sampled;
-    textureDesc.debugName = "Cube albedo";
-    cube.albedo = device.createTexture(textureDesc);
-    if (!cube.albedo)
-    {
-        return std::nullopt;
-    }
-    for (u32 level = 0; level < textureDesc.mipLevels; ++level)
-    {
-        if (!device.uploadTexture(cube.albedo, level, image.levelPixels(level)))
-        {
-            return std::nullopt;
-        }
-    }
-
-    kay::rhi::GraphicsPipelineDesc pipelineDesc;
-    pipelineDesc.shader = shader;
-    pipelineDesc.shaderPath = shaderPath; // F5 reloads it
-    pipelineDesc.colorFormats = {kSceneFormat};
-    pipelineDesc.depthFormat = Format::D32Float;
-    pipelineDesc.depthTest = true;
-    pipelineDesc.depthWrite = true;
-    pipelineDesc.debugName = "Mesh";
-    cube.pipeline = device.createGraphicsPipeline(pipelineDesc);
-    if (!cube.pipeline)
-    {
-        return std::nullopt;
-    }
-    return cube;
+    kay::assets::Node& node = asset.nodes.emplace_back();
+    node.name = "Cube";
+    constexpr std::array<f32, 16> kIdentity = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+                                               0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    node.localTransform = kIdentity;
+    node.worldTransform = kIdentity;
+    node.mesh = 0;
+    return asset;
 }
 
 // The pipeline of the pass "Output": a full-screen triangle that copies the 3D image onto the backbuffer.
@@ -609,15 +555,15 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // Read before the window opens, so a broken build does not flash an empty window on screen. The pipelines
     // remember the paths, so that F5 can reload them.
     const std::filesystem::path shaderFolder = platform->basePath() / "shaders";
-    const std::filesystem::path meshShaderPath = shaderFolder / "mesh.spv";
+    const std::filesystem::path gbufferShaderPath = shaderFolder / "gbuffer.spv";
     const std::filesystem::path outputShaderPath = shaderFolder / "fullscreen.spv";
     const std::filesystem::path imguiShaderPath = shaderFolder / "imgui.spv";
-    const std::optional<std::vector<std::byte>> shader = kay::readBinaryFile(meshShaderPath);
+    const std::optional<std::vector<std::byte>> gbufferShader = kay::readBinaryFile(gbufferShaderPath);
     const std::optional<std::vector<std::byte>> outputShader = kay::readBinaryFile(outputShaderPath);
     const std::optional<std::vector<std::byte>> imguiShader = kay::readBinaryFile(imguiShaderPath);
     const std::optional<kay::assets::Image> image =
         kay::assets::loadImage(platform->basePath() / "content" / "textures" / "checker.png");
-    if (!shader || !outputShader || !imguiShader || !image)
+    if (!gbufferShader || !outputShader || !imguiShader || !image)
     {
         return 1; // readBinaryFile and loadImage have already logged why
     }
@@ -639,7 +585,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     settings.frameRateLimit = options.frameRateLimit;
     settings.customFrameRate = options.customFrameRate;
     settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
-    settings.declarePass(kCubePass);
+    settings.declarePass(GBufferPass::kName);
 
     // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
     DeviceDesc deviceDesc;
@@ -658,14 +604,22 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         return 1; // Device::create has already logged why
     }
-    const std::optional<Cube> cube = createCube(*device, *image, *shader, meshShaderPath);
+    // The cube as a scene asset, on the GPU: its mesh number goes to the scene below. The G-buffer pass draws
+    // it. Both are declared after the device, so they go first.
+    const kay::assets::SceneAsset cubeAsset = makeCubeAsset(*image);
+    GpuAssets gpuAssets(*device);
+    const std::optional<u32> cubeMesh = gpuAssets.addAsset(cubeAsset);
+    kay::render::GBufferPassDesc gbufferDesc;
+    gbufferDesc.shader = *gbufferShader;
+    gbufferDesc.shaderPath = gbufferShaderPath;
+    std::optional<GBufferPass> gbufferPass = GBufferPass::create(*device, gbufferDesc);
     const PipelineHandle outputPipeline = createOutputPipeline(*device, *outputShader, outputShaderPath);
-    if (!cube || !outputPipeline)
+    if (!cubeMesh || !gbufferPass || !outputPipeline)
     {
         return 1; // the device has already logged why
     }
-    // The frame's passes, rebuilt every frame, and their temporary textures (the 3D image and its depth
-    // buffer), kept between frames. The pool is declared after the device, so it goes first.
+    // The frame's passes, rebuilt every frame, and their temporary textures (the G-buffer), kept between
+    // frames. The pool is declared after the device, so it goes first.
     RenderGraph graph;
     TexturePool texturePool(*device);
     // The debug interface, drawn over the cube into the backbuffer. Its windows keep their place between runs
@@ -690,13 +644,13 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // F5 and the panel's button start a shader build; one still running when the sandbox closes is stopped.
     ShaderReloader shaderReloader;
 
-    // The scene: the cube, placed by a node at the origin, and the camera, which starts where it sees the
+    // The scene: the cube, placed by its node at the origin, and the camera, which starts where it sees the
     // front, right and top faces of the cube. Every frame, what render draws is copied out of it into
     // renderView (SceneView.h), whose lists keep their memory.
     kay::scene::Scene scene;
-    kay::scene::NodeDesc cubeNode;
-    cubeNode.name = "Cube";
-    static_cast<void>(scene.createMeshInstance(scene.createNode(cubeNode), kCubeMesh));
+    kay::scene::AssetPlacement cubePlacement;
+    cubePlacement.firstMesh = *cubeMesh;
+    static_cast<void>(scene.addAsset(cubeAsset, cubePlacement));
     Camera& camera = scene.camera();
     camera.position = Vec3(1.6f, 1.3f, 2.4f);
     camera.lookAt(Vec3(0.0f, 0.0f, 0.0f));
@@ -814,55 +768,32 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
             scene.updateTransforms();
             kay::sandbox::fillRenderView(scene, aspect, renderView);
-            const kay::math::Mat4 clipFromWorld = renderView.camera.projection * renderView.camera.view;
 
-            // The 3D image and its depth buffer are temporary textures of the graph: the pool keeps them
-            // between frames and replaces them when the size changes. The graph also times each pass and
-            // labels it for RenderDoc.
+            // The G-buffer is made of temporary textures of the graph: the pool keeps them between frames and
+            // replaces them when the size changes. The graph also times each pass and labels it for
+            // RenderDoc.
             graph.clear();
             const GraphTexture backbuffer = graph.importTexture(
                 device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
-            const GraphTexture sceneImage =
-                graph.createTexture({sceneSize.width, sceneSize.height, kSceneFormat, {}, "Scene"});
-            const GraphTexture depth =
-                graph.createTexture({sceneSize.width, sceneSize.height, Format::D32Float, {}, "Depth"});
-            // Turned off, the pass only clears the image: "Output" still needs it.
-            kay::render::PassBuilder cubePass = graph.addPass(kCubePass);
-            cubePass.colorAttachment(sceneImage, kay::rhi::LoadOp::Clear, background)
-                .depthAttachment(depth, kay::rhi::LoadOp::Clear);
-            if (settings.isPassEnabled(kCubePass))
+            const kay::render::GBufferTargets gbuffer = kay::render::createGBufferTargets(graph, sceneSize);
+            // Turned off from the panel, the pass only clears the G-buffer: "Output" still needs it. Until
+            // the lights of M5, the image is the albedo lit by the constant ambient light alone.
+            kay::render::GBufferPassParams gbufferParams;
+            gbufferParams.background = background;
+            gbufferParams.drawInstances = settings.isPassEnabled(GBufferPass::kName);
+            if (!gbufferPass->addPass(graph, gbuffer, renderView, gpuAssets, gbufferParams))
             {
-                cubePass.execute(
-                    [&device, &cube, &renderView, &clipFromWorld](CommandList& commands)
-                    {
-                        commands.bindPipeline(cube->pipeline);
-                        commands.bindIndexBuffer(cube->indices);
-                        MeshPushConstants constants;
-                        constants.vertices = device->bufferAddress(cube->vertices);
-                        constants.albedoTexture = device->textureIndex(cube->albedo);
-                        // Every instance of the cube in the view: the sandbox's scene has one, at the origin.
-                        for (const kay::render::RenderInstance& instance : renderView.instances)
-                        {
-                            if (instance.mesh != kCubeMesh)
-                            {
-                                continue;
-                            }
-                            constants.clipFromObject = clipFromWorld * instance.world;
-                            commands.pushConstants(constants);
-                            commands.drawIndexed(cube->indexCount);
-                        }
-                    });
+                return 1; // the pass has already logged why
             }
             // Every pixel of the backbuffer is written: its old contents are not needed.
             graph.addPass("Output")
-                .read(sceneImage)
+                .read(gbuffer.hdr)
                 .colorAttachment(backbuffer, kay::rhi::LoadOp::DontCare)
                 .execute(
-                    [&device, &graph, sceneImage, outputPipeline](CommandList& commands)
+                    [&device, &graph, hdr = gbuffer.hdr, outputPipeline](CommandList& commands)
                     {
                         commands.bindPipeline(outputPipeline);
-                        commands.pushConstants(
-                            OutputPushConstants{device->textureIndex(graph.texture(sceneImage))});
+                        commands.pushConstants(OutputPushConstants{device->textureIndex(graph.texture(hdr))});
                         commands.draw(3);
                     });
             if (interfaceShown)

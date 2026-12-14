@@ -164,7 +164,7 @@ const kay::assets::Mesh cube = kay::assets::makeCube(1.0f); // lato di 1 m, cent
 | `uv` | 24 | (0, 0) è l'angolo in alto a sinistra dell'immagine |
 | `tangent` | 32 | Lo spazio tangente delle normal map, come in glTF: in x, y e z la direzione in cui cresce u, lunga 1; in w (+1 o -1) l'orientamento, tale che `cross(normal, tangent.xyz) * w` punti verso l'alto dell'immagine. Tutta a zero quando la mesh non ha tangenti |
 
-- Un vertice occupa 48 byte senza spazi, lo stesso layout che gli shader leggono dal buffer (`Vertex` in `shaders/mesh.slang`): il buffer dei vertici si carica così com'è, con `std::as_bytes(std::span(mesh.vertices))`. Fino a M4.1 i vertici erano di 32 byte, senza la tangente.
+- Un vertice occupa 48 byte senza spazi, lo stesso layout che gli shader leggono dal buffer (`Vertex` in `shaders/gbuffer.slang`): il buffer dei vertici si carica così com'è, con `std::as_bytes(std::span(mesh.vertices))`. Fino a M4.1 i vertici erano di 32 byte, senza la tangente.
 - Le facce davanti sono in senso antiorario viste da fuori, come in glTF.
 - Nel cubo ogni faccia ha i suoi quattro vertici, quindi la sua normale, la sua tangente e l'intera texture, dritta vista da fuori. Le facce di sopra e di sotto sono dritte guardandole dal davanti (+Z).
 

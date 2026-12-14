@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappe M1, M2 e M3 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna attraverso un render graph che misura i millisecondi di ogni pass sulla CPU e sulla GPU. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera, con un pannello di debug fatto con Dear ImGui: tempi di ogni pass, vsync, limite agli fps, anisotropia e risoluzione che cambiano mentre gira; F5 ricompila gli shader senza riavviarla. M1, M2 e M3 fino al limite agli fps sono provate su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe; F5 per ora sulla Radeon 610M e su llvmpipe. È in corso la tappa M4, che porta il caricamento glTF e il modulo `scene` (già fatti: mesh, materiali, immagini, nodi e luci arrivano in memoria con `assets::loadGltf`, diventano una `scene::Scene` e a ogni frame una `render::RenderView`) e il G-buffer: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+> **Stato: tappe M1, M2 e M3 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna attraverso un render graph che misura i millisecondi di ogni pass sulla CPU e sulla GPU. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera, con un pannello di debug fatto con Dear ImGui: tempi di ogni pass, vsync, limite agli fps, anisotropia e risoluzione che cambiano mentre gira; F5 ricompila gli shader senza riavviarla. M1, M2 e M3 fino al limite agli fps sono provate su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe; F5 per ora sulla Radeon 610M e su llvmpipe. È in corso la tappa M4, che porta il caricamento glTF, il modulo `scene` e il G-buffer, già fatti: mesh, materiali, immagini, nodi e luci arrivano in memoria con `assets::loadGltf`, diventano una `scene::Scene`, a ogni frame una `render::RenderView`, e il pass "GBuffer" li disegna con i materiali PBR. Manca l'ispezione dei target con una stanza di prova: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -77,7 +77,7 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 - [x] M1: device Vulkan, swapchain, frame in volo
 - [x] M2: buffer, texture, bindless, pipeline, camera
 - [x] M3: render graph, tempi della GPU, ImGui, pannello di debug, limite agli fps, F5
-- [ ] M4: caricamento glTF, `scene`, G-buffer (in corso: fatti il caricamento glTF e `scene`)
+- [ ] M4: caricamento glTF, `scene`, G-buffer (in corso: manca l'ispezione dei target con la stanza di prova)
 - [ ] M5: PBR, luci, esposizione, tonemapping
 - [ ] M6: ombra spot, frustum culling, istruzioni di build: **v0.1**
 

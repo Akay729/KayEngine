@@ -1,13 +1,13 @@
 # render
 
-> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Mancano ancora i pass del renderer vero e proprio: G-buffer, illuminazione e tonemapping arrivano da M4.3 in poi.
+> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Da M4.3 `GpuAssets` porta sulla GPU mesh, materiali e immagini delle scene glTF, e il pass "GBuffer" (`GBufferPass`) disegna la `RenderView` nel G-buffer con i materiali PBR. Mancano illuminazione e tonemapping (M5).
 
 | | |
 | --- | --- |
 | Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::assets`, `kay::math`, `kay::core` e Dear ImGui) |
-| Header | `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`; per le funzioni di ImGui `#include <imgui.h>` |
+| Header | `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/GBufferPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
 | Namespace | `kay::render` |
-| Dipende da | `core`, `math` (le matrici della `RenderView`), `platform` (l'input per ImGui), `rhi`, `assets` (i tipi delle luci; mesh e materiali da M4.3) |
+| Dipende da | `core`, `math` (le matrici della `RenderView`), `platform` (l'input per ImGui), `rhi`, `assets` (mesh, materiali, immagini e tipi delle luci) |
 
 ## A cosa serve
 
@@ -21,6 +21,8 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame rice
 - **Dear ImGui** (`ImGuiRenderer`): passa a ImGui l'input di [platform](platform.md), crea e aggiorna le texture che ImGui chiede (l'atlante dei font) e disegna le sue finestre in un pass del grafo, di solito sulla swapchain. Il programma sa quando ImGui vuole per sé mouse, tastiera e testo.
 - **Impostazioni** (`RenderSettings`): vsync, anisotropia, risoluzione dell'immagine 3D e interruttori dei pass, dati semplici che il codice del frame legge. Vsync e anisotropia arrivano al device con `applyDeviceSettings`.
 - **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, logica pura provata senza GPU.
+- **Mesh e materiali sulla GPU** (`GpuAssets`): le mesh, i materiali e le immagini di una `assets::SceneAsset` in buffer e texture della GPU, con le mesh numerate come le istanze della scena.
+- **G-buffer** (`GBufferPass`): il pass "GBuffer" disegna le istanze della `RenderView` nei cinque target di ARCHITECTURE.md §5, con i materiali PBR metallic-roughness: texture, normal map, alpha mask, materiali a doppia faccia, istanze specchiate.
 
 ## Render graph
 
@@ -264,7 +266,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 - `frameRateLimitFor(frequenzaDelMonitor)` dà il limite da passare a `rhi::Device::setFrameRateLimit`: 0 con `Off`, e anche con `Display` se la frequenza non si conosce (0); `customFrameRate` portato tra 10 e 1000 con `Custom`. Il default è `Off`, così senza vsync gli fps dicono quanto può la macchina. Con il vsync spento e `Display` i frame seguono il monitor anche dove il sistema delle finestre rallenta il vsync, come KWin mentre cattura lo schermo ([rhi](rhi.md#limite-agli-fps)).
 - `sceneExtent(uscita)` dà la dimensione dell'immagine 3D: ogni lato per `resolutionScale` (portato tra 0,25 e 1), arrotondato, almeno 1 pixel. Sotto 1 la GPU colora meno pixel e l'immagine si stira sull'uscita con un filtro bilineare.
 - `declarePass(nome)` aggiunge un pass che si può spegnere, acceso; dichiararlo di nuovo non cambia nulla. `isPassEnabled(nome)` è falso solo per un pass dichiarato e spento: un pass mai dichiarato è sempre acceso. `setPassEnabled(nome, acceso)` lo cambia; con un nome mai dichiarato è un assert.
-- Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: il "Cube" della sandbox, spento, pulisce soltanto l'immagine, perché "Output" la legge comunque.
+- Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: il "GBuffer" della sandbox, spento, pulisce soltanto il G-buffer, perché "Output" legge comunque `hdr`.
 - Le impostazioni vivono solo in memoria: a ogni avvio tornano ai valori di default.
 
 ### Il pannello
@@ -313,6 +315,71 @@ Misurato il 14 dicembre 2026 nella sandbox, confrontando prove con e senza inter
 
 Il pannello costa circa il doppio della piccola finestra di M3.3, per il testo e la tabella in più. La CPU va quasi tutta nel costruire l'interfaccia con le funzioni di ImGui; il pass "ImGui" registra i suoi comandi in 0,004 ms (`release`). Con F1 il pannello sparisce, e con lui il suo costo, ma `update` continua a misurare per il titolo.
 
+## Mesh e materiali sulla GPU
+
+```cpp
+#include "kay/render/GpuAssets.h"
+
+kay::render::GpuAssets gpuAssets(*device); // dopo il device: va distrutto prima
+const std::optional<kay::u32> firstMesh = gpuAssets.addAsset(*asset); // una SceneAsset di assets::loadGltf
+if (!firstMesh)
+{
+    return false; // il motivo è già nel log
+}
+kay::scene::AssetPlacement placement;
+placement.firstMesh = *firstMesh; // così le istanze della scena nominano le mesh caricate qui
+scene.addAsset(*asset, placement);
+```
+
+`addAsset` porta sulla GPU tutto ciò che serve per disegnare una `SceneAsset`:
+
+- **mesh:** per ognuna un buffer dei vertici (`assets::MeshVertex`, letti dagli shader tramite l'indirizzo) e uno degli indici a 32 bit, con le sue parti (`GpuMeshPart`: intervallo di indici e materiale). Le mesh si numerano da 0 nell'ordine in cui arrivano; `addAsset` restituisce il numero della prima, da dare alla scena come `firstMesh`. Una mesh senza triangoli non ha buffer;
+- **immagini:** texture campionate del set bindless, con tutte le mipmap, `Rgba8Srgb` o `Rgba8Unorm` come dice il loro spazio colore;
+- **materiali:** una tabella in un buffer della GPU (`Material` in `shaders/common/gbuffer.slang`), con i fattori e gli indici bindless delle texture. Il materiale 0 è quello di default del glTF, per le parti che non ne nominano uno. La tabella si riscrive intera a ogni `addAsset`, e la vecchia se ne va quando i frame in volo hanno finito di leggerla.
+
+Le copie arrivano alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame` del device. Se un buffer o una texture non si crea, `addAsset` scrive il motivo nel log, distrugge ciò che aveva creato per quell'asset e restituisce `nullopt`. Non si chiama dentro `Device::submitImmediate`. Il distruttore distrugge buffer e texture; il device li libera quando la GPU ha finito.
+
+I materiali con `AlphaMode::Blend` si disegnano per ora come maschere, con soglia 0,5 e un avviso nel log: il pass dei trasparenti, che li fonderà, non c'è ancora.
+
+## Il G-buffer
+
+```cpp
+#include "kay/render/GBufferPass.h"
+
+// Alla partenza, dopo il device.
+kay::render::GBufferPassDesc desc;
+desc.shader = *gbufferSpirv;             // bin/shaders/gbuffer.spv
+desc.shaderPath = shaderFolder / "gbuffer.spv"; // per F5
+std::optional<kay::render::GBufferPass> gbufferPass = kay::render::GBufferPass::create(*device, desc);
+
+// A ogni frame, dopo aver riempito la RenderView.
+const kay::render::GBufferTargets gbuffer = kay::render::createGBufferTargets(graph, sceneSize);
+kay::render::GBufferPassParams params;
+params.background = sfondo; // colore lineare di hdr dove non si disegna nulla
+params.drawInstances = settings.isPassEnabled(kay::render::GBufferPass::kName);
+gbufferPass->addPass(graph, gbuffer, renderView, gpuAssets, params);
+// poi i pass che leggono il G-buffer, per esempio gbuffer.hdr
+```
+
+`createGBufferTargets` dichiara i cinque target come texture temporanee del grafo (ARCHITECTURE.md §5):
+
+| Target | Formato | Contenuto |
+| --- | --- | --- |
+| `albedo` | `Rgba8Srgb` | Colore di base; occlusione ambientale nell'alpha |
+| `normal` | `Rg16Snorm` | Normale nel mondo, in codifica ottaedrica (`octahedralEncode` in `shaders/common/gbuffer.slang`) |
+| `material` | `Rgba8Unorm` | Rugosità, metallo, modello di shading (0: quello standard), libero |
+| `hdr` | `Rgba16Float` | Luce emessa più la luce ambiente costante (`ambient` × albedo × occlusione); l'illuminazione di M5 ci si sommerà |
+| `depth` | `D32Float` | Profondità, con la Z invertita |
+
+`addPass` aggiunge il pass "GBuffer": pulisce i target (`hdr` al colore di sfondo, la profondità al piano lontano) e disegna ogni istanza della `RenderView` la cui mesh è in `GpuAssets`, con una chiamata di disegno per ogni parte della mesh e il materiale della parte. Non c'è culling: il frustum culling arriva in M6.
+
+- I dati delle istanze (matrice nel mondo e matrice delle normali) vanno in un buffer del frame, scritto subito: `addPass` si chiama una volta per frame, prima di eseguire il grafo. I buffer ruotano sui `rhi::kFramesInFlight` frame e crescono quando servono.
+- Le pipeline sono sei varianti di `shaders/gbuffer.slang`: facce dietro scartate; facce davanti scartate, per le istanze la cui matrice specchia la mesh (determinante negativo), che rende orarie le facce visibili; nessun culling, per i materiali a doppia faccia. Ognuna esiste opaca e con l'alpha mask, perché `discard` toglierebbe il test di profondità anticipato anche ai materiali opachi.
+- Le normal map si usano solo se la mesh ha le tangenti (`tangent.w` diverso da 0). In un'istanza specchiata si inverte anche l'orientamento dello spazio tangente.
+- Un'istanza la cui mesh non è in `GpuAssets` si salta: `skippedInstances()` le conta, `drawCount()` conta le chiamate di disegno.
+- `ambient` (di default 1) è la luce ambiente costante che arriva in `hdr`: finché non ci sono luci (M5) l'immagine è l'albedo per l'ambiente, piatta. Le lightmap della v0.3 ne prenderanno il posto.
+- Con `drawInstances` a `false` il pass pulisce soltanto: è l'interruttore del pannello di debug.
+
 ## RenderView
 
 ```cpp
@@ -337,7 +404,7 @@ view.instances.push_back(kay::render::RenderInstance{numeroDellaMesh, trasformaz
 | `instances` | Le mesh da disegnare: per ciascuna `mesh`, il numero che il programma le ha dato (lo stesso dato alla scena), e `world`, la trasformazione dallo spazio della mesh al mondo. Un determinante negativo specchia la mesh e rende orarie le facce davanti |
 | `lights` | Le luci nel mondo: `type` (`assets::LightType`), `position`, `direction` (lunga 1, verso cui la luce illumina), `color` (RGB lineare), `intensity` (candele, o lux per le direzionali), `range` (0: nessun limite), `innerConeAngle` e `outerConeAngle` per gli spot |
 
-`clear()` svuota le liste senza liberarne la memoria. In M4.2 la sandbox usa la `RenderView` per disegnare il cubo; da M4.3 il pass del G-buffer disegnerà le sue istanze, con le mesh e i materiali caricati sulla GPU.
+`clear()` svuota le liste senza liberarne la memoria. Il pass "GBuffer" disegna le istanze della `RenderView`, con le mesh e i materiali di `GpuAssets`; le luci serviranno all'illuminazione di M5.
 
 ## Regole
 
@@ -362,7 +429,7 @@ view.instances.push_back(kay::render::RenderInstance{numeroDellaMesh, trasformaz
 | 4 | Esposizione e tonemapping | swapchain |
 | 5 | Interfaccia di debug (ImGui) | swapchain |
 
-Oggi esistono il pass 5, "ImGui" (M3.3), e al posto del 4 il pass "Output" della sandbox (M3.4), che copia l'immagine 3D sulla swapchain e in M5 diventa il tonemapping (`shaders/fullscreen.slang`, vedi [shader](shader.md)). Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: chi costruisce il frame lo dichiara in `RenderSettings` e chiede `isPassEnabled` prima di aggiungerlo.
+Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 5, "ImGui" (M3.3), e al posto del 4 il pass "Output" della sandbox (M3.4), che copia `hdr` sulla swapchain e in M5 diventa il tonemapping (`shaders/fullscreen.slang`, vedi [shader](shader.md)). Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: chi costruisce il frame lo dichiara in `RenderSettings` e chiede `isPassEnabled` prima di aggiungerlo.
 
 ## Cosa manca
 
@@ -387,7 +454,7 @@ Oggi esistono il pass 5, "ImGui" (M3.3), e al posto del 4 il pass "Output" della
 | --- | --- | --- |
 | M2 | Ancora niente: il cubo con texture si disegna direttamente con `rhi` | fatto |
 | M3 | Render graph (M3.2), tempi GPU (M3.1, in `rhi`), ImGui (M3.3), pannello di debug e impostazioni (M3.4), limite agli fps (M3.5), ricompilazione degli shader con F5 (M3.6, in `rhi` e nella sandbox) | fatto |
-| M4 | G-buffer | La stanza è visibile e ogni target si può ispezionare a schermo |
+| M4 | `RenderView` (M4.2), mesh e materiali sulla GPU e G-buffer (M4.3), ispezione dei target (M4.4) | La stanza è visibile e ogni target si può ispezionare a schermo |
 | M5 | PBR, luci, esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
 | M6 | Ombra spot, frustum culling | Da un clone pulito si compila e si esplora la stanza: v0.1 |
 | v0.2 | Luci clustered, portali e celle | |

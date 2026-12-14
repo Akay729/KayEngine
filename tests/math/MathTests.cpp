@@ -107,3 +107,27 @@ TEST_CASE("math::radians and math::degrees")
     CHECK(kay::math::degrees(kay::math::kPi * 0.5f) == doctest::Approx(90.0f));
     static_assert(kay::math::radians(0.0f) == 0.0f);
 }
+
+TEST_CASE("math::normalMatrix: normals stay perpendicular to the surface")
+{
+    using kay::math::Mat3;
+    // A rotation carries normals like any other vector.
+    const Mat4 rotation = glm::rotate(Mat4(1.0f), kay::math::radians(90.0f), Vec3(0.0f, 0.0f, 1.0f));
+    const Vec3 rotated = kay::math::normalMatrix(rotation) * Vec3(1.0f, 0.0f, 0.0f);
+    CHECK(rotated.x == doctest::Approx(0.0f));
+    CHECK(rotated.y == doctest::Approx(1.0f));
+    CHECK(rotated.z == doctest::Approx(0.0f));
+
+    // A non-uniform scale: the surface x + y = 0, with tangent (1, -1, 0) and normal (1, 1, 0), stretched 2
+    // times along x. The transformed normal must stay perpendicular to the transformed tangent.
+    const Mat4 stretch = glm::scale(Mat4(1.0f), Vec3(2.0f, 1.0f, 1.0f));
+    const Vec3 tangent = Vec3(stretch * Vec4(1.0f, -1.0f, 0.0f, 0.0f));
+    const Vec3 normal = kay::math::normalMatrix(stretch) * Vec3(1.0f, 1.0f, 0.0f);
+    CHECK(glm::dot(tangent, normal) == doctest::Approx(0.0f));
+    // The plain 3x3 of the transform would not keep it perpendicular.
+    CHECK(glm::dot(tangent, Mat3(stretch) * Vec3(1.0f, 1.0f, 0.0f)) != doctest::Approx(0.0f));
+
+    // A flattening transform has no inverse: its own 3x3 comes back.
+    const Mat4 flat = glm::scale(Mat4(1.0f), Vec3(1.0f, 0.0f, 1.0f));
+    CHECK(kay::math::normalMatrix(flat) == Mat3(flat));
+}

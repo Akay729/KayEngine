@@ -47,7 +47,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M3.6 Ricompilazione degli shader con F5 | fatto |
 | M4 | M4.1 Caricamento glTF | fatto |
 | | M4.2 Modulo scene | fatto |
-| | M4.3 Mesh e materiali sulla GPU, G-buffer | da fare |
+| | M4.3 Mesh e materiali sulla GPU, G-buffer | fatto |
 | | M4.4 Ispezione dei target e stanza di prova | da fare |
 
 ## Regole che valgono per ogni sotto-tappa
@@ -1335,7 +1335,7 @@ Test: 5 casi nuovi (4 di `scene`, 1 della copia). In tutto 141 casi più 7 che c
 
 ### M4.3 · Mesh e materiali sulla GPU, G-buffer
 
-**Stato:** da fare
+**Stato:** fatto (14 dicembre 2026)
 
 - `render` carica le mesh (vertici e indici in buffer letti tramite indirizzo) e i materiali (una tabella in un buffer della GPU, le texture nel set globale).
 - Un pass "GBuffer" nel grafo, con i target di ARCHITECTURE.md §5:
@@ -1350,6 +1350,41 @@ Test: 5 casi nuovi (4 di `scene`, 1 della copia). In tutto 141 casi più 7 che c
 
 - Nessun culling: arriva in M6. Si disegnano tutte le istanze, una chiamata di disegno per istanza.
 - Il costo del pass in millisecondi è visibile nel pannello.
+
+**Decisioni prese durante il lavoro** (ARCHITECTURE.md §4 e §8):
+
+- **`render::GpuAssets`:** `addAsset(SceneAsset)` porta sulla GPU mesh (un buffer dei vertici e uno degli indici a 32 bit ciascuna), immagini (texture del set bindless, sRGB o lineari, con le mipmap) e materiali (una tabella `GpuMaterial` da 72 byte in un buffer, riscritta intera a ogni asset). Le mesh si numerano nell'ordine di arrivo e `addAsset` restituisce il numero della prima, da passare a `Scene::addAsset` come `firstMesh`. Il materiale 0 è quello di default del glTF. Se qualcosa non si crea, si distrugge ciò che era stato creato per quell'asset.
+- **`render::GBufferPass`:**
+  - `createGBufferTargets` dichiara i cinque target come temporanee del grafo;
+  - `addPass` scrive i dati delle istanze (matrice nel mondo e matrice delle normali) in un buffer `Upload` del frame, che ruota sui frame in volo e cresce quando serve;
+  - una chiamata di disegno per parte di ogni istanza, ordinate per pipeline. Le push constant (104 byte) portano la matrice di vista e proiezione, gli indirizzi di istanze, vertici e materiali e gli indici;
+  - sei varianti di pipeline dalla stessa `gbuffer.slang`: culling delle facce dietro, delle facce davanti (istanze con determinante negativo, che rendono orarie le facce visibili) o nessuno (materiali a doppia faccia), ognuna opaca (`psMain`) o con alpha mask (`psMainMasked`, con `discard`, separata perché `discard` toglierebbe il test di profondità anticipato anche agli opachi).
+- **Contenuto dei target:** albedo con l'occlusione nell'alpha; normale nel mondo in codifica ottaedrica, con la normal map applicata dove la mesh ha le tangenti; rugosità, metallo e modello di shading (0) nel target dei materiali; in `hdr` la luce emessa più una luce ambiente costante (`GBufferPassParams::ambient`, di default 1) per albedo e occlusione, come prevede §5 al posto delle future lightmap.
+- **Istanze specchiate:** oltre al culling invertito, nello shader si inverte l'orientamento dello spazio tangente, altrimenti le normal map risultano capovolte. Il test lo controlla, e una mutazione lo prova (note di lavoro).
+- **Materiali `Blend`:** disegnati come maschere con soglia 0,5, con un avviso, finché non ci sarà il pass dei trasparenti.
+- **`math`:** `Mat3` e `normalMatrix`, l'inversa trasposta della parte 3×3, per le normali con scale non uniformi.
+- **`rhi`:** il device chiede sempre `shaderDemoteToHelperInvocation`. La validation l'ha chiesta alla prima prova: in SPIR-V 1.6 Slang traduce `discard` in `OpDemoteToHelperInvocation`, e ogni device Vulkan 1.3 ha questa funzione.
+- **Sandbox:** il cubo diventa una piccola `SceneAsset` (`makeCubeAsset`), caricata con `GpuAssets` e aggiunta alla scena come una stanza. Il pass "Cube" lascia il posto a "GBuffer", e "Output" copia `hdr`. Senza luci il cubo si vede piatto, finché non arriva M5. `shaders/mesh.slang` passa agli shader dei test, come `tests/shaders/mesh_test.slang`, per il test del cubo di `rhi`.
+
+**Test** (`tests/render/GBufferTests.cpp`, sulla GPU, con i target riletti):
+
+- `GpuAssets` con la scena glTF di M4.1: numerazione delle mesh e dei materiali, parti e materiali, due asset di fila, una mesh senza triangoli; tutto distrutto con lei.
+- Un quadrato che riempie i target: albedo, normale, rugosità e metallo, `hdr` (emissivo più ambiente) e profondità; il pass spento pulisce soltanto; un'istanza di una mesh sconosciuta si salta.
+- La texture del colore di base; una normal map lungo la tangente; nessuna normal map senza tangenti; la normale di un'istanza ruotata; un'istanza specchiata, disegnata, con la normal map orientata giusta.
+- Una faccia dietro scartata, un materiale a doppia faccia con la normale girata, l'alpha mask sopra e sotto la soglia, un materiale `Blend` disegnato come maschera.
+- Sei frame veri con il buffer delle istanze che cresce da 1 a 201 istanze mentre ci sono frame in volo.
+- In `math`: `normalMatrix` con una rotazione, una scala non uniforme e una trasformazione che schiaccia.
+
+**Note di lavoro**
+
+- Gli offset delle strutture sono controllati sullo SPIR-V (`spirv-dis`): `Instance` ha un passo di 100 byte, con la `float3x3` fatta di tre colonne da 12 byte come `glm::mat3`; `Material` 72 byte, `Vertex` 48, push constant 104.
+- **Mutazione:** senza l'inversione dell'orientamento per le istanze specchiate, il test della normal map specchiata dà una normale a -0,996 invece di +1, capovolta.
+- Le sei pipeline si creano in circa 40 ms la prima volta sulla Radeon 610M in `debug`, poi dalla cache. Il pass "GBuffer" del cubo costa 0,28 ms di GPU in `debug` senza display, 0,64 ms con il vsync (GPU a frequenze basse).
+- In `release`, su Wayland, senza vsync, finestra 1280×720: il pass "GBuffer" costa 0,18 ms di GPU (mediana 0,16) e 0,02 di CPU, contro 0,13 ms del pass "Cube" di M3, che scriveva un solo target; al 50% della risoluzione resta a 0,19 ms, perché con il solo cubo il costo è quasi tutto fisso. Il frame: 0,16 ms di CPU, 0,37 di GPU, circa 2200 fps, limitato dalla GPU. Il costo vero del G-buffer si misurerà con la stanza di M4.4.
+
+Test: 6 casi nuovi (5 del G-buffer, 1 di `math`). In tutto 147 casi più 7 che cambiano l'ambiente, 3976 asserzioni sulla 610M. Build senza warning e test verdi nei preset `debug`, `profile` e `release` e con ASan e UBSan (nessuna segnalazione), con `offscreen` (610M e llvmpipe); in `debug` anche con Wayland. La sandbox gira senza messaggi.
+
+**Commit:** `M4.3: mesh e materiali sulla GPU, G-buffer`
 
 ### M4.4 · Ispezione dei target e stanza di prova (chiude M4)
 

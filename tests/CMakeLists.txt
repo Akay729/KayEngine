@@ -16,6 +16,7 @@ add_executable(kay-tests
     platform/PlatformTests.cpp
     platform/ProcessTests.cpp
     render/DebugPanelTests.cpp
+    render/GBufferTests.cpp
     render/ImGuiRendererTests.cpp
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
@@ -49,7 +50,7 @@ target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src"
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders
     OUTPUT_DIR "${kay_test_shader_dir}"
-    SOURCES shaders/draw_test.slang shaders/graph_test.slang shaders/reload_green.slang
+    SOURCES shaders/draw_test.slang shaders/graph_test.slang shaders/mesh_test.slang shaders/reload_green.slang
             shaders/reload_red.slang shaders/sampling_test.slang shaders/timer_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/

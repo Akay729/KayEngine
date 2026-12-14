@@ -25,6 +25,16 @@ Mat4 perspectiveReverseZ(f32 fovY, f32 aspect, f32 nearPlane)
     return projection;
 }
 
+Mat3 normalMatrix(const Mat4& transform)
+{
+    const Mat3 linear(transform);
+    if (glm::determinant(linear) == 0.0f)
+    {
+        return linear;
+    }
+    return glm::transpose(glm::inverse(linear));
+}
+
 Mat4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up)
 {
     // The right-handed variant explicitly, whatever GLM's default handedness.
