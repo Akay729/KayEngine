@@ -134,4 +134,4 @@ CMake cerca `slangc` nel `PATH`, in `$SLANG_ROOT/bin`, in `$VULKAN_SDK/bin` e in
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.5) | ARCHITECTURE.md §4 |
+| Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.6) | ARCHITECTURE.md §4 |

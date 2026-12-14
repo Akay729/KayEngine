@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Presentation tests, with the window of PresentFixture.h.
+#include <cmath>
+#include <limits>
 #include <optional>
 #include <string>
 
 #include <doctest/doctest.h>
 
 #include "PresentFixture.h"
+#include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
 #include "kay/rhi/Device.h"
@@ -14,6 +17,7 @@ namespace
 {
 
 using kay::f32;
+using kay::f64;
 using kay::u32;
 using kay::platform::Extent2D;
 using kay::rhi::Device;
@@ -146,6 +150,83 @@ TEST_CASE("rhi::Device turns vsync off and on between frames")
         REQUIRE(fixture.renderFrame(0.4f));
     }
     CHECK(presentModeName(device) == "fifo");
+    device.waitIdle();
+    CHECK(device.validationMessageCount() == 0u);
+    CHECK(device.loaderMessageCount() == 0u);
+}
+
+TEST_CASE("rhi::Device: setFrameRateLimit keeps a valid limit, or none")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(false));
+    Device& device = *fixture.device;
+    CHECK(device.frameRateLimit() == 0.0); // DeviceDesc::frameRateLimit: none by default
+
+    device.setFrameRateLimit(144.0);
+    CHECK(device.frameRateLimit() == 144.0);
+    device.setFrameRateLimit(0.5); // below 1 frame per second: 1
+    CHECK(device.frameRateLimit() == 1.0);
+    device.setFrameRateLimit(-30.0);
+    CHECK(device.frameRateLimit() == 0.0);
+    device.setFrameRateLimit(60.0);
+    device.setFrameRateLimit(std::numeric_limits<f64>::quiet_NaN());
+    CHECK(device.frameRateLimit() == 0.0);
+}
+
+TEST_CASE("rhi::Device: the frame-rate limit spaces the frames and its wait is not CPU time")
+{
+    // 100 frames per second: a frame may begin 10 ms after the previous one at the earliest, so 21 frames
+    // span at least 20 intervals.
+    constexpr f64 kLimit = 100.0;
+    constexpr f64 kIntervalSeconds = 1.0 / kLimit;
+    constexpr int kFrames = 21;
+
+    PresentFixture fixture;
+    REQUIRE(fixture.create(false)); // without vsync nothing else paces the frames
+    Device& device = *fixture.device;
+    device.setFrameRateLimit(kLimit);
+    CHECK(device.frameRateLimit() == kLimit);
+
+    // Either beginFrame waits by itself, or the program waits before reading its input: then a second call
+    // returns at once, and beginFrame does not wait again.
+    bool waitFirst = false;
+    SUBCASE("beginFrame waits")
+    {
+        waitFirst = false;
+    }
+    SUBCASE("the program waits first, once per frame")
+    {
+        waitFirst = true;
+    }
+
+    const kay::Stopwatch stopwatch;
+    for (int frame = 0; frame < kFrames; ++frame)
+    {
+        CAPTURE(frame);
+        if (waitFirst)
+        {
+            device.waitForFrameRateLimit();
+            const kay::Stopwatch again;
+            device.waitForFrameRateLimit();
+            CHECK(again.elapsedSeconds() < kIntervalSeconds / 2.0);
+        }
+        REQUIRE(fixture.renderFrame(0.5f));
+    }
+    const f64 elapsed = stopwatch.elapsedSeconds();
+    MESSAGE(kFrames << " frames at most " << kLimit << " per second took " << elapsed << " s");
+    CHECK(elapsed >= (kFrames - 1) * kIntervalSeconds);
+    // Waiting twice per frame would take twice as long.
+    CHECK(elapsed < 1.75 * (kFrames - 1) * kIntervalSeconds);
+
+    // Most of each interval is spent waiting; were the wait CPU time, a frame would take the whole interval.
+    const kay::rhi::FrameTimings& timings = device.frameTimings();
+    CHECK(timings.frameNumber > 0u);
+    MESSAGE("CPU time of frame " << timings.frameNumber << ": " << timings.cpuMilliseconds << " ms");
+    CHECK(timings.cpuMilliseconds < 0.6 * kIntervalSeconds * 1000.0);
+
+    device.setFrameRateLimit(0.0);
+    CHECK(device.frameRateLimit() == 0.0);
+    REQUIRE(fixture.renderFrame(0.5f));
     device.waitIdle();
     CHECK(device.validationMessageCount() == 0u);
     CHECK(device.loaderMessageCount() == 0u);

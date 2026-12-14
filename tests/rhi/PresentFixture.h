@@ -18,6 +18,8 @@ namespace kay::tests
 
 inline constexpr u32 kWindowWidth = 320;
 inline constexpr u32 kWindowHeight = 240;
+// Attempts PresentFixture::beginFrame makes before it gives up on a frame.
+inline constexpr u32 kFrameAttempts = 10;
 
 // Members are destroyed in reverse order: device, window, platform.
 struct PresentFixture
@@ -56,14 +58,25 @@ struct PresentFixture
         return device.has_value();
     }
 
-    // Processes window events, then starts a frame. False when the device skipped the frame.
+    // Processes window events, then starts a frame. A frame the device skips is tried again, as a frame loop
+    // would, up to kFrameAttempts times: a compositor that slows FIFO presentation down can hold every
+    // swapchain image longer than beginFrame waits for one (100 ms). KWin does so while it captures the
+    // screen (ARCHITECTURE.md §9). False when the device skipped every attempt.
     [[nodiscard]] bool beginFrame()
     {
-        platform->pumpEvents(*window, input);
-        return device->beginFrame(window->pixelSize());
+        for (u32 attempt = 0; attempt < kFrameAttempts; ++attempt)
+        {
+            platform->pumpEvents(*window, input);
+            if (device->beginFrame(window->pixelSize()))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
-    // Renders one frame that clears the window to a shade of grey. False when the device skipped the frame.
+    // Renders one frame that clears the window to a shade of grey. False when the device skipped every
+    // attempt (beginFrame).
     [[nodiscard]] bool renderFrame(f32 shade)
     {
         if (!beginFrame())

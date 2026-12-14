@@ -66,6 +66,7 @@ using kay::platform::Window;
 using kay::platform::WindowDesc;
 using kay::render::DebugPanel;
 using kay::render::FrameFigures;
+using kay::render::FrameRateLimit;
 using kay::render::GraphTexture;
 using kay::render::ImGuiRenderer;
 using kay::render::RenderGraph;
@@ -82,13 +83,18 @@ using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--frames N] [--no-vsync] [--no-interface] [--resolution PERCENT] [--help]\n"
+    "Usage: kay-sandbox [--frames N] [--no-vsync] [--fps-limit N|display] [--no-interface]\n"
+    "                   [--resolution PERCENT] [--help]\n"
     "\n"
     "  --frames N      exit after N frames and print statistics of the frame, CPU and GPU times, and of\n"
     "                  the GPU and CPU time of each pass; exit code 1 if Vulkan reported validation or\n"
     "                  loader messages, or the video memory went over the budget simulated with\n"
     "                  KAY_VRAM_BUDGET_MB\n"
     "  --no-vsync      present as fast as possible instead of in step with the display\n"
+    "  --fps-limit N|display\n"
+    "                  begin at most N frames per second (10 to 1000), or as many as the refresh rate of\n"
+    "                  the display; with --no-vsync it replaces vsync where the window system slows it\n"
+    "                  down, as KWin does while the screen is shared\n"
     "  --no-interface  start with the ImGui interface hidden, as after F1\n"
     "  --resolution PERCENT\n"
     "                  draw the 3D image at PERCENT of each side of the window, from 25 to 100 (default\n"
@@ -99,10 +105,12 @@ constexpr const char* kUsage =
     "Shift\n"
     "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
     "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
-    "panel changes vsync, anisotropy, the resolution of the 3D image and turns the pass \"Cube\" off.\n";
+    "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image and turns the pass\n"
+    "\"Cube\" off.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
-// spin. Drawn frames need no pause: presenting with vsync paces the loop.
+// spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
+// purpose, to measure.
 constexpr std::chrono::milliseconds kIdleSleep{16};
 // Frame times kept for the statistics of --frames, at most.
 constexpr usize kMaxFrameTimes = 1'000'000;
@@ -129,6 +137,8 @@ struct Options
     bool vsync = true;
     bool interfaceShown = true;
     u64 resolutionPercent = 100; // RenderSettings::resolutionScale, in percent
+    FrameRateLimit frameRateLimit = FrameRateLimit::Off;
+    u32 customFrameRate = 60; // for FrameRateLimit::Custom
     bool showHelp = false;
 };
 
@@ -165,6 +175,33 @@ struct Options
         if (argument == "--no-interface")
         {
             options.interfaceShown = false;
+            continue;
+        }
+        if (argument == "--fps-limit")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --fps-limit needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            if (std::string_view(argv[i]) == "display")
+            {
+                options.frameRateLimit = FrameRateLimit::Display;
+                continue;
+            }
+            const std::optional<u64> rate = parseCount(argv[i]);
+            if (!rate || *rate < RenderSettings::kMinFrameRate || *rate > RenderSettings::kMaxFrameRate)
+            {
+                std::fprintf(
+                    stderr,
+                    "kay-sandbox: invalid frame limit '%s': give 'display' or a number from %u to %u\n",
+                    argv[i], static_cast<unsigned>(RenderSettings::kMinFrameRate),
+                    static_cast<unsigned>(RenderSettings::kMaxFrameRate));
+                return std::nullopt;
+            }
+            options.frameRateLimit = FrameRateLimit::Custom;
+            options.customFrameRate = static_cast<u32>(*rate);
             continue;
         }
         if (argument == "--resolution")
@@ -389,11 +426,13 @@ struct FrameStatistics
 };
 
 // Statistics of the frame, CPU and GPU times, then the frame rate on screen and the one the machine could
-// reach.
-void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSupported)
+// reach. `frameRateLimit` is the device's at exit, 0 without one.
+void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLimit, bool gpuTimersSupported)
 {
-    const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes),
-                                            vsync ? " (vsync on)" : " (vsync off)");
+    const std::string pacing = frameRateLimit > 0.0 ? std::format(" (vsync {}, limit {:.0f} fps)",
+                                                                  vsync ? "on" : "off", frameRateLimit)
+                                                    : std::format(" (vsync {})", vsync ? "on" : "off");
+    const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes), pacing);
     const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
     for (PassTimes& pass : statistics.passTimes)
@@ -465,9 +504,12 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
         return 1; // Window::create has already logged why
     }
 
-    // The settings the debug panel changes. Vsync and anisotropy go to the device at every iteration.
+    // The settings the debug panel changes. Vsync, anisotropy and the frame-rate limit go to the device at
+    // every iteration.
     RenderSettings settings;
     settings.vsync = options.vsync;
+    settings.frameRateLimit = options.frameRateLimit;
+    settings.customFrameRate = options.customFrameRate;
     settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
     settings.declarePass(kCubePass);
 
@@ -477,6 +519,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
     deviceDesc.window = &*window;
     deviceDesc.vsync = settings.vsync;
     deviceDesc.anisotropy = settings.anisotropy;
+    deviceDesc.frameRateLimit = settings.frameRateLimitFor(window->displayRefreshRate());
     const std::optional<std::filesystem::path> userData = platform->userDataPath();
     if (userData)
     {
@@ -545,6 +588,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
 
     while (!window->shouldClose() && frameCount < options.frameLimit)
     {
+        // The frame-rate limit's wait comes before the input is read, so it does not make the input older.
+        device->waitForFrameRateLimit();
         platform->pumpEvents(*window, input);
         // F1 works even while ImGui has the keyboard, so the interface can always be hidden.
         if (input.wasKeyPressed(Key::F1))
@@ -582,8 +627,10 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
         kay::scene::applyFlyInput(camera, flyInputFrom(input, looking, keyboardFree), step);
 
         // The settings changed by the panel in the previous iteration: a new present mode takes effect in
-        // this beginFrame, a new anisotropy waits for the GPU first.
-        kay::render::applyDeviceSettings(*device, settings);
+        // this beginFrame, a new anisotropy waits for the GPU first, a new frame-rate limit applies from the
+        // next iteration's wait. The display's refresh rate is asked every time: the window can move to
+        // another display.
+        kay::render::applyDeviceSettings(*device, settings, window->displayRefreshRate());
         // beginFrame decides whether there is anything to draw into: not while the window is minimized or has
         // zero size. Calling it at every iteration also keeps the pauses out of the CPU times.
         const bool drawing = device->beginFrame(window->pixelSize());
@@ -725,7 +772,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, bool gpuTimersSu
     }
 
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
-    logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->gpuTimersSupported());
+    logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->frameRateLimit(),
+                       device->gpuTimersSupported());
     device->waitIdle();
     const kay::rhi::MemoryStats memory = device->memoryStats();
     constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;

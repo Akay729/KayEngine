@@ -99,6 +99,8 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     settings.vsync = false;
     settings.anisotropy = 4;
     settings.resolutionScale = 0.5f;
+    settings.frameRateLimit = kay::render::FrameRateLimit::Custom;
+    settings.customFrameRate = 72;
     settings.declarePass("Cube");
     DebugPanel panel;
     Input input;
@@ -144,6 +146,8 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     CHECK_FALSE(settings.vsync);
     CHECK(settings.anisotropy == 4u);
     CHECK(settings.resolutionScale == 0.5f);
+    CHECK(settings.frameRateLimit == kay::render::FrameRateLimit::Custom);
+    CHECK(settings.customFrameRate == 72u);
     CHECK(settings.isPassEnabled("Cube"));
     CHECK(panel.figures().timedFrames == 0u);
     checkNoMessages(*device);

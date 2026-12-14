@@ -16,6 +16,14 @@ class Device;
 namespace kay::render
 {
 
+// How RenderSettings limits the frames per second (rhi::Device::setFrameRateLimit).
+enum class FrameRateLimit : u8
+{
+    Off,     // no limit: with vsync the display sets the pace, without it the GPU draws as fast as it can
+    Display, // the refresh rate of the display the window is on; no limit while it is unknown
+    Custom,  // RenderSettings::customFrameRate
+};
+
 // A pass that can be turned off (RenderSettings::declarePass).
 struct PassSwitch
 {
@@ -24,14 +32,24 @@ struct PassSwitch
 };
 
 // The renderer's quality and debug settings: plain data that the debug panel (DebugPanel) changes and the
-// code building the frame reads. Vsync and anisotropy are the device's: applyDeviceSettings passes them.
+// code building the frame reads. Vsync, anisotropy and the frame-rate limit are the device's:
+// applyDeviceSettings passes them.
 struct RenderSettings
 {
     // Smallest resolutionScale: a quarter of each side, a sixteenth of the pixels.
     static constexpr f32 kMinResolutionScale = 0.25f;
+    // Range of customFrameRate, in frames per second.
+    static constexpr u32 kMinFrameRate = 10;
+    static constexpr u32 kMaxFrameRate = 1000;
 
     bool vsync = true;  // rhi::Device::setVsync
     u32 anisotropy = 8; // rhi::Device::setAnisotropy: 1 turns it off, the GPU's limit caps it
+    // Off by default, so that without vsync the frame rate shows what the machine can do. With vsync off and
+    // Display, frames follow the display even where the window system slows vsync down, as KWin does on a
+    // display that is being captured (ARCHITECTURE.md §9).
+    FrameRateLimit frameRateLimit = FrameRateLimit::Off;
+    // Frames per second for FrameRateLimit::Custom, clamped between kMinFrameRate and kMaxFrameRate.
+    u32 customFrameRate = 60;
     // Fraction of each side of the output at which the 3D image is drawn, between kMinResolutionScale and 1
     // (sceneExtent). Below 1 the GPU shades fewer pixels and the image is stretched over the output.
     f32 resolutionScale = 1.0f;
@@ -48,11 +66,18 @@ struct RenderSettings
     // Size of the 3D image for an output of `output` pixels: each side times resolutionScale (clamped between
     // kMinResolutionScale and 1), rounded, and at least 1 pixel.
     [[nodiscard]] platform::Extent2D sceneExtent(platform::Extent2D output) const;
+
+    // The frame-rate limit for rhi::Device::setFrameRateLimit, in frames per second; 0 for none.
+    // `displayRefreshRate` is platform::Window::displayRefreshRate: 0 when unknown, and then Display gives no
+    // limit.
+    [[nodiscard]] f64 frameRateLimitFor(f32 displayRefreshRate) const;
 };
 
-// Passes vsync and anisotropy to `device`. It changes nothing when they already match, so call it at every
-// iteration of the frame loop, before beginFrame. A change of vsync takes effect at that beginFrame; a change
-// of anisotropy waits for the GPU to finish (rhi::Device::setAnisotropy).
-void applyDeviceSettings(rhi::Device& device, const RenderSettings& settings);
+// Passes vsync, anisotropy and the frame-rate limit to `device`; `displayRefreshRate` is the window's
+// (platform::Window::displayRefreshRate), for FrameRateLimit::Display. It changes nothing when they already
+// match, so call it at every iteration of the frame loop, before beginFrame. A change of vsync takes effect
+// at that beginFrame, a new limit at the next wait; a change of anisotropy waits for the GPU to finish
+// (rhi::Device::setAnisotropy).
+void applyDeviceSettings(rhi::Device& device, const RenderSettings& settings, f32 displayRefreshRate);
 
 } // namespace kay::render

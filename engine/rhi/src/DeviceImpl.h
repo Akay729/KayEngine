@@ -326,6 +326,13 @@ struct Device::Impl
     u64 cpuFrameStart = 0;        // monotonicNanoseconds
     u64 cpuFrameWaitNs = 0;       // time the current frame's beginFrame spent waiting
 
+    // Frame-rate limit (Device.cpp).
+    f64 frameRateLimit = 0.0;       // frames per second; 0 = no limit
+    u64 frameIntervalNs = 0;        // the time between two frame starts; 0 = no limit
+    u64 limitedFrameStartNs = 0;    // monotonicNanoseconds at which the latest limited frame began
+    bool frameRateWaitDone = false; // waitForFrameRateLimit already ran for the coming frame
+    u64 frameRateWaitNs = 0;        // how long it waited, taken out of the frame's CPU time
+
     // Memory (DeviceMemory.cpp).
     VmaAllocator allocator = VK_NULL_HANDLE;
     bool memoryBudgetExtension = false; // VK_EXT_memory_budget is enabled

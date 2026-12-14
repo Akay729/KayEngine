@@ -57,6 +57,10 @@ public:
     [[nodiscard]] Extent2D size() const;
     // True while the window is minimized: there is nothing to render into.
     [[nodiscard]] bool isMinimized() const;
+    // Refresh rate in Hz of the display the window is on, for example 143.998; 0 when the window system does
+    // not say. It changes when the window moves to another display: ask for it when needed (it costs little)
+    // instead of keeping it.
+    [[nodiscard]] f32 displayRefreshRate() const;
     // True once after each pixel-size change (e.g. to recreate the swapchain).
     [[nodiscard]] bool consumeResized();
     // SDL window id, used to route events.

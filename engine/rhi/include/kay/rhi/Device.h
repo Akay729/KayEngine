@@ -89,7 +89,8 @@ struct FrameTimings
     // The frame these times belong to, counting submitted frames from 1. 0 until a frame has finished.
     u64 frameNumber = 0;
     // CPU time of the frame: from the end of the previous endFrame to the submission of this frame, minus
-    // the time beginFrame waited for a free frame slot and for the swapchain image. It covers what the
+    // the time beginFrame waited for a free frame slot and for the swapchain image, and minus the wait of the
+    // frame-rate limit (Device::waitForFrameRateLimit). It covers what the
     // application does between two frames (events, updates) as well as recording, but not the present, where
     // some drivers wait for the display. After a skipped frame (beginFrame returned false) it starts at
     // beginFrame, so the pause before the next attempt does not count. A pause in which the application does
@@ -126,6 +127,9 @@ struct DeviceDesc
     // On: present in step with the display (FIFO). Off: the lowest-latency mode the window system offers.
     // Changed later with Device::setVsync.
     bool vsync = true;
+    // Frames per second at most: frames begin no more often (Device::waitForFrameRateLimit). 0 means no
+    // limit. Changed later with Device::setFrameRateLimit.
+    f64 frameRateLimit = 0.0;
     // Anisotropy of the sampler kSamplerLinearRepeat (Bindless.h), the one for surfaces: 1 turns it off;
     // higher values keep textures seen at a grazing angle sharp, at a cost in texture reads. Lowered to the
     // GPU's limit (Device::maxAnisotropy). Changed later with Device::setAnisotropy.
@@ -302,6 +306,19 @@ public:
     [[nodiscard]] u32 anisotropy() const;
     // The GPU's limit (16 on every GPU KayEngine targets).
     [[nodiscard]] u32 maxAnisotropy() const;
+    // Limits the frames per second (DeviceDesc::frameRateLimit): frames begin at most this often, so that
+    // without vsync the GPU does not draw frames the display never shows. Values below 1 count as 1; 0, a
+    // negative value or NaN removes the limit. It applies from the next wait. With vsync, a limit above the
+    // display's refresh rate changes nothing, and one below it gives uneven frames (60 on a 144 Hz display).
+    void setFrameRateLimit(f64 framesPerSecond);
+    // The limit in use, in frames per second; 0 without one.
+    [[nodiscard]] f64 frameRateLimit() const;
+    // Waits until the frame-rate limit lets the next frame begin; returns at once without a limit, or when
+    // the frame is already late. Call it at the start of an iteration, before reading input, so that the
+    // wait does not make the input older; otherwise beginFrame waits by itself. It waits once per frame:
+    // until the next beginFrame, further calls return at once. Not between beginFrame and endFrame. The wait
+    // is not CPU time (FrameTimings::cpuMilliseconds).
+    void waitForFrameRateLimit();
 
     // The times of the most recent frame the GPU has finished (see FrameTimings). beginFrame reads them when
     // the frame's slot comes round again, usually two frames after the frame was submitted: reading them then

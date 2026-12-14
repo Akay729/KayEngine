@@ -18,7 +18,7 @@ Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tie
 | Classe | Compito |
 | --- | --- |
 | `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, sa dove si trova l'eseguibile e dove salvare i dati dell'utente |
-| `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel e in coordinate della finestra, ridimensionamento, riduzione a icona, titolo, cattura del mouse, input di testo |
+| `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel e in coordinate della finestra, ridimensionamento, riduzione a icona, frequenza del monitor, titolo, cattura del mouse, input di testo |
 | `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina, testo scritto |
 
 ## Come si usa
@@ -93,6 +93,7 @@ while (!window->shouldClose())
 - `size()` è la dimensione in coordinate della finestra, le stesse del mouse. Con una scala di 2, una finestra di 1280×720 ha `size()` 1280×720 e `pixelSize()` 2560×1440. Serve a chi lavora con il mouse sopra l'immagine, come ImGui ([render](render.md#imgui)).
 - `consumeResized()` restituisce `true` una sola volta dopo ogni cambio della dimensione in pixel.
 - `isMinimized()` è vero mentre la finestra è ridotta a icona. **Su Wayland può restare falso** anche a finestra ridotta, perché il protocollo non ha questo stato. Per decidere se disegnare non serve: `rhi::Device::beginFrame` lo controlla da sé, insieme alla dimensione della finestra e al tempo di attesa delle immagini (vedi [rhi](rhi.md)).
+- `displayRefreshRate()` è la frequenza in Hz del monitor su cui sta la finestra, per esempio 143,86, oppure 0 se il sistema non la dice: con il driver `offscreen` dei test è 0. Cambia quando la finestra passa a un altro monitor, quindi va chiesta quando serve, non conservata: costa poco, e la sandbox la chiede a ogni frame per il limite agli fps ([render](render.md#le-impostazioni)).
 - `setTitle(testo)` cambia il titolo (UTF-8).
 - `setSize(larghezza, altezza)` chiede una nuova dimensione, in coordinate della finestra. Il sistema può modificarla o ignorarla, per esempio se la finestra è massimizzata; la nuova dimensione in pixel arriva con gli eventi.
 - `setRelativeMouseMode(true)` nasconde il cursore, lo blocca nella finestra e riporta solo il movimento: serve per una camera in prima persona. Restituisce `false` se non riesce.

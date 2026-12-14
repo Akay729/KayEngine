@@ -11,7 +11,9 @@
 namespace
 {
 
+using kay::f32;
 using kay::platform::Extent2D;
+using kay::render::FrameRateLimit;
 using kay::render::RenderSettings;
 
 } // namespace
@@ -68,4 +70,29 @@ TEST_CASE("render::RenderSettings: sceneExtent scales each side, rounds, and kee
     settings.resolutionScale = RenderSettings::kMinResolutionScale;
     CHECK(settings.sceneExtent({1, 1}) == Extent2D{1, 1});
     CHECK(settings.sceneExtent({0, 0}) == Extent2D{1, 1});
+}
+
+TEST_CASE("render::RenderSettings: frameRateLimitFor follows the choice, the display and the range")
+{
+    RenderSettings settings;
+    // Off by default: without vsync the frame rate shows what the machine can do.
+    CHECK(settings.frameRateLimit == FrameRateLimit::Off);
+    CHECK(settings.frameRateLimitFor(144.0f) == 0.0);
+
+    settings.frameRateLimit = FrameRateLimit::Display;
+    CHECK(settings.frameRateLimitFor(143.998f) == doctest::Approx(143.998).epsilon(1e-6));
+    CHECK(settings.frameRateLimitFor(74.97f) == doctest::Approx(74.97).epsilon(1e-6));
+    // An unknown rate gives no limit, whatever form it takes.
+    CHECK(settings.frameRateLimitFor(0.0f) == 0.0);
+    CHECK(settings.frameRateLimitFor(-60.0f) == 0.0);
+    CHECK(settings.frameRateLimitFor(std::numeric_limits<f32>::quiet_NaN()) == 0.0);
+
+    settings.frameRateLimit = FrameRateLimit::Custom;
+    CHECK(settings.frameRateLimitFor(144.0f) == 60.0); // the default custom rate, whatever the display
+    settings.customFrameRate = 72;
+    CHECK(settings.frameRateLimitFor(0.0f) == 72.0);
+    settings.customFrameRate = 5;
+    CHECK(settings.frameRateLimitFor(144.0f) == static_cast<double>(RenderSettings::kMinFrameRate));
+    settings.customFrameRate = 5000;
+    CHECK(settings.frameRateLimitFor(144.0f) == static_cast<double>(RenderSettings::kMaxFrameRate));
 }

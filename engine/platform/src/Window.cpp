@@ -160,6 +160,20 @@ bool Window::isMinimized() const
     return m_minimized;
 }
 
+f32 Window::displayRefreshRate() const
+{
+    KAY_ASSERT(m_window != nullptr);
+    // Both calls fail only when there is no display; the mode's rate is 0 when the system does not give one.
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(m_window);
+    if (display == 0)
+    {
+        return 0.0f;
+    }
+    const SDL_DisplayMode* const mode = SDL_GetCurrentDisplayMode(display);
+    // NaN fails the comparison too.
+    return mode != nullptr && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
+}
+
 bool Window::consumeResized()
 {
     return std::exchange(m_resized, false);

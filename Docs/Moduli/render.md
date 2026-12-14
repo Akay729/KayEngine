@@ -1,6 +1,6 @@
 # render
 
-> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Mancano ancora i pass del renderer vero e proprio: G-buffer, illuminazione e tonemapping arrivano da M4 in poi.
+> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Mancano ancora i pass del renderer vero e proprio: G-buffer, illuminazione e tonemapping arrivano da M4 in poi.
 
 | | |
 | --- | --- |
@@ -224,10 +224,14 @@ kay::render::RenderSettings settings;
 settings.declarePass("Cube"); // un pass che il pannello può spegnere
 deviceDesc.vsync = settings.vsync;
 deviceDesc.anisotropy = settings.anisotropy;
+deviceDesc.frameRateLimit = settings.frameRateLimitFor(window->displayRefreshRate());
 kay::render::DebugPanel panel;
 
 // A ogni giro del ciclo:
-kay::render::applyDeviceSettings(*device, settings); // vsync e anisotropia, se sono cambiati
+device->waitForFrameRateLimit(); // prima di leggere l'input
+platform->pumpEvents(*window, input);
+// vsync, anisotropia e limite agli fps, se sono cambiati
+kay::render::applyDeviceSettings(*device, settings, window->displayRefreshRate());
 const bool drawing = device->beginFrame(window->pixelSize());
 if (drawing)
 {
@@ -250,10 +254,13 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | --- | --- | --- |
 | `vsync` | `true` | `rhi::Device::setVsync` |
 | `anisotropy` | `8` | `rhi::Device::setAnisotropy`: 1 la spegne, il limite della GPU la ferma |
+| `frameRateLimit` | `FrameRateLimit::Off` | Il limite agli fps: `Off`, nessuno; `Display`, la frequenza del monitor su cui sta la finestra; `Custom`, il valore di `customFrameRate` |
+| `customFrameRate` | `60` | Fps per `Custom`, da `kMinFrameRate` (10) a `kMaxFrameRate` (1000) |
 | `resolutionScale` | `1.0` | Frazione di ogni lato dell'uscita a cui si disegna l'immagine 3D, da `kMinResolutionScale` (0,25) a 1 |
 | `passes` | vuoto | Gli interruttori dei pass (`PassSwitch`: nome e acceso), nell'ordine in cui sono dichiarati |
 
-- `applyDeviceSettings(device, settings)` passa vsync e anisotropia al device. Se non sono cambiati non fa nulla, quindi si chiama a ogni giro, prima di `beginFrame`: un cambio di vsync vale da quel `beginFrame`, uno di anisotropia aspetta prima che la GPU finisca.
+- `applyDeviceSettings(device, settings, frequenzaDelMonitor)` passa vsync, anisotropia e limite agli fps al device; la frequenza è quella di `platform::Window::displayRefreshRate`, chiesta a ogni giro perché la finestra può cambiare monitor. Se nulla è cambiato non fa nulla, quindi si chiama a ogni giro, prima di `beginFrame`: un cambio di vsync vale da quel `beginFrame`, un limite nuovo dall'attesa successiva, un cambio di anisotropia aspetta prima che la GPU finisca.
+- `frameRateLimitFor(frequenzaDelMonitor)` dà il limite da passare a `rhi::Device::setFrameRateLimit`: 0 con `Off`, e anche con `Display` se la frequenza non si conosce (0); `customFrameRate` portato tra 10 e 1000 con `Custom`. Il default è `Off`, così senza vsync gli fps dicono quanto può la macchina. Con il vsync spento e `Display` i frame seguono il monitor anche dove il sistema delle finestre rallenta il vsync, come KWin mentre cattura lo schermo ([rhi](rhi.md#limite-agli-fps)).
 - `sceneExtent(uscita)` dà la dimensione dell'immagine 3D: ogni lato per `resolutionScale` (portato tra 0,25 e 1), arrotondato, almeno 1 pixel. Sotto 1 la GPU colora meno pixel e l'immagine si stira sull'uscita con un filtro bilineare.
 - `declarePass(nome)` aggiunge un pass che si può spegnere, acceso; dichiararlo di nuovo non cambia nulla. `isPassEnabled(nome)` è falso solo per un pass dichiarato e spento: un pass mai dichiarato è sempre acceso. `setPassEnabled(nome, acceso)` lo cambia; con un nome mai dichiarato è un assert.
 - Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: il "Cube" della sandbox, spento, pulisce soltanto l'immagine, perché "Output" la legge comunque.
@@ -265,7 +272,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 
 - gli fps a schermo, quelli possibili e chi limita, tra CPU e GPU; i tempi di CPU e GPU del frame;
 - la tabella dei pass: ms della GPU, ms della CPU e, per i pass dichiarati in `RenderSettings`, la casella che li accende e spegne. Un timer annidato dentro un altro è rientrato. Un pass che non gira ha "-" al posto dei tempi, ma resta in tabella al suo posto, così si può riaccendere;
-- le impostazioni: vsync con il modo di presentazione in uso, anisotropia (da "Off" al limite della GPU), risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita;
+- le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita;
 - la memoria video usata, riservata e il budget, e quanti buffer e texture sono vivi;
 - la GPU, il driver, la versione di Vulkan e se la validation è attiva (sezione chiusa all'inizio);
 - la casella della demo di ImGui.
@@ -351,7 +358,7 @@ Oggi esistono il pass 5, "ImGui" (M3.3), e al posto del 4 il pass "Output" della
 | Tappa | Contenuto | Fatto quando |
 | --- | --- | --- |
 | M2 | Ancora niente: il cubo con texture si disegna direttamente con `rhi` | fatto |
-| M3 | Render graph (M3.2, fatto), tempi GPU (M3.1, in `rhi`), ImGui (M3.3, fatto), pannello di debug e impostazioni (M3.4, fatto), ricompilazione degli shader con F5 (M3.5) | Il cubo passa dal grafo e i ms di ogni pass sono a schermo |
+| M3 | Render graph (M3.2, fatto), tempi GPU (M3.1, in `rhi`), ImGui (M3.3, fatto), pannello di debug e impostazioni (M3.4, fatto), limite agli fps (M3.5, fatto), ricompilazione degli shader con F5 (M3.6) | Il cubo passa dal grafo e i ms di ogni pass sono a schermo |
 | M4 | G-buffer | La stanza è visibile e ogni target si può ispezionare a schermo |
 | M5 | PBR, luci, esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
 | M6 | Ombra spot, frustum culling | Da un clone pulito si compila e si esplora la stanza: v0.1 |

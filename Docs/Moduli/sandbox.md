@@ -1,6 +1,6 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture, con il buffer di profondità, attraverso il render graph; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, anisotropia, risoluzione dell'immagine 3D e il pass "Cube" mentre la sandbox gira. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture, con il buffer di profondità, attraverso il render graph; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D e il pass "Cube" mentre la sandbox gira. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
@@ -13,7 +13,7 @@
 1. Legge `shaders/mesh.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
 3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, crea le pipeline di `mesh.slang` e di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
-4. A ogni frame legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
+4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
 5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame con tre pass:
    - "Cube" disegna il cubo nella texture temporanea "Scene" (`Rgba16Float`, il formato `hdr` dell'engine), con la temporanea "Depth" per la profondità, alla risoluzione delle impostazioni. Spento dal pannello, pulisce soltanto.
    - "Output" copia "Scene" sull'immagine della swapchain con un triangolo a schermo intero (`fullscreen.slang`), stirandola con un filtro bilineare se è più piccola. In M5 diventerà il pass di tonemapping.
@@ -40,7 +40,7 @@ Mouse e tastiera vanno a ImGui quando li vuole: il mouse mentre il cursore è so
 
 I tasti sono posizioni fisiche: su una tastiera francese i tasti di W, A e Q sono Z, Q e A. Lo sguardo non supera ±89° in alto e in basso. Se la sandbox si blocca per un attimo (per esempio trascinando la finestra), al frame dopo la camera si sposta al massimo di 0,1 secondi di movimento, senza saltare via. Le regole del movimento sono in [scene](scene.md#il-movimento-libero).
 
-Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da disegnare la sandbox salta il frame e aspetta 16 ms, per non consumare CPU.
+Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da disegnare la sandbox salta il frame e aspetta 16 ms, per non consumare CPU. Senza vsync e senza limite agli fps disegna invece più frame che può, apposta: serve a misurare.
 
 ## Opzioni
 
@@ -48,6 +48,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | --- | --- |
 | `--frames N` | Esce da sola dopo N frame e scrive nel log le statistiche dei tempi dei frame, della CPU, della GPU e di ogni pass, sulla GPU e sulla CPU: utile per una prova automatica e per misurare |
 | `--no-vsync` | Parte con il vsync spento: presenta il più in fretta possibile invece di seguire il refresh dello schermo. Il pannello lo riaccende |
+| `--fps-limit N` o `--fps-limit display` | Parte con un limite agli fps: N da 10 a 1000, oppure la frequenza del monitor su cui sta la finestra, che segue la finestra quando cambia monitor. Con `--no-vsync --fps-limit display` i frame seguono il monitor anche mentre lo schermo è condiviso (vedi [Vsync e cattura dello schermo](#vsync-e-cattura-dello-schermo)). Il pannello lo cambia |
 | `--no-interface` | Parte con il pannello nascosto, come dopo F1: confrontando due prove si misura quanto costa |
 | `--resolution PERCENT` | Disegna l'immagine 3D a PERCENT di ogni lato della finestra, da 25 a 100 (di default 100): per misurare quanto costa la risoluzione. Il pannello la cambia |
 | `--help` | Elenca le opzioni |
@@ -85,23 +86,35 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 
 - gli fps a schermo e quelli possibili, e i tempi della CPU e della GPU del frame;
 - la tabella dei pass "Cube", "Output" e "ImGui", con i millisecondi della GPU e della CPU di ciascuno; la casella della colonna "On" spegne "Cube", che allora pulisce soltanto l'immagine;
-- le impostazioni: il vsync, con il modo di presentazione in uso ("fifo" con il vsync, di solito "mailbox" senza); l'anisotropia, da "Off" a "16x", che si vede guardando una faccia del cubo di taglio; la risoluzione dell'immagine 3D, dal 25% al 100%, che sotto il 100% fa vedere i pixel ingranditi;
+- le impostazioni: il vsync, con il modo di presentazione in uso ("fifo" con il vsync, di solito "mailbox" senza); il limite agli fps ("Frame limit": Off, Display, cioè la frequenza del monitor, oppure 30, 60, 120 o 240), con accanto il limite in uso; l'anisotropia, da "Off" a "16x", che si vede guardando una faccia del cubo di taglio; la risoluzione dell'immagine 3D, dal 25% al 100%, che sotto il 100% fa vedere i pixel ingranditi;
 - la memoria video, la GPU e il driver, e la casella "ImGui demo", che apre la finestra dimostrativa di ImGui con tutti i suoi elementi.
 
 Le impostazioni valgono dal frame successivo e non si salvano: a ogni avvio tornano ai valori di default, o a quelli delle opzioni. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
 
 ### Vsync e cattura dello schermo
 
-Con il vsync, su Wayland il ritmo dei frame lo decide il compositor, che restituisce le immagini della swapchain solo dopo averle mostrate. Su KWin (Plasma 6.8.4, driver NVIDIA 620.85) questo abbassa gli fps in due casi, misurati il 14 dicembre 2026:
+Con il vsync, su Wayland il ritmo dei frame lo decide il compositor. Su KWin (Plasma 6.8.4, driver NVIDIA 620.85) questo abbassa gli fps in due casi, misurati il 14 dicembre 2026:
 
 | Situazione | fps con il vsync |
 | --- | --- |
 | Finestra visibile | quelli del monitor (75 o 144) |
 | Finestra coperta del tutto da altre finestre | quelli del monitor: coprirla non rallenta |
 | Finestra ridotta a icona | circa 30 |
-| Condivisione dello schermo con Discord attiva | 20–30, a volte quelli del monitor |
+| Condivisione dello schermo attiva (Discord), finestra sul monitor condiviso | 20–30 |
+| Condivisione dello schermo attiva, finestra sull'altro monitor | quelli del monitor |
 
-Durante la condivisione la sandbox passa quasi tutto il frame dentro `vkAcquireNextImageKHR`, ad aspettare che KWin restituisca un'immagine: la CPU e la GPU lavorano meno di 1 ms per frame. Senza vsync la condivisione non la rallenta: 3700 fps in `release`. Non è un errore dell'engine, ma il gioco ne risente. Finché non c'è una soluzione nell'engine, mentre si condivide lo schermo conviene spegnere il vsync dal pannello, o partire con `--no-vsync`. I dettagli sono in [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-stato).
+Durante la condivisione KWin rallenta la presentazione con il vsync solo sul monitor catturato. La sandbox passa quasi tutto il frame dentro `vkAcquireNextImageKHR`, ad aspettare il suo turno, mentre la CPU e la GPU lavorano meno di 1 ms per frame. Più immagini nella swapchain non cambiano nulla. Non è un errore dell'engine, ma il gioco ne risente.
+
+**Mentre condividi lo schermo:** spegni il vsync e metti il limite su "Display" dal pannello, oppure parti con `--no-vsync --fps-limit display`. Il monitor catturato continua ad aggiornarsi al suo ritmo, e con il limite la sandbox gli dà un frame per ogni refresh, senza disegnarne migliaia inutili. Misure sul monitor a 143,86 Hz, durante la condivisione:
+
+| Impostazioni | fps della sandbox | Frame mostrati da KWin |
+| --- | --- | --- |
+| Vsync | 20 | 20 al secondo |
+| Vsync e limite "Display" | 20: il limite non aiuta | 20 al secondo |
+| Senza vsync, limite "Display" | 144 (frame da 6,95 ms) | 140 al secondo |
+| Senza vsync, limite 72 | 72 | 71 al secondo, tutti regolari |
+
+I frame mostrati vengono dai frame callback di Wayland che la sandbox riceve, letti con `WAYLAND_DEBUG=client`. Senza vsync i frame non sono agganciati al refresh: qualche frame resta sullo schermo per due refresh. Un divisore della frequenza, come 72 su 144, è il più regolare. I dettagli sono in [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-stato).
 
 ## Statistiche dei frame
 
@@ -120,7 +133,7 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 [info ] Frame rate: 75 fps on screen, 1300 possible (limited by the CPU)
 ```
 
-- **Frame time:** i millisecondi tra un frame disegnato e il successivo, quindi il ritmo reale, vsync compreso. Gli intervalli che comprendono frame saltati, per esempio con la finestra ridotta a icona, non contano: sono pause, non frame. **CPU time** e **GPU time:** i tempi di [rhi](rhi.md#tempi-della-cpu-e-della-gpu). Il primo frame non conta, perché crea anche la swapchain, e gli ultimi due non hanno ancora i tempi quando la sandbox esce.
+- **Frame time:** i millisecondi tra un frame disegnato e il successivo, quindi il ritmo reale, vsync e limite agli fps compresi. Tra parentesi lo stato del vsync e, se c'è, il limite: per esempio "(vsync off, limit 144 fps)". Gli intervalli che comprendono frame saltati, per esempio con la finestra ridotta a icona, non contano: sono pause, non frame. **CPU time** e **GPU time:** i tempi di [rhi](rhi.md#tempi-della-cpu-e-della-gpu). Il primo frame non conta, perché crea anche la swapchain, e gli ultimi due non hanno ancora i tempi quando la sandbox esce.
 - **GPU time of pass** e **CPU time of pass:** il tempo della GPU di ogni pass del grafo, dal suo timer, e quello che la CPU ha speso a registrarlo, nell'ordine in cui i pass compaiono. Un pass che manca in alcuni frame, come "ImGui" quando il pannello è nascosto, ha meno frame degli altri.
 - Per ogni serie: media, mediana, 95° e 99° percentile, massimo. I percentili dicono quanto sono regolari i frame: un p99 molto più alto della mediana vuol dire scatti.
 - **Frame rate:** gli fps a schermo, dalla media dei frame time, e quelli possibili, dalle medie di CPU e GPU, con quale delle due limita.
@@ -235,6 +248,6 @@ Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirector
 
 | Funzione | Quando |
 | --- | --- |
-| F5 ricompila gli shader mentre la sandbox gira | M3.5 |
-| Un limite agli fps, per non consumare la GPU con il vsync spento | Da decidere (vedi [Vsync e cattura dello schermo](#vsync-e-cattura-dello-schermo)) |
+| F5 ricompila gli shader mentre la sandbox gira | M3.6 |
+| Impostazioni ricordate da un avvio all'altro | Con il menu delle opzioni del gioco |
 | Stanza caricata da glTF | M4 |

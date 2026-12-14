@@ -51,10 +51,27 @@ platform::Extent2D RenderSettings::sceneExtent(platform::Extent2D output) const
     return {scaled(output.width), scaled(output.height)};
 }
 
-void applyDeviceSettings(rhi::Device& device, const RenderSettings& settings)
+f64 RenderSettings::frameRateLimitFor(f32 displayRefreshRate) const
+{
+    switch (frameRateLimit)
+    {
+        case FrameRateLimit::Off:
+            return 0.0;
+        case FrameRateLimit::Display:
+            // NaN fails the comparison too.
+            return displayRefreshRate > 0.0f ? static_cast<f64>(displayRefreshRate) : 0.0;
+        case FrameRateLimit::Custom:
+            return static_cast<f64>(std::clamp(customFrameRate, kMinFrameRate, kMaxFrameRate));
+    }
+    KAY_UNREACHABLE();
+    return 0.0;
+}
+
+void applyDeviceSettings(rhi::Device& device, const RenderSettings& settings, f32 displayRefreshRate)
 {
     device.setVsync(settings.vsync);
     device.setAnisotropy(settings.anisotropy);
+    device.setFrameRateLimit(settings.frameRateLimitFor(displayRefreshRate));
 }
 
 } // namespace kay::render

@@ -5,6 +5,8 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#include <chrono>
+#include <cmath>
 #include <format>
 #include <limits>
 #include <memory>
@@ -12,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -75,23 +78,58 @@ template <usize N>
     return found != text.end() || part.empty();
 }
 
+// Reads a list with Vulkan's two calls, `query(&count, nullptr)` for the count and then
+// `query(&count, data)` for the items. The list can grow between the two calls, and then the second one
+// returns VK_INCOMPLETE: on Wayland the surface formats change when the compositor announces its color
+// management, and once this made the device fail to start. The query then starts again, a few times at most.
+template <typename T, typename Query>
+[[nodiscard]] VkResult queryList(std::vector<T>& list, Query query)
+{
+    constexpr u32 kAttempts = 4;
+    VkResult result = VK_INCOMPLETE;
+    for (u32 attempt = 0; attempt < kAttempts && result == VK_INCOMPLETE; ++attempt)
+    {
+        u32 count = 0;
+        result = query(&count, nullptr);
+        if (result != VK_SUCCESS)
+        {
+            list.clear();
+            return result;
+        }
+        list.resize(count);
+        result = query(&count, list.data());
+        list.resize(count);
+    }
+    return result;
+}
+
 // True when the loader or a driver offers the instance extension. Layer extensions are left out on purpose:
 // they exist only while their layer is enabled.
 [[nodiscard]] bool hasLoaderInstanceExtension(std::string_view name)
 {
-    u32 count = 0;
-    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS)
+    std::vector<VkExtensionProperties> extensions;
+    const VkResult result =
+        queryList(extensions, [](u32* count, VkExtensionProperties* data)
+                  { return vkEnumerateInstanceExtensionProperties(nullptr, count, data); });
+    if (result != VK_SUCCESS)
     {
         return false;
     }
-    std::vector<VkExtensionProperties> extensions(count);
-    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data()) != VK_SUCCESS)
-    {
-        return false;
-    }
-    extensions.resize(count);
     return std::any_of(extensions.begin(), extensions.end(), [name](const VkExtensionProperties& extension)
                        { return fixedString(extension.extensionName) == name; });
+}
+
+// A frame-rate limit as the device keeps it: 0 for none (also for negative values and NaN, which fail the
+// comparison), at least 1 frame per second otherwise.
+[[nodiscard]] f64 validFrameRateLimit(f64 framesPerSecond)
+{
+    return framesPerSecond > 0.0 ? std::max(framesPerSecond, 1.0) : 0.0;
+}
+
+// Nanoseconds between two frame starts under the limit; 0 for no limit.
+[[nodiscard]] u64 frameIntervalNanoseconds(f64 limit)
+{
+    return limit > 0.0 ? static_cast<u64>(std::llround(1e9 / limit)) : 0;
 }
 
 [[nodiscard]] GpuType toGpuType(VkPhysicalDeviceType type)
@@ -671,19 +709,13 @@ bool Device::Impl::createFrameResources()
 bool Device::Impl::chooseSurfaceFormat()
 {
     const VkPhysicalDevice gpu = device.physical_device.physical_device;
-    u32 count = 0;
-    if (!succeeded(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, nullptr),
+    std::vector<VkSurfaceFormatKHR> formats;
+    if (!succeeded(queryList(formats, [gpu, this](u32* count, VkSurfaceFormatKHR* data)
+                             { return vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, count, data); }),
                    "vkGetPhysicalDeviceSurfaceFormatsKHR"))
     {
         return false;
     }
-    std::vector<VkSurfaceFormatKHR> formats(count);
-    if (!succeeded(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, formats.data()),
-                   "vkGetPhysicalDeviceSurfaceFormatsKHR"))
-    {
-        return false;
-    }
-    formats.resize(count);
 
     // Shaders write linear color; an sRGB format encodes it on store (ARCHITECTURE.md §4). BGRA is the order
     // most window systems prefer.
@@ -880,6 +912,8 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     auto impl = std::make_unique<Impl>();
     impl->vsync = desc.vsync;
     impl->anisotropy = desc.anisotropy; // clamped by createBindlessResources
+    impl->frameRateLimit = validFrameRateLimit(desc.frameRateLimit);
+    impl->frameIntervalNs = frameIntervalNanoseconds(impl->frameRateLimit);
     // Each step logs why it failed; ~Impl releases whatever the earlier steps created.
     if (!impl->readSimulatedBudget() || !impl->createInstance(desc))
     {
@@ -968,14 +1002,20 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     KAY_ASSERT_MSG(impl.surface != VK_NULL_HANDLE, "beginFrame needs a device created with a window");
     KAY_ASSERT_MSG(!impl.frameInProgress, "beginFrame called again before endFrame");
 
+    // The frame-rate limit, unless the application has waited for it already.
+    waitForFrameRateLimit();
     // The frame's CPU time runs from the end of the previous endFrame, or from here after a skipped frame
-    // (FrameTimings::cpuMilliseconds); the waits below are taken out of it.
+    // (FrameTimings::cpuMilliseconds); the waits are taken out of it. After a skipped frame the limit's wait
+    // came before the start, so it is not taken out.
     if (!impl.cpuFrameStarted)
     {
         impl.cpuFrameStart = monotonicNanoseconds();
         impl.cpuFrameStarted = true;
+        impl.frameRateWaitNs = 0;
     }
-    impl.cpuFrameWaitNs = 0;
+    impl.cpuFrameWaitNs = std::exchange(impl.frameRateWaitNs, 0);
+    // Whatever happens below, the next frame waits for the limit again.
+    impl.frameRateWaitDone = false;
     // A skipped frame: the application usually pauses before trying again, and the pause is not work.
     const auto skipFrame = [&impl]
     {
@@ -1312,6 +1352,61 @@ std::optional<PresentMode> Device::presentMode() const
             KAY_UNREACHABLE();
     }
     return std::nullopt;
+}
+
+void Device::setFrameRateLimit(f64 framesPerSecond)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    const f64 limit = validFrameRateLimit(framesPerSecond);
+    const u64 interval = frameIntervalNanoseconds(limit);
+    if (interval == impl.frameIntervalNs)
+    {
+        return;
+    }
+    impl.frameRateLimit = limit;
+    impl.frameIntervalNs = interval;
+    if (limit > 0.0)
+    {
+        logDebug("Frame-rate limit: {:.2f} frames per second", limit);
+    }
+    else
+    {
+        logDebug("Frame-rate limit: off");
+    }
+}
+
+f64 Device::frameRateLimit() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->frameRateLimit;
+}
+
+void Device::waitForFrameRateLimit()
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(!impl.frameInProgress, "waitForFrameRateLimit called between beginFrame and endFrame");
+    if (std::exchange(impl.frameRateWaitDone, true) || impl.frameIntervalNs == 0)
+    {
+        return;
+    }
+    const u64 interval = impl.frameIntervalNs;
+    const u64 target = impl.limitedFrameStartNs + interval;
+    u64 now = monotonicNanoseconds();
+    if (now < target)
+    {
+        const u64 waitStart = now;
+        // The sleep ends late by a fraction of a millisecond on Linux: precise enough for a frame rate.
+        std::this_thread::sleep_for(
+            std::chrono::nanoseconds(static_cast<std::chrono::nanoseconds::rep>(target - waitStart)));
+        now = monotonicNanoseconds();
+        impl.frameRateWaitNs += now - waitStart;
+    }
+    // The frame counts as begun at the target, so the sleep's lateness does not shift the rhythm. A frame
+    // late by a whole interval or more starts the count again from now, instead of catching up with a burst
+    // of frames.
+    impl.limitedFrameStartNs = now >= target + interval ? now : target;
 }
 
 const FrameTimings& Device::frameTimings() const

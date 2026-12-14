@@ -39,7 +39,8 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M3.2 Render graph | fatto |
 | | M3.3 ImGui | fatto |
 | | M3.4 Pannello di debug e impostazioni | fatto |
-| | M3.5 Ricompilazione degli shader con F5 | da fare |
+| | M3.5 Limite agli fps | fatto |
+| | M3.6 Ricompilazione degli shader con F5 | da fare |
 | M4 | M4.1 Caricamento glTF | da fare |
 | | M4.2 Modulo scene | da fare |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | da fare |
@@ -914,7 +915,7 @@ Misure sulla RTX 4060, finestra 1280×720, su Wayland, senza vsync, con il panne
 - senza vsync (mailbox) nessun effetto: 3746 fps;
 - senza cattura: finestra visibile 75 fps sul monitor a 75 Hz e 143 su quello a 144 Hz; finestra coperta del tutto da altre 145 fps; ridotta a icona circa 30 fps (mediana 34 ms).
 
-Non è un errore dell'engine: KDE ha segnalazioni simili (ARCHITECTURE.md §9, "Problemi noti"). Il rimedio di oggi è spegnere il vsync dal pannello. Correggono la nota di M3.3, che attribuiva i 20 fps a una finestra non visibile. Le possibili soluzioni nell'engine sono nella tabella "Fuori dalle tappe".
+Non è un errore dell'engine: KDE ha segnalazioni simili (ARCHITECTURE.md §9, "Problemi noti"). Il rimedio di oggi è spegnere il vsync dal pannello. Correggono la nota di M3.3, che attribuiva i 20 fps a una finestra non visibile. La soluzione nell'engine è la sotto-tappa M3.5, aggiunta dopo.
 
 Test: 12 casi nuovi:
 
@@ -928,9 +929,155 @@ Resta per dopo:
 - La prova a mano del pannello: le caselle del vsync e di "Cube", la scelta dell'anisotropia (si vede guardando di taglio una faccia del cubo), il cursore della risoluzione, F1.
 - La prova sulla Radeon 610M, con il costo di "Output", e la cattura con RenderDoc delle etichette dei pass (da M3.2).
 - Il salvataggio delle impostazioni, i preset, la storia dei tempi in un grafico e un filtro di upscaling migliore del bilineare: elencati in `render.md`, "Cosa manca".
-- Un limite agli fps e la prova con più immagini nella swapchain durante una cattura: da decidere (vedi sopra).
+- Un limite agli fps e la prova con più immagini nella swapchain durante una cattura: diventati la sotto-tappa M3.5.
 
-### M3.5 · Ricompilazione degli shader con F5 (chiude M3)
+### M3.5 · Limite agli fps
+
+**Stato:** fatto
+
+Aggiunta il 14 dicembre 2026, dopo la chiusura di M3.4, per risolvere il rallentamento durante la condivisione dello schermo (note di M3.4). La ricompilazione degli shader con F5, che era M3.5, diventa M3.6.
+
+**Obiettivo.** Le impostazioni hanno un limite agli fps: spento, alla frequenza del monitor su cui sta la finestra, o a un valore scelto. Con il vsync spento e il limite alla frequenza del monitor si ha lo stesso ritmo del vsync anche mentre KWin cattura lo schermo, e senza vsync la GPU non disegna più migliaia di frame che nessuno vede.
+
+**Perché questa soluzione.** Le prove del 14 dicembre 2026, con una condivisione di Discord attiva, sono in fondo, nelle Note di lavoro. In breve:
+
+- KWin rallenta la presentazione FIFO solo sul monitor catturato;
+- più immagini nella swapchain non cambiano nulla;
+- senza vsync, con un limite, KWin mostra davvero i frame al ritmo del limite. Lo dicono i frame callback di Wayland che la sandbox riceve, letti con `WAYLAND_DEBUG`.
+
+**Leggi prima:**
+
+- in `Device.cpp`, `beginFrame` e `endFrame`: il tempo della CPU del frame (`cpuFrameStart`, `cpuFrameWaitNs`) e le attese che ne sono escluse;
+- `kay/render/RenderSettings.h`, `applyDeviceSettings` e, in `DebugPanel.cpp`, `drawSettings`;
+- in `sandbox/src/main.cpp` le opzioni e l'inizio del ciclo dei frame;
+- `kay/platform/Window.h`.
+
+**Decisioni** (prese all'inizio della sotto-tappa, con le misure):
+
+- **`rhi`:**
+  - `Device::setFrameRateLimit(f64 fps)` e `frameRateLimit()`: i frame cominciano al più `fps` volte al secondo; 0 toglie il limite, e i valori negativi o non validi valgono 0.
+  - `Device::waitForFrameRateLimit()` aspetta l'inizio del frame successivo. Chi la chiama prima di leggere l'input toglie l'attesa dalla latenza dell'input; se non la chiama nessuno, la chiama `beginFrame`, una volta per frame. L'attesa non conta nel tempo della CPU, come quelle di `beginFrame`.
+  - La scadenza avanza di un periodo alla volta, così il ritmo non si sposta. Un frame in ritardo di più di un periodo riparte da adesso, invece di recuperare con una raffica di frame veloci. Si aspetta con `std::this_thread::sleep_for`: su Linux sbaglia di circa 0,1 ms, che basta.
+  - Il limite vale con e senza vsync. Con il vsync e un limite sotto la frequenza del monitor i frame non sono regolari (per esempio 60 su 144 Hz): è il comportamento solito dei giochi.
+- **`rhi`, correzione:** `vkGetPhysicalDeviceSurfaceFormatsKHR` può rispondere `VK_INCOMPLETE` se la lista dei formati cambia tra le due chiamate. Una volta su Wayland, all'avvio, ha impedito di creare il device (note di lavoro). Le query a due chiamate di `Device.cpp` ora si ripetono finché la lista non è completa, al massimo qualche volta.
+- **`platform`:** `Window::displayRefreshRate()`, la frequenza in Hz del monitor su cui sta la finestra (`SDL_GetDisplayForWindow` e `SDL_GetCurrentDisplayMode`), 0 se non si conosce. Si chiede a ogni frame, perché la finestra può passare a un altro monitor.
+- **`render`:**
+  - `RenderSettings::frameRateLimit`, di tipo `FrameRateLimit` (`Off`, `Display`, `Custom`), e `customFrameRate`, tra 10 e 1000 (di default 60). Il default è `Off`: senza vsync la sandbox resta libera, come oggi, per misurare.
+  - `frameRateLimitFor(displayRefreshRate)` dà il valore da passare al device: 0 con `Off`, e anche con `Display` se la frequenza non si conosce.
+  - `applyDeviceSettings(device, settings, displayRefreshRate)` passa anche il limite.
+  - Nel pannello, sotto il vsync, la scelta "Frame limit": Off, Display (con la frequenza), 30, 60, 120, 240. Un valore diverso, arrivato dalle opzioni, compare come anteprima.
+- **Sandbox:**
+  - `--fps-limit N` (da 10 a 1000) e `--fps-limit display`;
+  - `waitForFrameRateLimit` all'inizio del giro, prima di `pumpEvents`;
+  - le statistiche dicono anche il limite, per esempio "(vsync off, limit 144 fps)".
+- Il rallentamento della cattura non si riconosce da solo: vsync e limite si cambiano a mano, e la scheda della sandbox spiega quando.
+
+**Lavoro**
+
+- [x] `rhi`: limite agli fps, attesa esclusa dal tempo della CPU; query a due chiamate ripetute su `VK_INCOMPLETE`.
+- [x] `platform`: `Window::displayRefreshRate`.
+- [x] `render`: `FrameRateLimit` nelle impostazioni, `applyDeviceSettings`, scelta nel pannello.
+- [x] Sandbox: `--fps-limit`, attesa prima dell'input, statistiche.
+- [x] Misure: precisione del limite, frame mostrati durante una cattura, costo.
+
+**Test**
+
+- `rhi`, in un frame (`PresentFixture`), senza vsync:
+  - con un limite di 100 fps, 21 frame durano almeno 0,19 s, e il tempo della CPU di un frame resta sotto il periodo: l'attesa non conta;
+  - la stessa prova chiamando `waitForFrameRateLimit` prima di ogni `beginFrame`: l'attesa non si ripete, e 21 frame non durano il doppio;
+  - `setFrameRateLimit` con valori negativi o non validi toglie il limite.
+- `platform`: `displayRefreshRate` è un numero finito, non negativo.
+- `render`, senza GPU: `frameRateLimitFor` con `Off`, `Display` con e senza frequenza nota, `Custom` dentro e fuori dai limiti.
+
+**Fatto quando:** build e test verdi, anche con llvmpipe, con `SDL_VIDEO_DRIVER=wayland` e con i sanitizer; zero messaggi; nella sandbox, con il vsync spento e il limite alla frequenza del monitor, gli fps seguono il monitor anche durante una condivisione dello schermo.
+
+**Documenti:**
+
+- schede: `rhi.md` (limite), `platform.md` (frequenza del monitor), `render.md` (impostazione e pannello), `sandbox.md` (opzione, pannello e condivisione dello schermo), `Docs/Moduli/README.md`;
+- ARCHITECTURE.md §8 e §9, con il problema noto aggiornato;
+- README.md, CLAUDE.md (opzione della sandbox) e il Quadro.
+
+**Commit:** `M3.5: limite agli fps`
+
+**Note di lavoro**
+
+Prove del 14 dicembre 2026, prima di scrivere il codice:
+- KWin 6.8.4 su Wayland, RTX 4060 con il driver 620.85.02, preset `debug`;
+- una condivisione dello schermo di Discord attiva, con il monitor DP-1 (144 Hz) catturato;
+- il secondo monitor, HDMI-A-1, a 75 Hz;
+- per le prove, una modifica temporanea, non salvata, aggiungeva una variabile per il numero di immagini della swapchain e un limite grezzo agli fps (`sleep_until` all'inizio del ciclo).
+
+| Prova | Modo | Immagini | Limite | Monitor | Risultato |
+| --- | --- | --- | --- | --- | --- |
+| Base | fifo | 3 | — | DP-1 | 20 fps, frame da 50,4 ms |
+| Più immagini | fifo | 4 e 5 | — | DP-1 | 20 fps, come prima |
+| Finestra spostata | fifo | 3 | — | DP-1 → HDMI-A-1 → DP-1 | 20 → 75 → 29 fps |
+| Limite alla frequenza | mailbox | 3 | 144 | DP-1 | 144 fps presentati, frame da 6,94 ms (p99 8,1); 123 frame callback al secondo |
+| Limite poco sopra | mailbox | 3 | 150 | DP-1 | 150 fps presentati; 124 frame callback al secondo |
+| Metà frequenza | mailbox | 3 | 72 | DP-1 | 72 fps presentati; 72,2 frame callback al secondo, ogni 13–14 ms |
+
+- KWin rallenta il FIFO (il protocollo `wp_fifo_v1`, che il driver NVIDIA usa con le barriere `set_barrier` e `wait_barrier`) solo sul monitor catturato: sull'altro la sandbox va a 75 fps pieni. Spiega le prove di M3.4 in cui gli fps restavano quelli del monitor: la finestra era su HDMI-A-1.
+- Il numero di immagini della swapchain non conta: non è una questione di immagini trattenute.
+- Senza vsync il monitor catturato non è rallentato. I frame callback, che KWin manda quando ridisegna la superficie, arrivano 123 volte al secondo con il limite a 144 e 72 con il limite a 72: i frame si vedono davvero. A 144 circa un frame su sette salta un aggiornamento dello schermo (intervalli di 14 ms al 90° percentile); a 72 sono tutti regolari.
+- Durante una prova a 72 fps, la creazione del device è fallita una volta con "vkGetPhysicalDeviceSurfaceFormatsKHR failed: VK_INCOMPLETE". La lista dei formati della superficie era cambiata tra la chiamata che la conta e quella che la legge; ripetuta subito, la prova è andata. Correzione nelle decisioni.
+
+Fatto il 14 dicembre 2026 sulla RTX 4060, verificato anche con llvmpipe; non ancora provato sulla Radeon 610M. Build e test verdi nei preset `debug`, `profile` e `release`, con ASan e UBSan e con finestre Wayland (`SDL_VIDEO_DRIVER=wayland ctest --preset debug`), senza warning. Sandbox provata:
+- su Wayland con il limite, anche durante la condivisione dello schermo, spostando la finestra da un monitor all'altro e con i sanitizer;
+- senza display su llvmpipe, in `release`: con `--fps-limit 60` va a 60 fps; con `--fps-limit display` la frequenza non si conosce e non c'è limite (169 fps);
+- con valori sbagliati di `--fps-limit` (5, `abc`, nessun valore): codice di uscita 2, con il motivo.
+
+Zero messaggi in ogni prova.
+
+Dove sta il codice:
+
+- `rhi`:
+  - `DeviceDesc::frameRateLimit`, `setFrameRateLimit`, `frameRateLimit` e `waitForFrameRateLimit` in `kay/rhi/Device.h`;
+  - in `Device.cpp`, le funzioni omonime, l'attesa all'inizio di `beginFrame` e la sua esclusione dal tempo della CPU (`frameRateWaitNs`, sommato a `cpuFrameWaitNs`);
+  - `validFrameRateLimit`, `frameIntervalNanoseconds` e `queryList`, quest'ultima usata da `chooseSurfaceFormat` e da `hasLoaderInstanceExtension`;
+  - lo stato del limite in `DeviceImpl.h`.
+- `platform`: `Window::displayRefreshRate` in `Window.cpp`.
+- `render`:
+  - `FrameRateLimit`, i campi nuovi, `frameRateLimitFor` e `applyDeviceSettings` in `kay/render/RenderSettings.h` e `src/RenderSettings.cpp`;
+  - la scelta "Frame limit" in `DebugPanel::drawSettings`.
+- Sandbox: `--fps-limit` in `parseOptions`, `waitForFrameRateLimit` all'inizio del ciclo, il limite nelle statistiche (`logFrameStatistics`).
+- Test:
+  - in `tests/rhi/PresentTests.cpp`, `setFrameRateLimit` e il limite in un frame;
+  - in `tests/platform/PlatformTests.cpp`, `displayRefreshRate`;
+  - in `tests/render/RenderSettingsTests.cpp`, `frameRateLimitFor`;
+  - in `tests/render/DebugPanelTests.cpp`, il limite resta com'è anche dopo che il pannello è stato disegnato.
+
+Scelte prese durante il lavoro:
+
+- **L'attesa conta una volta sola.** `waitForFrameRateLimit` segna che ha aspettato, e `beginFrame` toglie il segno. Così la sandbox aspetta prima di `pumpEvents` e `beginFrame` non aspetta di nuovo. Il test lo controlla due volte: una seconda chiamata torna in meno di mezzo periodo, e 21 frame non durano il doppio.
+- **Dopo un frame saltato** il tempo della CPU riparte da `beginFrame`, e l'attesa del limite, che viene prima, non si toglie: altrimenti il tempo del frame dopo risulterebbe più corto del vero.
+- **Il limite segue il monitor.** La sandbox chiede `displayRefreshRate` a ogni giro, e `setFrameRateLimit` non fa nulla se il periodo non cambia. Spostando la finestra da DP-1 a HDMI-A-1 e ritorno, il log dice "Frame-rate limit: 74.97" e poi "143.86", e il titolo 144 → 75 → 144 fps.
+- **Il driver `offscreen` dei test dice 0 Hz:** con `Display` lì non c'è limite, e il pannello lo scrive ("display rate unknown: no limit").
+- **I test con finestra riprovano i frame saltati.** Nella verifica su Wayland, con la condivisione dello schermo ancora attiva, il test del vsync di M3.4 è fallito una volta su cinque. Dopo aver riacceso il vsync, un'immagine della swapchain non è arrivata entro i 100 ms di `beginFrame`, che ha saltato il frame: è il comportamento voluto dell'engine, ma il test esigeva ogni frame. `PresentFixture::beginFrame` ora riprova un frame saltato fino a 10 volte (`kFrameAttempts`), come farebbe un ciclo dei frame. Il test della dimensione zero chiama `Device::beginFrame` direttamente, quindi controlla ancora i salti. Dopo la correzione, 8 prove su 8 con la cattura attiva.
+- **Nessun riconoscimento automatico della cattura.** Si potrebbe passare da soli al limite quando, con il vsync, gli fps restano molto sotto la frequenza del monitor mentre CPU e GPU sono ferme. Ma lo stesso succede con la finestra ridotta a icona, e scegliere al posto dell'utente può sorprendere: per ora decide l'utente, e la scheda della sandbox spiega quando.
+
+Misure con il limite vero, il 14 dicembre 2026, durante la stessa condivisione di Discord, con la finestra su DP-1 (143,86 Hz), preset `debug`:
+
+| Impostazioni | Modo | fps | Frame | CPU | Frame callback |
+| --- | --- | --- | --- | --- | --- |
+| `--fps-limit display`, con vsync | fifo | 20 | 50,5 ms | 0,95 ms | 6 al secondo, quelli che SDL chiede |
+| `--no-vsync --fps-limit display` | mailbox | 144 | mediana 6,946 ms (obiettivo 6,951), p99 8,0 | 0,78 ms | 140 al secondo, 90% entro 8 ms |
+| `--no-vsync --fps-limit 72` | mailbox | 72 | mediana 13,882 ms, p99 14,4 | 0,82 ms | 71 al secondo, 13–14 ms |
+
+- Con il vsync il limite non aiuta: è la presentazione FIFO a essere frenata.
+- Senza vsync il limite vero va meglio di quello grezzo delle prove (140 frame mostrati al secondo contro 123): segue la frequenza esatta del monitor, 143,86 Hz invece di 144.
+- L'attesa non entra nel tempo della CPU: 0,78 ms per frame a 144 fps, come senza limite.
+- Nei test il limite di 100 fps dà 21 frame in 0,2007 s su llvmpipe e 0,2008 s sulla RTX 4060 con Wayland, con 0,2–0,3 ms di CPU per frame.
+
+Test: 4 casi nuovi (`setFrameRateLimit`, il limite in un frame con due sottocasi, `displayRefreshRate`, `frameRateLimitFor`), più i controlli del limite nel test del pannello. In tutto 121 casi più 7 che cambiano l'ambiente, 2586 asserzioni, 10 voci di ctest.
+
+Resta per dopo:
+
+- La prova a mano della scelta "Frame limit" nel pannello.
+- La prova sulla Radeon 610M, e su X11.
+- Il riconoscimento automatico della cattura, se servirà (sopra).
+- Un aggancio dei frame al refresh anche senza vsync, per esempio con `VK_KHR_present_wait`: toglierebbe i frame che restano per due refresh. Da verificare che esista nel driver R580.
+
+### M3.6 · Ricompilazione degli shader con F5 (chiude M3)
 
 **Stato:** da fare
 
@@ -954,7 +1101,7 @@ Resta per dopo:
 
 **Documenti:** schede `platform.md`, `rhi.md`, `render.md`, `sandbox.md`, `shader.md`; ARCHITECTURE.md §9 (M3 chiusa); README.md e il Quadro. A sotto-tappa chiusa, `m3` si unisce a `main`.
 
-**Commit:** `M3.5: ricompilazione degli shader con F5, M3 chiusa`
+**Commit:** `M3.6: ricompilazione degli shader con F5, M3 chiusa`
 
 ---
 
@@ -1038,7 +1185,6 @@ Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tapp
 | CPU della macchina minima | Il modello della CPU del portatile con la 610M non è ancora annotato | `lscpu` sul portatile, poi ARCHITECTURE.md §5 |
 | Equivalenti AMD e Intel delle GTX 10 | La tabella dei requisiti minimi oggi nomina solo NVIDIA e la 610M | |
 | Niente disegno a finestra nascosta | Risparmia GPU e batteria | `SDL_EVENT_WINDOW_OCCLUDED`; vedi ARCHITECTURE.md §9 |
-| Limite agli fps | Con il vsync spento la sandbox va a migliaia di fps e consuma GPU per nulla; spegnere il vsync è oggi il rimedio quando KWin cattura lo schermo (ARCHITECTURE.md §9, "Problemi noti") | Un campo di `RenderSettings` e un'attesa nel ciclo, magari alla frequenza del monitor, da chiedere a `platform`. Da provare anche una swapchain con 4 immagini durante una cattura. Da decidere se farne una sotto-tappa prima di M3.5 |
 | Fence di presentazione | Ricostruire la swapchain senza fermare la GPU | `VK_KHR_swapchain_maintenance1`; verificare che esista nel driver R580 |
 | Caricamento asincrono | Caricare senza bloccare i frame | Con il job system della v0.2 |
 | Scrittura diretta nella memoria video con la Resizable BAR | Più veloce dove c'è | Solo come ottimizzazione misurata, mai come requisito |

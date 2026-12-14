@@ -2,6 +2,7 @@
 #include "kay/render/DebugPanel.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iterator>
@@ -12,6 +13,7 @@
 
 #include <imgui.h>
 
+#include "kay/core/Assert.h"
 #include "kay/render/RenderGraph.h"
 
 namespace kay::render
@@ -32,6 +34,25 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
 [[nodiscard]] std::string anisotropyLabel(u32 anisotropy)
 {
     return anisotropy <= 1 ? std::string("Off") : std::format("{}x", anisotropy);
+}
+
+// The frame rates offered as limits besides the display's.
+constexpr std::array<u32, 4> kFrameRateChoices = {30, 60, 120, 240};
+
+// "Off", "Display" or "60 fps".
+[[nodiscard]] std::string frameRateLimitLabel(FrameRateLimit limit, u32 framesPerSecond)
+{
+    switch (limit)
+    {
+        case FrameRateLimit::Off:
+            return "Off";
+        case FrameRateLimit::Display:
+            return "Display";
+        case FrameRateLimit::Custom:
+            return std::format("{} fps", framesPerSecond);
+    }
+    KAY_UNREACHABLE();
+    return {};
 }
 
 } // namespace
@@ -199,6 +220,53 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     ImGui::SameLine();
     const std::optional<rhi::PresentMode> presentMode = device.presentMode();
     text("(present mode: {})", presentMode ? rhi::toString(*presentMode) : std::string_view("none"));
+
+    // Off, the display's refresh rate or a few common rates; a rate chosen elsewhere (the sandbox's
+    // --fps-limit) shows in the preview. Beside it, the limit the device uses, which applyDeviceSettings sets
+    // at the next iteration.
+    const u32 customRate =
+        std::clamp(settings.customFrameRate, RenderSettings::kMinFrameRate, RenderSettings::kMaxFrameRate);
+    if (ImGui::BeginCombo("Frame limit", frameRateLimitLabel(settings.frameRateLimit, customRate).c_str()))
+    {
+        const auto choice = [&settings, customRate](FrameRateLimit limit, u32 framesPerSecond)
+        {
+            const bool selected = settings.frameRateLimit == limit &&
+                                  (limit != FrameRateLimit::Custom || customRate == framesPerSecond);
+            if (ImGui::Selectable(frameRateLimitLabel(limit, framesPerSecond).c_str(), selected))
+            {
+                settings.frameRateLimit = limit;
+                if (limit == FrameRateLimit::Custom)
+                {
+                    settings.customFrameRate = framesPerSecond;
+                }
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        };
+        choice(FrameRateLimit::Off, 0);
+        choice(FrameRateLimit::Display, 0);
+        for (const u32 framesPerSecond : kFrameRateChoices)
+        {
+            choice(FrameRateLimit::Custom, framesPerSecond);
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    const f64 deviceLimit = device.frameRateLimit();
+    if (deviceLimit > 0.0)
+    {
+        text("({:.0f} fps)", deviceLimit);
+    }
+    else if (settings.frameRateLimit == FrameRateLimit::Display)
+    {
+        text("(display rate unknown: no limit)");
+    }
+    else
+    {
+        text("(no limit)");
+    }
 
     // The values the device uses, powers of two up to its limit (and the limit itself, should it be another
     // number). The combo shows the anisotropy in use, which applyDeviceSettings sets at the next iteration.

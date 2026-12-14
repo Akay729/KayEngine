@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <cmath>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -43,6 +44,28 @@ TEST_CASE("platform::Window: size in window coordinates, and text input that sta
     CHECK(window->setTextInput(true)); // the same state again: nothing to do
     CHECK(window->setTextInput(false));
     CHECK_FALSE(window->isTextInputEnabled());
+}
+
+TEST_CASE("platform::Window: displayRefreshRate is a rate in Hz or 0")
+{
+    kay::platform::PlatformDesc desc;
+    desc.appName = "kay-tests";
+    desc.videoDriver = "offscreen";
+    std::optional<kay::platform::Platform> platform = kay::platform::Platform::create(desc);
+    REQUIRE(platform.has_value());
+    kay::platform::WindowDesc windowDesc;
+    windowDesc.title = "kay-tests";
+    windowDesc.width = 320;
+    windowDesc.height = 240;
+    std::optional<kay::platform::Window> window = kay::platform::Window::create(*platform, windowDesc);
+    REQUIRE(window.has_value());
+
+    // The value depends on the display, and on the video driver: SDL's offscreen driver may not know one.
+    const kay::f32 rate = window->displayRefreshRate();
+    MESSAGE("display refresh rate with the " << platform->videoDriver() << " driver: " << rate << " Hz");
+    CHECK(std::isfinite(rate));
+    CHECK(rate >= 0.0f);
+    CHECK(rate < 1000.0f);
 }
 
 // Run by the kay-tests-user-data-path entry of ctest, which points XDG_DATA_HOME into the build folder so
