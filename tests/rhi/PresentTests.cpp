@@ -68,9 +68,16 @@ TEST_CASE("rhi::Device rebuilds the swapchain when the window is resized")
     fixture.window->setSize(kNewWidth, kNewHeight);
     // The new pixel size arrives as an event, which renderFrame pumps before drawing. With SDL's offscreen
     // driver it comes at once; a real window manager, such as KWin under X11, may take several frames. The
+    // two sizes can arrive in either order: under X11 the Vulkan surface may report the new size, and the
+    // swapchain follow it, frames before SDL delivers the event (seen with RADV on the Radeon 610M). The
     // limit is about two seconds at 144 Hz.
     constexpr int kMaxFrames = 300;
-    for (int frame = 0; frame < kMaxFrames && fixture.device->backbufferSize().width != kNewWidth; ++frame)
+    const auto resized = [&fixture]
+    {
+        return fixture.device->backbufferSize().width == kNewWidth &&
+               fixture.window->pixelSize().width == kNewWidth;
+    };
+    for (int frame = 0; frame < kMaxFrames && !resized(); ++frame)
     {
         CAPTURE(frame);
         REQUIRE(fixture.renderFrame(0.4f));
