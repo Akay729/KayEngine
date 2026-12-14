@@ -46,7 +46,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M3.5 Limite agli fps | fatto |
 | | M3.6 Ricompilazione degli shader con F5 | fatto |
 | M4 | M4.1 Caricamento glTF | fatto |
-| | M4.2 Modulo scene | da fare |
+| | M4.2 Modulo scene | fatto |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | da fare |
 | | M4.4 Ispezione dei target e stanza di prova | da fare |
 
@@ -1295,12 +1295,43 @@ Test: 5 casi nuovi (4 di `loadGltf`, 1 del cubo). In tutto 136 casi più 7 che c
 
 ### M4.2 · Modulo scene
 
-**Stato:** da fare
+**Stato:** fatto (14 dicembre 2026)
 
 - Trasformazioni con gerarchia, istanze di mesh, luci e camera, in array con handle (`HandlePool`), senza ECS (ARCHITECTURE.md §8).
 - La scena si costruisce da un `SceneAsset`.
 - `RenderView`, definita in `render`: camera, istanze, luci. Ogni frame la sandbox la riempie a partire dalla scena, perché `render` non conosce `scene`.
 - Test di logica: trasformazioni nel mondo, copia nella `RenderView`.
+
+**Decisioni prese durante il lavoro** (ARCHITECTURE.md §3 e §8):
+
+- **`scene::Scene`:** tre `HandlePool`, per nodi, istanze di mesh e luci, e la camera della scena.
+  - Un nodo ha una matrice locale e una nel mondo. Il genitore si fissa alla creazione, quindi l'ordine di creazione mette i genitori prima dei figli.
+  - `updateTransforms` percorre quell'ordine e ricalcola solo i nodi spostati e i loro discendenti, con i flag di modifica consigliati dal documento sui sottosistemi.
+  - `destroyNode` distrugge il sottoalbero, con le istanze e le luci che colloca.
+- **Istanze:** portano un numero di mesh deciso dal programma; i materiali restano nelle parti della mesh, in `assets`. **Luci:** descritte da `assets::Light`, nell'origine del nodo, lungo il suo -Z.
+- **`scene` dipende da `assets`:** `Scene::addAsset(asset, placement)` aggiunge nodi, istanze e luci di una `SceneAsset`, sotto un nodo o come radici, con i numeri delle mesh spostati di `firstMesh`. Permesso dall'ordine dei moduli; la tabella di §3 è aggiornata.
+- **`render::RenderView`** (`kay/render/RenderView.h`): soli dati, camera (vista, proiezione, posizione), istanze (numero della mesh e matrice nel mondo) e luci nel mondo (tipo, posizione, direzione, colore, intensità, portata, coni). `render` ora dipende da `math` e `assets` anche negli header.
+- **La copia dalla scena** sta nella sandbox, `sandbox/src/SceneView.cpp` (`fillRenderView`): `render` non conosce `scene`, e `scene` viene prima di `render`, quindi la copia sta sopra entrambi. I test compilano lo stesso file (`tests/sandbox/`).
+- **La sandbox** tiene il cubo come istanza di una `Scene`, con la camera della scena; a ogni frame aggiorna le trasformazioni, riempie la `RenderView` e il pass "Cube" disegna le sue istanze. La texture temporanea del grafo prima chiamata `scene` diventa `sceneImage`, per non confondersi con la scena.
+- **ECS:** il documento sui sottosistemi dell'engine (`Docs/`, fuori dal repository) consiglia un ECS (flecs o EnTT) e lo mette tra le decisioni della fase 1. Il piano di M4, scritto dopo, dice "senza ECS", e la decisione del 10 dicembre resta: la scelta è segnata in ARCHITECTURE.md §9, tra le cose da decidere.
+
+**Test**
+
+- `tests/scene/SceneTests.cpp`, senza GPU:
+  - trasformazioni nel mondo di tre livelli di nodi: subito alla creazione, e dopo `updateTransforms` quando si sposta o si gira un genitore, quando si sposta un figlio, quando un nodo nasce sotto un genitore spostato ma non ancora aggiornato;
+  - istanze e luci con la trasformazione del loro nodo, luci modificabili, handle scaduti ignorati;
+  - distruzione di un sottoalbero con istanze e luci, e di una radice;
+  - `addAsset` con la scena glTF di M4.1: nomi, genitori e trasformazioni nel mondo uguali a quelle di `loadGltf`, istanze e luci sui nodi giusti; sotto un nodo spostato, con le mesh numerate da `firstMesh`.
+- `tests/sandbox/SceneViewTests.cpp`: `fillRenderView` copia camera, istanze e luci (posizione, direzione lunga 1 anche con un nodo scalato, colore, coni), svuota ciò che restava del frame prima e segue un nodo spostato.
+
+**Note di lavoro**
+
+- `HandlePool::forEach` permette di rimuovere l'oggetto che sta visitando: `destroyNode` lo usa per togliere istanze e luci del sottoalbero, cercato con una ricerca binaria sui suoi handle.
+- La sandbox misura il pass "Cube" come prima: 0,4–0,5 ms di GPU in `debug` sulla Radeon 610M.
+
+Test: 5 casi nuovi (4 di `scene`, 1 della copia). In tutto 141 casi più 7 che cambiano l'ambiente, 3545 asserzioni sulla 610M. Build senza warning e test verdi nei preset `debug`, `profile` e `release` e con ASan e UBSan (nessuna segnalazione), con `offscreen` (610M e llvmpipe); in `debug` anche con Wayland. La sandbox gira senza messaggi.
+
+**Commit:** `M4.2: modulo scene e RenderView`
 
 ### M4.3 · Mesh e materiali sulla GPU, G-buffer
 

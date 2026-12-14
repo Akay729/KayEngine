@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+// The sandbox's bridge between scene and render (sandbox/src/SceneView.h, compiled into the tests): what a
+// RenderView holds after fillRenderView.
+#include <algorithm>
+#include <vector>
+
+#include <doctest/doctest.h>
+
+#include "SceneView.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/Types.h"
+#include "kay/math/Math.h"
+#include "kay/render/RenderView.h"
+#include "kay/scene/Scene.h"
+
+namespace
+{
+
+using kay::f32;
+using kay::assets::LightType;
+using kay::math::Mat4;
+using kay::math::Vec3;
+using kay::render::RenderInstance;
+using kay::render::RenderView;
+using kay::scene::NodeDesc;
+using kay::scene::NodeHandle;
+using kay::scene::Scene;
+
+void checkNear(const Vec3& actual, const Vec3& expected)
+{
+    CHECK(actual.x == doctest::Approx(expected.x));
+    CHECK(actual.y == doctest::Approx(expected.y));
+    CHECK(actual.z == doctest::Approx(expected.z));
+}
+
+[[nodiscard]] NodeHandle createNode(Scene& scene, NodeHandle parent, const Mat4& local)
+{
+    NodeDesc desc;
+    desc.parent = parent;
+    desc.localTransform = local;
+    return scene.createNode(desc);
+}
+
+} // namespace
+
+TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scene, in world space")
+{
+    Scene scene;
+    scene.camera().position = Vec3(1.0f, 2.0f, 3.0f);
+    scene.camera().lookAt(Vec3(0.0f));
+    const NodeHandle parent = createNode(scene, {}, glm::translate(Mat4(1.0f), Vec3(2.0f, 0.0f, 0.0f)));
+    const NodeHandle child = createNode(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
+    static_cast<void>(scene.createMeshInstance(parent, 3));
+    static_cast<void>(scene.createMeshInstance(child, 4));
+    // A spot light 4 m up, turned to shine down: its -Z axis becomes -Y. The scale lengthens the axis, and
+    // the direction must still come out of unit length.
+    const NodeHandle lamp =
+        createNode(scene, {},
+                   glm::translate(Mat4(1.0f), Vec3(0.0f, 4.0f, 0.0f)) *
+                       glm::rotate(Mat4(1.0f), kay::math::radians(-90.0f), Vec3(1.0f, 0.0f, 0.0f)) *
+                       glm::scale(Mat4(1.0f), Vec3(2.0f)));
+    kay::assets::Light spot;
+    spot.type = LightType::Spot;
+    spot.color = {1.0f, 0.5f, 0.25f};
+    spot.intensity = 100.0f;
+    spot.range = 10.0f;
+    spot.innerConeAngle = 0.2f;
+    spot.outerConeAngle = 0.5f;
+    static_cast<void>(scene.createLight(lamp, spot));
+    scene.updateTransforms();
+
+    // What a previous frame left is cleared.
+    RenderView view;
+    view.instances.push_back(RenderInstance{99, Mat4(1.0f)});
+    const f32 aspect = 16.0f / 9.0f;
+    kay::sandbox::fillRenderView(scene, aspect, view);
+
+    CHECK(view.camera.view == scene.camera().viewMatrix());
+    CHECK(view.camera.projection == scene.camera().projectionMatrix(aspect));
+    checkNear(view.camera.position, {1.0f, 2.0f, 3.0f});
+
+    REQUIRE(view.instances.size() == 2);
+    std::vector<RenderInstance> instances = view.instances;
+    std::sort(instances.begin(), instances.end(),
+              [](const RenderInstance& a, const RenderInstance& b) { return a.mesh < b.mesh; });
+    CHECK(instances[0].mesh == 3);
+    checkNear(Vec3(instances[0].world[3]), {2.0f, 0.0f, 0.0f});
+    CHECK(instances[1].mesh == 4);
+    checkNear(Vec3(instances[1].world[3]), {2.0f, 1.0f, 0.0f});
+
+    REQUIRE(view.lights.size() == 1);
+    const kay::render::RenderLight& light = view.lights[0];
+    CHECK(light.type == LightType::Spot);
+    checkNear(light.position, {0.0f, 4.0f, 0.0f});
+    checkNear(light.direction, {0.0f, -1.0f, 0.0f});
+    checkNear(light.color, {1.0f, 0.5f, 0.25f});
+    CHECK(light.intensity == doctest::Approx(100.0f));
+    CHECK(light.range == doctest::Approx(10.0f));
+    CHECK(light.innerConeAngle == doctest::Approx(0.2f));
+    CHECK(light.outerConeAngle == doctest::Approx(0.5f));
+
+    // A frame later, after the parent moved: the view follows, without growing.
+    scene.setLocalTransform(parent, glm::translate(Mat4(1.0f), Vec3(-2.0f, 0.0f, 0.0f)));
+    scene.updateTransforms();
+    kay::sandbox::fillRenderView(scene, aspect, view);
+    REQUIRE(view.instances.size() == 2);
+    REQUIRE(view.lights.size() == 1);
+    for (const RenderInstance& instance : view.instances)
+    {
+        CHECK(instance.world[3].x == doctest::Approx(-2.0f));
+    }
+}

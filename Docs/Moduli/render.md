@@ -1,13 +1,13 @@
 # render
 
-> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Mancano ancora i pass del renderer vero e proprio: G-buffer, illuminazione e tonemapping arrivano da M4 in poi.
+> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). La sandbox disegna il cubo, lo copia sullo schermo e disegna il pannello, tutto attraverso il grafo. Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Mancano ancora i pass del renderer vero e proprio: G-buffer, illuminazione e tonemapping arrivano da M4.3 in poi.
 
 | | |
 | --- | --- |
-| Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::core` e Dear ImGui) |
-| Header | `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`); per le funzioni di ImGui `#include <imgui.h>` |
+| Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::assets`, `kay::math`, `kay::core` e Dear ImGui) |
+| Header | `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`; per le funzioni di ImGui `#include <imgui.h>` |
 | Namespace | `kay::render` |
-| Dipende da | `core`, `platform` (l'input per ImGui), `rhi`, e `assets` quando servirà per caricare materiali e mesh |
+| Dipende da | `core`, `math` (le matrici della `RenderView`), `platform` (l'input per ImGui), `rhi`, `assets` (i tipi delle luci; mesh e materiali da M4.3) |
 
 ## A cosa serve
 
@@ -312,6 +312,32 @@ Misurato il 14 dicembre 2026 nella sandbox, confrontando prove con e senza inter
 | llvmpipe, `release` | 1,3 ms | 0,1 ms |
 
 Il pannello costa circa il doppio della piccola finestra di M3.3, per il testo e la tabella in più. La CPU va quasi tutta nel costruire l'interfaccia con le funzioni di ImGui; il pass "ImGui" registra i suoi comandi in 0,004 ms (`release`). Con F1 il pannello sparisce, e con lui il suo costo, ma `update` continua a misurare per il titolo.
+
+## RenderView
+
+```cpp
+#include "kay/render/RenderView.h"
+
+kay::render::RenderView view; // tenuta tra un frame e l'altro: le liste conservano la memoria
+// A ogni frame il programma la riempie dalla sua scena, per esempio così (sandbox/src/SceneView.cpp):
+view.clear();
+view.camera.view = camera.viewMatrix();
+view.camera.projection = camera.projectionMatrix(aspect);
+view.camera.position = camera.position;
+view.instances.push_back(kay::render::RenderInstance{numeroDellaMesh, trasformazioneNelMondo});
+```
+
+`render` non conosce [scene](scene.md): a ogni frame il programma copia ciò che serve in una `RenderView`, fatta solo di dati semplici. Così il renderer si prova da solo, con viste costruite a mano, e in futuro potrà girare su un altro thread, su una copia della vista.
+
+| Campo | Contenuto |
+| --- | --- |
+| `camera.view` | Dal mondo allo spazio della camera, che guarda lungo -Z |
+| `camera.projection` | Dallo spazio della camera a quello di clip: Z invertita, piano lontano all'infinito |
+| `camera.position` | Posizione della camera nel mondo, in metri |
+| `instances` | Le mesh da disegnare: per ciascuna `mesh`, il numero che il programma le ha dato (lo stesso dato alla scena), e `world`, la trasformazione dallo spazio della mesh al mondo. Un determinante negativo specchia la mesh e rende orarie le facce davanti |
+| `lights` | Le luci nel mondo: `type` (`assets::LightType`), `position`, `direction` (lunga 1, verso cui la luce illumina), `color` (RGB lineare), `intensity` (candele, o lux per le direzionali), `range` (0: nessun limite), `innerConeAngle` e `outerConeAngle` per gli spot |
+
+`clear()` svuota le liste senza liberarne la memoria. In M4.2 la sandbox usa la `RenderView` per disegnare il cubo; da M4.3 il pass del G-buffer disegnerà le sue istanze, con le mesh e i materiali caricati sulla GPU.
 
 ## Regole
 

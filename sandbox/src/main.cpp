@@ -6,7 +6,9 @@
 // keyboard, when ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the
 // frame and of each pass, and changes the settings (vsync, anisotropy, resolution, the pass "Cube"); the
 // title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines
-// without restarting.
+// without restarting. The cube is a mesh instance of a scene::Scene, which also holds the camera: every frame
+// what render draws is copied out of the scene into a render::RenderView (SceneView.h), and the pass "Cube"
+// draws the RenderView's instances.
 
 #include <algorithm>
 #include <array>
@@ -29,6 +31,7 @@
 
 #include <imgui.h>
 
+#include "SceneView.h"
 #include "kay/assets/Image.h"
 #include "kay/assets/Mesh.h"
 #include "kay/core/File.h"
@@ -44,10 +47,12 @@
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
+#include "kay/render/RenderView.h"
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Camera.h"
+#include "kay/scene/Scene.h"
 
 #ifndef KAY_CMAKE_COMMAND
 #    error "KAY_CMAKE_COMMAND must name the cmake program (defined in sandbox/CMakeLists.txt)"
@@ -138,6 +143,8 @@ constexpr f32 kMaxCameraStep = 0.1f;
 constexpr Format kSceneFormat = Format::Rgba16Float;
 // The pass the debug panel can turn off: off, it only clears the 3D image.
 constexpr std::string_view kCubePass = "Cube";
+// The cube's number for the scene and the RenderView: the only mesh the sandbox draws.
+constexpr u32 kCubeMesh = 0;
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
 // Height of the panel's box with the output of a failed shader build, in pixels.
@@ -683,10 +690,17 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // F5 and the panel's button start a shader build; one still running when the sandbox closes is stopped.
     ShaderReloader shaderReloader;
 
-    // The camera starts where it sees the front, right and top faces of the cube.
-    Camera camera;
+    // The scene: the cube, placed by a node at the origin, and the camera, which starts where it sees the
+    // front, right and top faces of the cube. Every frame, what render draws is copied out of it into
+    // renderView (SceneView.h), whose lists keep their memory.
+    kay::scene::Scene scene;
+    kay::scene::NodeDesc cubeNode;
+    cubeNode.name = "Cube";
+    static_cast<void>(scene.createMeshInstance(scene.createNode(cubeNode), kCubeMesh));
+    Camera& camera = scene.camera();
     camera.position = Vec3(1.6f, 1.3f, 2.4f);
     camera.lookAt(Vec3(0.0f, 0.0f, 0.0f));
+    kay::render::RenderView renderView;
     bool looking = false; // right mouse button held: relative mouse mode, the mouse turns the camera
 
     Input input;
@@ -798,11 +812,9 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             const Extent2D outputSize = device->backbufferSize();
             const Extent2D sceneSize = settings.sceneExtent(outputSize);
             const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
-            MeshPushConstants constants;
-            constants.clipFromObject =
-                camera.projectionMatrix(aspect) * camera.viewMatrix(); // the cube stays at the origin
-            constants.vertices = device->bufferAddress(cube->vertices);
-            constants.albedoTexture = device->textureIndex(cube->albedo);
+            scene.updateTransforms();
+            kay::sandbox::fillRenderView(scene, aspect, renderView);
+            const kay::math::Mat4 clipFromWorld = renderView.camera.projection * renderView.camera.view;
 
             // The 3D image and its depth buffer are temporary textures of the graph: the pool keeps them
             // between frames and replaces them when the size changes. The graph also times each pass and
@@ -810,35 +822,47 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             graph.clear();
             const GraphTexture backbuffer = graph.importTexture(
                 device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
-            const GraphTexture scene =
+            const GraphTexture sceneImage =
                 graph.createTexture({sceneSize.width, sceneSize.height, kSceneFormat, {}, "Scene"});
             const GraphTexture depth =
                 graph.createTexture({sceneSize.width, sceneSize.height, Format::D32Float, {}, "Depth"});
             // Turned off, the pass only clears the image: "Output" still needs it.
             kay::render::PassBuilder cubePass = graph.addPass(kCubePass);
-            cubePass.colorAttachment(scene, kay::rhi::LoadOp::Clear, background)
+            cubePass.colorAttachment(sceneImage, kay::rhi::LoadOp::Clear, background)
                 .depthAttachment(depth, kay::rhi::LoadOp::Clear);
             if (settings.isPassEnabled(kCubePass))
             {
                 cubePass.execute(
-                    [&cube, &constants](CommandList& commands)
+                    [&device, &cube, &renderView, &clipFromWorld](CommandList& commands)
                     {
                         commands.bindPipeline(cube->pipeline);
-                        commands.pushConstants(constants);
                         commands.bindIndexBuffer(cube->indices);
-                        commands.drawIndexed(cube->indexCount);
+                        MeshPushConstants constants;
+                        constants.vertices = device->bufferAddress(cube->vertices);
+                        constants.albedoTexture = device->textureIndex(cube->albedo);
+                        // Every instance of the cube in the view: the sandbox's scene has one, at the origin.
+                        for (const kay::render::RenderInstance& instance : renderView.instances)
+                        {
+                            if (instance.mesh != kCubeMesh)
+                            {
+                                continue;
+                            }
+                            constants.clipFromObject = clipFromWorld * instance.world;
+                            commands.pushConstants(constants);
+                            commands.drawIndexed(cube->indexCount);
+                        }
                     });
             }
             // Every pixel of the backbuffer is written: its old contents are not needed.
             graph.addPass("Output")
-                .read(scene)
+                .read(sceneImage)
                 .colorAttachment(backbuffer, kay::rhi::LoadOp::DontCare)
                 .execute(
-                    [&device, &graph, scene, outputPipeline](CommandList& commands)
+                    [&device, &graph, sceneImage, outputPipeline](CommandList& commands)
                     {
                         commands.bindPipeline(outputPipeline);
                         commands.pushConstants(
-                            OutputPushConstants{device->textureIndex(graph.texture(scene))});
+                            OutputPushConstants{device->textureIndex(graph.texture(sceneImage))});
                         commands.draw(3);
                     });
             if (interfaceShown)

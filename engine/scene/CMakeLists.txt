@@ -5,14 +5,17 @@ add_library(kay::scene ALIAS kay-scene)
 target_sources(kay-scene
     PRIVATE
         src/Camera.cpp
+        src/Scene.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
-            include/kay/scene/Camera.h)
+            include/kay/scene/Camera.h
+            include/kay/scene/Scene.h)
 
 # scene knows neither platform nor the GPU (ARCHITECTURE.md §3): the program translates keys and mouse into
-# FlyCameraInput, and copies what render needs out of the scene every frame.
+# FlyCameraInput, and copies what render needs out of the scene every frame. It builds itself from assets'
+# SceneAsset, and keeps assets' light description.
 target_link_libraries(kay-scene
-    PUBLIC kay::core kay::math
+    PUBLIC kay::core kay::math kay::assets
     PRIVATE kay-engine-options)

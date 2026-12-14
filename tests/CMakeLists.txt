@@ -29,7 +29,9 @@ add_executable(kay-tests
     rhi/ShaderReloadTests.cpp
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
+    sandbox/SceneViewTests.cpp
     scene/CameraTests.cpp
+    scene/SceneTests.cpp
     shaders/ShaderBuildTests.cpp)
 
 # The tests take the warnings and the sanitizers but not kay-engine-options: they keep exceptions and RTTI,
@@ -39,6 +41,10 @@ target_link_libraries(kay-tests
             kay-warnings kay-sanitizers)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+# The sandbox's bridge between scene and render is compiled into the tests too, which check it
+# (tests/sandbox/).
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp")
+target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders

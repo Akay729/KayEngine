@@ -5,17 +5,17 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | `sandbox/src/main.cpp` |
+| Sorgente | `sandbox/src/main.cpp`; `sandbox/src/SceneView.cpp` copia la scena nella `RenderView` |
 | Usa | `core`, `math`, `platform`, `rhi`, `assets`, `scene`, `render`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
 1. Legge `shaders/mesh.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
-3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, crea le pipeline di `mesh.slang` e di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
-4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
+3. Crea la scena (`scene::Scene`): un nodo nell'origine con un'istanza del cubo, e la camera. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, crea le pipeline di `mesh.slang` e di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
+4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo), poi disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
 5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame con tre pass:
-   - "Cube" disegna il cubo nella texture temporanea "Scene" (`Rgba16Float`, il formato `hdr` dell'engine), con la temporanea "Depth" per la profondità, alla risoluzione delle impostazioni. Spento dal pannello, pulisce soltanto.
+   - "Cube" disegna le istanze del cubo della `RenderView` (una sola, nell'origine) nella texture temporanea "Scene" (`Rgba16Float`, il formato `hdr` dell'engine), con la temporanea "Depth" per la profondità, alla risoluzione delle impostazioni. Spento dal pannello, pulisce soltanto.
    - "Output" copia "Scene" sull'immagine della swapchain con un triangolo a schermo intero (`fullscreen.slang`), stirandola con un filtro bilineare se è più piccola. In M5 diventerà il pass di tonemapping.
    - "ImGui" disegna il pannello sopra.
 
@@ -257,6 +257,8 @@ Per ora un programma nuovo vive nel repository, accanto alla sandbox:
 Per avere le stesse regole dell'engine (avvisi trattati come errori nei preset, niente eccezioni né RTTI) collega anche `kay-engine-options`, come fa la sandbox.
 
 Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirectory` o `FetchContent`, non è ancora provato.
+
+Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo.
 
 ## Cosa manca
 

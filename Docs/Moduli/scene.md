@@ -1,33 +1,85 @@
 # scene
 
-> **Stato: parziale.** Per ora contiene solo la `Camera` e il suo movimento libero, nati in anticipo in M2 per esplorare il cubo della sandbox. Il resto della scena (trasformazioni, istanze, luci) arriva in M4, insieme al caricamento della stanza.
+> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2. Mancano l'esposizione della camera (M5) e portali e celle (v0.2).
 
 | | |
 | --- | --- |
-| Target CMake | `kay::scene` (porta con sé `kay::math` e `kay::core`) |
-| Header | `#include "kay/scene/Camera.h"` |
+| Target CMake | `kay::scene` (porta con sé `kay::assets`, `kay::math` e `kay::core`) |
+| Header | `#include "kay/scene/Scene.h"`, che include anche `kay/scene/Camera.h` |
 | Namespace | `kay::scene` |
-| Dipende da | `core`, `math` |
+| Dipende da | `core`, `math`, `assets` |
 
 ## A cosa serve
 
 Descrive il mondo del gioco:
 
-- **Trasformazioni:** posizione, rotazione e scala di ogni oggetto, con la gerarchia dei nodi (M4).
-- **Istanze:** una mesh con un materiale in un punto del mondo (M4).
-- **Luci:** puntiformi e spot, con l'intensità in unità fisiche, lumen e candele (M4 e M5).
-- **Camera:** oggi la posizione e la direzione; l'esposizione in EV100 arriva con il PBR (M5).
+- **Nodi:** trasformazioni in una gerarchia, ognuna rispetto al nodo da cui il nodo dipende.
+- **Istanze:** una mesh collocata da un nodo. I materiali stanno nelle parti della mesh ([assets](assets.md)), non nell'istanza.
+- **Luci:** direzionali, puntiformi e spot collocate da un nodo, con l'intensità in unità fisiche: candele, e lux per quelle direzionali.
+- **Camera:** la posizione e la direzione; l'esposizione in EV100 arriva con il PBR (M5).
 
 A ogni frame il programma copia da `scene` ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci), e la passa a [render](render.md), che non conosce `scene`. Così il renderer si può provare da solo, e in futuro potrà girare su un altro thread.
 
-`scene` non conosce nemmeno `platform`: tasti e mouse li traduce il programma (vedi sotto). Gli oggetti staranno in semplici array con handle (`HandlePool` di [core](core.md)): niente ECS, perché una scena al chiuso non ne ha bisogno.
+`scene` non conosce nemmeno `platform`: tasti e mouse li traduce il programma (vedi sotto). Gli oggetti stanno in semplici array con handle (`HandlePool` di [core](core.md)): niente ECS, come deciso in ARCHITECTURE.md §8. Il documento sui sottosistemi dell'engine, fuori dal repository, lascia aperta la scelta di un ECS (flecs, EnTT o uno proprio): grazie alla `RenderView`, un ECS potrà prendere il posto di questo modulo senza cambiare `render`.
 
 ## Cosa fa già
 
+- **`Scene`:** nodi con la trasformazione locale e quella nel mondo, aggiornata solo dove qualcosa è cambiato; istanze di mesh e luci collocate dai nodi; la camera della scena. Distruggere un nodo distrugge tutto ciò che ne dipende. `addAsset` aggiunge i nodi, le istanze e le luci di una `SceneAsset`.
 - **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita.
 - **Movimento libero:** `applyFlyInput` gira e sposta la camera a partire da un `FlyCameraInput`, cioè da ciò che il giocatore chiede in un frame.
 
 ## Come si usa
+
+### La scena
+
+```cpp
+#include "kay/scene/Scene.h"
+
+kay::scene::Scene scene;
+
+// Da un file glTF caricato con assets::loadGltf: nodi, istanze e luci.
+const std::vector<kay::scene::NodeHandle> nodes = scene.addAsset(*asset);
+
+// O a mano.
+kay::scene::NodeDesc desc;
+desc.name = "Lampada";
+desc.parent = nodes[0]; // nessuno: un nodo radice
+desc.localTransform = glm::translate(kay::math::Mat4(1.0f), kay::math::Vec3(0.0f, 2.5f, 0.0f));
+const kay::scene::NodeHandle lamp = scene.createNode(desc);
+kay::assets::Light light;
+light.type = kay::assets::LightType::Point;
+light.intensity = 200.0f; // candele
+static_cast<void>(scene.createLight(lamp, light));
+
+// A ogni frame: si spostano i nodi, poi si aggiornano le trasformazioni nel mondo.
+scene.setLocalTransform(lamp, nuovaTrasformazione);
+scene.updateTransforms();
+```
+
+**Nodi.** `createNode(desc)` crea un nodo con un nome, il nodo da cui dipende (`parent`, che deve essere vivo; nessuno per una radice) e la trasformazione locale, rispetto al genitore. Il genitore non cambia più dopo la creazione.
+
+- `worldTransform(nodo)` è la trasformazione rispetto alla scena. Un nodo nuovo la ha subito, calcolata da quella del genitore.
+- `setLocalTransform(nodo, matrice)` cambia la trasformazione locale; le trasformazioni nel mondo del nodo e dei suoi discendenti si aggiornano alla prossima `updateTransforms()`.
+- `updateTransforms()` ricalcola solo ciò che è cambiato dall'ultima chiamata: i nodi spostati e i loro discendenti. Si chiama una volta per frame, dopo aver spostato i nodi e prima di leggere le trasformazioni.
+- `destroyNode(nodo)` distrugge il nodo, i suoi discendenti e le istanze e le luci che collocano: tutti i loro handle scadono.
+- `localTransform`, `parent`, `name`, `nodeCount`, `isAlive` dicono il resto.
+
+Le matrici sono per colonne, con le convenzioni di [math](math.md): metri, sistema destrorso, Y in alto.
+
+**Istanze di mesh.** `createMeshInstance(nodo, mesh)` colloca una mesh nel punto del nodo. `mesh` è un numero del programma: la scena lo passa avanti senza interpretarlo, e di solito è la posizione della mesh nell'elenco di quelle caricate sulla GPU. `destroyMeshInstance`, `node(istanza)`, `mesh(istanza)` e `meshInstanceCount()` completano l'insieme.
+
+**Luci.** `createLight(nodo, luce)` colloca una luce, descritta da un `assets::Light`: tipo, colore, intensità (candele, o lux per le direzionali), portata e coni degli spot. La luce sta nell'origine del nodo e illumina lungo il suo asse -Z. `light(handle)` la restituisce modificabile, per cambiarne colore o intensità mentre il programma gira.
+
+**Da una scena glTF.** `addAsset(asset, placement)` crea un nodo per ogni nodo della `SceneAsset`, nello stesso ordine, e restituisce i loro handle in quell'ordine; per ogni nodo che colloca una mesh crea un'istanza, e per ogni nodo che colloca una luce crea la luce. Con `AssetPlacement`:
+
+| Campo | Default | Significato |
+| --- | --- | --- |
+| `parent` | nessuno | Il nodo da cui dipendono le radici della `SceneAsset`; nessuno: diventano radici della scena |
+| `firstMesh` | 0 | Si somma ai numeri delle mesh della `SceneAsset`: quando il programma tiene in un solo elenco le mesh di più file, l'inizio di quelle di questo file |
+
+**Ogni frame verso render.** `forEachMeshInstance(fn)` e `forEachLight(fn)` chiamano `fn` per ogni istanza e ogni luce, insieme alla trasformazione nel mondo del loro nodo. Con queste il programma riempie la `RenderView` di [render](render.md#renderview); la sandbox lo fa in `sandbox/src/SceneView.cpp`, un esempio da copiare.
+
+**La camera della scena.** `scene.camera()` restituisce la `Camera` da cui si guarda il frame, descritta qui sotto.
 
 ### La camera
 
@@ -73,13 +125,15 @@ kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame prece
 
 - Gli angoli sono in radianti; per scriverli in gradi usa `kay::math::radians`.
 - `scene` non legge l'input e non conosce la GPU: riceve valori già tradotti e restituisce matrici.
+- Un handle non valido o scaduto è un errore di programmazione (assert), tranne in `destroyNode`, `destroyMeshInstance`, `destroyLight` e `isAlive`, che lo accettano.
+- Solo dal thread principale, per ora.
 
 ## Cosa manca
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Trasformazioni, istanze, gerarchia dei nodi | M4 | Con la stanza caricata da glTF |
-| Luci | M4 e M5 | Puntiformi e spot, in unità fisiche |
-| `RenderView` | M4 | Ciò che il programma copia dalla scena e passa a `render` |
+| Spostare un nodo sotto un altro genitore | Quando serve | Oggi il genitore si sceglie alla creazione; per cambiarlo si ricrea il nodo |
+| Traslazione, rotazione e scala separate | Con l'editor | Oggi la trasformazione locale è una matrice, come nei nodi glTF che la danno così |
+| Camere del glTF | Se servono | La scena ha una sola camera, quella libera |
 | Esposizione della camera (EV100) | M5 | Con il tonemapping |
 | Portali e celle | v0.2 | Le stanze che non si vedono vengono scartate prima del rendering |
