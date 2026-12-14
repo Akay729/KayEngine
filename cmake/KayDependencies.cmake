@@ -6,11 +6,12 @@
 #   vk-bootstrap    instance, device and swapchain creation
 #   VMA             GPU memory allocation (header only)
 #   stb_image       PNG and JPEG decoding (header only)
+#   cgltf           glTF 2.0 parsing (header only)
 #   GLM             math (header only)
 #   Dear ImGui      the debug interface, built into kay-imgui
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
-# Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-glm,
-# kay-imgui and doctest::doctest.
+# Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
+# kay-glm, kay-imgui and doctest::doctest.
 include_guard(GLOBAL)
 include(FetchContent)
 
@@ -91,6 +92,16 @@ FetchContent_Declare(stb
 FetchContent_MakeAvailable(stb)
 add_library(kay-stb INTERFACE)
 target_include_directories(kay-stb SYSTEM INTERFACE "${stb_SOURCE_DIR}")
+
+# cgltf, header only and without a CMake project: kay-cgltf only adds its directory as a system include, like
+# kay-stb. The implementation is compiled once, in engine/assets/src/Cgltf.cpp.
+FetchContent_Declare(cgltf
+    URL https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz
+    URL_HASH SHA256=84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(cgltf)
+add_library(kay-cgltf INTERFACE)
+target_include_directories(kay-cgltf SYSTEM INTERFACE "${cgltf_SOURCE_DIR}")
 
 # GLM, header only. Its own CMake project stays out of the build (SOURCE_SUBDIR names a folder without a
 # CMakeLists.txt): kay-glm adds the headers as system includes and fixes GLM's configuration macros, so every

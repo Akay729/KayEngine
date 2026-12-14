@@ -5,6 +5,7 @@ add_executable(kay-tests
     ScratchDirectory.h
     assets/ImageTests.cpp
     assets/MeshTests.cpp
+    assets/SceneAssetTests.cpp
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/LogTests.cpp

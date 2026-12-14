@@ -5,12 +5,13 @@
 
 import common.bindless;
 
-// kay::assets::MeshVertex: 32 bytes, scalar layout.
+// kay::assets::MeshVertex: 48 bytes, scalar layout.
 struct Vertex
 {
     float3 position;
     float3 normal;
     float2 uv;
+    float4 tangent; // xyz along u, w the handedness; not used here, without normal maps
 };
 
 // Scalar layout, 80 bytes: clipFromObject at 0, vertices at 64, albedoTexture at 72, padding at 76. The C++

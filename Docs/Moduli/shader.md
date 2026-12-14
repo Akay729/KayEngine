@@ -95,11 +95,12 @@ float4 psMain(float2 uv : TEXCOORD0) : SV_Target0
 Le pipeline non hanno vertex input: lo shader riceve l'indirizzo del buffer dei vertici nelle push constant e prende il vertice con il suo indice. Così ogni formato di vertice funziona senza descriverlo alla pipeline.
 
 ```slang
-struct Vertex // kay::assets::MeshVertex: 32 byte
+struct Vertex // kay::assets::MeshVertex: 48 byte
 {
     float3 position;
     float3 normal;
     float2 uv;
+    float4 tangent; // in w l'orientamento dello spazio tangente; tutta a zero se la mesh non ha tangenti
 };
 
 struct PushConstants // 80 byte; lo specchio C++ deve coincidere

@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappe M1, M2 e M3 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna attraverso un render graph che misura i millisecondi di ogni pass sulla CPU e sulla GPU. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera, con un pannello di debug fatto con Dear ImGui: tempi di ogni pass, vsync, limite agli fps, anisotropia e risoluzione che cambiano mentre gira; F5 ricompila gli shader senza riavviarla. M1, M2 e M3 fino al limite agli fps sono provate su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe; F5 per ora sulla Radeon 610M e su llvmpipe. La prossima tappa, M4, porta il caricamento glTF, il modulo `scene` e il G-buffer: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+> **Stato: tappe M1, M2 e M3 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna attraverso un render graph che misura i millisecondi di ogni pass sulla CPU e sulla GPU. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera, con un pannello di debug fatto con Dear ImGui: tempi di ogni pass, vsync, limite agli fps, anisotropia e risoluzione che cambiano mentre gira; F5 ricompila gli shader senza riavviarla. M1, M2 e M3 fino al limite agli fps sono provate su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe; F5 per ora sulla Radeon 610M e su llvmpipe. È in corso la tappa M4, che porta il caricamento glTF (già fatto: mesh, materiali, immagini, nodi e luci arrivano in memoria con `assets::loadGltf`), il modulo `scene` e il G-buffer: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -77,7 +77,7 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 - [x] M1: device Vulkan, swapchain, frame in volo
 - [x] M2: buffer, texture, bindless, pipeline, camera
 - [x] M3: render graph, tempi della GPU, ImGui, pannello di debug, limite agli fps, F5
-- [ ] M4: caricamento glTF, `scene`, G-buffer
+- [ ] M4: caricamento glTF, `scene`, G-buffer (in corso: fatto il caricamento glTF)
 - [ ] M5: PBR, luci, esposizione, tonemapping
 - [ ] M6: ombra spot, frustum culling, istruzioni di build: **v0.1**
 
@@ -91,7 +91,7 @@ sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader 
 
 Per lavorare sul progetto (formattazione, RenderDoc, sanitizer) servono altri pacchetti: il comando completo è in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora).
 
-`slangc` si scarica dalle [release di Slang](https://github.com/shader-slang/slang/releases): le istruzioni sono in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora). CMake lo cerca nel `PATH`, in `$SLANG_ROOT/bin`, `$VULKAN_SDK/bin` e `~/.local/opt/slang/bin`. Se SDL3 non è installato, CMake lo scarica e lo compila da solo. Gli header Vulkan, volk, vk-bootstrap, Vulkan Memory Allocator, stb_image, GLM e Dear ImGui vengono sempre scaricati alla versione fissata: il Vulkan SDK non serve.
+`slangc` si scarica dalle [release di Slang](https://github.com/shader-slang/slang/releases): le istruzioni sono in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora). CMake lo cerca nel `PATH`, in `$SLANG_ROOT/bin`, `$VULKAN_SDK/bin` e `~/.local/opt/slang/bin`. Se SDL3 non è installato, CMake lo scarica e lo compila da solo. Gli header Vulkan, volk, vk-bootstrap, Vulkan Memory Allocator, stb_image, cgltf, GLM e Dear ImGui vengono sempre scaricati alla versione fissata: il Vulkan SDK non serve.
 
 I test creano un device Vulkan e aprono le finestre con il driver `offscreen` di SDL, quindi non serve un display: basta anche un driver software come llvmpipe di Mesa. Nelle build Debug la validation è attiva, e ogni suo messaggio fa fallire test e sandbox.
 

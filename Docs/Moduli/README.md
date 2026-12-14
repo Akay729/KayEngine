@@ -2,7 +2,7 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1), M2 e M3 chiuse. M3 ha portato i tempi della CPU e della GPU (M3.1), il render graph (M3.2), ImGui (M3.3), il pannello di debug con le impostazioni (M3.4), il limite agli fps (M3.5) e la ricompilazione degli shader con F5 (M3.6). La prossima tappa, M4, porta il caricamento glTF, il modulo `scene` e il G-buffer. Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1), M2 e M3 chiuse. M3 ha portato i tempi della CPU e della GPU (M3.1), il render graph (M3.2), ImGui (M3.3), il pannello di debug con le impostazioni (M3.4), il limite agli fps (M3.5) e la ricompilazione degli shader con F5 (M3.6). È in corso M4, che porta il caricamento glTF (M4.1, fatto), il modulo `scene` e il G-buffer. Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 
@@ -13,7 +13,7 @@ Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1), M2 e M3 chiuse. M3 ha
 | [platform](platform.md) | Pronto | Finestra, tastiera e mouse, input di testo, frequenza del monitor, cartella dei dati utente, processi lanciati senza fermare i frame | Appunti del sistema (quando servono) |
 | [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno con barriere precise ed etichette di debug, tempi della CPU e della GPU con timer per parti del frame, fusione con l'alpha e scissor, vsync, anisotropia e limite agli fps che cambiano mentre gira, pipeline ricostruite quando il loro SPIR-V cambia | Caricamento di mesh e materiali sulla GPU (M4) |
 | [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture; `mesh.slang` per le mesh con texture, `fullscreen.slang` per copiare un'immagine sullo schermo, `imgui.slang` per ImGui; ricompilazione con F5 a sandbox aperta | Pass del G-buffer (M4) |
-| [assets](assets.md) | Parziale | Immagini PNG e JPEG con mipmap, formato dei vertici, cubo di prova | Caricamento glTF (M4) |
+| [assets](assets.md) | Parziale | Scene glTF 2.0 (mesh con tangenti, materiali PBR, immagini, nodi, luci), immagini PNG e JPEG con mipmap, formato dei vertici, cubo di prova | Cooker (v0.2) |
 | [scene](scene.md) | Parziale | Camera con movimento libero | Trasformazioni, istanze, luci (M4) |
 | [render](render.md) | Parziale | Render graph: barriere calcolate dagli usi dichiarati, texture temporanee riusate tra i frame, un timer della GPU, il tempo della CPU e un'etichetta di debug per pass; Dear ImGui disegnata in un pass, con l'input di `platform`; impostazioni (`RenderSettings`, con il limite agli fps) e pannello di debug con i tempi di ogni pass | G-buffer e luci (M4) |
 | [sandbox](sandbox.md) | Funzionante | Programma di esempio: un cubo con texture, disegnato attraverso il render graph in un'immagine 3D a risoluzione regolabile, da esplorare con mouse e tastiera; fps a schermo e possibili e tempi nel titolo, nel pannello di debug e nelle statistiche, anche per pass; vsync, limite agli fps, anisotropia e risoluzione cambiano dal pannello; F5 ricompila gli shader | Stanza caricata da glTF (M4) |
@@ -31,7 +31,7 @@ Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1), M2 e M3 chiuse. M3 ha
 
 Non hanno una scheda perché nessuna tappa li prevede: rete, intelligenza artificiale e navigazione, interfaccia di gioco, salvataggi, localizzazione.
 
-In M2 sono nati in anticipo `assets` (per ora immagini e il cubo di prova) e `scene` (solo la camera), più un modulo nuovo, `math`, con vettori e matrici. Il piano dettagliato della prossima tappa, M4, è in [TODO.md](../../TODO.md), insieme alle note di lavoro di M2 e M3.
+In M2 sono nati in anticipo `assets` (allora solo immagini e il cubo di prova: il glTF è arrivato in M4.1) e `scene` (per ora solo la camera), più un modulo nuovo, `math`, con vettori e matrici. Il piano dettagliato della tappa in corso, M4, è in [TODO.md](../../TODO.md), insieme alle note di lavoro di M2 e M3.
 
 ## Come si collegano
 

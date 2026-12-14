@@ -1,0 +1,433 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KayEngine tests/assets/data/make_test_gltf.py"
+ },
+ "extensionsUsed": [
+  "KHR_lights_punctual",
+  "KHR_materials_emissive_strength"
+ ],
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Test scene",
+   "nodes": [
+    1,
+    4
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "PanelNode",
+   "mesh": 0,
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    -5,
+    1
+   ]
+  },
+  {
+   "name": "Root",
+   "children": [
+    0,
+    2
+   ],
+   "translation": [
+    1,
+    2,
+    3
+   ],
+   "rotation": [
+    0,
+    0.70710678,
+    0,
+    0.70710678
+   ],
+   "scale": [
+    2,
+    2,
+    2
+   ]
+  },
+  {
+   "name": "Lamp",
+   "children": [
+    5
+   ],
+   "translation": [
+    0,
+    3,
+    0
+   ],
+   "extensions": {
+    "KHR_lights_punctual": {
+     "light": 0
+    }
+   }
+  },
+  {
+   "name": "Orphan",
+   "mesh": 1
+  },
+  {
+   "name": "Sun",
+   "rotation": [
+    -0.70710678,
+    0,
+    0,
+    0.70710678
+   ],
+   "extensions": {
+    "KHR_lights_punctual": {
+     "light": 1
+    }
+   }
+  },
+  {
+   "name": "WedgeNode",
+   "mesh": 1,
+   "translation": [
+    0,
+    0,
+    1
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Panel",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 5,
+      "TEXCOORD_0": 6
+     },
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 7
+     },
+     "mode": 1
+    }
+   ]
+  },
+  {
+   "name": "Wedge",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9
+     },
+     "indices": 10,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Painted",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.5,
+     0.25,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.25,
+    "roughnessFactor": 0.75,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2,
+    "scale": 0.5
+   },
+   "occlusionTexture": {
+    "index": 1,
+    "strength": 0.8
+   },
+   "emissiveTexture": {
+    "index": 0
+   },
+   "emissiveFactor": [
+    1.0,
+    0.5,
+    0.0
+   ],
+   "extensions": {
+    "KHR_materials_emissive_strength": {
+     "emissiveStrength": 4.0
+    }
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.3,
+   "doubleSided": true
+  },
+  {
+   "name": "Plain"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 0
+  }
+ ],
+ "images": [
+  {
+   "name": "Checker",
+   "uri": "rgba_2x2.png"
+  },
+  {
+   "uri": "orange_16x8.jpg"
+  }
+ ],
+ "extensions": {
+  "KHR_lights_punctual": {
+   "lights": [
+    {
+     "name": "Spot",
+     "type": "spot",
+     "color": [
+      1.0,
+      0.9,
+      0.8
+     ],
+     "intensity": 100.0,
+     "range": 10.0,
+     "spot": {
+      "innerConeAngle": 0.2,
+      "outerConeAngle": 0.5
+     }
+    },
+    {
+     "name": "SunLight",
+     "type": "directional",
+     "intensity": 5.0
+    },
+    {
+     "name": "Bulb",
+     "type": "point"
+    }
+   ]
+  }
+ },
+ "buffers": [
+  {
+   "uri": "scene.bin",
+   "byteLength": 372
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 96,
+   "byteLength": 64,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 160,
+   "byteLength": 32,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 192,
+   "byteLength": 12,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 204,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 240,
+   "byteLength": 24,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 264,
+   "byteLength": 24,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 288,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 324,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 360,
+   "byteLength": 12,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3",
+   "min": [
+    -1,
+    -1,
+    0
+   ],
+   "max": [
+    1,
+    1,
+    0
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 6,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0
+   ],
+   "max": [
+    2,
+    2,
+    0
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 2,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0
+   ],
+   "max": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    -1
+   ],
+   "max": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5125,
+   "count": 3,
+   "type": "SCALAR"
+  }
+ ]
+}

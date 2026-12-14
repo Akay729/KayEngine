@@ -45,7 +45,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M3.4 Pannello di debug e impostazioni | fatto |
 | | M3.5 Limite agli fps | fatto |
 | | M3.6 Ricompilazione degli shader con F5 | fatto |
-| M4 | M4.1 Caricamento glTF | da fare |
+| M4 | M4.1 Caricamento glTF | fatto |
 | | M4.2 Modulo scene | da fare |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | da fare |
 | | M4.4 Ispezione dei target e stanza di prova | da fare |
@@ -1234,11 +1234,11 @@ Il lavoro di M4 si fa sul branch `m4`, da creare da `main` all'inizio di M4.1, p
   - texture fino a 1024×1024;
   - memoria video entro il budget della 610M: per esempio la stanza intera deve passare con `KAY_VRAM_BUDGET_MB=1024`;
   - posizione: `content/scenes/`.
-- **Tangenti.** *Raccomandato:* esportarle da Blender, con l'opzione del glTF exporter, invece di calcolarle con MikkTSpace, che sarebbe una dipendenza nuova.
+- **Tangenti.** *Raccomandato:* esportarle da Blender, con l'opzione del glTF exporter, invece di calcolarle con MikkTSpace, che sarebbe una dipendenza nuova. *Deciso all'inizio di M4.1 (14 dicembre 2026), come raccomandato:* il caricatore legge le tangenti del file e non le calcola; dove mancano restano a zero, con un avviso se servono a una normal map.
 
 ### M4.1 · Caricamento glTF in assets
 
-**Stato:** da fare
+**Stato:** fatto (14 dicembre 2026)
 
 - cgltf 1.15, già approvato, con l'implementazione in un file a parte.
 - `loadGltf(path) -> std::optional<SceneAsset>` carica:
@@ -1249,6 +1249,49 @@ Il lavoro di M4 si fa sul branch `m4`, da creare da `main` all'inizio di M4.1, p
   - le immagini, con `loadImage`: sRGB per colore base ed emissivo, lineari le altre.
 - Solo `.gltf` con file esterni e `.glb`; niente compressione Draco o meshopt.
 - Test con un glTF minimo scritto a mano, in `tests/assets/data/`.
+
+**Decisioni prese durante il lavoro** (ARCHITECTURE.md §8):
+
+- **`MeshVertex` cresce a 48 byte**, con la tangente in coda (posizione 0, normale 12, uv 24, tangente 32): un solo formato di vertice per il cubo e per le mesh dei file, quello che il G-buffer di M4.3 leggerà per le normal map. I primi tre campi restano agli stessi offset; `mesh.slang` e il cubo, che ora ha le tangenti, sono aggiornati.
+- **Mesh:** una `SceneMesh` per mesh del glTF, con i vertici e gli indici di tutte le sue primitive in un solo array, e una `MeshPart` (intervallo di indici e materiale) per primitiva. Indici a 32 bit, riferiti direttamente ai vertici della mesh: una parte si disegna con `drawIndexed(indexCount, 1, firstIndex)`.
+- **Tangenti mancanti:** restano a zero (`w == 0` vuol dire "nessuna tangente"), con un avviso se il materiale ha una normal map. **Normali mancanti:** normali piatte, come chiede glTF, con tre vertici per triangolo. **Uv mancanti:** zero.
+- **Nodi:** solo quelli della scena di default, o della prima; in un ordine in cui i genitori vengono prima dei figli, con le matrici locale e del mondo (per colonne). Mesh, materiali e luci restano tutti e nell'ordine del file, così gli indici del glTF valgono anche nella `SceneAsset`.
+- **Immagini:** una per ogni coppia di immagine del file e spazio colore, caricata la prima volta che un materiale la usa. Un'immagine che non si carica dà un errore nel log, ma la scena si carica lo stesso, senza quella texture.
+- **Estensioni:** lette `KHR_lights_punctual`, `KHR_materials_emissive_strength` e `KHR_mesh_quantization`. Se il file ne richiede un'altra (`extensionsRequired`), il caricamento fallisce; se la usa soltanto, si ignora (`KHR_texture_transform` con un avviso).
+- **File letti con `readBinaryFile`**, attraverso le callback di cgltf: i percorsi sono UTF-8 su ogni sistema e il log dice quale file manca.
+
+**Lavoro**
+
+- [x] cgltf 1.15 in `cmake/KayDependencies.cmake` (URL e SHA256 fissi), target `kay-cgltf`, implementazione in `engine/assets/src/Cgltf.cpp`.
+- [x] `kay/assets/SceneAsset.h` e `SceneAsset.cpp`: `loadGltf`.
+- [x] `MeshVertex` con la tangente, cubo e `mesh.slang` aggiornati.
+- [x] Dati di prova e test.
+
+**Test**
+
+- `tests/assets/data/make_test_gltf.py` scrive `scene.gltf` con `scene.bin`, la stessa scena come `scene.glb` (con un PNG dentro il buffer) e `requires_draco.gltf`. Il JSON è scritto a mano nello script, che calcola solo il buffer binario; i file sono nel repository, e lo script serve a rigenerarli.
+- La scena (`tests/assets/SceneAssetTests.cpp`), uguale da `.gltf` e da `.glb`:
+  - nodi in ordine, con un nodo fuori dalla scena scartato, trasformazioni locali (anche date come matrice) e del mondo;
+  - un quad con tutti gli attributi e indici a 16 bit, un triangolo senza normali né indici (normale piatta), una linea scartata, una mesh con indici a 32 bit senza uv né tangenti;
+  - un materiale con tutti i fattori e tutte le texture, e uno con i default del glTF;
+  - tre immagini: la stessa in sRGB e in lineare, con pixel uguali a quelli di `loadImage`, anche dal `.glb`;
+  - tre luci, una non collocata da nessun nodo.
+- Senza le immagini, le texture restano vuote e il resto della scena c'è.
+- Falliscono: un file che non esiste, un `.gltf` senza il suo buffer, un file che non è glTF, uno che richiede Draco.
+- Il cubo: tangenti lunghe 1, ortogonali alla normale, lungo u, con `cross(normal, tangent) * w` verso l'alto dell'immagine.
+
+**Note di lavoro**
+
+- cgltf 1.15: archivio `https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz`, SHA256 `84e35209…ef25a` (completo in `cmake/KayDependencies.cmake`), licenza MIT. Si compila come C++ senza warning, con l'header tra le include di sistema come stb_image.
+- cgltf rifiuta già in lettura un nodo con due genitori e una radice di scena con un genitore: la gerarchia è sempre fatta di alberi, e la visita dalle radici non può girare in tondo.
+- cgltf scrive i default di glTF (fattori a 1, luci bianche, coni da 0 e π/4), ma la `scale` di una texture vale 1 solo se la texture c'è: il caricatore la legge solo in quel caso.
+- `cgltf_accessor_read_index` restituisce 0, invece di un errore, per gli indici sparse: una primitiva con indici sparse si scarta con un avviso.
+- Nel log, la scena dei test si carica in 0,5 ms (`.gltf`) e 0,2 ms (`.glb`) in `debug`, sulla Radeon 610M.
+- Il percorso dell'opzione delle tangenti nell'esportatore di Blender cambia tra le versioni: l'avviso dice solo che l'esportatore ha un'opzione Tangents tra quelle delle mesh.
+
+Test: 5 casi nuovi (4 di `loadGltf`, 1 del cubo). In tutto 136 casi più 7 che cambiano l'ambiente, 3303 asserzioni sulla 610M. Build senza warning e test verdi nei preset `debug`, `profile` e `release` e con ASan e UBSan, con `offscreen` (610M e llvmpipe); in `debug` anche con Wayland. I casi di `assets`, lanciati da soli con i sanitizer, non danno segnalazioni. La sandbox disegna il cubo con i vertici nuovi senza messaggi.
+
+**Commit:** `M4.1: caricamento glTF in assets`
 
 ### M4.2 · Modulo scene
 

@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: MIT
+// assets::loadGltf, with the files of tests/assets/data/ that make_test_gltf.py writes: scene.gltf with its
+// buffer and images in separate files, the same scene as scene.glb, and requires_draco.gltf. The script
+// describes the scene and what the loader should make of it.
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+#include <doctest/doctest.h>
+
+#include "ScopedLogLevel.h"
+#include "ScratchDirectory.h"
+#include "kay/assets/Image.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/File.h"
+#include "kay/core/Types.h"
+
+#ifndef KAY_TEST_DATA_DIR
+#    error "KAY_TEST_DATA_DIR must name the tests folder (defined in tests/CMakeLists.txt)"
+#endif
+
+namespace
+{
+
+using kay::f32;
+using kay::u32;
+using kay::usize;
+using kay::assets::AlphaMode;
+using kay::assets::ColorSpace;
+using kay::assets::kNoIndex;
+using kay::assets::LightType;
+using kay::assets::Material;
+using kay::assets::MeshVertex;
+using kay::assets::SceneAsset;
+using kay::assets::SceneMesh;
+using kay::tests::ExpectedErrors;
+using kay::tests::ScratchDirectory;
+
+[[nodiscard]] std::filesystem::path dataPath(std::string_view name)
+{
+    return std::filesystem::path(KAY_TEST_DATA_DIR) / "assets" / "data" / std::filesystem::path(name);
+}
+
+// The scene makes warnings on purpose: a line primitive, and a mesh without tangents whose material has a
+// normal map.
+[[nodiscard]] std::optional<SceneAsset> loadQuietly(const std::filesystem::path& path)
+{
+    const ExpectedErrors expectedErrors;
+    return kay::assets::loadGltf(path);
+}
+
+template <usize N>
+void checkValues(const std::array<f32, N>& actual, const std::array<f32, N>& expected)
+{
+    for (usize i = 0; i < N; ++i)
+    {
+        CAPTURE(i);
+        CHECK(actual[i] == doctest::Approx(expected[i]));
+    }
+}
+
+// The translation of a column-major transform.
+[[nodiscard]] std::array<f32, 3> translation(const std::array<f32, 16>& transform)
+{
+    return {transform[12], transform[13], transform[14]};
+}
+
+void checkVertex(const MeshVertex& vertex, const std::array<f32, 3>& position,
+                 const std::array<f32, 3>& normal, const std::array<f32, 2>& uv,
+                 const std::array<f32, 4>& tangent)
+{
+    checkValues(vertex.position, position);
+    checkValues(vertex.normal, normal);
+    checkValues(vertex.uv, uv);
+    checkValues(vertex.tangent, tangent);
+}
+
+void copyDataFile(std::string_view name, const std::filesystem::path& folder)
+{
+    std::error_code error;
+    REQUIRE(std::filesystem::copy_file(dataPath(name), folder / std::filesystem::path(name), error));
+}
+
+// What scene.gltf and scene.glb hold, which is the same.
+void checkTestScene(const SceneAsset& scene)
+{
+    SUBCASE("nodes: parents first, without the node outside the scene")
+    {
+        REQUIRE(scene.nodes.size() == 5);
+        const std::array<std::string_view, 5> names = {"Root", "PanelNode", "Lamp", "WedgeNode", "Sun"};
+        const std::array<u32, 5> parents = {kNoIndex, 0, 0, 2, kNoIndex};
+        const std::array<u32, 5> meshes = {kNoIndex, 0, kNoIndex, 1, kNoIndex};
+        const std::array<u32, 5> lights = {kNoIndex, kNoIndex, 0, kNoIndex, 1};
+        for (usize i = 0; i < names.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(scene.nodes[i].name == names[i]);
+            CHECK(scene.nodes[i].parent == parents[i]);
+            CHECK(scene.nodes[i].mesh == meshes[i]);
+            CHECK(scene.nodes[i].light == lights[i]);
+        }
+        // Root: translated by (1, 2, 3); its X axis turned to -Z and scaled 2 times.
+        checkValues(translation(scene.nodes[0].localTransform), {1.0f, 2.0f, 3.0f});
+        checkValues(std::array<f32, 3>{scene.nodes[0].localTransform[0], scene.nodes[0].localTransform[1],
+                                       scene.nodes[0].localTransform[2]},
+                    {0.0f, 0.0f, -2.0f});
+        // PanelNode, placed with a matrix 5 m along -Z of Root: Root turns that to -X and doubles it.
+        checkValues(translation(scene.nodes[1].localTransform), {0.0f, 0.0f, -5.0f});
+        checkValues(translation(scene.nodes[1].worldTransform), {-9.0f, 2.0f, 3.0f});
+        // WedgeNode, 1 m along +Z of Lamp, which is 3 m above Root's origin.
+        checkValues(translation(scene.nodes[3].worldTransform), {3.0f, 8.0f, 3.0f});
+        // Sun: its Z axis turned to +Y, so its light (along -Z) shines down.
+        checkValues(std::array<f32, 3>{scene.nodes[4].worldTransform[8], scene.nodes[4].worldTransform[9],
+                                       scene.nodes[4].worldTransform[10]},
+                    {0.0f, 1.0f, 0.0f});
+    }
+
+    SUBCASE("meshes: triangles only, every vertex attribute, flat normals where they are missing")
+    {
+        REQUIRE(scene.meshes.size() == 2);
+        const SceneMesh& panel = scene.meshes[0];
+        CHECK(panel.name == "Panel");
+        // The quad and the triangle; the line is skipped.
+        REQUIRE(panel.parts.size() == 2);
+        CHECK(panel.parts[0].firstIndex == 0);
+        CHECK(panel.parts[0].indexCount == 6);
+        CHECK(panel.parts[0].material == 0);
+        CHECK(panel.parts[1].firstIndex == 6);
+        CHECK(panel.parts[1].indexCount == 3);
+        CHECK(panel.parts[1].material == 1);
+        REQUIRE(panel.vertices.size() == 7);
+        CHECK(panel.indices == std::vector<u32>{0, 1, 2, 0, 2, 3, 4, 5, 6});
+        // The quad, as written in the file.
+        checkVertex(panel.vertices[0], {-1.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f},
+                    {1.0f, 0.0f, 0.0f, 1.0f});
+        checkVertex(panel.vertices[2], {1.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f},
+                    {1.0f, 0.0f, 0.0f, 1.0f});
+        // The triangle without normals: the normal of its plane, and no tangents.
+        checkVertex(panel.vertices[4], {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f},
+                    {0.0f, 0.0f, 0.0f, 0.0f});
+        checkVertex(panel.vertices[5], {2.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f},
+                    {0.0f, 0.0f, 0.0f, 0.0f});
+        checkVertex(panel.vertices[6], {0.0f, 2.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f},
+                    {0.0f, 0.0f, 0.0f, 0.0f});
+
+        // The wedge: 32-bit indices, normals, but neither uvs nor tangents.
+        const SceneMesh& wedge = scene.meshes[1];
+        CHECK(wedge.name == "Wedge");
+        REQUIRE(wedge.parts.size() == 1);
+        CHECK(wedge.parts[0].indexCount == 3);
+        CHECK(wedge.parts[0].material == 0);
+        CHECK(wedge.indices == std::vector<u32>{0, 1, 2});
+        REQUIRE(wedge.vertices.size() == 3);
+        checkVertex(wedge.vertices[1], {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f},
+                    {0.0f, 0.0f, 0.0f, 0.0f});
+    }
+
+    SUBCASE("materials: every factor and texture, and glTF's defaults")
+    {
+        REQUIRE(scene.materials.size() == 2);
+        const Material& painted = scene.materials[0];
+        CHECK(painted.name == "Painted");
+        checkValues(painted.baseColorFactor, {0.5f, 0.25f, 1.0f, 1.0f});
+        CHECK(painted.baseColorTexture == 0);
+        CHECK(painted.metallicFactor == doctest::Approx(0.25f));
+        CHECK(painted.roughnessFactor == doctest::Approx(0.75f));
+        CHECK(painted.metallicRoughnessTexture == 1);
+        CHECK(painted.normalTexture == 2);
+        CHECK(painted.normalScale == doctest::Approx(0.5f));
+        CHECK(painted.occlusionTexture == 1);
+        CHECK(painted.occlusionStrength == doctest::Approx(0.8f));
+        checkValues(painted.emissiveFactor, {1.0f, 0.5f, 0.0f});
+        CHECK(painted.emissiveStrength == doctest::Approx(4.0f));
+        CHECK(painted.emissiveTexture == 0);
+        CHECK(painted.alphaMode == AlphaMode::Mask);
+        CHECK(painted.alphaCutoff == doctest::Approx(0.3f));
+        CHECK(painted.doubleSided);
+
+        const Material& plain = scene.materials[1];
+        CHECK(plain.name == "Plain");
+        checkValues(plain.baseColorFactor, {1.0f, 1.0f, 1.0f, 1.0f});
+        CHECK(plain.metallicFactor == 1.0f);
+        CHECK(plain.roughnessFactor == 1.0f);
+        CHECK(plain.normalScale == 1.0f);
+        CHECK(plain.occlusionStrength == 1.0f);
+        checkValues(plain.emissiveFactor, {0.0f, 0.0f, 0.0f});
+        CHECK(plain.emissiveStrength == 1.0f);
+        for (const u32 texture : {plain.baseColorTexture, plain.metallicRoughnessTexture, plain.normalTexture,
+                                  plain.occlusionTexture, plain.emissiveTexture})
+        {
+            CHECK(texture == kNoIndex);
+        }
+        CHECK(plain.alphaMode == AlphaMode::Opaque);
+        CHECK(plain.alphaCutoff == doctest::Approx(0.5f));
+        CHECK_FALSE(plain.doubleSided);
+    }
+
+    SUBCASE("images: one for each image and color space, with mipmaps")
+    {
+        REQUIRE(scene.images.size() == 3);
+        CHECK(scene.images[0].name == "Checker");
+        CHECK(scene.images[0].image.colorSpace == ColorSpace::Srgb);
+        CHECK(scene.images[1].name == "orange_16x8.jpg");
+        CHECK(scene.images[1].image.colorSpace == ColorSpace::Linear);
+        CHECK(scene.images[1].image.width == 16);
+        CHECK(scene.images[1].image.height == 8);
+        CHECK(scene.images[1].image.levels.size() == 5);
+        CHECK(scene.images[2].name == "Checker");
+        CHECK(scene.images[2].image.colorSpace == ColorSpace::Linear);
+        // The pixels are those loadImage gives for the same file, also when the PNG is inside a .glb.
+        kay::assets::ImageLoadOptions srgb;
+        srgb.colorSpace = ColorSpace::Srgb;
+        const std::optional<kay::assets::Image> checker =
+            kay::assets::loadImage(dataPath("rgba_2x2.png"), srgb);
+        REQUIRE(checker.has_value());
+        CHECK(scene.images[0].image.width == checker->width);
+        CHECK(scene.images[0].image.height == checker->height);
+        CHECK(scene.images[0].image.levels.size() == checker->levels.size());
+        CHECK(scene.images[0].image.pixels == checker->pixels);
+    }
+
+    SUBCASE("lights of KHR_lights_punctual, placed or not")
+    {
+        REQUIRE(scene.lights.size() == 3);
+        CHECK(scene.lights[0].name == "Spot");
+        CHECK(scene.lights[0].type == LightType::Spot);
+        checkValues(scene.lights[0].color, {1.0f, 0.9f, 0.8f});
+        CHECK(scene.lights[0].intensity == doctest::Approx(100.0f));
+        CHECK(scene.lights[0].range == doctest::Approx(10.0f));
+        CHECK(scene.lights[0].innerConeAngle == doctest::Approx(0.2f));
+        CHECK(scene.lights[0].outerConeAngle == doctest::Approx(0.5f));
+        CHECK(scene.lights[1].name == "SunLight");
+        CHECK(scene.lights[1].type == LightType::Directional);
+        CHECK(scene.lights[1].intensity == doctest::Approx(5.0f));
+        CHECK(scene.lights[1].range == 0.0f);
+        CHECK(scene.lights[2].name == "Bulb");
+        CHECK(scene.lights[2].type == LightType::Point);
+        checkValues(scene.lights[2].color, {1.0f, 1.0f, 1.0f});
+        CHECK(scene.lights[2].intensity == doctest::Approx(1.0f));
+    }
+}
+
+} // namespace
+
+TEST_CASE("assets::loadGltf: a .gltf with its buffer and images in separate files")
+{
+    const std::optional<SceneAsset> scene = loadQuietly(dataPath("scene.gltf"));
+    REQUIRE(scene.has_value());
+    checkTestScene(*scene);
+}
+
+TEST_CASE("assets::loadGltf: the same scene from a .glb, with an image inside it")
+{
+    const std::optional<SceneAsset> scene = loadQuietly(dataPath("scene.glb"));
+    REQUIRE(scene.has_value());
+    checkTestScene(*scene);
+}
+
+TEST_CASE("assets::loadGltf: an image that cannot be loaded leaves its texture slots empty")
+{
+    // The .gltf and its buffer without the images next to them.
+    const ScratchDirectory scratch("kay-gltf-tests");
+    copyDataFile("scene.gltf", scratch.path());
+    copyDataFile("scene.bin", scratch.path());
+    const std::optional<SceneAsset> scene = loadQuietly(scratch.path() / "scene.gltf");
+    REQUIRE(scene.has_value());
+    CHECK(scene->images.empty());
+    REQUIRE(scene->materials.size() == 2);
+    const Material& painted = scene->materials[0];
+    for (const u32 texture : {painted.baseColorTexture, painted.metallicRoughnessTexture,
+                              painted.normalTexture, painted.occlusionTexture, painted.emissiveTexture})
+    {
+        CHECK(texture == kNoIndex);
+    }
+    // The factors and everything else are still there.
+    CHECK(painted.roughnessFactor == doctest::Approx(0.75f));
+    CHECK(scene->meshes.size() == 2);
+    CHECK(scene->nodes.size() == 5);
+}
+
+TEST_CASE("assets::loadGltf: files that cannot be loaded give nothing")
+{
+    const ExpectedErrors expectedErrors;
+    SUBCASE("a file that does not exist")
+    {
+        CHECK_FALSE(kay::assets::loadGltf(dataPath("no_such_scene.gltf")).has_value());
+    }
+    SUBCASE("a .gltf whose buffer is missing")
+    {
+        const ScratchDirectory scratch("kay-gltf-tests");
+        copyDataFile("scene.gltf", scratch.path());
+        CHECK_FALSE(kay::assets::loadGltf(scratch.path() / "scene.gltf").has_value());
+    }
+    SUBCASE("a file that is not glTF")
+    {
+        const ScratchDirectory scratch("kay-gltf-tests");
+        const std::string text = "{ this is not JSON";
+        REQUIRE(kay::writeBinaryFile(scratch.path() / "broken.gltf", std::as_bytes(std::span(text))));
+        CHECK_FALSE(kay::assets::loadGltf(scratch.path() / "broken.gltf").has_value());
+        // An image is not glTF either.
+        CHECK_FALSE(kay::assets::loadGltf(dataPath("rgba_2x2.png")).has_value());
+    }
+    SUBCASE("a file that requires an extension the engine does not read")
+    {
+        CHECK_FALSE(kay::assets::loadGltf(dataPath("requires_draco.gltf")).has_value());
+    }
+}

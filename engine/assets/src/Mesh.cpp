@@ -12,6 +12,7 @@ using Vector3 = std::array<f32, 3>;
 
 // A face seen from outside: `right` and `up` are the directions of the image's x and y axes on it, with
 // right × up = normal, so a quad that is counter-clockwise in (right, up) is counter-clockwise from outside.
+// `right` is also the tangent, with handedness +1: normal × right = up, the top of the image.
 struct CubeFace
 {
     Vector3 normal;
@@ -69,6 +70,7 @@ Mesh makeCube(f32 size)
             }
             vertex.normal = face.normal;
             vertex.uv = {corner.u, corner.v};
+            vertex.tangent = {face.right[0], face.right[1], face.right[2], 1.0f};
             mesh.vertices.push_back(vertex);
         }
         for (const u16 index : kFaceIndices)
