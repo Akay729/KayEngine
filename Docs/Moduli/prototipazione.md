@@ -10,8 +10,8 @@ Offrire uno strato sopra l'engine per costruire prototipi in fretta, senza conos
 - **Forme pronte:** cubo, sfera e piano con un materiale semplice, senza bisogno di file glTF.
 - **Camera libera pronta**, da muovere con mouse e tastiera.
 - **Disegno di debug:** linee, box, sfere e frecce visibili per un frame, per vedere posizioni, raggi e volumi.
-- **Parametri modificabili a schermo**, con l'interfaccia di debug di M3.
-- **Iterazione veloce:** ricaricare shader e contenuti senza riavviare; più avanti, forse, anche la logica di gioco.
+- **Parametri modificabili a schermo**, con l'interfaccia di debug, che c'è da M3.
+- **Iterazione veloce:** ricaricare i contenuti senza riavviare, come già si fa con gli shader (F5); più avanti, forse, anche la logica di gioco.
 
 ## Cosa c'è già
 
@@ -19,10 +19,13 @@ Nessuno strato dedicato, ma alcuni pezzi si usano già:
 
 - la [sandbox](sandbox.md), con il suo programma minimo, da copiare come punto di partenza;
 - `Input`, per tastiera e mouse ([platform](platform.md));
-- `Stopwatch` per il tempo trascorso, il log e `HandlePool` per gli oggetti ([core](core.md)).
+- `Stopwatch` per il tempo trascorso, il log e `HandlePool` per gli oggetti ([core](core.md));
+- la camera libera di `scene` e il suo movimento ([scene](scene.md));
+- Dear ImGui e il pannello di debug, per mostrare e cambiare valori mentre il programma gira ([render](render.md#imgui));
+- la ricarica degli shader con F5 ([sandbox](sandbox.md#ricompilare-gli-shader-f5)), che si ottiene con `rhi::Device::reloadShaders` e `platform::Process`.
 
 ## Da decidere
 
-- Se farlo, e in quale release. Le basi utili arrivano con M2 (camera) e M3 (interfaccia di debug).
+- Se farlo, e in quale release. Le basi utili ci sono già: la camera di M2, l'interfaccia di debug e la ricarica degli shader di M3.
 - Il suo posto nella tabella dei moduli: starebbe sopra `render` e `scene`, come la sandbox.
 - Il linguaggio della logica di gioco: solo C++, C++ ricaricato a programma avviato, oppure un linguaggio di scripting. Le ultime due strade aggiungono dipendenze o complessità.

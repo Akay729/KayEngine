@@ -17,10 +17,12 @@ Dare gli strumenti per costruire i livelli:
 
 ## Cosa c'è già
 
-Niente. Due strumenti arriveranno prima, dentro il programma stesso:
+Nessun editor, ma dentro il programma ci sono già strumenti che un editor potrà riusare:
 
-- in M3, l'interfaccia di debug con ImGui, con i tempi di ogni pass e i parametri modificabili;
-- in M4, l'ispezione a schermo di ogni target del G-buffer.
+- da M3, il pannello di debug con Dear ImGui ([render](render.md#impostazioni-e-pannello-di-debug)), con i tempi di ogni pass e le impostazioni che cambiano mentre il programma gira;
+- da M3.6, la ricompilazione degli shader senza riavviare: `rhi::Device::reloadShaders` ricostruisce le pipeline cambiate, e `platform::Process` lancia un programma esterno, come la build, senza fermare i frame (F5 nella [sandbox](sandbox.md#ricompilare-gli-shader-f5)).
+
+In M4 arriverà l'ispezione a schermo di ogni target del G-buffer.
 
 ## Da decidere
 

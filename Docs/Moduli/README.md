@@ -31,7 +31,7 @@ Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1), M2 e M3 chiuse. M3 ha
 
 Non hanno una scheda perché nessuna tappa li prevede: rete, intelligenza artificiale e navigazione, interfaccia di gioco, salvataggi, localizzazione.
 
-In M2 sono nati in anticipo `assets` (per ora immagini e il cubo di prova) e `scene` (solo la camera), più un modulo nuovo, `math`, con vettori e matrici. Il piano dettagliato delle tappe M3 e M4 è in [TODO.md](../../TODO.md).
+In M2 sono nati in anticipo `assets` (per ora immagini e il cubo di prova) e `scene` (solo la camera), più un modulo nuovo, `math`, con vettori e matrici. Il piano dettagliato della prossima tappa, M4, è in [TODO.md](../../TODO.md), insieme alle note di lavoro di M2 e M3.
 
 ## Come si collegano
 

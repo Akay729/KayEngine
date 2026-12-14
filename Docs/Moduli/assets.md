@@ -12,7 +12,7 @@
 
 ## A cosa serve
 
-Trasforma i file dei contenuti in dati pronti in memoria, senza toccare la GPU: il caricamento in memoria video spetta a [rhi](rhi.md), e da M3 a [render](render.md). Così il futuro cooker potrà usare questo modulo anche su una macchina senza GPU.
+Trasforma i file dei contenuti in dati pronti in memoria, senza toccare la GPU: il caricamento in memoria video spetta a [rhi](rhi.md) e, da M4, a [render](render.md), che caricherà mesh e materiali. Così il futuro cooker potrà usare questo modulo anche su una macchina senza GPU.
 
 ## Cosa fa già
 
