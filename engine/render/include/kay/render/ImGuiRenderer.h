@@ -22,6 +22,9 @@ struct ImGuiRendererDesc
     // SPIR-V of shaders/imgui.slang, as the build writes it (bin/shaders/imgui.spv). Copied: it can be freed
     // afterwards.
     std::span<const std::byte> shader;
+    // The file `shader` was read from, so that Device::reloadShaders rebuilds ImGui's pipeline too when the
+    // file changes (rhi::GraphicsPipelineDesc::shaderPath). Empty: never reloaded.
+    std::filesystem::path shaderPath;
     // Format of the targets ImGui draws into, for example Device::backbufferFormat.
     rhi::Format targetFormat = rhi::Format::Undefined;
     // File where ImGui keeps the position and size of its windows between runs (imgui.ini), for example in

@@ -65,6 +65,18 @@ struct MemoryStats
     u32 pendingDestructions = 0;
 };
 
+// What Device::reloadShaders did.
+struct ShaderReloadResult
+{
+    // Pipelines with a shader file (shaderPath in their desc), all read again.
+    u32 checked = 0;
+    // Pipelines rebuilt from a changed file.
+    u32 reloaded = 0;
+    // Pipelines whose file could not be read, or whose new SPIR-V could not make a pipeline: they keep the
+    // shader they had, and the log says why.
+    u32 failed = 0;
+};
+
 // Frames the CPU may record while the GPU still works on earlier ones (ARCHITECTURE.md §4). Data the CPU
 // rewrites every frame, in Upload memory, needs this many copies: when a frame begins, beginFrame has waited
 // for the GPU to finish the frame recorded kFramesInFlight frames earlier, and only that frame's copy is
@@ -248,6 +260,14 @@ public:
     // have finished. Invalid and stale handles are ignored.
     void destroyPipeline(PipelineHandle pipeline);
     [[nodiscard]] bool isAlive(PipelineHandle pipeline) const;
+    // For development: reads again the shader file of every pipeline created with one (shaderPath in its
+    // desc). A pipeline whose SPIR-V has changed is rebuilt with the same state and stays under the same
+    // handle, so the code that uses it notices nothing; the old Vulkan pipeline goes when the frames that may
+    // use it have finished. When the new SPIR-V cannot make a pipeline (unreadable file, missing entry point,
+    // driver error) the old one stays, and the log says why. Not while commands are recorded (between
+    // beginFrame and endFrame, inside submitImmediate). It reads files and may compile pipelines: call it on
+    // request, for example after F5 has rebuilt the shaders, not every frame.
+    ShaderReloadResult reloadShaders();
 
     // Records commands with `record`, submits them and waits for the GPU to finish them. The uploads recorded
     // before run first. For tests, tools and one-off work while loading: not between beginFrame and endFrame,

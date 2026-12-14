@@ -5,7 +5,8 @@
 // backbuffer; the pass "ImGui" draws the debug panel over it. A free camera explores the scene with mouse and
 // keyboard, when ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the
 // frame and of each pass, and changes the settings (vsync, anisotropy, resolution, the pass "Cube"); the
-// title shows the frame rate and the times of the frame.
+// title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines
+// without restarting.
 
 #include <algorithm>
 #include <array>
@@ -37,6 +38,7 @@
 #include "kay/math/Math.h"
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
+#include "kay/platform/Process.h"
 #include "kay/platform/Window.h"
 #include "kay/render/DebugPanel.h"
 #include "kay/render/ImGuiRenderer.h"
@@ -46,6 +48,13 @@
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Camera.h"
+
+#ifndef KAY_CMAKE_COMMAND
+#    error "KAY_CMAKE_COMMAND must name the cmake program (defined in sandbox/CMakeLists.txt)"
+#endif
+#ifndef KAY_BUILD_DIR
+#    error "KAY_BUILD_DIR must name the build folder (defined in sandbox/CMakeLists.txt)"
+#endif
 
 namespace
 {
@@ -62,6 +71,7 @@ using kay::platform::Key;
 using kay::platform::MouseButton;
 using kay::platform::Platform;
 using kay::platform::PlatformDesc;
+using kay::platform::Process;
 using kay::platform::Window;
 using kay::platform::WindowDesc;
 using kay::render::DebugPanel;
@@ -106,7 +116,8 @@ constexpr const char* kUsage =
     "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
     "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
     "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image and turns the pass\n"
-    "\"Cube\" off.\n";
+    "\"Cube\" off. F5 rebuilds the shaders with the build folder the sandbox comes from and reloads the\n"
+    "pipelines whose SPIR-V has changed; the panel shows the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -129,6 +140,8 @@ constexpr Format kSceneFormat = Format::Rgba16Float;
 constexpr std::string_view kCubePass = "Cube";
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
+// Height of the panel's box with the output of a failed shader build, in pixels.
+constexpr f32 kShaderErrorsHeight = 200.0f;
 static_assert(static_cast<f32>(kMinResolutionPercent) == RenderSettings::kMinResolutionScale * 100.0f);
 
 struct Options
@@ -296,9 +309,11 @@ struct Cube
     PipelineHandle pipeline;
 };
 
-// Uploads the cube and its texture and creates its pipeline. Logs why and returns nullopt on failure.
+// Uploads the cube and its texture and creates its pipeline from `shader`, read from `shaderPath`. Logs why
+// and returns nullopt on failure.
 [[nodiscard]] std::optional<Cube> createCube(Device& device, const kay::assets::Image& image,
-                                             std::span<const std::byte> shader)
+                                             std::span<const std::byte> shader,
+                                             const std::filesystem::path& shaderPath)
 {
     const kay::assets::Mesh mesh = kay::assets::makeCube(1.0f);
     Cube cube;
@@ -342,6 +357,7 @@ struct Cube
 
     kay::rhi::GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.shader = shader;
+    pipelineDesc.shaderPath = shaderPath; // F5 reloads it
     pipelineDesc.colorFormats = {kSceneFormat};
     pipelineDesc.depthFormat = Format::D32Float;
     pipelineDesc.depthTest = true;
@@ -356,15 +372,118 @@ struct Cube
 }
 
 // The pipeline of the pass "Output": a full-screen triangle that copies the 3D image onto the backbuffer.
-[[nodiscard]] PipelineHandle createOutputPipeline(Device& device, std::span<const std::byte> shader)
+[[nodiscard]] PipelineHandle createOutputPipeline(Device& device, std::span<const std::byte> shader,
+                                                  const std::filesystem::path& shaderPath)
 {
     kay::rhi::GraphicsPipelineDesc desc;
     desc.shader = shader;
+    desc.shaderPath = shaderPath; // F5 reloads it
     desc.colorFormats = {device.backbufferFormat()};
     desc.cullMode = kay::rhi::CullMode::None;
     desc.debugName = "Output";
     return device.createGraphicsPipeline(desc);
 }
+
+// F5: rebuilds the shaders with the CMake and the build folder that built the sandbox, while the frames go
+// on, then reloads the pipelines whose SPIR-V has changed (Device::reloadShaders), so the next frame draws
+// with the new shaders. Only for development: where the build folder does not exist, F5 says so and does
+// nothing else.
+class ShaderReloader
+{
+public:
+    // Starts the build (cmake --build <build folder> --target kay-shaders); nothing happens while one runs.
+    void start()
+    {
+        if (m_build)
+        {
+            return;
+        }
+        std::error_code error;
+        if (!std::filesystem::is_directory(KAY_BUILD_DIR, error))
+        {
+            m_status = "No build folder: F5 works only where the sandbox was built";
+            kay::logWarn("Cannot rebuild the shaders: the build folder {} does not exist", KAY_BUILD_DIR);
+            return;
+        }
+        const std::array<std::string, 5> arguments = {KAY_CMAKE_COMMAND, "--build", KAY_BUILD_DIR, "--target",
+                                                      "kay-shaders"};
+        m_build = Process::start(arguments);
+        if (!m_build)
+        {
+            m_status = "Cannot run CMake: see the log";
+            return;
+        }
+        kay::logInfo("Rebuilding the shaders");
+        m_stopwatch.reset();
+        m_errors.clear();
+    }
+
+    // Once per iteration, outside beginFrame and endFrame. When the build has ended, reloads the pipelines;
+    // when it has failed, keeps the compiler's output for the panel, and the pipelines keep their shaders.
+    void update(Device& device)
+    {
+        if (!m_build || !m_build->poll())
+        {
+            return;
+        }
+        const f64 seconds = m_stopwatch.elapsedSeconds();
+        const int exitCode = m_build->exitCode();
+        std::string output = m_build->output();
+        m_build.reset();
+        if (exitCode != 0)
+        {
+            kay::logError("The shader build failed (exit code {}) after {:.1f} s:\n{}", exitCode, seconds,
+                          output);
+            m_status = std::format("Build failed (exit code {}): the pipelines keep their shaders", exitCode);
+            m_errors = std::move(output);
+            return;
+        }
+        kay::logDebug("Shader build output:\n{}", output);
+        const kay::rhi::ShaderReloadResult result = device.reloadShaders();
+        m_status = std::format("Built in {:.1f} s: {} of {} pipelines reloaded", seconds, result.reloaded,
+                               result.checked);
+        if (result.failed > 0)
+        {
+            m_status += std::format(", {} kept their shader (see the log)", result.failed);
+        }
+        kay::logInfo("Shaders rebuilt in {:.1f} s: {} of {} pipelines reloaded, {} kept their shader",
+                     seconds, result.reloaded, result.checked, result.failed);
+    }
+
+    // A section of the debug panel, inside its window: a button that does what F5 does, the state of the
+    // last build and, after a failure, the compiler's output.
+    void drawPanelSection()
+    {
+        if (!ImGui::CollapsingHeader("Shaders", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            return;
+        }
+        if (m_build)
+        {
+            ImGui::Text("Rebuilding the shaders... %.1f s", m_stopwatch.elapsedSeconds());
+            return;
+        }
+        if (ImGui::Button("Rebuild (F5)"))
+        {
+            start();
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted(m_status.data(), m_status.data() + m_status.size());
+        if (!m_errors.empty())
+        {
+            ImGui::BeginChild("Shader build output", ImVec2(0.0f, kShaderErrorsHeight),
+                              ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+            ImGui::TextUnformatted(m_errors.data(), m_errors.data() + m_errors.size());
+            ImGui::EndChild();
+        }
+    }
+
+private:
+    std::optional<Process> m_build; // the running build
+    kay::Stopwatch m_stopwatch;     // since the build started
+    std::string m_status = "Not rebuilt yet";
+    std::string m_errors; // output of the last build, when it failed
+};
 
 // The frame rate the CPU and the GPU could sustain without waiting for the display: the slower of the two
 // sets the pace. 0 when there is no time to go by.
@@ -480,13 +599,15 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         return 1; // Platform::create has already logged why
     }
 
-    // Read before the window opens, so a broken build does not flash an empty window on screen.
-    const std::optional<std::vector<std::byte>> shader =
-        kay::readBinaryFile(platform->basePath() / "shaders" / "mesh.spv");
-    const std::optional<std::vector<std::byte>> outputShader =
-        kay::readBinaryFile(platform->basePath() / "shaders" / "fullscreen.spv");
-    const std::optional<std::vector<std::byte>> imguiShader =
-        kay::readBinaryFile(platform->basePath() / "shaders" / "imgui.spv");
+    // Read before the window opens, so a broken build does not flash an empty window on screen. The pipelines
+    // remember the paths, so that F5 can reload them.
+    const std::filesystem::path shaderFolder = platform->basePath() / "shaders";
+    const std::filesystem::path meshShaderPath = shaderFolder / "mesh.spv";
+    const std::filesystem::path outputShaderPath = shaderFolder / "fullscreen.spv";
+    const std::filesystem::path imguiShaderPath = shaderFolder / "imgui.spv";
+    const std::optional<std::vector<std::byte>> shader = kay::readBinaryFile(meshShaderPath);
+    const std::optional<std::vector<std::byte>> outputShader = kay::readBinaryFile(outputShaderPath);
+    const std::optional<std::vector<std::byte>> imguiShader = kay::readBinaryFile(imguiShaderPath);
     const std::optional<kay::assets::Image> image =
         kay::assets::loadImage(platform->basePath() / "content" / "textures" / "checker.png");
     if (!shader || !outputShader || !imguiShader || !image)
@@ -530,8 +651,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         return 1; // Device::create has already logged why
     }
-    const std::optional<Cube> cube = createCube(*device, *image, *shader);
-    const PipelineHandle outputPipeline = createOutputPipeline(*device, *outputShader);
+    const std::optional<Cube> cube = createCube(*device, *image, *shader, meshShaderPath);
+    const PipelineHandle outputPipeline = createOutputPipeline(*device, *outputShader, outputShaderPath);
     if (!cube || !outputPipeline)
     {
         return 1; // the device has already logged why
@@ -544,6 +665,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // in the user data folder. Declared after the device, so it goes first.
     kay::render::ImGuiRendererDesc imguiDesc;
     imguiDesc.shader = *imguiShader;
+    imguiDesc.shaderPath = imguiShaderPath;
     imguiDesc.targetFormat = device->backbufferFormat();
     if (userData)
     {
@@ -558,6 +680,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // panel keeps measuring meanwhile, for the title.
     DebugPanel panel;
     bool interfaceShown = options.interfaceShown;
+    // F5 and the panel's button start a shader build; one still running when the sandbox closes is stopped.
+    ShaderReloader shaderReloader;
 
     // The camera starts where it sees the front, right and top faces of the cube.
     Camera camera;
@@ -596,6 +720,13 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         {
             interfaceShown = !interfaceShown;
         }
+        // F5 too: it rebuilds the shaders while the frames go on, and the pipelines change between two
+        // frames.
+        if (input.wasKeyPressed(Key::F5))
+        {
+            shaderReloader.start();
+        }
+        shaderReloader.update(*device);
         // ImGui's wishes come from its previous frame: while a text field is active the keys are its, and the
         // mouse is its while the cursor is over one of its windows. A hidden interface wants nothing.
         const bool keyboardFree = !interfaceShown || !imgui->wantsKeyboard();
@@ -648,6 +779,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                 {
                     ImGui::Text("Camera %.1f %.1f %.1f", static_cast<f64>(camera.position.x),
                                 static_cast<f64>(camera.position.y), static_cast<f64>(camera.position.z));
+                    shaderReloader.drawPanelSection();
                 }
                 ImGui::End();
             }

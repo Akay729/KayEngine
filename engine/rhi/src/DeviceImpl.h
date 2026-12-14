@@ -9,7 +9,10 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <filesystem>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,6 +117,15 @@ struct TextureRecord
     bool swapchainImage = false;
 };
 
+// What Device::reloadShaders needs to build a pipeline again: the desc it was created with, whose shader span
+// is left empty, and a hash of the SPIR-V the pipeline runs now.
+struct PipelineSource
+{
+    GraphicsPipelineDesc graphics; // for a graphics pipeline
+    ComputePipelineDesc compute;   // for a compute pipeline
+    u64 shaderHash = 0;
+};
+
 struct PipelineRecord
 {
     VkPipeline pipeline = VK_NULL_HANDLE;
@@ -122,6 +134,8 @@ struct PipelineRecord
     std::array<VkFormat, kMaxColorTargets> colorFormats{};
     u32 colorCount = 0;
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    // Only for a pipeline created with a shader file (shaderPath); null: never reloaded.
+    std::unique_ptr<PipelineSource> source;
 };
 
 // What a CommandList is recording into, and the state its checks need. Reset at every beginFrame and
@@ -272,6 +286,12 @@ struct Device::Impl
     // Destroys the pipelines still alive, then writes the pipeline cache to its file and destroys it. The GPU
     // must be idle.
     void destroyPipelineResources();
+    // Builds the Vulkan pipeline of `desc` from the SPIR-V `shader` (desc.shader is not read), with the
+    // engine's pipeline layout and through the pipeline cache. VK_NULL_HANDLE (logged) on failure.
+    [[nodiscard]] VkPipeline buildPipeline(const GraphicsPipelineDesc& desc,
+                                           std::span<const std::byte> shader);
+    [[nodiscard]] VkPipeline buildPipeline(const ComputePipelineDesc& desc,
+                                           std::span<const std::byte> shader);
 
     // CommandList.cpp
     // The command buffer a CommandList records into now; asserts that there is one.

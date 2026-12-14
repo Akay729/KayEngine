@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -130,6 +131,17 @@ template <typename Expected>
     return bytes.value_or(std::vector<std::byte>{});
 }
 
+// The desc of a renderer that draws into targets of `format`, without a settings file.
+[[nodiscard]] ImGuiRendererDesc rendererDesc(std::span<const std::byte> shader, Format format,
+                                             const std::filesystem::path& shaderPath = {})
+{
+    ImGuiRendererDesc desc;
+    desc.shader = shader;
+    desc.shaderPath = shaderPath;
+    desc.targetFormat = format;
+    return desc;
+}
+
 void checkNoMessages(const Device& device)
 {
     CHECK(device.validationMessageCount() == 0u);
@@ -218,7 +230,8 @@ TEST_CASE("render::ImGuiRenderer: a window covers its rectangle with its backgro
     REQUIRE(device.has_value());
     const std::vector<std::byte> shader = readImGuiShader();
     REQUIRE_FALSE(shader.empty());
-    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, {shader, Format::Rgba8Srgb, {}});
+    std::optional<ImGuiRenderer> imgui =
+        ImGuiRenderer::create(*device, rendererDesc(shader, Format::Rgba8Srgb));
     REQUIRE(imgui.has_value());
     OffscreenTarget target(*device);
     REQUIRE(target.texture.isValid());
@@ -246,13 +259,38 @@ TEST_CASE("render::ImGuiRenderer: a window covers its rectangle with its backgro
     checkNoMessages(*device);
 }
 
+TEST_CASE("render::ImGuiRenderer: with the shader's path, Device::reloadShaders checks ImGui's pipeline")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readImGuiShader();
+    REQUIRE_FALSE(shader.empty());
+    {
+        std::optional<ImGuiRenderer> imgui =
+            ImGuiRenderer::create(*device, rendererDesc(shader, Format::Rgba8Srgb));
+        REQUIRE(imgui.has_value());
+        CHECK(device->reloadShaders().checked == 0u); // without a path the pipeline is never reloaded
+    }
+
+    std::optional<ImGuiRenderer> imgui =
+        ImGuiRenderer::create(*device, rendererDesc(shader, Format::Rgba8Srgb,
+                                                    std::filesystem::path(KAY_SHADER_DIR) / "imgui.spv"));
+    REQUIRE(imgui.has_value());
+    const kay::rhi::ShaderReloadResult result = device->reloadShaders();
+    CHECK(result.checked == 1u);
+    CHECK(result.reloaded == 0u); // the file is the one the pipeline came from
+    CHECK(result.failed == 0u);
+    checkNoMessages(*device);
+}
+
 TEST_CASE("render::ImGuiRenderer: ImGui::Image draws a texture of the device")
 {
     std::optional<Device> device = createTestDevice();
     REQUIRE(device.has_value());
     const std::vector<std::byte> shader = readImGuiShader();
     REQUIRE_FALSE(shader.empty());
-    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, {shader, Format::Rgba8Srgb, {}});
+    std::optional<ImGuiRenderer> imgui =
+        ImGuiRenderer::create(*device, rendererDesc(shader, Format::Rgba8Srgb));
     REQUIRE(imgui.has_value());
     OffscreenTarget target(*device);
     REQUIRE(target.texture.isValid());
@@ -302,7 +340,8 @@ TEST_CASE("render::ImGuiRenderer: a list with more than 65536 vertices, in a buf
     REQUIRE(device.has_value());
     const std::vector<std::byte> shader = readImGuiShader();
     REQUIRE_FALSE(shader.empty());
-    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, {shader, Format::Rgba8Srgb, {}});
+    std::optional<ImGuiRenderer> imgui =
+        ImGuiRenderer::create(*device, rendererDesc(shader, Format::Rgba8Srgb));
     REQUIRE(imgui.has_value());
     OffscreenTarget target(*device);
     REQUIRE(target.texture.isValid());
@@ -337,7 +376,8 @@ TEST_CASE("render::ImGuiRenderer: mouse and keyboard reach ImGui's widgets")
     REQUIRE(device.has_value());
     const std::vector<std::byte> shader = readImGuiShader();
     REQUIRE_FALSE(shader.empty());
-    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, {shader, Format::Rgba8Srgb, {}});
+    std::optional<ImGuiRenderer> imgui =
+        ImGuiRenderer::create(*device, rendererDesc(shader, Format::Rgba8Srgb));
     REQUIRE(imgui.has_value());
 
     // A window over the left half of the display, with a button at (8, 8)-(48, 28) and a text field below it.
@@ -476,7 +516,7 @@ TEST_CASE("render::ImGuiRenderer: in frames, the demo window draws in a pass wit
     const std::vector<std::byte> shader = readImGuiShader();
     REQUIRE_FALSE(shader.empty());
     std::optional<ImGuiRenderer> imgui =
-        ImGuiRenderer::create(device, ImGuiRendererDesc{shader, device.backbufferFormat(), {}});
+        ImGuiRenderer::create(device, rendererDesc(shader, device.backbufferFormat()));
     REQUIRE(imgui.has_value());
     TexturePool pool(device);
     RenderGraph graph;

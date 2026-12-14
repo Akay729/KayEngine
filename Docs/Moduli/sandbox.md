@@ -1,6 +1,6 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture, con il buffer di profondità, attraverso il render graph; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D e il pass "Cube" mentre la sandbox gira. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna un cubo con texture, con il buffer di profondità, attraverso il render graph; il cubo si esplora con una camera libera, con mouse e tastiera. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D e il pass "Cube" mentre la sandbox gira. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
@@ -10,7 +10,7 @@
 
 ## Cosa fa
 
-1. Legge `shaders/mesh.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra.
+1. Legge `shaders/mesh.spv`, `shaders/fullscreen.spv`, `shaders/imgui.spv` e `content/textures/checker.png`, che la build copia accanto all'eseguibile: una build incompleta si ferma qui, prima di aprire la finestra. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720 e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
 3. Carica sulla GPU il cubo (`assets::makeCube`) e la texture con le sue mipmap, crea le pipeline di `mesh.slang` e di `fullscreen.slang`, il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
 4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) e disegna il cubo sopra uno sfondo che cambia lentamente colore. La camera parte da un punto da cui si vedono tre facce. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
@@ -34,6 +34,7 @@ La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto 
 | Shift, tenuto premuto | Velocità di 12 m/s invece di 3 |
 | Spazio, tenuto premuto | Schiarisce lo sfondo: mostra che la tastiera arriva al ciclo |
 | F1 | Nasconde e mostra il pannello di debug, cioè l'interfaccia di ImGui. Nascosto, il pass "ImGui" non c'è e il suo costo sparisce. Funziona anche mentre ImGui ha la tastiera |
+| F5 | Ricompila gli shader e ricarica le pipeline il cui SPIR-V è cambiato, mentre la sandbox continua a disegnare (vedi [Ricompilare gli shader](#ricompilare-gli-shader-f5)). Funziona anche mentre ImGui ha la tastiera |
 | Esc | Chiude la sandbox |
 
 Mouse e tastiera vanno a ImGui quando li vuole: il mouse mentre il cursore è sopra una sua finestra, la tastiera mentre un suo campo di testo è attivo. In quei momenti la camera li ignora, ed Esc e Spazio non agiscono. Il tasto destro fa guardare intorno solo se premuto fuori dalle finestre di ImGui, e mentre si guarda ImGui non vede il mouse.
@@ -87,7 +88,8 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - gli fps a schermo e quelli possibili, e i tempi della CPU e della GPU del frame;
 - la tabella dei pass "Cube", "Output" e "ImGui", con i millisecondi della GPU e della CPU di ciascuno; la casella della colonna "On" spegne "Cube", che allora pulisce soltanto l'immagine;
 - le impostazioni: il vsync, con il modo di presentazione in uso ("fifo" con il vsync, di solito "mailbox" senza); il limite agli fps ("Frame limit": Off, Display, cioè la frequenza del monitor, oppure 30, 60, 120 o 240), con accanto il limite in uso; l'anisotropia, da "Off" a "16x", che si vede guardando una faccia del cubo di taglio; la risoluzione dell'immagine 3D, dal 25% al 100%, che sotto il 100% fa vedere i pixel ingranditi;
-- la memoria video, la GPU e il driver, e la casella "ImGui demo", che apre la finestra dimostrativa di ImGui con tutti i suoi elementi.
+- la memoria video, la GPU e il driver, e la casella "ImGui demo", che apre la finestra dimostrativa di ImGui con tutti i suoi elementi;
+- in fondo, dopo la posizione della camera, la sezione "Shaders" della sandbox: il pulsante "Rebuild (F5)", che fa ciò che fa F5, l'esito dell'ultima ricompilazione e, se è fallita, l'output del compilatore in un riquadro che scorre.
 
 Le impostazioni valgono dal frame successivo e non si salvano: a ogni avvio tornano ai valori di default, o a quelli delle opzioni. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
 
@@ -116,6 +118,18 @@ Durante la condivisione KWin rallenta la presentazione con il vsync solo sul mon
 
 I frame mostrati vengono dai frame callback di Wayland che la sandbox riceve, letti con `WAYLAND_DEBUG=client`. Senza vsync i frame non sono agganciati al refresh: qualche frame resta sullo schermo per due refresh. Un divisore della frequenza, come 72 su 144, è il più regolare. I dettagli sono in [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-stato).
 
+## Ricompilare gli shader (F5)
+
+Si modifica uno shader in `shaders/`, si preme F5 nella sandbox, e il frame dopo la fine della ricompilazione disegna con lo shader nuovo:
+
+1. F5 lancia `cmake --build <cartella di build> --target kay-shaders` con il CMake e la cartella che hanno compilato la sandbox: la build li scrive nel programma (le definizioni `KAY_CMAKE_COMMAND` e `KAY_BUILD_DIR` in `sandbox/CMakeLists.txt`). Il comando gira in un processo a parte ([platform](platform.md#lanciare-un-programma)) e la sandbox continua a disegnare; mentre gira, il pannello dice da quanti secondi. Un secondo F5 durante la ricompilazione non fa nulla.
+2. Se la ricompilazione riesce, la sandbox chiama `Device::reloadShaders` ([rhi](rhi.md#ricaricare-gli-shader)): le pipeline del cubo, del pass "Output" e di ImGui il cui SPIR-V è cambiato si ricostruiscono, e il frame successivo le usa. Il log e il pannello dicono quante sono, per esempio "Built in 0.5 s: 1 of 3 pipelines reloaded".
+3. Se la ricompilazione fallisce, per esempio per un errore di sintassi, le pipeline restano quelle di prima. L'output del compilatore va nel log, come errore, e nel pannello. Se uno shader compila ma non va bene per la sua pipeline, per esempio perché manca un entry point, quella pipeline tiene lo shader vecchio e il log dice perché.
+
+Gli shader si ricompilano con le stesse regole della build: validazione con `spirv-val` e avvisi trattati come errori. Sulla Radeon 610M, in `debug`, ricompilare `mesh.slang` richiede circa mezzo secondo, e ricostruire la pipeline 9 ms, durante i quali il frame si ferma.
+
+F5 serve solo durante lo sviluppo: una sandbox copiata altrove, senza la sua cartella di build, lo dice nel pannello e non fa altro. Le modifiche a un modulo di `shaders/common/` ricompilano tutti gli shader che lo importano.
+
 ## Statistiche dei frame
 
 Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, della CPU, della GPU e di ogni pass, poi gli fps. Una prova in `debug`, con il vsync, sul monitor a 75 Hz:
@@ -141,7 +155,7 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 - I numeri dipendono dal preset: in `debug` la validation rallenta molto la CPU. Per misurare si usa `profile` o `release`.
 - Sulla RTX 4060, finestra 1280×720, senza vsync, il 14 dicembre 2026 (M3.4): in `release` 0,11 ms di CPU e 0,025 di GPU per frame, circa 4000 fps a schermo; in `debug` 0,59 ms di CPU, circa 1300 fps. Senza pannello (`--no-interface`) la CPU scende a 0,07 ms in `release` e a 0,37 in `debug`: il pannello costa circa 0,045 ms di CPU per frame in `release` (i dettagli in [render](render.md#costo-del-pannello)). Rispetto a M3.3 (0,07 ms di CPU, 6800–6900 fps) ci sono in più il pannello, il pass "Output" e l'immagine 3D separata; gli fps a schermo calano più della CPU e della GPU perché, a questi ritmi, contano anche le attese di `beginFrame` e la presentazione, che i tempi della CPU non comprendono.
 - I pass, sulla RTX 4060 in `release`: "Cube" 0,010 ms di GPU e 0,020 di CPU, "Output" 0,010 e 0,004, "ImGui" 0,005 e 0,004. Con la risoluzione al 50% "Cube" scende a 0,006 ms e al 25% a 0,005; "Output" resta a 0,010, perché scrive comunque tutti i pixel della finestra.
-- Su llvmpipe, che fa il lavoro della GPU sul processore e dà un'idea di una GPU debole, in `release`: "Cube" 1,9 ms al 100%, 1,06 al 50%, 0,78 al 25%; "Output" circa 2,1 ms a ogni risoluzione; "ImGui" 1,3 ms. Sulla Radeon 610M "Output" va misurato: è il costo minimo di ogni pass a schermo intero, compreso il tonemapping di M5.
+- Su llvmpipe, che fa il lavoro della GPU sul processore e dà un'idea di una GPU debole, in `release`: "Cube" 1,9 ms al 100%, 1,06 al 50%, 0,78 al 25%; "Output" circa 2,1 ms a ogni risoluzione; "ImGui" 1,3 ms. - Sulla Radeon 610M, in `release`, il 14 dicembre 2026: 0,13 ms di CPU e 0,32 di GPU per frame, circa 2500 fps a schermo, e qui il limite è la GPU. "Cube" costa 0,13 ms al 100%, 0,07 al 50% e 0,02 al 25%; "Output" 0,15 ms al 100%, 0,13 al 50% e 0,11 al 25%; "ImGui" 0,03. "Output" è il costo minimo di ogni pass a schermo intero, compreso il tonemapping di M5: a 1280×720 vale 0,15 ms, a 2560×1440 si può stimare quattro volte tanto, circa 0,6 ms. Le misure complete sono nelle note di lavoro di M3.6 in [TODO.md](../../TODO.md).
 
 ## File che scrive
 
@@ -248,6 +262,5 @@ Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirector
 
 | Funzione | Quando |
 | --- | --- |
-| F5 ricompila gli shader mentre la sandbox gira | M3.6 |
 | Impostazioni ricordate da un avvio all'altro | Con il menu delle opzioni del gioco |
 | Stanza caricata da glTF | M4 |

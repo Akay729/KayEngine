@@ -5,6 +5,7 @@ add_library(kay::platform ALIAS kay-platform)
 target_sources(kay-platform
     PRIVATE
         src/Platform.cpp
+        src/Process.cpp
         src/Window.cpp
         src/Input.cpp
     PUBLIC
@@ -13,6 +14,7 @@ target_sources(kay-platform
         FILES
             include/kay/platform/Input.h
             include/kay/platform/Platform.h
+            include/kay/platform/Process.h
             include/kay/platform/Window.h)
 
 # SDL3 is PRIVATE: platform is the only module that uses SDL, and its public headers do not include it.

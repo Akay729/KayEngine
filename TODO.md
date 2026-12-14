@@ -40,7 +40,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M3.3 ImGui | fatto |
 | | M3.4 Pannello di debug e impostazioni | fatto |
 | | M3.5 Limite agli fps | fatto |
-| | M3.6 Ricompilazione degli shader con F5 | da fare |
+| | M3.6 Ricompilazione degli shader con F5 | fatto |
 | M4 | M4.1 Caricamento glTF | da fare |
 | | M4.2 Modulo scene | da fare |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | da fare |
@@ -63,7 +63,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 
 Criterio della tappa (ARCHITECTURE.md §6): un cubo con texture si esplora con mouse e tastiera, con zero messaggi di validation.
 
-**Chiusa il 13 dicembre 2026** con M2.4. Resta da provarla a mano con mouse e tastiera e sulla Radeon 610M (Note di lavoro di M2.4).
+**Chiusa il 13 dicembre 2026** con M2.4. Provata sulla Radeon 610M il 14 dicembre 2026 (note di lavoro di M3.6); resta da provarla a mano con mouse e tastiera.
 
 ### M2.1 · Memoria GPU e buffer
 
@@ -443,6 +443,8 @@ Resta per dopo:
 ## M3 · Render graph, tempi della GPU e ImGui
 
 Criterio della tappa: il cubo passa dal render graph e i millisecondi di ogni pass sono a schermo.
+
+**Chiusa il 14 dicembre 2026** con M3.6. M3.1–M3.5 sono provate anche sulla Radeon 610M (note di lavoro di M3.6).
 
 **Decisioni prese all'inizio di M3** (13 dicembre 2026): si seguono le due raccomandazioni del piano.
 
@@ -1073,35 +1075,146 @@ Test: 4 casi nuovi (`setFrameRateLimit`, il limite in un frame con due sottocasi
 Resta per dopo:
 
 - La prova a mano della scelta "Frame limit" nel pannello.
-- La prova sulla Radeon 610M, e su X11.
+- La prova sulla Radeon 610M e su X11: fatta il 14 dicembre 2026, con Wayland, X11 e senza display (note di lavoro di M3.6).
 - Il riconoscimento automatico della cattura, se servirà (sopra).
 - Un aggancio dei frame al refresh anche senza vsync, per esempio con `VK_KHR_present_wait`: toglierebbe i frame che restano per due refresh. Da verificare che esista nel driver R580.
 
 ### M3.6 · Ricompilazione degli shader con F5 (chiude M3)
 
-**Stato:** da fare
+**Stato:** fatto (14 dicembre 2026)
 
 **Obiettivo.** Con la sandbox aperta, F5 ricompila gli shader e le pipeline passano allo SPIR-V nuovo senza riavviare. La decisione è dell'inizio di M3 (ARCHITECTURE.md §8): F5 lancia `cmake --build <cartella di build> --target kay-shaders`, poi `rhi` ricrea le pipeline dallo SPIR-V nuovo e distrugge le vecchie con la coda differita. Serve solo per lo sviluppo.
 
-**Proposta, da confermare all'inizio della sotto-tappa:**
+**Decisioni.** La proposta del piano, confermata all'inizio della sotto-tappa (14 dicembre 2026) e seguita così com'era; i dettagli sono stati decisi durante il lavoro (Note di lavoro).
 
-- `platform`: `Process`, che lancia un programma senza bloccare il ciclo dei frame e ne raccoglie l'output (stdout e stderr). Usa l'API dei processi di SDL3, così vale anche per il port Windows.
+- `platform`: `Process` lancia un programma senza bloccare il ciclo dei frame e ne raccoglie l'output, standard output ed errori insieme, con l'API dei processi di SDL3.
+  - `Process::start(arguments)`, poi `poll()` a ogni frame, o `wait()` nei test;
+  - `exitCode()` e `output()`, con l'output tenuto fino a 4 MiB (`kMaxOutputBytes`);
+  - il distruttore chiede al programma di terminare e dopo 2 s lo termina d'autorità.
 - `rhi`:
-  - `GraphicsPipelineDesc` e `ComputePipelineDesc` ricevono `shaderPath`, il file da cui viene lo SPIR-V;
-  - `Device::reloadShaders()` rilegge i file. Se uno è cambiato, crea la pipeline nuova con lo stesso stato e la mette sotto lo stesso handle, così chi la usa non se ne accorge; la vecchia va nella coda differita. Se la creazione fallisce, resta la vecchia, con il motivo nel log.
-- `render`: `ImGuiRendererDesc` riceve anche il percorso dello shader, così F5 ricarica anche la pipeline di ImGui.
+  - `GraphicsPipelineDesc` e `ComputePipelineDesc` hanno `shaderPath`, il file da cui viene lo SPIR-V;
+  - `Device::reloadShaders()` rilegge i file e restituisce `ShaderReloadResult` (`checked`, `reloaded`, `failed`). Una pipeline il cui SPIR-V è cambiato (hash FNV-1a a 64 bit) si ricrea con lo stesso stato sotto lo stesso handle, e la vecchia va nella coda differita. Se la creazione fallisce resta la vecchia, con il motivo nel log. Non si chiama mentre si registrano comandi (assert).
+- `render`: `ImGuiRendererDesc::shaderPath`, così F5 ricarica anche la pipeline di ImGui.
 - Sandbox:
-  - F5 lancia la build con il CMake e la cartella di build passati dalla build stessa (definizioni di compilazione);
-  - mentre la build gira, il pannello dice "Compilazione degli shader…";
-  - alla fine ricarica, oppure mostra gli errori del compilatore nel pannello e nel log.
-- Test:
-  - `Process` lancia `cmake -E echo` e ne legge l'output;
-  - un file SPIR-V di prova riscritto tra due ricariche cambia il colore disegnato, con lo stesso handle;
-  - un file rotto lascia la pipeline vecchia.
+  - F5, o il pulsante "Rebuild (F5)" nella sezione "Shaders" del pannello, lancia la build con il CMake e la cartella di build passati dalla build stessa (`KAY_CMAKE_COMMAND` e `KAY_BUILD_DIR`, definizioni di `sandbox/CMakeLists.txt`);
+  - mentre la build gira, il pannello dice da quanti secondi;
+  - alla fine, prima del `beginFrame` successivo, ricarica le pipeline, oppure mostra l'output del compilatore nel pannello e nel log.
 
-**Documenti:** schede `platform.md`, `rhi.md`, `render.md`, `sandbox.md`, `shader.md`; ARCHITECTURE.md §9 (M3 chiusa); README.md e il Quadro. A sotto-tappa chiusa, `m3` si unisce a `main`.
+**Lavoro**
+
+- [x] `platform`: `Process`.
+- [x] `rhi`: `shaderPath`, `reloadShaders`, creazione delle pipeline divisa in `buildPipeline` (usata da creazione e ricarica).
+- [x] `render`: `ImGuiRendererDesc::shaderPath`.
+- [x] Sandbox: F5, sezione "Shaders" del pannello, errori nel pannello e nel log.
+- [x] Prova sulla Radeon 610M di M2 e M3.1–M3.5 (note di lavoro).
+
+**Test**
+
+- `platform` (`tests/platform/ProcessTests.cpp`), con `cmake -E` come programma:
+  - `echo` dà il suo output e il codice 0;
+  - `cat` di un file che non esiste dà il codice 1 e l'errore, che arriva dallo standard error;
+  - un programma che non esiste non parte;
+  - un output di 1 MiB, più di quanto tiene una pipe, arriva intero, e uno oltre `kMaxOutputBytes` si tronca con la nota;
+  - distruggere un `Process` che esegue `cmake -E sleep 60` lo ferma in meno di 2 s;
+  - un `Process` spostato tiene il programma.
+- `rhi` (`tests/rhi/ShaderReloadTests.cpp`), con `tests/shaders/reload_red.slang` e `reload_green.slang`, uguali tranne il colore, copiati a turno su un file temporaneo:
+  - un file riscritto cambia il colore disegnato con lo stesso handle; lo stesso file non ricrea nulla;
+  - un file che non è SPIR-V, uno senza gli entry point della pipeline e un file mancante lasciano la pipeline com'era;
+  - una pipeline distrutta non si controlla più;
+  - le pipeline compute si ricaricano, e due pipeline dello stesso file si ricaricano entrambe; una pipeline senza file no;
+  - una pipeline ricaricata tra un frame e l'altro, 8 volte, mentre i frame in volo la usano: la validation segnalerebbe una pipeline distrutta mentre la GPU la usa (provato con una mutazione temporanea, note di lavoro).
+- `render`: con `shaderPath`, `reloadShaders` controlla la pipeline di ImGui; senza, no.
+
+**Fatto quando:** build e test verdi, anche con llvmpipe, con `SDL_VIDEO_DRIVER=wayland` e con i sanitizer; zero messaggi; nella sandbox F5 ricompila uno shader cambiato e il frame dopo lo usa, e un errore di compilazione lascia le pipeline com'erano e si vede nel pannello.
+
+**Documenti:**
+
+- schede `platform.md`, `rhi.md`, `render.md`, `sandbox.md`, `shader.md`, `Docs/Moduli/README.md`;
+- ARCHITECTURE.md §5 (CPU della macchina minima), §6, §8 e §9 (M3 chiusa, prova sulla 610M);
+- README.md, CLAUDE.md e il Quadro.
+
+A sotto-tappa chiusa, `m3` si unisce a `main`.
 
 **Commit:** `M3.6: ricompilazione degli shader con F5, M3 chiusa`
+
+**Note di lavoro**
+
+*Prova sulla Radeon 610M di M2 e M3.1–M3.5*, il 14 dicembre 2026, prima di scrivere il codice di M3.6. La macchina:
+
+- portatile con Ryzen 5 7520U (Zen 2, 4 core e 8 thread) e Radeon 610M (RADV, Mesa 26.2.8);
+- 7 GB di RAM, di cui all'inizio solo 1,3 GiB liberi;
+- Fedora 44 con KDE Plasma su Wayland e un monitor esterno 2560×1440 a 120 Hz (scala 1);
+- si compila con `--parallel 2`.
+
+Risultati:
+
+- Build `debug` senza warning.
+- `ctest --preset debug` verde: la suite gira sulla 610M, anche con le finestre `offscreen` (RADV le supporta), 121 casi e 2580 asserzioni; poi su llvmpipe.
+- `SDL_VIDEO_DRIVER=wayland ctest --preset debug` verde.
+- **Su X11 un test falliva a metà delle prove:** "rebuilds the swapchain when the window is resized". Su X11 la superficie Vulkan conosce la dimensione nuova prima che SDL consegni l'evento: RADV ricostruisce la swapchain a 400×300 dopo 3 frame, il ciclo del test si fermava appena il backbuffer era 400, e il controllo su `Window::pixelSize` scattava prima di `pumpEvents`. Un programma di diagnosi (solo SDL, e poi con `rhi`) riceveva sempre l'evento in 10–25 ms. Il test ora aspetta entrambe le dimensioni: 6 prove su 6, e la suite su X11 è verde. Sulla RTX 4060 l'ordine era evidentemente l'opposto.
+- **Dove aspetta il vsync su Mesa** (la verifica chiesta da M3.1): 10 campioni dello stack con gdb, a 120 Hz.
+  - Su Wayland 7 campioni su 10 sono in `vkAcquireNextImageKHR` → `wsi_wl_swapchain_acquire_next_image_explicit` → `drmSyncobjTimelineWait`, cioè nell'attesa che KWin rilasci un'immagine (sincronizzazione esplicita); gli altri sono nel lavoro del frame.
+  - Su X11 9 su 10 sono in `x11_acquire_next_image` → `drmSyncobjTimelineWait`.
+  - La presentazione non blocca: come sulla RTX 4060, l'attesa del vsync è nell'acquisizione, che il tempo della CPU di `rhi` esclude. I tempi tornano: con il vsync la mediana è di 1,1–1,2 ms di CPU su frame di 8,33 ms.
+- **Sandbox in `debug`**, finestra 1280×720, zero messaggi in ogni prova:
+
+  | Prova | fps | Frame | CPU | GPU | "Output" (GPU) |
+  | --- | --- | --- | --- | --- | --- |
+  | Wayland, vsync | 121 | 8,29 ms | 1,28 ms | 0,90 ms | 0,24 ms |
+  | Wayland, senza vsync | 399 | mediana 0,91 ms | 1,17 ms | 0,68 ms | 0,17 ms |
+  | `--no-vsync --fps-limit display` | 120 | 8,33 ms (p99 10,1) | 1,14 ms | 1,13 ms | 0,33 ms |
+  | `--no-vsync --fps-limit 60` | 60 | 16,59 ms (p99 17,6) | 1,14 ms | 0,94 ms | 0,27 ms |
+  | `--resolution 50 --no-interface`, vsync | 120 | 8,30 ms | 0,81 ms | 0,25 ms | 0,14 ms |
+  | `offscreen` | 1256 | 0,80 ms | 0,64 ms | 0,44 ms | 0,15 ms |
+
+  - Senza vsync la media del frame (2,5 ms) è molto sopra la mediana, con un massimo di 379 ms: sulla macchina girava anche il resto del desktop, con la memoria quasi piena.
+  - Con il driver `offscreen` RADV non segue il vsync: la superficie senza display presenta subito.
+  - I comandi a mano (mouse, tastiera, pannello) non sono stati provati: servono una persona alla tastiera.
+
+- **Sandbox in `release`**, a M3.6 finita, su Wayland, finestra 1280×720, zero messaggi in ogni prova. A metà sessione si era acceso anche lo schermo del portatile (eDP-1, 1920×1080 a 60 Hz), diventato principale: la sandbox si apriva lì, quindi con il vsync va a 60 fps.
+
+  | Prova | fps | CPU | GPU | "Cube" | "Output" | "ImGui" |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | vsync, 60 Hz | 60 | 0,44 ms | 0,62 ms | 0,36 ms | 0,19 ms | 0,057 ms |
+  | senza vsync | 2523 (3104 possibili) | 0,134 ms | 0,322 ms | 0,134 ms | 0,152 ms | 0,033 ms |
+  | senza vsync, `--no-interface` | 2925 | 0,060 ms | 0,282 ms | 0,131 ms | 0,148 ms | — |
+  | senza vsync, `--resolution 50` | 3400 | 0,099 ms | 0,236 ms | 0,071 ms | 0,129 ms | 0,032 ms |
+  | senza vsync, `--resolution 25` | 4224 | 0,100 ms | 0,171 ms | 0,020 ms | 0,114 ms | 0,034 ms |
+
+  - Il costo di "Output", chiesto da M3.4: 0,15 ms a 1280×720, circa 15 volte quello della RTX 4060 (0,010 ms) e un quattordicesimo di llvmpipe (2,1 ms). È il costo minimo di un pass a schermo intero; a 2560×1440, con quattro volte i pixel, si può stimare circa 0,6 ms. Con la risoluzione più bassa scende un poco (0,11 ms al 25%), perché l'immagine letta è più piccola e resta nella cache; sulla RTX 4060 restava costante.
+  - Sulla 610M il limite è la GPU, sulla RTX 4060 era la CPU. Il pannello costa circa 0,07 ms di CPU e 0,04 di GPU per frame.
+  - Con il vsync la GPU lavora a frequenze basse: 0,62 ms invece di 0,32.
+
+*M3.6*
+
+Scelte prese durante il lavoro:
+
+- **Hash, non data del file né copia.** `reloadShaders` confronta un hash dello SPIR-V (FNV-1a a 64 bit) con quello della pipeline: un file riscritto con lo stesso contenuto non ricrea nulla, e il record non tiene una copia dello SPIR-V. Il record tiene invece una copia del desc senza lo span (`PipelineSource`), solo per le pipeline con un file.
+- **`buildPipeline`** in `Device::Impl` crea l'oggetto Vulkan da un desc e uno SPIR-V: la usano `createGraphicsPipeline`, `createComputePipeline` e la ricarica, che così fa gli stessi controlli (entry point, formati) della creazione.
+- **`Process` legge senza bloccare.** L'errore standard va nello standard output, così l'ordine delle righe resta quello del compilatore e c'è un solo flusso da leggere. `poll` legge tutto ciò che è arrivato a ogni chiamata; `wait` non usa l'attesa bloccante di SDL, perché un programma che riempie la pipe aspetterebbe per sempre una lettura.
+- **Il distruttore** di `Process` manda prima SIGTERM, poi SIGKILL dopo 2 s. `cmake -E sleep 60` si ferma subito, e il test lo controlla.
+- **La sandbox ricarica prima di `beginFrame`.** L'aggiornamento di F5 gira all'inizio del giro, dopo gli eventi: `reloadShaders` non si chiama dentro un frame.
+- **Inizializzatori designati:** il primo tentativo di adattare i test di ImGui al campo nuovo usava `{.shader = ..., .targetFormat = ...}`, ma GCC 16 segnala anche lì i campi omessi (`-Wmissing-field-initializers`). I test usano una funzione di aiuto (`rendererDesc`), come già consigliava la scheda di `platform`.
+- **`tests/ScratchDirectory.h`:** la cartella temporanea di `FileTests.cpp` è passata in un header comune, usato anche dai test di `Process` e della ricarica.
+
+Prove della sandbox, con una modifica temporanea, non salvata, che a frame 30 faceva ciò che fa F5 (nessuno strumento per premere tasti da script, come `xdotool`, è installato):
+
+- con la luce ambiente di `mesh.slang` cambiata da 0,25 a 0,9: build in 0,5 s, "1 of 3 pipelines reloaded", la pipeline "Mesh" ricreata in 6,9 ms e la ricarica intera in 9,3 ms;
+- con un errore di sintassi in `fullscreen.slang`: codice di uscita 2, l'errore di slangc nel log e le pipeline invariate;
+- con `psMain` rinominato in `fullscreen.slang`: lo shader compila, ma la pipeline "Output" tiene il suo shader ("the shader has no fragment entry point called 'psMain'") e il risultato è "0 of 3 pipelines reloaded, 1 kept their shader".
+
+Zero messaggi in ogni prova; gli shader sono tornati com'erano.
+
+**Mutazione:** con `destroyNow` al posto di `releaseLater` nella ricarica, il test dei frame in volo fallisce con "vkDestroyPipeline(): can't be called on VkPipeline … that is currently in use by VkCommandBuffer": il test coglie davvero l'errore che deve prevenire.
+
+Test: 10 casi nuovi (6 di `Process`, 3 della ricarica, 1 di ImGui). In tutto 131 casi più 7 che cambiano l'ambiente, 2819 asserzioni sulla 610M, 10 voci di ctest. Build senza warning nei preset `debug`, `profile` e `release` e con ASan e UBSan; test verdi in tutti e quattro, con `offscreen`, che usa la 610M e poi llvmpipe, e in `debug` e `release` anche con Wayland e con X11. La sandbox gira pulita anche con i sanitizer.
+
+**Problema dell'ambiente:** verso le 07:55 KWin ha smesso di mostrare le finestre X11 nuove (XWayland). Il server risponde (`xprop` funziona), ma `SDL_CreateWindow` resta fermo in `X11_ShowWindow`, che aspetta un `MapNotify` senza limite di tempo; succede anche a un programma che usa solo SDL. La suite su X11 di M3.6 si è bloccata al primo test con una finestra, già esistente (`PlatformTests.cpp:25`), e alle 08:13 il problema c'era ancora; la stessa suite era passata alle 07:52. Più o meno nello stesso momento si è acceso lo schermo del portatile (eDP-1), accanto al monitor esterno: forse è la causa, ma non è dimostrato. Non è l'engine. Alle 08:17 X11 funzionava di nuovo, senza nessun intervento: la suite su X11 con M3.6 è verde in `debug` e in `release`, e la sandbox su X11 rispetta il limite agli fps (60 fps con `--fps-limit display` sullo schermo a 60 Hz, e con `--fps-limit 60`). Inoltre `timeout` non ferma un programma SDL, che trasforma SIGTERM in un evento di uscita: serve `timeout -s KILL`.
+
+Resta per dopo:
+
+- La prova a mano di F5 con la tastiera, del pulsante "Rebuild (F5)" e del riquadro degli errori nel pannello, e i comandi della sandbox sulla 610M.
+- La verifica di M3.6 sulla RTX 4060, anche con `SDL_VIDEO_DRIVER=wayland`.
 
 ---
 
@@ -1182,7 +1295,6 @@ Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tapp
 | Pull request e CI | Il codice entra in `main` solo con la CI verde | Oggi ogni tappa ha il suo branch (`m2`, `m3`), unito a `main` a tappa chiusa, senza pull request né CI |
 | CONTRIBUTING.md | Le regole di lavoro oggi stanno in CLAUDE.md, scritto per Claude | Preparazione della macchina, definizione di "fatto", aggiornamento di §9 e delle schede, stile dei commit |
 | Port Windows | Molte macchine vecchie usano Windows | Prima la sola compilazione nella CI |
-| CPU della macchina minima | Il modello della CPU del portatile con la 610M non è ancora annotato | `lscpu` sul portatile, poi ARCHITECTURE.md §5 |
 | Equivalenti AMD e Intel delle GTX 10 | La tabella dei requisiti minimi oggi nomina solo NVIDIA e la 610M | |
 | Niente disegno a finestra nascosta | Risparmia GPU e batteria | `SDL_EVENT_WINDOW_OCCLUDED`; vedi ARCHITECTURE.md §9 |
 | Fence di presentazione | Ricostruire la swapchain senza fermare la GPU | `VK_KHR_swapchain_maintenance1`; verificare che esista nel driver R580 |

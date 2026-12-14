@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <vector>
@@ -68,6 +69,9 @@ struct GraphicsPipelineDesc
     // A SPIR-V module with the entry points, as the build writes it (bin/shaders/<name>.spv). Copied by
     // createGraphicsPipeline: it can be freed afterwards.
     std::span<const std::byte> shader;
+    // The file `shader` was read from. When set, Device::reloadShaders reads it again and, if the SPIR-V has
+    // changed, rebuilds the pipeline from it (during development, after F5). Empty: never reloaded.
+    std::filesystem::path shaderPath;
     std::string vertexEntryPoint = "vsMain";
     // Empty for a pipeline that only writes depth.
     std::string fragmentEntryPoint = "psMain";
@@ -89,6 +93,8 @@ struct ComputePipelineDesc
 {
     // A SPIR-V module with the entry point; copied by createComputePipeline.
     std::span<const std::byte> shader;
+    // As in GraphicsPipelineDesc: the file for Device::reloadShaders, or empty.
+    std::filesystem::path shaderPath;
     std::string entryPoint = "csMain";
     std::string debugName;
 };

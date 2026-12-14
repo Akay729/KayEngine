@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <filesystem>
-#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,40 +12,15 @@
 
 #include <doctest/doctest.h>
 
+#include "ScratchDirectory.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
-#include "kay/core/Time.h"
 #include "kay/core/Types.h"
 
 namespace
 {
 
-// A new directory under the system temp directory, deleted with its content when the test ends.
-class ScratchDirectory
-{
-public:
-    ScratchDirectory()
-    {
-        std::error_code error;
-        const std::filesystem::path tempRoot = std::filesystem::temp_directory_path(error);
-        REQUIRE_FALSE(error);
-        m_path = tempRoot / std::format("kay-file-tests-{}", kay::monotonicNanoseconds());
-        // Fails when the path exists: never use, and later delete, a directory this test did not create.
-        REQUIRE(std::filesystem::create_directory(m_path, error));
-    }
-    ~ScratchDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(m_path, error);
-    }
-    ScratchDirectory(const ScratchDirectory&) = delete;
-    ScratchDirectory& operator=(const ScratchDirectory&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const { return m_path; }
-
-private:
-    std::filesystem::path m_path;
-};
+using kay::tests::ScratchDirectory;
 
 // Counts the Error records logged while it lives and keeps them off stderr, because the failures these tests
 // provoke are expected. Restores the logger on destruction.

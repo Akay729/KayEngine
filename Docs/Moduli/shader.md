@@ -1,6 +1,6 @@
 # Shader
 
-> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox, `fullscreen.slang` copia l'immagine 3D sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui.
+> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `mesh.slang` disegna il cubo con la texture della sandbox, `fullscreen.slang` copia l'immagine 3D sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui. Con la sandbox aperta, F5 li ricompila e le pipeline passano allo SPIR-V nuovo senza riavviare.
 
 | | |
 | --- | --- |
@@ -53,7 +53,11 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
    ```
 
 2. Aggiungilo alla lista `SOURCES` in `shaders/CMakeLists.txt`. Vanno elencati solo i file con entry point, non i moduli importati.
-3. Compila. Il risultato è `build/<preset>/bin/shaders/mio.spv`; a runtime il percorso è `platform.basePath() / "shaders" / "mio.spv"`.
+3. Compila. Il risultato è `build/<preset>/bin/shaders/mio.spv`; a runtime il percorso è `platform.basePath() / "shaders" / "mio.spv"`. Passa lo stesso percorso alla pipeline (`shaderPath`, in [rhi](rhi.md#ricaricare-gli-shader)) se vuoi che F5 la ricarichi.
+
+### Modificare uno shader con il programma aperto
+
+Nella sandbox: salva lo shader e premi F5. La sandbox ricompila con CMake il target `kay-shaders`, con le stesse regole della build (validazione e avvisi come errori), e ricarica le pipeline il cui SPIR-V è cambiato; se il compilatore dà errori, li mostra nel pannello di debug e nel log, e le pipeline restano quelle di prima. I dettagli sono nella scheda della [sandbox](sandbox.md#ricompilare-gli-shader-f5). Un programma tuo fa lo stesso con `platform::Process`, che lancia la build senza fermare i frame, e `rhi::Device::reloadShaders`.
 
 Due sorgenti con lo stesso nome, anche in cartelle diverse, produrrebbero lo stesso `.spv`: CMake lo segnala come errore.
 
@@ -134,4 +138,4 @@ CMake cerca `slangc` nel `PATH`, in `$SLANG_ROOT/bin`, in `$VULKAN_SDK/bin` e in
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Ricompilazione a programma avviato (F5) | M3 (sotto-tappa M3.6) | ARCHITECTURE.md §4 |
+| Ricompilazione senza CMake | Se serve fuori dallo sviluppo | Oggi F5 passa dalla build e funziona solo dove c'è la cartella di build. Un editor potrebbe compilare con la libreria di Slang, che però sarebbe una dipendenza in più |

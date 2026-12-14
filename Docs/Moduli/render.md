@@ -134,6 +134,7 @@ if (!imguiShader)
 }
 kay::render::ImGuiRendererDesc imguiDesc;
 imguiDesc.shader = *imguiShader;
+imguiDesc.shaderPath = platform->basePath() / "shaders" / "imgui.spv"; // facoltativo: per F5
 imguiDesc.targetFormat = device->backbufferFormat();
 if (const std::optional<std::filesystem::path> folder = platform->userDataPath())
 {
@@ -158,7 +159,7 @@ device->endFrame();
 window->setTextInput(imgui->wantsTextInput());
 ```
 
-- `create(device, desc)` crea il contesto di ImGui e la pipeline; se la pipeline non si crea restituisce `nullopt`, con il motivo nel log. `settingsPath` è il file in cui ImGui salva posizione e dimensione delle finestre tra un avvio e l'altro; vuoto vuol dire nessun file. Il distruttore salva il file e distrugge texture, buffer e pipeline (la GPU li lascia andare quando ha finito).
+- `create(device, desc)` crea il contesto di ImGui e la pipeline; se la pipeline non si crea restituisce `nullopt`, con il motivo nel log. `settingsPath` è il file in cui ImGui salva posizione e dimensione delle finestre tra un avvio e l'altro; vuoto vuol dire nessun file. `shaderPath` è il file da cui viene `shader`: con questo, `Device::reloadShaders` ricostruisce anche la pipeline di ImGui quando il file cambia ([rhi](rhi.md#ricaricare-gli-shader)); vuoto, la pipeline non si ricarica. Il distruttore salva il file e distrugge texture, buffer e pipeline (la GPU li lascia andare quando ha finito).
 - `beginFrame(input, frame)` passa a ImGui l'input del frame e chiama `ImGui::NewFrame`. Da qui fino ad `addPass` si possono usare tutte le funzioni di ImGui. I campi di `ImGuiFrameDesc`:
 
   | Campo | Significato |
@@ -307,6 +308,7 @@ Misurato il 14 dicembre 2026 nella sandbox, confrontando prove con e senza inter
 | --- | --- | --- |
 | RTX 4060, `release` | 0,005 ms | 0,045 ms |
 | RTX 4060, `debug` | 0,005 ms | 0,22 ms |
+| Radeon 610M, `release` | 0,033 ms | 0,07 ms |
 | llvmpipe, `release` | 1,3 ms | 0,1 ms |
 
 Il pannello costa circa il doppio della piccola finestra di M3.3, per il testo e la tabella in più. La CPU va quasi tutta nel costruire l'interfaccia con le funzioni di ImGui; il pass "ImGui" registra i suoi comandi in 0,004 ms (`release`). Con F1 il pannello sparisce, e con lui il suo costo, ma `update` continua a misurare per il titolo.
@@ -358,7 +360,7 @@ Oggi esistono il pass 5, "ImGui" (M3.3), e al posto del 4 il pass "Output" della
 | Tappa | Contenuto | Fatto quando |
 | --- | --- | --- |
 | M2 | Ancora niente: il cubo con texture si disegna direttamente con `rhi` | fatto |
-| M3 | Render graph (M3.2, fatto), tempi GPU (M3.1, in `rhi`), ImGui (M3.3, fatto), pannello di debug e impostazioni (M3.4, fatto), limite agli fps (M3.5, fatto), ricompilazione degli shader con F5 (M3.6) | Il cubo passa dal grafo e i ms di ogni pass sono a schermo |
+| M3 | Render graph (M3.2), tempi GPU (M3.1, in `rhi`), ImGui (M3.3), pannello di debug e impostazioni (M3.4), limite agli fps (M3.5), ricompilazione degli shader con F5 (M3.6, in `rhi` e nella sandbox) | fatto |
 | M4 | G-buffer | La stanza è visibile e ogni target si può ispezionare a schermo |
 | M5 | PBR, luci, esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
 | M6 | Ombra spot, frustum culling | Da un clone pulito si compila e si esplora la stanza: v0.1 |

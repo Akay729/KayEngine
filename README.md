@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappe M1 e M2 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera. M1 è provata su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe, M2 per ora su RTX 4060 e llvmpipe. È in corso la tappa M3: ci sono già i tempi della CPU e della GPU, con cui la sandbox mostra quanti fps raggiunge e quanti ne potrebbe raggiungere senza il vsync, il render graph, da cui ora passa il cubo, Dear ImGui e il pannello di debug, che mostra i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia e risoluzione mentre la sandbox gira; segue la ricompilazione degli shader con F5, che chiude M3. Il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+> **Stato: tappe M1, M2 e M3 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna attraverso un render graph che misura i millisecondi di ogni pass sulla CPU e sulla GPU. La sandbox mostra un cubo con texture che si esplora con mouse e tastiera, con un pannello di debug fatto con Dear ImGui: tempi di ogni pass, vsync, limite agli fps, anisotropia e risoluzione che cambiano mentre gira; F5 ricompila gli shader senza riavviarla. M1, M2 e M3 fino al limite agli fps sono provate su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe; F5 per ora sulla Radeon 610M e su llvmpipe. La prossima tappa, M4, porta il caricamento glTF, il modulo `scene` e il G-buffer: il piano è in [TODO.md](TODO.md). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -14,7 +14,7 @@ Le scelte operative, con versioni e motivi, sono in [ARCHITECTURE.md](ARCHITECTU
 | API grafica | Vulkan 1.3 o superiore, shader in Slang; Direct3D 12 solo se servirà per una piattaforma specifica |
 | Piattaforme | PC e console della generazione attuale |
 | Prestazioni | 60 fps (16,6 ms per frame) a 1440p nativi, senza upscaler, su una RTX 4060 |
-| Hardware minimo | Deve girare anche su macchine vecchie o deboli: GPU dedicate da NVIDIA GTX 10 in su, GPU integrate come la Radeon 610M, CPU della classe Ryzen 7 2700 ([dettagli](ARCHITECTURE.md#requisiti-minimi)) |
+| Hardware minimo | Deve girare anche su macchine vecchie o deboli: GPU dedicate da NVIDIA GTX 10 in su, GPU integrate come la Radeon 610M, CPU della classe Ryzen 7 2700 o Ryzen 5 7520U ([dettagli](ARCHITECTURE.md#requisiti-minimi)) |
 | Renderer | Deferred con luci clustered; forward per i trasparenti |
 | Illuminazione | Lightmap e sonde, calcolate nell'editor da un path tracer su GPU |
 
@@ -76,7 +76,7 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 - [x] M0: progetto CMake, finestra, compilazione degli shader
 - [x] M1: device Vulkan, swapchain, frame in volo
 - [x] M2: buffer, texture, bindless, pipeline, camera
-- [ ] M3: render graph, tempi della GPU, ImGui, pannello di debug, limite agli fps (in corso: manca F5)
+- [x] M3: render graph, tempi della GPU, ImGui, pannello di debug, limite agli fps, F5
 - [ ] M4: caricamento glTF, `scene`, G-buffer
 - [ ] M5: PBR, luci, esposizione, tonemapping
 - [ ] M6: ombra spot, frustum culling, istruzioni di build: **v0.1**
@@ -97,10 +97,10 @@ I test creano un device Vulkan e aprono le finestre con il driver `offscreen` di
 
 ```sh
 cmake --workflow --preset debug              # configura, compila e lancia i test
-./build/debug/bin/kay-sandbox                # apre la sandbox: tasto destro e W A S D per muoversi, F1 per il pannello, Esc per uscire
+./build/debug/bin/kay-sandbox                # apre la sandbox: tasto destro e W A S D per muoversi, F1 per il pannello, F5 per ricompilare gli shader, Esc per uscire
 ```
 
-La sandbox accetta `--frames N`, per uscire da sola dopo N frame e scrivere nel log le statistiche dei tempi per frame, della CPU, della GPU e di ogni pass, `--no-vsync`, `--fps-limit N|display`, che limita gli fps a N o alla frequenza del monitor, `--no-interface`, che parte con il pannello di debug nascosto, e `--resolution PERCENT`, che disegna l'immagine 3D a una frazione della finestra; `--help` elenca le opzioni. Il titolo della finestra mostra gli fps, quelli possibili senza il vsync e i millisecondi di CPU e GPU; il pannello di debug, in alto a sinistra, anche i tempi di ogni pass, e cambia vsync, limite agli fps, anisotropia e risoluzione mentre la sandbox gira. Su KDE Plasma, mentre Discord o un altro programma condivide lo schermo, con il vsync la sandbox può scendere a 20–30 fps: in quel caso si spegne il vsync e si mette il limite agli fps su "Display" dal pannello, oppure si parte con `--no-vsync --fps-limit display` ([dettagli](Docs/Moduli/sandbox.md#vsync-e-cattura-dello-schermo)).
+La sandbox accetta `--frames N`, per uscire da sola dopo N frame e scrivere nel log le statistiche dei tempi per frame, della CPU, della GPU e di ogni pass, `--no-vsync`, `--fps-limit N|display`, che limita gli fps a N o alla frequenza del monitor, `--no-interface`, che parte con il pannello di debug nascosto, e `--resolution PERCENT`, che disegna l'immagine 3D a una frazione della finestra; `--help` elenca le opzioni. Il titolo della finestra mostra gli fps, quelli possibili senza il vsync e i millisecondi di CPU e GPU; il pannello di debug, in alto a sinistra, anche i tempi di ogni pass, e cambia vsync, limite agli fps, anisotropia e risoluzione mentre la sandbox gira. Dopo aver modificato uno shader in `shaders/`, F5 lo ricompila con CMake e la sandbox lo usa dal frame successivo; se il compilatore trova errori, li mostra nel pannello e le pipeline restano quelle di prima. Su KDE Plasma, mentre Discord o un altro programma condivide lo schermo, con il vsync la sandbox può scendere a 20–30 fps: in quel caso si spegne il vsync e si mette il limite agli fps su "Display" dal pannello, oppure si parte con `--no-vsync --fps-limit display` ([dettagli](Docs/Moduli/sandbox.md#vsync-e-cattura-dello-schermo)).
 
 Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug) e `release`. Le build finiscono in `build/<preset>/`.
 

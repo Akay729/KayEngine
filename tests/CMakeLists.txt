@@ -2,6 +2,7 @@
 add_executable(kay-tests
     main.cpp
     ScopedLogLevel.h
+    ScratchDirectory.h
     assets/ImageTests.cpp
     assets/MeshTests.cpp
     core/EnvironmentTests.cpp
@@ -12,6 +13,7 @@ add_executable(kay-tests
     math/MathTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
+    platform/ProcessTests.cpp
     render/DebugPanelTests.cpp
     render/ImGuiRendererTests.cpp
     render/RenderGraphGpuTests.cpp
@@ -23,6 +25,7 @@ add_executable(kay-tests
     rhi/DrawTests.cpp
     rhi/PresentFixture.h
     rhi/PresentTests.cpp
+    rhi/ShaderReloadTests.cpp
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
     scene/CameraTests.cpp
@@ -33,21 +36,22 @@ add_executable(kay-tests
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::rhi kay::assets kay::scene kay::render doctest::doctest
             kay-warnings kay-sanitizers)
-# Shared test helpers (ScopedLogLevel.h) are included from any subfolder.
+# Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders
     OUTPUT_DIR "${kay_test_shader_dir}"
-    SOURCES shaders/draw_test.slang shaders/graph_test.slang shaders/sampling_test.slang
-            shaders/timer_test.slang)
+    SOURCES shaders/draw_test.slang shaders/graph_test.slang shaders/reload_green.slang
+            shaders/reload_red.slang shaders/sampling_test.slang shaders/timer_test.slang)
 
-# Absolute paths of the compiled shaders, the engine's and the tests', and of this folder, whose data/
-# subfolders hold the test files.
+# Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
+# subfolders hold the test files, and of cmake, the program the platform::Process tests run.
 target_compile_definitions(kay-tests PRIVATE
     "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
     "KAY_TEST_SHADER_DIR=\"${kay_test_shader_dir}\""
-    "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+    "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
+    "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\"")
 add_dependencies(kay-tests kay-shaders kay-test-shaders)
 
 add_test(NAME kay-tests COMMAND kay-tests)

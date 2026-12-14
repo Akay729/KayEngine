@@ -41,6 +41,7 @@ using kay::render::FrameFigures;
 using kay::render::GraphTexture;
 using kay::render::ImGuiFrameDesc;
 using kay::render::ImGuiRenderer;
+using kay::render::ImGuiRendererDesc;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
 using kay::render::TexturePool;
@@ -80,7 +81,10 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     const std::optional<std::vector<std::byte>> shader =
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "imgui.spv");
     REQUIRE(shader.has_value());
-    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, {*shader, Format::Rgba8Srgb, {}});
+    ImGuiRendererDesc imguiDesc;
+    imguiDesc.shader = *shader;
+    imguiDesc.targetFormat = Format::Rgba8Srgb;
+    std::optional<ImGuiRenderer> imgui = ImGuiRenderer::create(*device, imguiDesc);
     REQUIRE(imgui.has_value());
     TextureDesc targetDesc;
     targetDesc.width = kSize;

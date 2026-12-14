@@ -561,6 +561,7 @@ std::optional<ImGuiRenderer> ImGuiRenderer::create(rhi::Device& device, const Im
     impl->device = &device;
     rhi::GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.shader = desc.shader;
+    pipelineDesc.shaderPath = desc.shaderPath;
     pipelineDesc.colorFormats = {desc.targetFormat};
     pipelineDesc.cullMode = rhi::CullMode::None; // ImGui does not keep a winding order
     pipelineDesc.blend = rhi::BlendMode::Alpha;

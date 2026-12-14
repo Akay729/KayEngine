@@ -1,6 +1,6 @@
 # platform
 
-> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display. Mancano il gamepad e gli appunti del sistema; Windows non è ancora provato.
+> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display; da M3.6 `Process` lancia un programma senza fermare il ciclo dei frame. Mancano il gamepad e gli appunti del sistema; Windows non è ancora provato.
 
 | | |
 | --- | --- |
@@ -20,6 +20,7 @@ Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tie
 | `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, sa dove si trova l'eseguibile e dove salvare i dati dell'utente |
 | `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel e in coordinate della finestra, ridimensionamento, riduzione a icona, frequenza del monitor, titolo, cattura del mouse, input di testo |
 | `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina, testo scritto |
+| `Process` | Un programma lanciato dall'engine che gira mentre i frame continuano, con l'output raccolto: per esempio la build degli shader che F5 avvia nella sandbox |
 
 ## Come si usa
 
@@ -125,6 +126,32 @@ if (const std::optional<std::filesystem::path> folder = platform->userDataPath()
 - `text()` è il testo scritto nel frame, in UTF-8 e in ordine: i caratteri prodotti dal layout della tastiera e dal metodo di input, comprese le ripetizioni di un tasto tenuto premuto. Arriva solo mentre la finestra accetta testo (`Window::setTextInput`), altrimenti è vuoto.
 - `Input` non dipende da SDL: nei test lo si alimenta direttamente con `onKey`, `onMouseButton`, `onMouseMove`, `onMouseWheel` e `onText`.
 
+### Lanciare un programma
+
+```cpp
+#include "kay/platform/Process.h"
+
+const std::vector<std::string> arguments = {"/usr/bin/cmake", "--build", "build/debug", "--target", "kay-shaders"};
+std::optional<Process> build = Process::start(arguments);
+// a ogni giro del ciclo dei frame:
+if (build && build->poll())
+{
+    if (build->exitCode() != 0)
+    {
+        kay::logError("Build fallita:\n{}", build->output());
+    }
+    build.reset();
+}
+```
+
+- `start` lancia il programma `arguments[0]` con gli altri argomenti, nella cartella di lavoro corrente. Dagli un percorso assoluto: se un nome senza cartella venga cercato nel `PATH` dipende dal sistema. Se il programma non parte, per esempio perché non esiste, il motivo finisce nel log e il risultato è `nullopt`.
+- `poll()` raccoglie l'output scritto fin lì e dice se il programma è finito, senza aspettare. Chiamala spesso mentre il programma gira, per esempio una volta per frame: un programma il cui output nessuno legge si ferma quando la pipe tra i due è piena (64 KiB su Linux). Quando restituisce `true`, `output()` contiene tutto e `exitCode()` è definitivo.
+- `wait()` aspetta la fine, raccogliendo l'output: blocca il chiamante, quindi è per test e strumenti, non per il ciclo dei frame.
+- `output()` contiene l'uscita normale e gli errori del programma insieme, nell'ordine in cui arrivano; l'ingresso del programma è vuoto. Si tengono al massimo `Process::kMaxOutputBytes` (4 MiB): il resto si legge e si scarta, e l'output finisce con la nota `[output truncated]`.
+- `exitCode()`: 0 di solito vuol dire successo. Su Linux un programma terminato da un segnale dà meno il numero del segnale.
+- Distruggere un `Process` che gira ancora gli chiede di terminare e lo aspetta; dopo `Process::kStopTimeoutSeconds` (2 s) lo termina d'autorità. Un `Process` spostato altrove resta vuoto: si può solo distruggere o assegnare.
+- Non serve una `Platform`: `Process` usa l'API dei processi di SDL3, che funziona anche prima di `SDL_Init`, su Linux come su Windows.
+
 ## Regole
 
 - Una sola `Platform` per processo, creata prima di ogni finestra e distrutta dopo l'ultima. Dichiarala per prima: le variabili locali si distruggono in ordine inverso.
@@ -142,3 +169,4 @@ if (const std::optional<std::filesystem::path> folder = platform->userDataPath()
 | Più finestre | Non pianificato | `pumpEvents` lavora con una finestra |
 | Schermo intero | Non pianificato | |
 | Windows | Port | Non ancora provato; potrebbe servire `SDL_SetMainReady()` |
+| Ingresso, ambiente e cartella di lavoro di un `Process` | Quando servono | SDL3 li offre già (`SDL_PROP_PROCESS_CREATE_*`): oggi l'ingresso è vuoto, e ambiente e cartella sono quelli dell'engine |

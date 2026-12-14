@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
-// Graphics and compute pipelines, created from the SPIR-V the build writes, and the pipeline cache kept on
-// disk between runs. See DeviceImpl.h for the state.
+// Graphics and compute pipelines, created from the SPIR-V the build writes and rebuilt when it changes
+// (reloadShaders), and the pipeline cache kept on disk between runs. See DeviceImpl.h for the state.
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "DeviceImpl.h"
@@ -245,6 +248,48 @@ constexpr usize kPipelineCacheHeaderSize = 16 + VK_UUID_SIZE;
 
 constexpr f64 kBytesPerKiB = 1024.0;
 
+// 64-bit FNV-1a of the bytes: enough to tell whether a shader file has changed since its pipeline was built.
+[[nodiscard]] u64 hashBytes(std::span<const std::byte> bytes)
+{
+    constexpr u64 kOffsetBasis = 0xcbf29ce484222325ull;
+    constexpr u64 kPrime = 0x100000001b3ull;
+    u64 hash = kOffsetBasis;
+    for (const std::byte byte : bytes)
+    {
+        hash ^= std::to_integer<u64>(byte);
+        hash *= kPrime;
+    }
+    return hash;
+}
+
+// What a record keeps for reloadShaders: null when the pipeline has no shader file. The caller's SPIR-V may
+// be freed once the pipeline exists, so the copy of the desc has none: reloads read the file.
+[[nodiscard]] std::unique_ptr<PipelineSource> makeSource(const GraphicsPipelineDesc& desc)
+{
+    if (desc.shaderPath.empty())
+    {
+        return nullptr;
+    }
+    auto source = std::make_unique<PipelineSource>();
+    source->graphics = desc;
+    source->graphics.shader = {};
+    source->shaderHash = hashBytes(desc.shader);
+    return source;
+}
+
+[[nodiscard]] std::unique_ptr<PipelineSource> makeSource(const ComputePipelineDesc& desc)
+{
+    if (desc.shaderPath.empty())
+    {
+        return nullptr;
+    }
+    auto source = std::make_unique<PipelineSource>();
+    source->compute = desc;
+    source->compute.shader = {};
+    source->shaderHash = hashBytes(desc.shader);
+    return source;
+}
+
 } // namespace
 
 bool Device::Impl::createPipelineCache(const std::filesystem::path& path)
@@ -352,29 +397,27 @@ void Device::Impl::destroyPipelineResources()
     pipelineCache = VK_NULL_HANDLE;
 }
 
-PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
+VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::span<const std::byte> shader)
 {
-    KAY_ASSERT(m_impl != nullptr);
-    Impl& impl = *m_impl;
     const std::string_view name = desc.debugName;
     if (!checkTargets(desc))
     {
-        return {};
+        return VK_NULL_HANDLE;
     }
-    const std::optional<std::vector<u32>> words = spirvWords(desc.shader, name);
+    const std::optional<std::vector<u32>> words = spirvWords(shader, name);
     if (!words.has_value() || !checkEntryPoint(*words, kExecutionModelVertex, desc.vertexEntryPoint, name))
     {
-        return {};
+        return VK_NULL_HANDLE;
     }
     const bool hasFragment = !desc.fragmentEntryPoint.empty();
     if (hasFragment && !checkEntryPoint(*words, kExecutionModelFragment, desc.fragmentEntryPoint, name))
     {
-        return {};
+        return VK_NULL_HANDLE;
     }
-    const VkShaderModule module = createShaderModule(impl.device.device, *words);
+    const VkShaderModule module = createShaderModule(device.device, *words);
     if (module == VK_NULL_HANDLE)
     {
-        return {};
+        return VK_NULL_HANDLE;
     }
 
     std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
@@ -387,19 +430,17 @@ PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
     stages[1].module = module;
     stages[1].pName = desc.fragmentEntryPoint.c_str();
 
-    PipelineRecord record;
-    record.bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    record.colorCount = static_cast<u32>(desc.colorFormats.size());
-    for (u32 i = 0; i < record.colorCount; ++i)
+    const auto colorCount = static_cast<u32>(desc.colorFormats.size());
+    std::array<VkFormat, kMaxColorTargets> colorFormats{};
+    for (u32 i = 0; i < colorCount; ++i)
     {
-        record.colorFormats[i] = toVkFormat(desc.colorFormats[i]);
+        colorFormats[i] = toVkFormat(desc.colorFormats[i]);
     }
-    record.depthFormat = toVkFormat(desc.depthFormat);
     VkPipelineRenderingCreateInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = record.colorCount;
-    rendering.pColorAttachmentFormats = record.colorFormats.data();
-    rendering.depthAttachmentFormat = record.depthFormat;
+    rendering.colorAttachmentCount = colorCount;
+    rendering.pColorAttachmentFormats = colorFormats.data();
+    rendering.depthAttachmentFormat = toVkFormat(desc.depthFormat);
 
     // No vertex input: shaders read vertices through buffer addresses (ARCHITECTURE.md §4).
     VkPipelineVertexInputStateCreateInfo vertexInput{};
@@ -446,7 +487,7 @@ PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
     }
     VkPipelineColorBlendStateCreateInfo colorBlend{};
     colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    colorBlend.attachmentCount = record.colorCount;
+    colorBlend.attachmentCount = colorCount;
     colorBlend.pAttachments = blendAttachments.data();
     constexpr std::array<VkDynamicState, 2> kDynamicStates = {VK_DYNAMIC_STATE_VIEWPORT,
                                                               VK_DYNAMIC_STATE_SCISSOR};
@@ -468,36 +509,35 @@ PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
     info.pDepthStencilState = &depthStencil;
     info.pColorBlendState = &colorBlend;
     info.pDynamicState = &dynamicState;
-    info.layout = impl.pipelineLayout;
+    info.layout = pipelineLayout;
 
     const Stopwatch stopwatch;
-    const VkResult created = vkCreateGraphicsPipelines(impl.device.device, impl.pipelineCache, 1, &info,
-                                                       nullptr, &record.pipeline);
-    vkDestroyShaderModule(impl.device.device, module, nullptr);
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    const VkResult created =
+        vkCreateGraphicsPipelines(device.device, pipelineCache, 1, &info, nullptr, &pipeline);
+    vkDestroyShaderModule(device.device, module, nullptr);
     if (!succeeded(created, "vkCreateGraphicsPipelines"))
     {
         logError("Cannot create pipeline '{}'", name);
-        return {};
+        return VK_NULL_HANDLE;
     }
-    impl.setDebugName(VK_OBJECT_TYPE_PIPELINE, std::bit_cast<u64>(record.pipeline), name);
+    setDebugName(VK_OBJECT_TYPE_PIPELINE, std::bit_cast<u64>(pipeline), name);
     logDebug("Pipeline '{}' created in {:.1f} ms", name, stopwatch.elapsedMilliseconds());
-    return impl.pipelines.emplace(record);
+    return pipeline;
 }
 
-PipelineHandle Device::createComputePipeline(const ComputePipelineDesc& desc)
+VkPipeline Device::Impl::buildPipeline(const ComputePipelineDesc& desc, std::span<const std::byte> shader)
 {
-    KAY_ASSERT(m_impl != nullptr);
-    Impl& impl = *m_impl;
     const std::string_view name = desc.debugName;
-    const std::optional<std::vector<u32>> words = spirvWords(desc.shader, name);
+    const std::optional<std::vector<u32>> words = spirvWords(shader, name);
     if (!words.has_value() || !checkEntryPoint(*words, kExecutionModelGLCompute, desc.entryPoint, name))
     {
-        return {};
+        return VK_NULL_HANDLE;
     }
-    const VkShaderModule module = createShaderModule(impl.device.device, *words);
+    const VkShaderModule module = createShaderModule(device.device, *words);
     if (module == VK_NULL_HANDLE)
     {
-        return {};
+        return VK_NULL_HANDLE;
     }
 
     VkComputePipelineCreateInfo info{};
@@ -506,22 +546,120 @@ PipelineHandle Device::createComputePipeline(const ComputePipelineDesc& desc)
     info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     info.stage.module = module;
     info.stage.pName = desc.entryPoint.c_str();
-    info.layout = impl.pipelineLayout;
+    info.layout = pipelineLayout;
 
-    PipelineRecord record;
-    record.bindPoint = VK_PIPELINE_BIND_POINT_COMPUTE;
     const Stopwatch stopwatch;
+    VkPipeline pipeline = VK_NULL_HANDLE;
     const VkResult created =
-        vkCreateComputePipelines(impl.device.device, impl.pipelineCache, 1, &info, nullptr, &record.pipeline);
-    vkDestroyShaderModule(impl.device.device, module, nullptr);
+        vkCreateComputePipelines(device.device, pipelineCache, 1, &info, nullptr, &pipeline);
+    vkDestroyShaderModule(device.device, module, nullptr);
     if (!succeeded(created, "vkCreateComputePipelines"))
     {
         logError("Cannot create pipeline '{}'", name);
+        return VK_NULL_HANDLE;
+    }
+    setDebugName(VK_OBJECT_TYPE_PIPELINE, std::bit_cast<u64>(pipeline), name);
+    logDebug("Pipeline '{}' created in {:.1f} ms", name, stopwatch.elapsedMilliseconds());
+    return pipeline;
+}
+
+PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    PipelineRecord record;
+    record.pipeline = impl.buildPipeline(desc, desc.shader);
+    if (record.pipeline == VK_NULL_HANDLE)
+    {
         return {};
     }
-    impl.setDebugName(VK_OBJECT_TYPE_PIPELINE, std::bit_cast<u64>(record.pipeline), name);
-    logDebug("Pipeline '{}' created in {:.1f} ms", name, stopwatch.elapsedMilliseconds());
-    return impl.pipelines.emplace(record);
+    record.bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    record.colorCount = static_cast<u32>(desc.colorFormats.size());
+    for (u32 i = 0; i < record.colorCount; ++i)
+    {
+        record.colorFormats[i] = toVkFormat(desc.colorFormats[i]);
+    }
+    record.depthFormat = toVkFormat(desc.depthFormat);
+    record.source = makeSource(desc);
+    return impl.pipelines.emplace(std::move(record));
+}
+
+PipelineHandle Device::createComputePipeline(const ComputePipelineDesc& desc)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    PipelineRecord record;
+    record.pipeline = impl.buildPipeline(desc, desc.shader);
+    if (record.pipeline == VK_NULL_HANDLE)
+    {
+        return {};
+    }
+    record.bindPoint = VK_PIPELINE_BIND_POINT_COMPUTE;
+    record.source = makeSource(desc);
+    return impl.pipelines.emplace(std::move(record));
+}
+
+ShaderReloadResult Device::reloadShaders()
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(!impl.frameInProgress && !impl.insideSubmitImmediate,
+                   "reloadShaders: not while commands are recorded");
+    const Stopwatch stopwatch;
+    ShaderReloadResult result;
+    // Each file is read once, however many pipelines come from it; nullopt when it cannot be read.
+    std::map<std::filesystem::path, std::optional<std::vector<std::byte>>> files;
+    impl.pipelines.forEach(
+        [&impl, &result, &files](PipelineHandle, PipelineRecord& record)
+        {
+            if (record.source == nullptr)
+            {
+                return;
+            }
+            PipelineSource& source = *record.source;
+            const bool graphics = record.bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS;
+            const std::filesystem::path& path =
+                graphics ? source.graphics.shaderPath : source.compute.shaderPath;
+            const std::string_view name = graphics ? source.graphics.debugName : source.compute.debugName;
+            ++result.checked;
+
+            const auto [file, firstRead] = files.try_emplace(path);
+            if (firstRead)
+            {
+                file->second = readBinaryFile(path); // logs why it fails
+            }
+            if (!file->second.has_value())
+            {
+                logError("Pipeline '{}' keeps its shader: {} cannot be read", name, toUtf8String(path));
+                ++result.failed;
+                return;
+            }
+            const std::span<const std::byte> spirv = *file->second;
+            const u64 hash = hashBytes(spirv);
+            if (hash == source.shaderHash)
+            {
+                return;
+            }
+            const VkPipeline pipeline = graphics ? impl.buildPipeline(source.graphics, spirv)
+                                                 : impl.buildPipeline(source.compute, spirv);
+            if (pipeline == VK_NULL_HANDLE)
+            {
+                logError("Pipeline '{}' keeps its shader: the new {} does not make a pipeline (see above)",
+                         name, toUtf8String(path));
+                ++result.failed;
+                return;
+            }
+            // The frames in flight may still run the old pipeline: it goes when they have finished.
+            PendingDestruction old;
+            old.pipeline = std::exchange(record.pipeline, pipeline);
+            impl.releaseLater(old);
+            source.shaderHash = hash;
+            ++result.reloaded;
+            logInfo("Pipeline '{}' reloaded from {}", name, toUtf8String(path));
+        });
+    logDebug("Shader reload: {} pipelines checked, {} reloaded, {} failed, in {:.1f} ms", result.checked,
+             result.reloaded, result.failed, stopwatch.elapsedMilliseconds());
+    return result;
 }
 
 void Device::destroyPipeline(PipelineHandle pipeline)

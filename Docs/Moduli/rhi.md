@@ -1,6 +1,6 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha e limita i disegni a un rettangolo (scissor), come chiede ImGui. Il vsync, l'anisotropia e il limite agli fps si cambiano mentre il programma gira.
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha e limita i disegni a un rettangolo (scissor), come chiede ImGui. Il vsync, l'anisotropia e il limite agli fps si cambiano mentre il programma gira, e le pipeline si ricostruiscono quando il loro file SPIR-V cambia (`reloadShaders`, per F5).
 
 | | |
 | --- | --- |
@@ -25,7 +25,7 @@
 - **Memoria video:** `memoryStats()` dice quanta ne usa l'engine e qual è il budget, quello del driver o uno simulato con `KAY_VRAM_BUDGET_MB` per provare i limiti della GPU minima.
 - **Texture:** 2D, con mipmap, nei formati della v0.1; si caricano un livello alla volta, sempre attraverso il buffer di staging, e si rileggono.
 - **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
-- **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer.
+- **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer. Una pipeline che ricorda il suo file si ricostruisce, sotto lo stesso handle, quando il file cambia.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
 - **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha).
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
@@ -277,6 +277,7 @@ if (!pipeline)
 | Campo di `GraphicsPipelineDesc` | Default | Significato |
 | --- | --- | --- |
 | `shader` | vuoto | Il modulo SPIR-V scritto dalla build (`bin/shaders/<nome>.spv`) |
+| `shaderPath` | vuoto | Il file da cui viene `shader`: `reloadShaders` lo rilegge (vedi sotto). Vuoto: la pipeline non si ricarica mai |
 | `vertexEntryPoint` | `"vsMain"` | Entry point del vertex shader |
 | `fragmentEntryPoint` | `"psMain"` | Entry point del fragment shader; vuoto per una pipeline che scrive solo la profondità |
 | `colorFormats` | vuoto | Formati dei target di colore, in ordine, al massimo `kMaxColorTargets` (4) |
@@ -291,10 +292,31 @@ if (!pipeline)
 - Non c'è vertex input: gli shader leggono i vertici da un buffer, tramite l'indirizzo passato nelle push constant (vedi [shader](shader.md)). Gli indici invece passano dall'index buffer, per il disegno indicizzato.
 - Tutte le pipeline usano lo stesso layout: il set globale e 128 byte di push constant.
 - Con `BlendMode::Alpha` il colore diventa `nuovo × alpha + vecchio × (1 − alpha)` e l'alpha `alpha + alphaVecchio × (1 − alpha)`. La fusione avviene sui valori lineari: su un target sRGB, come la swapchain, la GPU converte il colore del target in lineare, fonde e riconverte. Per questo le trasparenze vengono un po' diverse da quelle dei programmi che fondono direttamente i valori sRGB.
-- `createComputePipeline` riceve una `ComputePipelineDesc`: `shader`, `entryPoint` (di default `"csMain"`) e `debugName`.
+- `createComputePipeline` riceve una `ComputePipelineDesc`: `shader`, `shaderPath`, `entryPoint` (di default `"csMain"`) e `debugName`.
 - Prima di passare lo SPIR-V al driver, `rhi` controlla che sia un modulo SPIR-V e che contenga gli entry point, dello stadio giusto. Se qualcosa non va, o se la descrizione è incoerente (per esempio un formato di profondità tra quelli di colore), scrive il motivo nel log e restituisce un handle non valido.
 - `destroyPipeline(pipeline)` funziona come `destroyBuffer`: l'handle scade subito, la pipeline se ne va quando la GPU ha finito i frame che possono usarla.
 - Il log, a livello debug, dice quanto è durata ogni creazione.
+
+### Ricaricare gli shader
+
+Durante lo sviluppo si cambia uno shader, lo si ricompila e si vuole vedere il risultato senza riavviare. Basta dare a ogni pipeline il file da cui viene il suo SPIR-V:
+
+```cpp
+const std::filesystem::path path = basePath / "shaders" / "mesh.spv";
+const std::optional<std::vector<std::byte>> spirv = kay::readBinaryFile(path);
+kay::rhi::GraphicsPipelineDesc desc;
+desc.shader = *spirv;
+desc.shaderPath = path;
+// ... il resto come sopra ...
+
+// più tardi, dopo aver ricompilato gli shader, fuori da un frame:
+const kay::rhi::ShaderReloadResult result = device->reloadShaders();
+```
+
+- `reloadShaders()` rilegge il file di ogni pipeline che ne ha uno; un file usato da più pipeline si legge una volta sola. Se lo SPIR-V è cambiato, ricostruisce la pipeline con lo stesso stato e la lascia sotto lo **stesso handle**: chi la usa non deve fare nulla, e dal prossimo `bindPipeline` disegna con lo shader nuovo. La pipeline vecchia se ne va quando la GPU ha finito i frame che possono usarla, come con `destroyPipeline`.
+- Se il file nuovo non si legge, non è SPIR-V, non ha gli entry point della pipeline o il driver lo rifiuta, la pipeline tiene lo shader che aveva e il log dice perché.
+- Il risultato conta le pipeline con un file (`checked`), quelle ricostruite (`reloaded`) e quelle rimaste con lo shader vecchio per un errore (`failed`). Un file non cambiato non costa nulla oltre alla lettura: il confronto usa un hash dello SPIR-V.
+- Non si chiama mentre si registrano comandi (dentro un frame o dentro `submitImmediate`). Rilegge file e può compilare pipeline: va chiamata su richiesta, non a ogni frame. Nella sandbox la chiama F5, dopo aver ricompilato gli shader con CMake ([sandbox](sandbox.md)).
 
 ### Disegnare
 
@@ -484,7 +506,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
 - Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, una barriera verso uno stato senza l'uso corrispondente.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForFrameRateLimit` dentro un frame.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` o `reloadShaders` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForFrameRateLimit` dentro un frame.
 - Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per `endDebugLabel` senza un'etichetta aperta.
 - Anche gli errori nei comandi sono assert: disegnare o chiamare `setScissor` fuori da un rendering, disegnare senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
@@ -505,3 +527,4 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | Fence di presentazione | Da decidere | `VK_KHR_swapchain_maintenance1`, per ricostruire la swapchain senza fermare la GPU |
 | Async compute, più code | Dopo la v0.1 | Nella v0.1 c'è solo la coda grafica |
 | Registrazione dei comandi da più thread | Dopo la v0.1 | Richiede il job system della v0.2 |
+| Ricarica senza scatti | Se le pipeline diventano molte | `reloadShaders` ricostruisce le pipeline cambiate sul thread principale: con pochi shader dura pochi millisecondi (9 ms per una pipeline sulla Radeon 610M, in Debug), con decine servirà un thread a parte |
