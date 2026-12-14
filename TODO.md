@@ -18,7 +18,11 @@ Ultimo aggiornamento: 14 dicembre 2026.
 
 ### Riprendere una sessione interrotta
 
+Il lavoro di una tappa si fa sul suo branch (`m3`, `m4`, ...), pubblicato su GitHub, e arriva su `main` solo quando la tappa si chiude: su `main` questo file può essere indietro di un'intera tappa. Il progetto si porta avanti su due macchine (ARCHITECTURE.md §5), quindi si riparte sempre dal branch della tappa in corso.
+
 ```sh
+git fetch                    # i branch di tappa pubblicati dall'altra macchina
+git branch -r                # c'è un origin/mN più avanti di main? Allora: git switch mN && git pull
 git log --oneline -5         # ultima sotto-tappa chiusa
 git status                   # lavoro non ancora salvato in un commit
 grep -n "Stato:" TODO.md     # sotto-tappa in corso
@@ -451,7 +455,7 @@ Criterio della tappa: il cubo passa dal render graph e i millisecondi di ogni pa
 - **ImGui:** un renderer nostro sopra `rhi`, con i vertici letti tramite indirizzo e l'atlante dei font nel set globale. Il backend Vulkan ufficiale porta descriptor set e pipeline layout propri, contro la regola di un solo layout. L'input arriva da `platform::Input`, non dal backend SDL ufficiale, perché SDL si usa solo in `platform`.
 - **F5:** la sandbox lancia la compilazione degli shader (`cmake --build <cartella di build> --target kay-shaders`), poi `rhi` ricrea le pipeline dallo SPIR-V nuovo e distrugge le vecchie con la coda differita. Solo per lo sviluppo.
 
-Il lavoro di M3 si fa sul branch `m3`, unito a `main` quando la tappa si chiude (come M2 con il branch `m2`).
+Il lavoro di M3 si fa sul branch `m3`, unito a `main` quando la tappa si chiude (come M2 con il branch `m2`). Unito il 14 dicembre 2026.
 
 ### M3.1 · Tempi della GPU e della CPU
 
@@ -1133,7 +1137,7 @@ Resta per dopo:
 - ARCHITECTURE.md §5 (CPU della macchina minima), §6, §8 e §9 (M3 chiusa, prova sulla 610M);
 - README.md, CLAUDE.md e il Quadro.
 
-A sotto-tappa chiusa, `m3` si unisce a `main`.
+A sotto-tappa chiusa, `m3` si unisce a `main`: fatto il 14 dicembre 2026, senza commit di merge (fast-forward), come per M2. La correzione del test del ridimensionamento su X11 ha un commit a parte, prima di quello di M3.6.
 
 **Commit:** `M3.6: ricompilazione degli shader con F5, M3 chiusa`
 
@@ -1221,6 +1225,8 @@ Resta per dopo:
 ## M4 · Stanza da glTF, scene e G-buffer
 
 Criterio della tappa: la stanza è visibile e ogni target del G-buffer si può ispezionare a schermo.
+
+Il lavoro di M4 si fa sul branch `m4`, da creare da `main` all'inizio di M4.1, pubblicare su GitHub a ogni sotto-tappa e unire a `main` quando la tappa si chiude, come M2 e M3.
 
 **Decisioni da prendere prima di M4**, con la raccomandazione:
 
