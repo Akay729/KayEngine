@@ -1,8 +1,12 @@
-# KayEngine — piano delle tappe M2, M3 e M4
+# KayEngine — piano delle tappe, da M2 a M39
 
 Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si costruisce e *perché*; qui c'è *come*, una sotto-tappa alla volta, con abbastanza contesto per riprendere anche dopo un'interruzione.
 
-Ultimo aggiornamento: 14 dicembre 2026.
+- Le tappe M2, M3 e M4 sono chiuse: le loro sezioni conservano piano e note di lavoro.
+- Le tappe da M5 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
+- Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
+
+Ultimo aggiornamento: 14 dicembre 2026 (piano di M5–M39, con l'antialiasing e l'occlusione ambientale).
 
 ## Come si usa
 
@@ -49,17 +53,293 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M4.2 Modulo scene | fatto |
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | fatto |
 | | M4.4 Ispezione dei target e stanza di prova | fatto |
+| M5 | M5.1 Frame standard in render e costanti del frame | da fare |
+| | M5.2 Pass di illuminazione e BRDF | da fare |
+| | M5.3 Occlusione ambientale (GTAO) | da fare |
+| | M5.4 Esposizione e tonemapping | da fare |
+| | M5.5 Griglia di sfere e luci della stanza | da fare |
+| M6 | M6.1 Volumi e frustum culling | da fare |
+| | M6.2 Disegno di debug | da fare |
+| | M6.3 Ombra della luce spot | da fare |
+| | M6.4 Jitter e velocity buffer | da fare |
+| | M6.5 TAA | da fare |
+| | M6.6 MSAA | da fare |
+| | M6.7 Istruzioni di build e v0.1 | da fare |
+| M7 | M7.1 Job system | da fare |
+| | M7.2 Caricamento in parallelo | da fare |
+| | M7.3 Tracy e storico dei frame | da fare |
+| | M7.4 Memoria per categorie e allocazioni nel frame | da fare |
+| | M7.5 CVar e console | da fare |
+| | M7.6 Stack trace e marcatori della GPU | da fare |
+| M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
+| | M8.2 Cooker, database degli asset e mesh | da fare |
+| | M8.3 Texture compresse BC in KTX2 | da fare |
+| | M8.4 Pacchetti e thread di I/O | da fare |
+| | M8.5 Caricamento asincrono sulla GPU | da fare |
+| | M8.6 Ricarica a caldo dei contenuti | da fare |
+| M9 | M9.1 Livello di più stanze, celle e portali | da fare |
+| | M9.2 Culling attraverso i portali | da fare |
+| | M9.3 Luci clustered | da fare |
+| | M9.4 Pass dei trasparenti | da fare |
+| M10 | M10.1 Modulo game e passo fisso | da fare |
+| | M10.2 Gamepad e input ad azioni | da fare |
+| | M10.3 Fisica con Jolt | da fare |
+| | M10.4 Controller del personaggio e oggetti dinamici | da fare |
+| M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
+| | M11.2 Eventi, bus e voci | da fare |
+| | M11.3 Suono 3D, streaming e collegamento al gioco | da fare |
+| M12 | M12.1 Reflection | da fare |
+| | M12.2 Serializzazione | da fare |
+| | M12.3 Formato dei livelli | da fare |
+| M13 | M13.1 Programma kay-editor | da fare |
+| | M13.2 Selezione e gizmo | da fare |
+| | M13.3 Annulla, ripeti e ispettore | da fare |
+| | M13.4 Gioca nell'editor | da fare |
+| M14 | M14.1 UV delle lightmap e atlante | da fare |
+| | M14.2 Strutture di accelerazione e path tracer | da fare |
+| | M14.3 Denoiser, cuciture e compressione | da fare |
+| | M14.4 Lightmap a runtime e calcolo dall'editor | da fare |
+| M15 | M15.1 Sonde di irradianza | da fare |
+| | M15.2 Sonde di riflessione | da fare |
+| | M15.3 Streaming delle texture per mip | da fare |
+| M16 | M16.1 FXAA | da fare |
+| | M16.2 SMAA | da fare |
+| | M16.3 SSAA | da fare |
+| | M16.4 Risoluzione dinamica | da fare |
+| M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | da fare |
+| | M17.2 SGSR 2 per le GPU deboli | da fare |
+| | M17.3 Preset di qualità e riconoscimento dell'hardware | da fare |
+| | M17.4 Attesa della presentazione e latenza | da fare |
+| M18 | M18.1 Compilazione con MSVC e CI | da fare |
+| | M18.2 Piattaforma Windows | da fare |
+| | M18.3 Test, sandbox e misure su Windows | da fare |
+| M19 | M19.1 Percorsi della camera e test di prestazioni | da fare |
+| | M19.2 Test a immagini di riferimento | da fare |
+| | M19.3 Chiusura della fase 1 e v0.4 | da fare |
+| M20 | Entità, eventi e gameplay ricaricabile (3 sotto-tappe) | proposta |
+| M21 | Camera di gioco, salvataggi e streaming per celle (3) | proposta |
+| M22 | Interfaccia di gioco, testo e localizzazione (4) | proposta |
+| M23 | Audio delle stanze (3) | proposta |
+| M24 | Culling sulla GPU e meshlet (3) | proposta |
+| M25 | Robustezza e chiusura della v0.5 (3) | proposta |
+| M26 | Animazione: scheletri, clip e skinning (3) | proposta |
+| M27 | Grafo di animazione, IK e ragdoll (3) | proposta |
+| M28 | Ombre in cache, ombre di contatto e subsurface scattering (3) | proposta |
+| M29 | Editor completo (3) | proposta |
+| M30 | Navigazione (3) | proposta |
+| M31 | Percezione, comportamenti e coperture (4) | proposta |
+| M32 | GTAO completo, SSR e luci ad area (3) | proposta |
+| M33 | Nebbia volumetrica e post-processing, chiusura della fase 2 (3) | proposta |
+| M34 | Sequencer e cinematiche (2) | proposta |
+| M35 | Dialoghi, musica adattiva, lip-sync e video (3) | proposta |
+| M36 | Particelle GPU e rifiniture del renderer (2) | proposta |
+| M37 | Servizi di piattaforma e distribuzione (2) | proposta |
+| M38 | Localizzazione dei contenuti e accessibilità completa (2) | proposta |
+| M39 | Verifica su tutte le piattaforme e v1.0 (2) | proposta |
 
 ## Regole che valgono per ogni sotto-tappa
 
 - **Requisiti minimi** (ARCHITECTURE.md §1 e §5): GPU dedicate da NVIDIA GTX 10 (Pascal) in su, GPU integrate della classe Radeon 610M (circa 1,7 GiB di memoria video), CPU della classe Ryzen 7 2700. Ogni funzione o estensione Vulkan nuova deve esistere anche nel ramo di driver NVIDIA R580, l'ultimo che supporta le GTX 10.
-- Texture fino a 1024×1024 nella v0.1. Nessuna dipendenza dalla Resizable BAR.
+- Texture fino a 1024×1024, finché il cooker non le comprime (M8.3). Nessuna dipendenza dalla Resizable BAR.
 - Vulkan solo in `rhi`, SDL solo in `platform`; `assets` non conosce la GPU; `render` non conosce `scene`.
-- Dipendenze: solo quelle della tabella di ARCHITECTURE.md §2 (VMA, GLM, stb_image, Dear ImGui e cgltf sono già approvate), scaricate con URL e SHA256 fissi in `cmake/KayDependencies.cmake`. Ogni altra va chiesta.
+- Dipendenze: solo quelle della tabella di ARCHITECTURE.md §2 (VMA, GLM, stb_image, Dear ImGui e cgltf sono già approvate), scaricate con URL e SHA256 fissi in `cmake/KayDependencies.cmake`. Ogni altra va chiesta. Quelle previste dalle tappe M7–M11 sono in [Dipendenze da approvare](#dipendenze-da-approvare): entrano solo dopo una risposta esplicita.
+- Ogni pass nuovo ha il suo costo in millisecondi, misurato sulla RTX 4060 a 2560 × 1440 e sulla Radeon 610M a 1280 × 720, e si può spegnere. Da M7 vale anche per i sistemi della CPU: millisecondi, memoria e thread nel pannello.
+- Ogni tappa si sviluppa sul suo branch (`m5`, `m6`, ...), creato da `main` all'inizio della tappa. L'unione a `main` e i tag delle release vanno chiesti.
+- Una decisione della tabella [Decisioni da prendere](#decisioni-da-prendere) ancora aperta alla sua scadenza si chiede prima di cominciare la tappa.
 - Il codice di terze parti si include come `SYSTEM`, così i suoi warning non bloccano la build; i warning del nostro codice si correggono, non si nascondono.
 - Ogni test che crea un device controlla `validationMessageCount() == 0` e `loaderMessageCount() == 0`.
 - Da M2.1 in poi si prova anche il rasterizzatore software: se llvmpipe è installato, `ctest --preset debug` ripete da solo l'intera suite con `KAY_GPU=llvmpipe` (voce `kay-tests-llvmpipe`).
 - Con le finestre `offscreen` dei test il driver NVIDIA non presenta, e i test con finestra girano su llvmpipe: per provare il ciclo dei frame sulla GPU NVIDIA si lancia anche `SDL_VIDEO_DRIVER=wayland ctest --preset debug`.
+
+---
+
+## Piano da M5 a M39
+
+Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v1.0. Le fonti sono ARCHITECTURE.md §6 e §7, la roadmap del README e il documento sui sottosistemi dell'engine (`Docs/engine_sottosistemi_tecnologie.md`), che sta solo in locale. Le sue domande aperte sono citate come D1–D24; ogni decisione che serve è comunque riassunta qui.
+
+- M5 e M6 chiudono la v0.1. Su richiesta del progetto vi entrano anche l'occlusione ambientale calcolata (GTAO, M5.3) e i due antialiasing con la priorità: TAA (M6.5) e MSAA (M6.6).
+- La v0.2 conteneva sei sistemi grandi: le tappe da M7 a M11 la dividono in cinque parti, ognuna con un criterio verificabile.
+- La v0.3 (M12–M15) porta editor, lightmap e sonde. La v0.4 (M16–M19) porta gli altri antialiasing (FXAA, SMAA, SSAA), la risoluzione dinamica, gli upscaler, i preset di qualità, il port Windows e i test che chiudono la fase 1.
+- Dalla v0.5 alla v1.0 (M20–M39) le tappe sono una proposta. Alternano gameplay e fase 2 del renderer, e si dettagliano dopo le decisioni sul tipo di gioco.
+
+| Tappa | Release | Criterio | Dipendenze nuove |
+| --- | --- | --- | --- |
+| M5 · Luci, PBR, occlusione ambientale, esposizione e tonemapping | v0.1 | Una griglia di sfere con rugosità e metallo variabili è corretta: un test la confronta con la BRDF calcolata sulla CPU. La stanza di prova è illuminata dalle sue lampade, con l'occlusione della mappa e quella ambientale (GTAO) come voci distinte | Nessuna |
+| M6 · Frustum culling, disegno di debug, ombra spot, antialiasing e istruzioni di build | v0.1 | Da un clone pulito si compila e si esplora la stanza, con la sua ombra e l'antialiasing a scelta tra TAA e MSAA, sulle due macchine: **v0.1** | Nessuna |
+| M7 · Job system e profiling della CPU | v0.2 | La stanza si carica usando tutti i core. Tracy mostra le zone della CPU e della GPU di ogni frame. La suite passa con ThreadSanitizer | enkiTS, Tracy |
+| M8 · Cooker, pacchetti e caricamento asincrono | v0.2 | Il gioco carica solo dati cotti: texture BC e mesh ottimizzate, in un pacchetto, caricate mentre i frame continuano | yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo, stb_image_resize2 |
+| M9 · Celle, portali, luci clustered e trasparenti | v0.2 | In un livello di più stanze si disegnano solo quelle visibili attraverso i portali. Centinaia di luci restano nel budget. I materiali trasparenti si disegnano | Nessuna |
+| M10 · Passo fisso, input ad azioni e fisica | v0.2 | Si cammina in prima persona, con tastiera e mouse o con un gamepad, senza attraversare muri e mobili | Jolt Physics |
+| M11 · Audio di base | v0.2 | Suoni 3D, musica in streaming e un mixer a bus, con il costo dell'audio nel pannello: **v0.2** | miniaudio, stb_vorbis |
+| M12 · Reflection e formato dei livelli | v0.3 | Un livello si salva in JSON e si cuoce in binario; dall'una e dall'altra forma si ricarica la stessa scena | Nessuna |
+| M13 · Editor minimo | v0.3 | In `kay-editor` si apre un livello, si modificano oggetti e luci con i gizmo, si annulla, si salva e si gioca | ImGui nella variante *docking*, ImGuizmo |
+| M14 · Baker delle lightmap | v0.3 | La stanza è illuminata da lightmap calcolate dall'editor; la prova della fornace dà il valore analitico | xatlas, Open Image Denoise (solo negli strumenti) |
+| M15 · Sonde e streaming delle texture | v0.3 | Gli oggetti mobili prendono la luce dalle sonde, le superfici riflettono la stanza, e con lo streaming la stanza sta nel budget della 610M: **v0.3** | Nessuna |
+| M16 · FXAA, SMAA, SSAA e risoluzione dinamica | v0.4 | Il selettore dell'antialiasing offre tutte le tecniche, ognuna con il suo costo, e la risoluzione scende da sola per restare nei 16,6 ms | SMAA |
+| M17 · Upscaler, preset di qualità e latenza | v0.4 | Upscaler a scelta tra TAA, FSR 3.1 e SGSR 2; preset scelto dalla GPU al primo avvio; latenza misurata | Shader di FSR 3.1 e di SGSR 2 |
+| M18 · Port Windows | v0.4 | Su Windows si compila con MSVC senza warning, i test passano e la sandbox apre la stanza. Solo se D1 comprende Windows | Nessuna |
+| M19 · Test di prestazioni e di immagine | v0.4 | La stanza con la luce precalcolata gira a 60 fps a 1440p nativi sulla RTX 4060, misurata da un test: fine della fase 1, **v0.4** | NVIDIA FLIP |
+| M20 · Entità, eventi e gameplay ricaricabile | v0.5 *(proposta)* | Entità, eventi e trigger in una libreria di gameplay che si ricarica senza chiudere il gioco | Luau, solo con D14 |
+| M21 · Camera di gioco, salvataggi e streaming per celle | v0.5 *(proposta)* | Un livello più grande della memoria della 610M si attraversa senza caricamenti, e la partita si salva | Nessuna |
+| M22 · Interfaccia di gioco, testo e localizzazione | v0.5 *(proposta)* | Menu con mouse, tastiera e gamepad, in due lingue, leggibili a 1280 × 800 | Clay o RmlUi (D15), msdf-atlas-gen |
+| M23 · Audio delle stanze | v0.5 *(proposta)* | Riverbero per stanza, muri che attutiscono, suoni che arrivano dai portali | Nessuna |
+| M24 · Culling sulla GPU e meshlet | v0.5 *(proposta)* | La GPU scarta istanze e meshlet, e il tempo della CPU non cresce con gli oggetti (fase 2) | Nessuna |
+| M25 · Robustezza e chiusura della v0.5 | v0.5 *(proposta)* | Caricatori provati con il fuzzing, crash report, una sezione giocabile: **v0.5** | AFL++ (strumento); sentry-native, solo con D18 |
+| M26 · Animazione: scheletri, clip e skinning | v0.6 *(proposta)* | Un personaggio animato cammina; pose nei job, skinning sulla GPU | ozz-animation |
+| M27 · Grafo di animazione, IK e ragdoll | v0.6 *(proposta)* | Fusioni morbide, piedi sui gradini, ragdoll | imgui-node-editor o imnodes |
+| M28 · Ombre in cache, ombre di contatto e subsurface scattering | v0.6 *(proposta)* | Più luci con l'ombra nel budget, ombre di contatto, pelle (fase 2) | Nessuna |
+| M29 · Editor completo | v0.6 *(proposta)* | Un livello si costruisce tutto nell'editor: **v0.6** | Nessuna |
+| M30 · Navigazione | v0.7 *(proposta)* | I personaggi trovano la strada, anche quando una porta si chiude | Recast e Detour |
+| M31 · Percezione, comportamenti e coperture | v0.7 *(proposta)* | Un nemico vede, sente, cerca e si copre | Steam Audio, facoltativo |
+| M32 · GTAO completo, SSR e luci ad area | v0.7 *(proposta)* | Occlusione, riflessi e luci ad area con un costo per preset (fase 2): **v0.7** | Nessuna |
+| M33 · Nebbia volumetrica e post-processing | v0.8 *(proposta)* | Un livello intero a 1440p nativi sta nel budget: fine della fase 2 | Nessuna |
+| M34 · Sequencer e cinematiche | v0.8 *(proposta)* | Una cinematica di un minuto nel renderer del gioco, costruita nell'editor | Nessuna |
+| M35 · Dialoghi, musica adattiva, lip-sync e video | v0.8 *(proposta)* | Un dialogo con scelte, voci, sottotitoli e labiale: **v0.8** | inkcpp, Rhubarb, dav1d o pl_mpeg, secondo le decisioni |
+| M36 · Particelle GPU e rifiniture del renderer | v1.0 *(proposta)* | Particelle sulla GPU e rifiniture, ognuna con costo e interruttore (fase 3) | Nessuna |
+| M37 · Servizi di piattaforma e distribuzione | v1.0 *(proposta)* | Il gioco si installa e parte su ogni piattaforma, dentro e fuori da Steam | Steamworks, facoltativo e fuori dal repository |
+| M38 · Localizzazione dei contenuti e accessibilità completa | v1.0 *(proposta)* | Tutte le lingue complete, lista dell'accessibilità verificata | FreeType, HarfBuzz e SheenBidi, solo con D16 |
+| M39 · Verifica su tutte le piattaforme | v1.0 *(proposta)* | Prestazioni verificate su tutte le piattaforme: fine della fase 3, **v1.0** | Nessuna |
+
+Perché quest'ordine:
+
+- **M5 e M6** sono già fissate da ARCHITECTURE.md §6. M6 aggiunge il disegno di debug, che il documento sui sottosistemi propone per la v0.1: senza, non si vedono né il frustum del culling né quello dell'ombra. L'occlusione ambientale (M5.3) e i due antialiasing con la priorità, TAA (M6.5) e MSAA (M6.6), sono entrati nella v0.1 su richiesta del progetto, il 14 dicembre 2026.
+- **Il job system (M7)** viene prima dei sistemi che lo useranno: cooker, caricamento asincrono, fisica, audio.
+- **Il cooker (M8)** viene prima di celle e fisica, perché celle, portali e forme di collisione sono dati che si preparano una volta e si leggono già pronti.
+- **Luci clustered e portali (M9)** servono entrambi a un livello di più stanze. Le luci delle stanze invisibili si scartano prima di distribuirle nei cluster.
+- **La fisica (M10)** si prova nel livello di M9.
+- **L'audio (M11)** viene per ultimo, perché i suoni più utili, passi e urti, li produce la fisica.
+- **Reflection e livelli prima dell'editor, editor prima del baker (M12–M14):** il baker si lancia e si guarda dall'editor, e l'editor salva livelli descritti dalla reflection.
+- **Sonde e streaming (M15)** chiudono la v0.3. Le sonde usano il path tracer di M14; lo streaming serve alla 610M appena le texture crescono, perché M8.3 alza il limite a 2048.
+- **Gli antialiasing:** TAA e MSAA hanno la priorità e arrivano con la v0.1 (M6); FXAA, SMAA e SSAA completano la scelta in M16. La TAA viene prima degli upscaler (M17), che ne riusano velocity e storia. Upscaler e preset, che il README mette nella fase 3, entrano nella v0.4 perché la macchina minima ne ha bisogno.
+- **Windows (M18) prima della chiusura della fase 1 (M19):** così i test di prestazioni coprono le due piattaforme, e il codice non si allontana da MSVC.
+- **Dalla v0.5 alla v1.0** l'ordine è quello del documento sui sottosistemi: gameplay, personaggi, intelligenza artificiale, narrazione, pubblicazione. Ogni release porta anche una tappa della fase 2 del renderer, così la grafica cresce insieme ai contenuti che la usano.
+
+### Decisioni da prendere
+
+Le decisioni spettano al progetto, non a chi esegue il piano.
+
+- Ognuna ha una scadenza: la tappa prima della quale va presa.
+- Chi riprende il lavoro e trova una decisione ancora aperta alla sua scadenza la chiede. Non segue la raccomandazione da solo.
+- Una volta presa, la decisione si scrive qui ("*Decisa il ...*"). Se riguarda l'architettura, si scrive anche in ARCHITECTURE.md §8.
+
+| Entro | Decisione | Raccomandazione | D |
+| --- | --- | --- | --- |
+| M5 | Chi costruisce il frame | *Decisa il 14 dicembre 2026:* `render::Renderer`, che possiede i pass e costruisce il frame standard da una `RenderView` (M5.1). La sandbox tiene finestra, input, scena, pannello e cattura | — |
+| M5 | Le luci della stanza di prova, che il file non ha | *Decisa il 14 dicembre 2026:* un glTF di sole luci, scritto da noi e nel repository, accanto alla scena (`<nome>.lights.gltf`); la sandbox lo carica insieme alla scena | — |
+| M5 | Tonemapper | *Decisa il 14 dicembre 2026:* Khronos PBR Neutral di default, ACES per confronto, nessuno per il debug | — |
+| M5 | Occlusione | *Decisa il 14 dicembre 2026:* due voci distinte, ognuna con la sua vista. L'occlusione della mappa del materiale (glTF) e l'occlusione ambientale calcolata a ogni frame dal GTAO (M5.3). Il pass "Lighting" usa il minimo delle due, solo per la luce indiretta | — |
+| M6 | Quale luce fa ombra | La prima spot della scena, modificabile nella sandbox (`RenderLight::castsShadow`) | — |
+| M6 | Versione e tag | `0.1.0` alla fine di M6; tag `v0.1.0` su `main` dopo l'unione, da chiedere | — |
+| M6 | Antialiasing | *Decisa il 14 dicembre 2026:* tutte le tecniche (TAA, MSAA, FXAA, SMAA, SSAA), ognuna nel selettore quando arriva. Prima TAA (M6.5) e MSAA (M6.6), poi FXAA, SMAA e SSAA (M16) | — |
+| M6 | Antialiasing di default | TAA; MSAA a 2, 4 o 8 campioni come alternativa; nessuno per il debug e per i test | — |
+| M7 | Dividere la v0.2 | In cinque tappe, M7–M11, senza cambiare i nomi delle release | D22 |
+| M7 | Piattaforme | Linux e Windows. Lo Steam Deck è un bersaglio naturale, perché ha un hardware vicino a quello della macchina minima. Le console solo come progetto a parte | D1 |
+| M7 | Budget per sistema | I valori di partenza qui sotto, mostrati nel pannello e corretti con le misure | D20 |
+| M7 | Modello dei thread | Il thread principale distribuisce lavori in ogni fase del frame. Un thread di rendering separato solo se le misure lo chiedono | D19 |
+| M7 | Job system | enkiTS dietro un'API nostra | D6 |
+| M7 | Profiler | Tracy, solo nelle build `profile` | D13 |
+| M7 | Allocatore generale | Quello del sistema; mimalloc solo se una misura sulla macchina minima lo giustifica | D7 |
+| M8 | Formato di testo | JSON con yyjson, per impostazioni, metadati degli asset e livelli | D8 |
+| M8 | Compressione delle texture | BC7, BC5 e BC4 calcolate dal cooker, in file KTX2 scritti da noi con la supercompressione zstd | D12 |
+| M8 | Il glTF letto direttamente dalla sandbox | Resta nelle build di sviluppo; un gioco in `release` legge solo dati cotti | — |
+| M9 | Livello di prova con più stanze | Generato da uno script del progetto, con parametri per il numero di stanze e di luci | — |
+| M9 | Trasparenti nella v0.2 | Sì: un pass forward con le luci clustered (M9.4) | — |
+| M10 | Prima o terza persona | Prima persona per la v0.2; il tipo di gioco si decide entro la v0.5 | D2 |
+| M10 | Modello delle entità | Niente ECS: l'entità è il nodo della scena, e fisica e audio tengono i loro dati in array propri | D4 |
+| M10 | Forme di collisione | Il cooker le ricava dalle mesh, semplificate; una mesh di Blender chiamata `<mesh>.collision` le sostituisce | — |
+| M11 | Audio | miniaudio, con l'audio delle stanze scritto da noi. Steam Audio dopo le misure. FMOD e Wwise solo se arriva un sound designer o se le console diventano un obiettivo | D9 |
+| M11 | Uscita audio | miniaudio parla direttamente con il sistema: PipeWire, PulseAudio o ALSA, e WASAPI su Windows | D10 |
+| M11 | Formati audio | Effetti in WAV (PCM o ADPCM), musica e voci in Vorbis | D11 |
+| M11 | Suoni di prova | Generati da uno script per i test; per la sandbox, suoni CC0 scaricati come la stanza, oppure generati | — |
+| M12 | Reflection | Macro, con un formato della descrizione che la riflessione di C++26 potrà generare | D5 |
+| M12 | Formato dei livelli | JSON scritto dall'editor (`.level.json`), cotto in binario nei pacchetti; il glTF resta il formato di import | — |
+| M13 | Editor: programma separato o modalità del gioco | Programma separato che contiene il gioco, con "gioca nell'editor" | D17 |
+| M13 | Selezione nell'editor | Un ID buffer scritto dal pass "GBuffer" solo nell'editor | — |
+| M14 | Rappresentazione delle lightmap | Irradianza direzionale: L0 in BC6H più la direzione della luminanza in BC7, circa 2 byte per texel | — |
+| M14 | Denoiser | Open Image Denoise 2, pacchetto binario, solo negli strumenti | — |
+| M14 | Codificatore BC6H | Un compute shader nostro; Compressonator come riferimento nei test | — |
+| M15 | Streaming delle mipmap | Immagine ricreata quando cambiano i mip residenti, senza sparse residency | — |
+| M17 | Upscaler e latenza | TAA nostra, FSR 3.1 e SGSR 2, con gli shader compilati da Slang come pass del grafo; DLSS, Reflex e Anti-Lag facoltativi | D23 |
+| M18 | Port Windows | Sì, se D1 comprende Windows; serve una macchina con Windows | D1 |
+| M19 | Runner con GPU per i test di prestazioni | Sul desktop, solo per i branch fidati | — |
+| v0.5 | Tipo di gioco | Da decidere: prima o terza persona, combattimento, stealth o esplorazione, personaggi visti da vicino | D2 |
+| v0.5 | Multiplayer | No, a meno di un motivo forte. Se sì, una tappa di rete prima di M20 | D3 |
+| v0.5 | Modello delle entità | Entità come nodo della scena; flecs si rivaluta con i prefab (M29) | D4 |
+| v0.5 | Scripting | Solo C++ ricaricabile; Luau se arrivano level designer o modder | D14 |
+| v0.5 | Interfaccia di gioco | Clay con un renderer nostro se l'interfaccia è poca; RmlUi se le schermate sono molte | D15 |
+| v0.5 | Lingue e scritture | Solo lingue latine all'inizio, con la struttura pronta per le altre | D16 |
+| v0.5 | Modding | Da decidere insieme a D14 | D24 |
+| M25 | Crash report | sentry-native con il consenso esplicito, solo quando arrivano tester esterni | D18 |
+| M25 | SDK proprietari | Moduli facoltativi, fuori dal repository e spenti di default | D21 |
+| M31 | Decisioni dell'IA | Un behavior tree piccolo, o una utility AI per comportamenti più naturali | — |
+| M35 | Formato dei dialoghi | ink con inkcpp, se il suo runtime regge; altrimenti un formato nostro | — |
+
+**Budget di partenza (D20)**, proposti dal documento sui sottosistemi e da correggere con le misure. Le righe dell'animazione e dell'intelligenza artificiale servono dalla v0.6 (M26) e dalla v0.7 (M30).
+
+| Budget | Ryzen 7 2700, 60 fps | Ryzen 5 7520U, 30 fps |
+| --- | --- | --- |
+| Logica di gioco, sul thread principale | 2 ms | 4 ms |
+| Fisica, nei lavori del job system | 2 ms | 4 ms |
+| Animazione, nei lavori del job system | 1,5 ms | 3 ms |
+| Intelligenza artificiale, nei lavori del job system | 1 ms | 2 ms |
+| Preparazione del rendering sulla CPU | 3 ms | 6 ms |
+| Mixer audio, sul suo thread | meno del 10% di un core | meno del 15% di un core |
+| Memoria di sistema del gioco | — | 3 GB |
+| Memoria video | Si dimensiona sulla colonna accanto | 1,5 GiB |
+| Passare da una stanza all'altra (dalla v0.5) | Nessuna schermata di caricamento | Nessuna schermata di caricamento |
+
+### Dipendenze da approvare
+
+Nessuna entra nel progetto senza una risposta esplicita (CLAUDE.md). All'approvazione:
+
+- si fissano versione, URL e SHA256 in `cmake/KayDependencies.cmake`;
+- si aggiorna ARCHITECTURE.md §2;
+- si annota la licenza.
+
+Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dicembre 2026. Dove la versione manca, si sceglie l'ultima stabile al momento dell'approvazione.
+
+| Tappa | Libreria | Licenza | A cosa serve | Note |
+| --- | --- | --- | --- | --- |
+| M7 | enkiTS | zlib | Job system | Un solo sorgente; dipendenze, priorità, lavori legati a un thread; nessuna eccezione |
+| M7 | Tracy 0.13 | BSD-3 | Profiler della CPU e della GPU | Solo nelle build `profile`: in `release` non c'è |
+| M7, facoltativa | mimalloc v3 | MIT | Allocatore generale | Solo dopo una misura (D7) |
+| M8 | yyjson | MIT | JSON | Scritta in C, veloce; legge e scrive, nessuna eccezione |
+| M8 | xxHash | BSD-2 | Hash dei contenuti nel cooker | XXH3 |
+| M8 | zstd | BSD | Compressione dei pacchetti e delle texture KTX2 | |
+| M8 | meshoptimizer 1.0 | MIT | Ordine di vertici e indici, codec, semplificazione (anche per le collisioni di M10) | Nel cooker; a runtime solo i decodificatori |
+| M8 | bc7enc_rdo | MIT o pubblico dominio | Encoder BC1–BC7 nel cooker | Alternative: Compressonator, ISPC Texture Compressor |
+| M8 | stb_image_resize2 | MIT o pubblico dominio | Mipmap di qualità nel cooker | Dallo stesso repository di stb_image |
+| M10 | Jolt Physics 5.7 o successiva | MIT | Fisica e controller del personaggio | Ha uno stato globale (factory, allocatore): eccezione da scrivere in §8, come volk |
+| M11 | miniaudio | Pubblico dominio o MIT-0 | Dispositivo, mixer, decodifica, suono 3D | |
+| M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | |
+| M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
+| M13 | ImGuizmo | MIT | Gizmo di traslazione, rotazione e scala | Solo nell'editor |
+| M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | Solo nel cooker |
+| M14 | Open Image Denoise 2 | Apache 2.0 | Toglie il rumore dalle lightmap | Solo negli strumenti; pacchetto binario ufficiale, che contiene TBB (Apache 2.0) |
+| M16 | SMAA, implementazione di riferimento | MIT | Antialiasing morfologico (M16.2) | Shader HLSL e texture precalcolate `AreaTex` e `SearchTex`, compilati con Slang come pass del grafo |
+| M17 | FSR 3.1, shader del FidelityFX SDK | MIT | Upscaler per tutte le GPU | Shader compilati con Slang come pass del grafo |
+| M17 | Snapdragon GSR 2 | BSD-3 | Upscaler economico per la 610M | Come FSR 3.1 |
+| M19 | NVIDIA FLIP | BSD-3 | Confronto delle immagini nei test | Solo nei test |
+| M22 | Clay oppure RmlUi, secondo D15 | zlib; MIT | Interfaccia di gioco | |
+| M22 | msdfgen e msdf-atlas-gen | MIT | Atlanti dei font | Solo nel cooker |
+| M25 | AFL++ | Apache 2.0 | Fuzzing dei caricatori | Strumento esterno, non entra nel gioco |
+| M25 | sentry-native | MIT | Crash report | Solo con D18 |
+| M26 | ozz-animation 0.15 | MIT | Scheletri, campionamento, fusione | Modulo `anim` |
+| M27 | imgui-node-editor oppure imnodes | MIT | Editor a nodi per animazione e IA | Solo nell'editor |
+| M30 | Recast e Detour | zlib | Navmesh e percorsi | Modulo `nav` |
+| M31 | Steam Audio | Apache 2.0 | HRTF, occlusione, riverbero precalcolato | Facoltativo, dopo le misure |
+| M35 | inkcpp; Rhubarb Lip Sync; dav1d o pl_mpeg | MIT; MIT; BSD-2 o MIT | Dialoghi, labiale, video | Ognuna solo se la decisione della tappa la sceglie |
+| M37 | Steamworks | Proprietaria | Servizi di Steam e Steam Input | Mai nel repository: modulo facoltativo (D21) |
+| M38 | FreeType, HarfBuzz e SheenBidi | FreeType License; MIT; Apache 2.0 | Scritture non latine | Solo se D16 le comprende |
+
+Restano fuori, perché basta il nostro codice:
+
+- FXAA 3.11: lo shader lo scriviamo noi dall'algoritmo pubblicato (M16.1);
+- XeGTAO: il GTAO lo scriviamo noi (M5.3), e XeGTAO serve solo come riferimento;
+- libktx: scriviamo noi il sottoinsieme di KTX2 che serve;
+- cpptrace: le stack trace le scriviamo noi;
+- ImPlot: bastano i grafici di ImGui;
+- SDL_GameControllerDB: SDL3 ha già il suo database dei gamepad.
 
 ---
 
@@ -1473,22 +1753,3847 @@ Test: 7 casi nuovi (2 della vista del G-buffer, 1 delle impostazioni, 3 della sa
 
 ---
 
+## M5 · Luci, PBR, occlusione ambientale, esposizione e tonemapping
+
+Criterio della tappa (ARCHITECTURE.md §6): una griglia di sfere con rugosità e metallo variabili è corretta. Lo controlla un test (M5.5): i pixel delle sfere, letti dalla GPU, coincidono entro una tolleranza con la BRDF calcolata sulla CPU. Inoltre:
+
+- la stanza di prova è illuminata dalle sue lampade;
+- l'occlusione della mappa e l'occlusione ambientale calcolata (GTAO) sono due voci distinte, ognuna con la sua vista;
+- ogni pass nuovo ha il suo costo nel pannello e si può spegnere.
+
+Il lavoro di M5 si fa sul branch `m5`, come per M2–M4:
+
+- si crea da `main` all'inizio di M5.1;
+- si pubblica su GitHub a ogni sotto-tappa;
+- si unisce a `main` quando la tappa si chiude. L'unione va chiesta.
+
+**Decisioni prese prima di M5**, il 14 dicembre 2026: in tutte e tre è stata scelta la raccomandazione (riassunte anche nella tabella delle decisioni in cima al piano).
+
+- **Chi costruisce il frame.** Oggi la sandbox costruisce da sola il grafo di ogni frame: `sandbox/src/main.cpp` ha 1152 righe, e M5 e M6 aggiungono sette pass (illuminazione, occlusione ambientale e il suo filtro, esposizione, ombra, disegno di debug, TAA).
+  - *Deciso:* `render::Renderer`, che possiede i pass e aggiunge al grafo il frame standard a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`.
+  - La sandbox, e ogni programma futuro, tiene finestra, input, scena, pannello e cattura.
+  - Il `Renderer` nasce in M5.1 senza cambiare l'immagine.
+- **Le luci della stanza di prova.** Il file non ne ha: niente `KHR_lights_punctual`, e un solo materiale emissivo, "White Ball" (controllato il 14 dicembre 2026).
+  - *Deciso:* un glTF di sole luci scritto da noi, `content/scenes/shapespark-example-room.lights.gltf`. La sandbox lo carica insieme alla scena quando esiste: `<nome>.lights.gltf` accanto a `<nome>.glb`.
+  - Sta nel repository, perché è nostro: `.gitignore` gli fa un'eccezione.
+  - Alternative scartate: luci create nel codice della sandbox, che non si riusano per altre scene; la stanza modificata in Blender, che però non è nostra e si scarica dalla fonte.
+- **Il tonemapper.**
+  - *Deciso:* Khronos PBR Neutral di default. Lascia invariati i colori fino a circa 0,8 e comprime solo le luci forti, quindi le sfere mostrano il colore del materiale.
+  - ACES (l'approssimazione di Hill) per confronto.
+  - "Nessuno" (un taglio a 1) per il debug.
+
+### M5.1 · Frame standard in render e costanti del frame
+
+**Stato:** da fare
+
+**Obiettivo.** La costruzione del frame passa dalla sandbox a `render::Renderer`, e i pass leggono la camera da un buffer di costanti del frame. L'immagine non cambia: questa sotto-tappa prepara il posto ai pass di M5 e M6.
+
+**Leggi prima:**
+
+- `sandbox/src/main.cpp`, dalla dichiarazione dei pass (`settings.declarePass`) alla fine del frame;
+- `engine/render/include/kay/render/GBufferPass.h`, `GBufferViewPass.h` e `RenderSettings.h`;
+- `engine/render/src/GBufferPass.cpp` e `GpuTypes.h`;
+- `shaders/gbuffer.slang`, `gbuffer_view.slang` e `fullscreen.slang`;
+- la scheda [render](Docs/Moduli/render.md).
+
+**Decisioni già prese**
+
+- `render` non conosce `scene`: il `Renderer` riceve una `RenderView` (ARCHITECTURE.md §3).
+- Un solo pipeline layout, con al massimo 128 byte di push constant (ARCHITECTURE.md §4).
+- I dati che cambiano a ogni frame stanno in memoria `Upload`, un buffer per frame in volo, come le istanze del pass "GBuffer".
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **API del `Renderer`:**
+  - `Renderer::create(device, desc)`: la descrizione indica la cartella degli shader compilati (`bin/shaders/`). Da lì il `Renderer` legge gli SPIR-V dei suoi pass e ne ricorda i percorsi per F5.
+  - `declarePasses(settings)` dichiara gli interruttori dei pass.
+  - `addFrame(graph, output, view, assets, settings)` aggiunge i pass e restituisce l'immagine finale del frame e le statistiche.
+  - ImGui resta fuori dal `Renderer`, perché appartiene al programma.
+- **Costanti del frame:** la struttura `FrameConstants`, in `GpuTypes.h` e in un modulo `shaders/common/frame.slang`.
+  - Contiene vista e proiezione con le loro inverse, la posizione della camera, le dimensioni dell'immagine 3D e il numero del frame.
+  - Si scrive una volta per frame, e i pass ne ricevono l'indirizzo nelle push constant.
+  - M5.4 vi aggiunge l'esposizione.
+- **Cattura:** `--capture` legge l'immagine finale restituita da `addFrame`, come oggi.
+
+**Lavoro**
+
+- [ ] `kay/render/Renderer.h` e `Renderer.cpp`: il `Renderer` possiede `GBufferPass`, `GBufferViewPass` e il pass "Output", che oggi sta nella sandbox.
+- [ ] `FrameConstants` e `shaders/common/frame.slang`; i pass leggono la camera da lì.
+- [ ] La sandbox usa il `Renderer`, e `main.cpp` perde la costruzione del grafo.
+
+**Test**
+
+- `tests/render/RendererTests.cpp`, sul frame standard del cubo disegnato in un'immagine del test:
+  - ha gli stessi pixel del frame costruito a mano dai pass;
+  - con "GBuffer" spento resta solo lo sfondo;
+  - con una vista del G-buffer mostra il target scelto.
+- I test di `GBufferPass` e `GBufferViewPass` passano senza cambiare i valori attesi.
+
+**Fatto quando:** la cattura del cubo e della stanza (`--capture`) è identica, byte per byte, a quella di prima sulla stessa macchina; i test sono verdi e non ci sono messaggi di validation.
+
+**Documenti:**
+
+- schede `render.md` (il `Renderer` e le costanti del frame), `sandbox.md` (il programma minimo si accorcia) e `shader.md` (`common/frame`);
+- ARCHITECTURE.md §5 e §9.
+
+**Commit:** `M5.1: frame standard in render e costanti del frame`
+
+**Note di lavoro**
+
+—
+
+### M5.2 · Pass di illuminazione e BRDF
+
+**Stato:** da fare
+
+**Obiettivo.** Il pass "Lighting" somma a `hdr` la luce diretta di fino a 32 luci della `RenderView` (puntiformi, spot e direzionali) e una luce ambiente costante. Usa la BRDF metallic-roughness della specifica glTF. Il pass "GBuffer" scrive in `hdr` solo la luce emessa.
+
+**Leggi prima:**
+
+- M5.1 e le sue note;
+- `engine/render/include/kay/render/RenderView.h`: `RenderLight` è già in candele e lux;
+- `sandbox/src/SceneView.cpp`: la copia delle luci dalla scena;
+- `shaders/common/gbuffer.slang`: la codifica del G-buffer;
+- `engine/rhi/include/kay/rhi/Pipeline.h`: oggi `BlendMode` ha solo `Opaque` e `Alpha`;
+- ARCHITECTURE.md §4 (unità di misura) e §5 (pass 4).
+
+**Decisioni già prese** (ARCHITECTURE.md §4 e §5)
+
+- Rendering deferred. Il pass è un triangolo a schermo intero, con un ciclo su al massimo 32 luci, e si somma a `hdr`.
+- Luci in candele (puntiformi e spot) e in lux (direzionali), colore lineare.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **BRDF:** quella dell'appendice B della specifica glTF 2.0.
+  - Diffusione di Lambert, distribuzione GGX, visibilità di Smith con le altezze correlate, Fresnel di Schlick.
+  - α = rugosità²; f0 = mix(0,04, colore base, metallo); colore diffuso = colore base × (1 − metallo).
+  - La rugosità ha un minimo, per esempio 0,045 percettiva come in Filament: con una luce puntiforme, una superficie a rugosità zero darebbe un riflesso infinito.
+  - Niente compensazione dell'energia per lo scattering multiplo: richiede la tabella DFG, che arriva con le sonde della v0.3.
+- **Attenuazione:**
+  - l'inverso del quadrato della distanza, con la finestra sul `range` raccomandata da `KHR_lights_punctual`;
+  - per le spot, l'attenuazione angolare della stessa estensione, tra il cono interno e quello esterno.
+- **Luci in un buffer per frame:** struttura `GpuLight` con il layout scalar, indirizzo nelle push constant.
+  - Oltre 32 luci si usano le prime 32 nell'ordine della `RenderView`, con un avviso nel log quando il numero cambia.
+  - Il pannello mostra quante luci ci sono e quante ne usa il pass.
+- **Luce ambiente:** un ambiente uniforme, con la luminanza in cd/m² nelle `RenderSettings`. La applica il pass "Lighting", non più il pass "GBuffer".
+  - Diffusione: colore diffuso × luminanza × occlusione della mappa, cioè l'alpha di `gbufferAlbedo`. M5.3 vi aggiunge l'occlusione ambientale calcolata.
+  - Riflesso: l'approssimazione analitica della DFG di Karis, così i metalli non restano neri.
+  - Sarà sostituita dalle lightmap e dalle sonde della v0.3.
+  - Cambia la decisione di M4.3 sul contenuto di `hdr`: serve una riga nuova in ARCHITECTURE.md §8.
+- **Fusione additiva:** `rhi::BlendMode::Additive` (uno più uno), nuova. Il pass disegna su `hdr` con `LoadOp::Load`, e dove la profondità vale 0 (niente disegnato) non aggiunge nulla.
+- **Posizione dei pixel:** ricostruita dalla profondità con l'inversa di vista e proiezione, presa dalle costanti del frame.
+- **Pronto per l'MSAA (M6.6):** il calcolo della luce di un campione sta in una funzione a parte, che riceve i valori del G-buffer già letti e decodificati. Con l'MSAA il pass la chiamerà per ogni campione dei pixel sui bordi.
+- **Interruttore "Lighting":** spento, `hdr` contiene solo la luce emessa.
+- **Sandbox:** finché M5.5 non porta le luci della stanza, se la scena non ha luci ne aggiunge una direzionale dall'alto e lo scrive nel log.
+
+**Lavoro**
+
+- [ ] Shader: `shaders/common/brdf.slang` (BRDF e attenuazioni) e `shaders/lighting.slang` (il pass).
+- [ ] `rhi`: `BlendMode::Additive`.
+- [ ] `render`:
+  - `GpuLight` e il pass "Lighting", dentro il `Renderer`;
+  - `RenderSettings::ambientLuminance`;
+  - l'interruttore e le statistiche.
+- [ ] `gbuffer.slang`: `hdr` riceve solo la luce emessa.
+- [ ] Pannello: numero delle luci e luce ambiente.
+
+**Test**
+
+- `tests/render/BrdfTests.cpp`:
+  - un compute shader dei test (`tests/shaders/brdf_test.slang`) calcola la BRDF del modulo `common/brdf` su una tabella di casi: angoli, rugosità, metallo, colore;
+  - i risultati coincidono, entro 1e-4 relativo, con un'implementazione C++ di riferimento scritta nei test;
+  - sulla sola CPU: la riflettanza direzionale, integrata numericamente, non supera 1 per nessuna rugosità; scambiando luce e vista la BRDF non cambia; a incidenza normale il termine di Fresnel vale f0.
+- `tests/render/LightingTests.cpp`, sulla GPU. Il G-buffer si riempie con valori noti (normale, materiale, profondità costante). Si accende una luce alla volta, si rileggono alcuni pixel di `hdr` e si confrontano con il riferimento della CPU:
+  - luce direzionale;
+  - luce puntiforme a due distanze, con il rapporto 1/d²;
+  - nessun contributo oltre il `range`;
+  - spot: dentro il cono interno, tra i due coni e fuori;
+  - con 33 luci contano solo le prime 32;
+  - luce ambiente;
+  - interruttore spento.
+
+**Fatto quando:**
+
+- test verdi, anche su llvmpipe, e nessun messaggio di validation;
+- la sandbox mostra la stanza illuminata, con la luce di riserva;
+- il costo di "Lighting" è nel pannello, misurato sulle due macchine con 1, 8 e 32 luci.
+
+**Documenti:**
+
+- schede `render.md` (luci, `RenderSettings`), `rhi.md` (fusione additiva), `shader.md` (`common/brdf`) e `sandbox.md`;
+- ARCHITECTURE.md §5 (pass 4 fatto), §8 e §9.
+
+**Commit:** `M5.2: pass di illuminazione e BRDF`
+
+**Note di lavoro**
+
+—
+
+### M5.3 · Occlusione ambientale (GTAO)
+
+**Stato:** da fare
+
+**Obiettivo.** Le occlusioni diventano due voci distinte:
+
+- l'occlusione della mappa: quella scritta nel materiale glTF (`occlusionTexture`), che oggi il pannello chiama "Occlusion";
+- l'occlusione ambientale: si calcola a ogni frame dalla profondità e dalle normali con il GTAO (*Ground Truth Ambient Occlusion*, Jimenez e altri, 2016), e vede anche gli oggetti vicini, che la mappa non conosce.
+
+Il pass "Lighting" le combina e le applica alla sola luce ambiente.
+
+**Leggi prima:**
+
+- M5.2: la luce ambiente nel pass "Lighting";
+- `shaders/gbuffer.slang` (l'occlusione della mappa nell'alpha di `gbufferAlbedo`) e `shaders/gbuffer_view.slang`;
+- `engine/render/include/kay/render/RenderSettings.h`: la vista `Occlusion`, descritta per errore come occlusione ambientale;
+- Jimenez, Wu, Pesce e Jarabo, *Practical Real-Time Strategies for Accurate Indirect Occlusion* (SIGGRAPH 2016);
+- XeGTAO di Intel (MIT), come implementazione di riferimento.
+
+**Decisioni già prese** (14 dicembre 2026, nella tabella delle decisioni)
+
+- Due voci distinte, ognuna con la sua vista: "Map occlusion" e "Ambient occlusion".
+- Il GTAO è codice nostro: XeGTAO serve solo a controllare i dettagli, e non entra come dipendenza.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Nomi:**
+  - la vista `Occlusion` diventa `MapOcclusion`: `--view map-occlusion`, "Map occlusion" nel pannello;
+  - si aggiunge `AmbientOcclusion`: `--view ambient-occlusion`, "Ambient occlusion";
+  - il nome vecchio `occlusion` non resta come alias.
+- **Target:** `ambientOcclusion`, `R8Unorm`, grande come l'immagine 3D. Vale 1 dove niente occlude e 0 dove tutto è occluso.
+- **Pass:**
+  - "AmbientOcclusion": un triangolo a schermo intero, come "Lighting", che legge profondità e normale. Per ogni pixel esplora alcune fette (*slice*) del suo intorno, trova i due orizzonti di ogni fetta entro un raggio e integra in forma chiusa la parte visibile, pesata con il coseno;
+  - "AmbientOcclusionFilter": un filtro 3 × 3 che rispetta i salti della profondità e toglie il rumore del primo pass;
+  - un solo interruttore, "Ambient occlusion", spegne entrambi i pass; spenti, "Lighting" usa 1 al posto del target;
+  - un compute shader al posto del triangolo solo se le misure lo giustificano.
+- **Rumore:** la direzione delle fette ruota da un pixel all'altro con uno schema 4 × 4, che il filtro toglie. Lo schema non cambia nel tempo, così senza TAA l'immagine resta ferma. L'accumulo nel tempo con la TAA è in M32.1.
+- **Risoluzione:** piena o metà, nelle impostazioni.
+  - A metà risoluzione il filtro riporta il risultato a piena risoluzione, pesando i campioni con la profondità (*upsampling* bilaterale).
+  - Niente piramide della profondità per ora: richiede temporanee con mipmap, che il grafo non ha.
+- **Impostazioni** (`RenderSettings`):
+  - raggio in metri, 0,5 di default;
+  - intensità, un esponente sul risultato, 1 di default;
+  - qualità, cioè fette e passi per lato: Bassa 1 × 2, Media 2 × 2 (default), Alta 3 × 3, Ultra 9 × 3, come i livelli di XeGTAO;
+  - mezza risoluzione;
+  - rimbalzi multipli (qui sotto), accesi di default.
+- **Combinazione nel pass "Lighting":**
+  - occlusione = min(occlusione della mappa, occlusione ambientale), come in Filament: il prodotto scurirebbe due volte gli angoli che la mappa e il GTAO vedono entrambi;
+  - rimbalzi multipli: l'approssimazione di Jimenez 2016, una cubica nell'occlusione con i coefficienti ricavati dal colore diffuso. Schiarisce l'occlusione sui materiali chiari, che nella realtà rimandano luce negli angoli;
+  - si applica solo alla luce ambiente, cioè alla luce indiretta: le luci dirette avranno le loro ombre (M6.3);
+  - sul riflesso della luce ambiente, l'occlusione speculare di Lagarde e de Rousiers (2014), ricavata dall'occlusione, da N·V e dalla rugosità.
+- **Con l'MSAA (M6.6):** il pass legge la profondità risolta e il campione 0 della normale.
+
+**Lavoro**
+
+- [ ] Shader: `shaders/ambient_occlusion.slang` (calcolo e filtro); i rimbalzi multipli e l'occlusione speculare in `shaders/common/brdf.slang`.
+- [ ] `render`: i due pass, il target, le impostazioni e la combinazione nel pass "Lighting".
+- [ ] Viste: `MapOcclusion` e `AmbientOcclusion` in `GBufferView` e in `gbuffer_view.slang`; `--view map-occlusion` e `--view ambient-occlusion` nella sandbox.
+- [ ] Pannello: le impostazioni dell'occlusione ambientale.
+
+**Test**
+
+- `tests/render/AmbientOcclusionTests.cpp`, sulla GPU, con scene del test disegnate dal pass "GBuffer" e la qualità più alta:
+  - un pavimento visto dall'alto: l'occlusione ambientale vale 1, entro 0,02, lontano dai bordi dell'immagine;
+  - lo spigolo tra il pavimento e un muro: vicino allo spigolo vale 0,5 entro 0,05, perché il muro nasconde metà dell'emisfero pesato con il coseno; oltre il raggio dal muro torna a 1;
+  - il filtro lascia invariata un'immagine costante e non mescola i pixel attraverso un salto della profondità;
+  - con l'interruttore spento il pass non gira, e "Lighting" dà lo stesso risultato di M5.2.
+- In `LightingTests`, senza rimbalzi multipli: con l'occlusione della mappa a 0,6 e quella ambientale a 0,8, la luce ambiente diffusa si moltiplica per 0,6. Con l'occlusione a 1 l'occlusione speculare vale 1.
+- Sulla CPU: i rimbalzi multipli non scendono mai sotto l'occlusione di partenza, e con l'occlusione a 1 valgono 1, entro 0,001.
+
+**Fatto quando:**
+
+- test verdi, anche su llvmpipe, e nessun messaggio di validation;
+- nella stanza le due viste si distinguono:
+  - la mappa mostra i dettagli dei materiali;
+  - il GTAO mostra gli angoli, i mobili sul pavimento e i quadri sul muro;
+- il costo dei due pass è nel pannello, misurato sulle due macchine a ogni qualità, a piena e a mezza risoluzione.
+
+**Documenti:**
+
+- schede `render.md` (le due occlusioni, il target, le impostazioni), `shader.md` e `sandbox.md` (`--view`);
+- CLAUDE.md e README.md: i nomi di `--view`;
+- ARCHITECTURE.md §5 (pass 3 fatto) e §9.
+
+**Commit:** `M5.3: occlusione ambientale (GTAO)`
+
+**Note di lavoro**
+
+—
+
+### M5.4 · Esposizione e tonemapping
+
+**Stato:** da fare
+
+**Obiettivo.** Il pass "Output" diventa "Tonemap": moltiplica `hdr` per l'esposizione, applica la curva di tonemapping e scrive la swapchain. L'esposizione si può fissare a mano, in EV100 oppure con apertura, tempo e ISO della camera, o calcolare in automatico dall'istogramma della luminanza.
+
+**Leggi prima:**
+
+- M5.1 e M5.2;
+- `shaders/fullscreen.slang`, oggi usato dal pass "Output";
+- `engine/scene/include/kay/scene/Camera.h`;
+- `RenderView.h` (`RenderCamera`) e `RenderSettings.h`;
+- la scheda [render](Docs/Moduli/render.md), riga "Le viste del G-buffer e il tonemapping" di "Cosa manca".
+
+**Decisioni già prese** (ARCHITECTURE.md §4): esposizione in EV100; colore lineare ovunque, sRGB solo in uscita.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Convenzione dell'esposizione**, da Lagarde e de Rousiers, *Moving Frostbite to PBR* (2014):
+  - EV100 = log2(N² / t × 100 / S), con N l'apertura, t il tempo in secondi e S la sensibilità ISO;
+  - esposizione = 1 / (1,2 × 2^EV100).
+- **Camera fisica in `scene::Camera`:** apertura, tempo, ISO e compensazione, con un metodo `ev100()`.
+  - I valori di default danno circa EV 6, quello di un interno illuminato: f/2,8, 1/60 s, ISO 800.
+  - La `RenderCamera` porta l'EV100.
+- **Esposizione automatica**, nel pass compute "Exposure":
+  - un istogramma a 256 classi del logaritmo della luminanza di `hdr`;
+  - la media, senza le code più scure e più chiare (percentili regolabili);
+  - un adattamento nel tempo, con velocità diverse verso il chiaro e verso lo scuro.
+  - Il risultato sta in un piccolo buffer della GPU, che il pass "Tonemap" legge senza passare dalla CPU. Il pannello ne legge una copia con qualche frame di ritardo.
+  - In `RenderSettings`: modo (manuale o automatico), compensazione, EV minimo e massimo, velocità. Con il modo manuale il pass non c'è.
+- **Tonemapper** (`RenderSettings::tonemapper`): Khronos PBR Neutral (default), ACES (approssimazione di Hill), nessuno (taglio a 1).
+- **Dithering:** un rumore di ±½ livello prima della scrittura a 8 bit, contro le bande nelle sfumature scure. Si spegne nelle impostazioni, e i test lo spengono.
+- **Viste del G-buffer:** escono già come lo schermo deve mostrarle, quindi saltano esposizione e tonemapping.
+- **Unità dell'emissivo:** glTF non le fissa. Si decide durante il lavoro, con le misure sulla stanza; per esempio, colore emissivo × forza come luminanza in cd/m², moltiplicata per un fattore delle `RenderSettings`.
+- **Cattura:** la swapchain non si può rileggere. Con `--capture` il `Renderer` scrive il risultato del tonemapping anche in un'immagine del grafo che si può rileggere.
+
+**Lavoro**
+
+- [ ] Shader:
+  - `shaders/tonemap.slang` prende il posto della copia di `fullscreen.slang`: esposizione, curve, dithering, scala della risoluzione;
+  - `shaders/exposure.slang`: istogramma e media.
+- [ ] Camera: la camera fisica in `scene::Camera`, `RenderCamera::ev100` e la copia in `SceneView.cpp`.
+- [ ] Impostazioni: esposizione e tonemapper in `RenderSettings`. Il pannello mostra modo, EV, compensazione, curva ed EV misurato.
+- [ ] Sandbox: `--exposure auto|EV`, perché le catture siano ripetibili.
+
+**Test**
+
+- `tests/render/TonemapTests.cpp`:
+  - le curve calcolate dalla GPU coincidono con un riferimento C++;
+  - PBR Neutral lascia invariati i valori sotto l'inizio della compressione;
+  - ogni curva è crescente.
+- `tests/scene/CameraTests.cpp`, l'EV100 di valori noti:
+  - f/1, 1 s, ISO 100 → 0;
+  - f/16, 1/125 s, ISO 100 → circa 15.
+- Sulla GPU:
+  - un `hdr` uniforme di luminanza nota porta l'esposizione automatica al valore atteso entro pochi frame, alla velocità attesa;
+  - le classi dell'istogramma sommano al numero dei pixel;
+  - con il dithering spento, il pass "Tonemap" scrive in un'immagine del test il valore atteso, con un errore massimo di un livello.
+
+**Fatto quando:**
+
+- test verdi e nessun messaggio di validation;
+- nella stanza l'esposizione automatica si adatta quando la camera passa dalla finestra all'angolo più buio;
+- il costo di "Exposure" e di "Tonemap" è misurato sulle due macchine.
+
+**Documenti:**
+
+- schede `render.md`, `scene.md` (camera fisica), `shader.md` e `sandbox.md`;
+- ARCHITECTURE.md §5 (pass 6 fatto), §8 e §9;
+- README.md (opzioni della sandbox).
+
+**Commit:** `M5.4: esposizione e tonemapping`
+
+**Note di lavoro**
+
+—
+
+### M5.5 · Griglia di sfere e luci della stanza (chiude M5)
+
+**Stato:** da fare
+
+**Obiettivo.** Una scena di verifica, con il test che la controlla sulla GPU contro la BRDF della CPU: è il criterio della tappa. È una griglia di 7 × 7 sfere: la rugosità cresce da sinistra a destra, il metallo dal basso in alto. La stanza di prova riceve le sue luci, e la sandbox permette di modificarle e di salvarle.
+
+**Leggi prima:**
+
+- M5.2 e M5.4;
+- `engine/assets/include/kay/assets/Mesh.h` (`makeCube`);
+- `sandbox/src/SceneSetup.cpp` (`resolveScenePath`, `startingView`);
+- `content/scenes/README.md` e `.gitignore`.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **La griglia** si genera nel codice, in `assets`, come il cubo: `makeSphere` crea una sfera con normali, uv e tangenti.
+  - La sandbox la apre con `--scene spheres`.
+  - Il colore base è saturo, per esempio arancio, così il riflesso colorato dei metalli si distingue da quello bianco dei dielettrici.
+  - Due luci: una direzionale alle spalle della camera e una puntiforme di lato.
+- **Le luci della stanza:**
+  - una puntiforme in ognuna delle cinque lampade (`Lamp_01`…`Lamp_05`), con l'intensità di una lampadina vera: circa 800 lumen, cioè circa 64 candele;
+  - una spot, che in M6.3 farà l'ombra.
+  - Le posizioni si leggono dai nodi della stanza e si correggono a vista: alcune lampade hanno l'origine alla base, una non ha traslazione.
+- **Modificare e salvare le luci:**
+  - una finestra "Scene" della sandbox elenca le luci e ne cambia tipo, colore, intensità, raggio, coni, posizione e direzione. Sta nella sandbox perché modifica la scena, che `render` non conosce;
+  - "Save lights" riscrive il file delle luci con `cgltf_write`, che fa parte di cgltf, già approvata.
+
+**Lavoro**
+
+- [ ] `assets`: `makeSphere` e la scena della griglia.
+- [ ] Sandbox:
+  - `--scene spheres`;
+  - caricamento di `<nome>.lights.gltf`;
+  - finestra "Scene" e salvataggio delle luci.
+- [ ] Contenuti: `content/scenes/shapespark-example-room.lights.gltf`, l'eccezione in `.gitignore`, `content/scenes/README.md`.
+- [ ] Misure del frame completo nella stanza, sulle due macchine.
+
+**Test**
+
+- `tests/assets`: la sfera ha normali lunghe 1 e uguali alla posizione normalizzata, tangenti ortogonali alle normali, uv tra 0 e 1.
+- `tests/render/SphereGridTests.cpp`, sulla GPU, anche su llvmpipe. La griglia passa attraverso il `Renderer` con una luce direzionale dalla camera, senza luce ambiente, con l'esposizione manuale e il tonemapper "nessuno". In `hdr`:
+  - il pixel al centro di ogni sfera coincide con la BRDF della CPU, calcolata con la normale di quel pixel, entro il 2%;
+  - in ogni riga il picco del riflesso cala al crescere della rugosità;
+  - i metalli non hanno diffusione.
+- `tests/sandbox`: il file delle luci si salva e si rilegge uguale.
+
+**Fatto quando:**
+
+- `SphereGridTests` è verde su llvmpipe, sulla RTX 4060 e sulla Radeon 610M;
+- la stanza è illuminata dalle sue lampade;
+- nessun messaggio di validation;
+- il branch `m5` è pronto per l'unione a `main`, che va chiesta.
+
+**Documenti:**
+
+- schede `assets.md`, `render.md`, `scene.md` e `sandbox.md`;
+- `content/scenes/README.md`;
+- ARCHITECTURE.md §6 e §9;
+- README.md (stato, roadmap, `--scene spheres`);
+- il Quadro.
+
+**Commit:** `M5.5: griglia di sfere e luci della stanza`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M6 · Frustum culling, disegno di debug, ombra spot, antialiasing e v0.1
+
+Criterio della tappa (ARCHITECTURE.md §6): da un clone pulito si compila e si esplora la stanza: è la **v0.1**. In concreto:
+
+- la stanza con le sue luci e l'ombra di una spot;
+- il frustum culling e il disegno di debug;
+- l'antialiasing a scelta tra TAA, il default, e MSAA;
+- le istruzioni del README verificate su un clone pulito e in un container Fedora vuoto;
+- le misure di ogni pass sulle due macchine.
+
+Branch `m6`, come per M5.
+
+**Decisioni da prendere prima di M6**, con la raccomandazione:
+
+- **Disegno di debug nella v0.1.** *Raccomandato*, come propone il documento sui sottosistemi: serve subito per vedere il frustum del culling, i box delle mesh e il cono della spot che fa ombra (M6.2).
+- **Quale luce fa ombra.** glTF non ha un'opzione per le ombre.
+  - *Raccomandato:* un campo `RenderLight::castsShadow`.
+  - La sandbox lo accende per la prima spot della scena, e la finestra "Scene" permette di cambiarla.
+  - Nella v0.1 una sola luce fa ombra (ARCHITECTURE.md §5).
+- **Versione 0.1.0.**
+  - *Raccomandato:* `project(KayEngine VERSION 0.1.0)`, con la versione scritta nel log e stampata da `--version`.
+  - Il tag `v0.1.0` va su `main` dopo l'unione, e va chiesto come l'unione.
+- **Antialiasing di default.** *Raccomandato:* la TAA (M6.5), che toglie anche il tremolio dei riflessi. L'MSAA (M6.6) resta l'alternativa per chi preferisce bordi netti senza scie; "nessuno" serve al debug e ai test.
+
+### M6.1 · Volumi e frustum culling
+
+**Stato:** da fare
+
+**Obiettivo.** Il pass "GBuffer" non disegna le parti delle mesh fuori dall'inquadratura. `math` ha box, sfere, piani e frustum; `assets` calcola il box di ogni mesh e di ogni sua parte.
+
+**Leggi prima:**
+
+- `engine/math/include/kay/math/Math.h`;
+- `engine/assets/include/kay/assets/SceneAsset.h` (`SceneMesh`, `MeshPart`);
+- `engine/render/src/GBufferPass.cpp` e `GpuAssets.h`;
+- `sandbox/src/SceneSetup.cpp` (`sceneBounds`, che oggi calcola da sé i box delle mesh);
+- le misure di M4.4: 4,7 ms di geometria nel pass "GBuffer" sulla 610M.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Tipi**, in `kay/math/Bounds.h`:
+  - `Aabb`, vuoto alla creazione, con `expand` e `merge`;
+  - `transform(Mat4, Aabb)`, con il metodo di Arvo;
+  - `Sphere`, `Plane` e `Frustum::fromViewProjection`. Con la Z invertita e il piano lontano all'infinito i piani sono 5: il sesto non esiste.
+- **Granularità:** un test per ogni parte di ogni istanza, con il box della parte portato nel mondo, sulla CPU. La stanza ha 64 mesh e 138 parti: pochi test per frame. Il culling sulla GPU arriva con la fase 2.
+- **Dove:** in `render`, che ha i box delle mesh in `GpuAssets`. La `RenderView` non cambia.
+- **Impostazioni:**
+  - `frustumCulling`: acceso di default; spento serve a misurare;
+  - `freezeCulling`: tiene il frustum dell'ultimo frame mentre la camera si muove. Con il disegno di debug di M6.2 si guarda il culling dall'esterno.
+- **Sandbox:** `sceneBounds` usa i box nuovi.
+
+**Lavoro**
+
+- [ ] `math`: `Bounds.h`.
+- [ ] `assets`: box delle mesh e delle parti in `loadGltf`, `makeCube` e `makeSphere`.
+- [ ] `render`:
+  - i box in `GpuAssets`;
+  - il culling nel pass "GBuffer";
+  - le statistiche (parti disegnate e scartate);
+  - le impostazioni e il pannello.
+
+**Test**
+
+- `tests/math/BoundsTests.cpp`:
+  - il box trasformato contiene gli otto spigoli trasformati, ed è il più piccolo box che li contiene;
+  - i piani di una proiezione nota: punti dentro e fuori, anche lontanissimi davanti alla camera;
+  - un confronto con box casuali contro il test esatto sugli spigoli: il frustum non scarta mai un box visibile.
+- `tests/assets`: i box del cubo, della sfera e delle parti della scena di prova.
+- `tests/render`:
+  - le istanze fuori dal frustum non si disegnano (`drawCount`);
+  - con `freezeCulling` il conteggio non cambia mentre la camera gira.
+
+**Fatto quando:**
+
+- test verdi;
+- nella stanza il pass "GBuffer" costa meno, misurato sulle due macchine dalla vista iniziale e guardando una parete;
+- il culling costa meno di 0,1 ms di CPU.
+
+**Documenti:**
+
+- schede `math.md`, `assets.md`, `render.md` e `sandbox.md`;
+- ARCHITECTURE.md §9.
+
+**Commit:** `M6.1: volumi e frustum culling`
+
+**Note di lavoro**
+
+—
+
+### M6.2 · Disegno di debug
+
+**Stato:** da fare
+
+**Obiettivo.** Linee, box, sfere, frustum, frecce e coni disegnati sopra l'immagine 3D, nascosti dalla geometria che sta davanti. Si chiamano da qualunque punto del programma e restano per un frame o per qualche secondo.
+
+**Leggi prima:**
+
+- M6.1;
+- `engine/render/src/ImGuiRenderer.cpp`: vertici in un buffer `Upload` per frame;
+- `engine/rhi/include/kay/rhi/Pipeline.h`: `Topology::LineList` esiste già, come `depthTest` e `depthWrite` separati;
+- `shaders/tonemap.slang` (M5.4).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`render::DebugDraw`:** un oggetto del programma, passato a chi disegna, senza stato globale.
+  - Raccoglie i segmenti, con colore e durata.
+  - `addFrame` del `Renderer` li disegna e scarta quelli scaduti.
+  - Un mutex lo rende già sicuro per i lavori di M7.
+- **Il pass "DebugDraw":**
+  - linee di 1 pixel: Vulkan non garantisce le linee più larghe;
+  - test di profondità senza scrittura, contro la profondità della scena;
+  - disegna in un'immagine `Rgba8` grande come l'immagine 3D, che il pass "Tonemap" sovrappone dopo il tonemapping: così i colori restano quelli chiesti, senza esposizione;
+  - il pass e la sua immagine esistono solo nei frame che hanno qualcosa da disegnare.
+- **Etichette di testo:** si disegnano con ImGui, nella lista di disegno in primo piano, alla posizione proiettata del punto. Solo con l'interfaccia visibile.
+- **Cosa disegna la sandbox**, scelto nella sezione "Debug" del pannello:
+  - i box delle istanze;
+  - il frustum fermato con `freezeCulling` (M6.1);
+  - le luci: sfera del raggio, cono delle spot, freccia delle direzionali.
+
+**Lavoro**
+
+- [ ] `render`: `DebugDraw` e il pass, shader `shaders/debug_draw.slang`.
+- [ ] Il pass "Tonemap" sovrappone l'immagine del disegno di debug.
+- [ ] Sandbox: sezione "Debug" del pannello.
+
+**Test**
+
+- Sulla CPU:
+  - il numero dei vertici di ogni forma;
+  - la durata: un segmento di 2 secondi sparisce dopo 2 secondi del tempo dato al `DebugDraw`;
+  - lo svuotamento dopo il frame.
+- Sulla GPU:
+  - una linea orizzontale accende i pixel attesi in un'immagine del test;
+  - dietro una profondità più vicina la linea non si vede.
+
+**Fatto quando:**
+
+- test verdi;
+- nella sandbox box, frustum e luci si vedono e si spengono;
+- il costo del pass è misurato.
+
+**Documenti:**
+
+- schede `render.md`, `shader.md`, `sandbox.md` e `prototipazione.md` (il disegno di debug ora c'è);
+- ARCHITECTURE.md §9.
+
+**Commit:** `M6.2: disegno di debug`
+
+**Note di lavoro**
+
+—
+
+### M6.3 · Ombra della luce spot
+
+**Stato:** da fare
+
+**Obiettivo.** Il pass "Shadow" disegna la profondità della scena, vista dalla spot che fa ombra, in una shadow map. Il pass "Lighting" la usa con un filtro PCF. Risoluzione, filtro e bias si regolano nel pannello.
+
+**Leggi prima:**
+
+- M6.1: il culling si riusa per il frustum della luce;
+- M5.2: `brdf.slang` e `lighting.slang`;
+- `engine/rhi/include/kay/rhi/Bindless.h` (i quattro sampler fissi) e `engine/rhi/src/DeviceTexture.cpp`;
+- `GBufferPass.cpp`, con le sei varianti delle pipeline;
+- ARCHITECTURE.md §5, pass 1: `D32`, 2048 × 2048.
+
+**Decisioni già prese** (ARCHITECTURE.md §5): una sola spot, shadow map `D32` 2048 × 2048.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Proiezione della luce:** prospettica, con l'angolo del cono esterno più un margine, la Z invertita e il piano lontano all'infinito, come la camera.
+- **Confronto in hardware:** un nuovo sampler di confronto tra quelli fissi del set bindless, con `GREATER_OR_EQUAL` per la Z invertita. Così ogni campione filtra già 2 × 2 texel.
+- **Filtro:** PCF a 3 × 3 campioni (default), oppure a 1 campione, più economico, per la 610M. Si sceglie nelle impostazioni.
+- **Contro l'acne:**
+  - bias di profondità costante e proporzionale alla pendenza, nella pipeline, con il segno invertito per la Z invertita. `rhi` oggi non ha il bias: va aggiunto alla descrizione delle pipeline;
+  - un offset lungo la normale nel pass "Lighting";
+  - tutti regolabili nel pannello.
+- **Materiali:**
+  - quelli con l'alpha mask fanno ombra rispettando la maschera;
+  - quelli a doppia faccia si disegnano senza culling;
+  - gli altri con il culling delle facce dietro.
+- **Impostazioni:** interruttore "Shadow", risoluzione (512, 1024 o 2048), filtro e bias. Con l'ombra spenta la luce illumina senza ombra.
+- **Vista di debug:** la shadow map in grigio, tra le viste del G-buffer ("Shadow map").
+
+**Lavoro**
+
+- [ ] `rhi`: il sampler di confronto e il bias di profondità.
+- [ ] `render`:
+  - il pass "Shadow", con lo shader `shaders/shadow.slang`;
+  - l'ombra nel pass "Lighting";
+  - `RenderLight::castsShadow`;
+  - le impostazioni e la vista di debug.
+- [ ] Sandbox: la scelta della luce che fa ombra; il suo frustum nel disegno di debug.
+
+**Test**, sulla GPU, con una scena del test: un pavimento, un cubo sospeso e una spot dall'alto.
+
+- Il pixel sotto il centro del cubo è in ombra (riceve solo la luce ambiente); uno lontano non lo è.
+- Il bordo dell'ombra cade dove lo prevede la geometria, entro 2 pixel.
+- Niente acne: con la luce a 60° dalla normale, i pixel illuminati del pavimento valgono quanto con l'ombra spenta, entro l'1%.
+- Con l'interruttore spento nessun pixel è in ombra.
+
+**Fatto quando:**
+
+- test verdi;
+- nella stanza la spot fa ombra senza acne e senza ombre staccate dagli oggetti (peter panning) visibili;
+- il costo di "Shadow" e del filtro è misurato sulle due macchine, alle tre risoluzioni.
+
+**Documenti:**
+
+- schede `render.md`, `rhi.md`, `shader.md` e `sandbox.md`;
+- ARCHITECTURE.md §5 (pass 1 fatto), §8 e §9.
+
+**Commit:** `M6.3: ombra della luce spot`
+
+**Note di lavoro**
+
+—
+
+### M6.4 · Jitter e velocity buffer
+
+**Stato:** da fare
+
+**Obiettivo.** Ogni pixel sa di quanto si è mosso sullo schermo dall'ultimo frame, per la camera e per l'oggetto. La proiezione si sposta di una frazione di pixel a ogni frame (*jitter*). Sono gli ingressi della TAA (M6.5), e più avanti degli upscaler (M17) e del motion blur (M33.2).
+
+**Leggi prima:**
+
+- il pass "GBuffer" (`GBufferPass.cpp`, `gbuffer.slang`) e le costanti del frame (M5.1);
+- `RenderView.h` (istanze e camera) e `sandbox/src/SceneView.cpp`;
+- `engine/math/include/kay/math/Math.h`: la proiezione con la Z invertita.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Trasformazioni precedenti:**
+  - la `RenderView` porta, per ogni istanza, anche la matrice del mondo del frame prima, e per la camera vista e proiezione del frame prima;
+  - le fornisce chi copia la scena, che sa cosa si è mosso: `render` non tiene memoria della scena tra i frame;
+  - da M10.1 la copia usa le trasformazioni interpolate del passo fisso.
+- **Target:** `velocity`, `Rg16Float`: lo spostamento in coordinate dello schermo (da 0 a 1), scritto dal pass "GBuffer" come target in più.
+- **Jitter:**
+  - la sequenza di Halton (2, 3), di 8 campioni, nella matrice di proiezione delle costanti del frame;
+  - la velocity si calcola con le matrici senza jitter, così un'immagine ferma ha velocity zero.
+- **Quando c'è:** velocity e jitter si calcolano solo quando qualcuno li usa. La velocity serve alla vista "Velocity" e alla TAA, il jitter solo alla TAA, quindi in questa sotto-tappa lo accendono solo i test. Senza, il pass "GBuffer" usa le varianti delle pipeline senza velocity, e l'immagine resta quella di prima.
+- **Viste e disegno di debug:** con una vista del G-buffer accesa il jitter si spegne, così la vista resta ferma. Il disegno di debug usa le matrici senza jitter.
+- **Oggetti senza velocity** (trasparenti di M9.4, particelle): la TAA li tratterà a parte, quando arrivano.
+
+**Lavoro**
+
+- [ ] `RenderView`: le trasformazioni precedenti delle istanze e della camera; `SceneView.cpp` le copia.
+- [ ] `render`: il target `velocity` nel pass "GBuffer", il jitter nelle costanti del frame, la vista di debug "Velocity" (`--view velocity`).
+
+**Test**
+
+- Camera e scena ferme: velocity zero, anche con il jitter acceso.
+- Movimento noto della camera: la velocity coincide, entro una tolleranza, con quella calcolata sulla CPU.
+- Un oggetto che si muove ha la sua velocity; lo sfondo fermo no.
+- Il jitter: gli 8 valori di Halton (2, 3), centrati sul pixel, spostano la proiezione della frazione di pixel attesa.
+
+**Fatto quando:** la vista "Velocity" è corretta nella stanza mentre la camera si muove; il costo in più del pass "GBuffer" è misurato sulle due macchine.
+
+**Documenti:**
+
+- schede `render.md` (velocity, jitter, vista), `shader.md` e `sandbox.md`;
+- ARCHITECTURE.md §5 (target `velocity`) e §9.
+
+**Commit:** `M6.4: jitter e velocity buffer`
+
+**Note di lavoro**
+
+—
+
+### M6.5 · TAA
+
+**Stato:** da fare
+
+**Obiettivo.** Il pass "TAA" fonde il frame corrente con la storia riproiettata: toglie le seghettature dei bordi e il tremolio dei riflessi. È il primo antialiasing dell'engine e quello di default. Nasce il selettore dell'antialiasing, che le tecniche successive riempiono man mano.
+
+**Leggi prima:**
+
+- M6.4: velocity e jitter;
+- M5.4: il pass "Tonemap" e il buffer dell'esposizione, che resta tra un frame e l'altro;
+- la scheda [render](Docs/Moduli/render.md): `importTexture`, per le texture che restano tra i frame;
+- Karis, *High Quality Temporal Supersampling* (SIGGRAPH 2014); Salvi, *An Excursion in Temporal Supersampling* (GDC 2016).
+
+**Decisioni già prese** (14 dicembre 2026, nella tabella delle decisioni): il renderer offrirà tutte le tecniche di antialiasing, ognuna nel selettore quando arriva. Prima la TAA e l'MSAA (M6.6), poi FXAA, SMAA e SSAA (M16).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Selettore:** `RenderSettings::antiAliasing`, con i valori `None` e `Taa`.
+  - M6.6 aggiunge `Msaa`, M16.1 e M16.2 aggiungono `Fxaa` e `Smaa`.
+  - L'SSAA (M16.3) non è un valore del selettore: è la scala della risoluzione oltre il 100%, e si combina con gli altri.
+  - Il pannello ha una scelta "Antialiasing"; la sandbox ha `--aa none|taa`.
+- **Default:** la TAA. "Nessuno" serve al debug e ai test che confrontano pixel esatti.
+- **Dove:** in HDR lineare, dopo "Lighting" e prima di "Exposure" e "Tonemap". I campioni si pesano con l'inverso della luminanza (Karis 2014), presa con l'esposizione del frame prima, così le luci forti non lasciano aloni.
+- **Storia:**
+  - due immagini `Rgba16Float` che restano tra i frame (`importTexture`): una si legge, l'altra si scrive, e a ogni frame si scambiano;
+  - riproiezione con la velocity del pixel più vicino alla camera in un intorno 3 × 3 (Karis 2014), così i bordi degli oggetti seguono il loro movimento;
+  - lettura con un filtro di Catmull-Rom in 5 letture bilineari, contro la sfocatura;
+  - la storia si limita alla varianza dei vicini nello spazio YCoCg (*variance clipping*, Salvi 2016);
+  - il frame corrente pesa circa 0,1.
+- **Storia da buttare:** al primo frame, a ogni ridimensionamento o cambio di scala, a un taglio di camera (segnalato dalla `RenderView`), al cambio di scena e quando la TAA si riaccende.
+- **Nitidezza:** un filtro leggero dopo la TAA, regolabile, che recupera il dettaglio perso nella fusione.
+- **Bias delle mipmap:** negativo solo quando la TAA sale di risoluzione (M16.4): log2 del rapporto tra la risoluzione dell'immagine 3D e quella dello schermo. A risoluzione piena vale 0.
+- **Spenta:** niente jitter né velocity, e l'immagine torna quella di prima, pixel per pixel.
+
+**Lavoro**
+
+- [ ] `shaders/taa.slang` e il pass "TAA" nel `Renderer`, con la sua storia.
+- [ ] `RenderSettings`: `antiAliasing` e nitidezza; la scelta nel pannello; `--aa` nella sandbox.
+- [ ] Il segnale del taglio di camera nella `RenderView`.
+
+**Test**
+
+- Una scena del test ferma converge, dopo 32 frame, a un riferimento con 64 campioni per pixel (64 frame con il jitter, mediati senza TAA), entro una soglia.
+- Un oggetto che si muove su uno sfondo fermo non lascia scie oltre una soglia.
+- Con la TAA spenta l'immagine coincide, byte per byte, con quella senza il pass.
+- Ridimensionare e cambiare scala buttano la storia, senza messaggi di validation.
+
+**Fatto quando:**
+
+- nella stanza non ci sono seghettature né tremolii con la camera ferma, né scie visibili con la camera in movimento;
+- il costo di "TAA" è nel pannello, misurato sulle due macchine.
+
+**Documenti:**
+
+- schede `render.md` (TAA e selettore), `shader.md` e `sandbox.md` (`--aa`);
+- CLAUDE.md e README.md: `--aa`;
+- ARCHITECTURE.md §5 (pass 5 fatto) e §9.
+
+**Commit:** `M6.5: TAA`
+
+**Note di lavoro**
+
+—
+
+### M6.6 · MSAA
+
+**Stato:** da fare
+
+**Obiettivo.** L'antialiasing a campioni multipli (MSAA), a 2, 4 o 8 campioni dove la GPU li supporta, come alternativa alla TAA: bordi netti, senza storia e senza scie, al prezzo di memoria e banda. Il renderer è deferred, quindi sono i target del G-buffer ad avere più campioni, e il pass "Lighting" calcola la luce per campione solo dove i campioni di un pixel differiscono.
+
+**Leggi prima:**
+
+- M5.2: la funzione che calcola la luce di un campione, pensata per questa sotto-tappa;
+- M5.3 (GTAO) e M6.5 (selettore dell'antialiasing);
+- `engine/rhi/include/kay/rhi/Texture.h` e `Pipeline.h`;
+- `engine/rhi/src/DeviceTexture.cpp` e `DevicePipeline.cpp`, dove oggi il numero dei campioni è fisso a 1;
+- il dynamic rendering di `CommandList`, dove si aggiungono i resolve;
+- Lauritzen, *Deferred Rendering for Current and Future Rendering Pipelines* (SIGGRAPH 2010), per l'MSAA in un renderer deferred.
+
+**Decisioni già prese** (14 dicembre 2026): l'MSAA è la seconda tecnica, dopo la TAA. Le due si escludono: con l'MSAA non ci sono né jitter né velocity.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`rhi`:**
+  - un campo `samples` (1, 2, 4 o 8) in `TextureDesc` e nella descrizione delle pipeline grafiche;
+  - il resolve nel rendering dinamico: per ogni attachment, una texture di destinazione e un modo, la media per il colore e il campione 0 per la profondità;
+  - `Device::supportedSampleCounts(format)`: i conteggi che il device supporta per quel formato, sia come attachment sia come texture letta dagli shader. Li danno i limiti `framebufferColorSampleCounts`, `framebufferDepthSampleCounts`, `sampledImageColorSampleCounts` e `sampledImageDepthSampleCounts` e le proprietà del formato. Vulkan garantisce 1 e 4 campioni.
+  - Le texture a più campioni si leggono come `Texture2DMS` dallo stesso binding bindless delle altre. *Da verificare*, con Slang e con la validation, all'inizio della sotto-tappa; se non funziona, un binding a parte nel set bindless.
+- **Target a più campioni:** quelli del pass "GBuffer": albedo, normale, materiale, profondità e `hdr`, che lì riceve la luce emessa. L'emissivo si risolve con la media nell'`hdr` a un campione, dove poi "Lighting" somma la luce.
+- **Il pass "Lighting" con l'MSAA:**
+  - confronta i campioni di ogni pixel (profondità, normale, materiale): se coincidono calcola la luce una volta, altrimenti per ogni campione;
+  - i campioni di un pixel sul bordo si mediano con il peso dell'inverso della luminanza, come nella TAA, così i bordi molto luminosi non tornano seghettati;
+  - la vista di debug "MSAA edges" mostra i pixel calcolati per campione;
+  - un pass a parte per i bordi, con una maschera nello stencil o con tile in compute, solo se le misure lo chiedono.
+- **Profondità a un campione:** si risolve con il campione 0, un modo sempre supportato, per i pass che leggono la profondità: GTAO, disegno di debug, viste del G-buffer. Il GTAO legge anche il campione 0 della normale.
+- **Alpha mask:** *alpha to coverage* per i materiali con l'alpha mask, così anche i bordi ritagliati, come foglie e griglie, hanno le sfumature dell'MSAA.
+- **Campioni:**
+  - 4 di default;
+  - il pannello offre solo i conteggi supportati da tutti i formati del G-buffer;
+  - un conteggio non supportato, chiesto da `--aa` o dalle impostazioni, scende al più vicino supportato, con un avviso nel log;
+  - la sandbox ha `--aa msaa2|msaa4|msaa8`.
+- **Memoria:** il G-buffer cresce con i campioni.
+  - A 2560 × 1440 passa da circa 85 MiB a circa 340 MiB con 4 campioni.
+  - A 1280 × 720, da circa 21 a circa 85 MiB.
+  - Il pannello la mostra.
+- **Trasparenti:** come si disegnano con l'MSAA lo decide il pass forward di M9.4.
+
+**Lavoro**
+
+- [ ] `rhi`: campioni in texture e pipeline, resolve, `supportedSampleCounts`, alpha to coverage.
+- [ ] Shader:
+  - `Texture2DMS` nel modulo `bindless`;
+  - il ramo per campione in `lighting.slang`;
+  - il campione 0 in `ambient_occlusion.slang` e in `gbuffer_view.slang`.
+- [ ] `render`: il G-buffer a più campioni, i resolve, `Msaa` nel selettore, la vista "MSAA edges".
+- [ ] Sandbox: `--aa msaa2|msaa4|msaa8`.
+
+**Test**
+
+- `rhi`, con un triangolo disegnato con 4 campioni e risolto:
+  - dentro il triangolo i pixel valgono quanto con un campione;
+  - sul bordo i pixel hanno valori intermedi;
+  - la profondità risolta è quella del campione 0.
+- `render`, con una scena del test che ha un bordo netto tra un oggetto illuminato e lo sfondo:
+  - con 4 campioni i pixel del bordo hanno valori intermedi, gli altri coincidono con quelli senza MSAA;
+  - la vista "MSAA edges" segna i pixel del bordo, e solo quelli;
+  - un pixel con quattro campioni uguali dà lo stesso valore del calcolo per campione;
+  - un conteggio non supportato scende al più vicino supportato.
+
+**Fatto quando:**
+
+- test verdi, anche su llvmpipe, che supporta 4 campioni, e nessun messaggio di validation;
+- nella stanza, con 4 campioni, i bordi delle mesh e delle parti con l'alpha mask non sono seghettati;
+- la stanza con 4 campioni a 1280 × 720 sta nel budget simulato della 610M (`KAY_VRAM_BUDGET_MB=1740`);
+- costo e memoria misurati sulle due macchine con 2 e 4 campioni, e con 8 dove ci sono.
+
+**Documenti:**
+
+- schede `rhi.md` (campioni e resolve), `render.md`, `shader.md` e `sandbox.md`;
+- CLAUDE.md e README.md: `--aa`;
+- ARCHITECTURE.md §5 e §9.
+
+**Commit:** `M6.6: MSAA`
+
+**Note di lavoro**
+
+—
+
+### M6.7 · Istruzioni di build e v0.1 (chiude M6)
+
+**Stato:** da fare
+
+**Obiettivo.** Chi clona il repository compila, prova e lancia la sandbox con la stanza seguendo solo il README: sulle due macchine e in un container Fedora vuoto. Le misure della v0.1 sono scritte. È la release **v0.1**.
+
+**Leggi prima:**
+
+- README.md: "Compilare" e "La stanza di prova";
+- ARCHITECTURE.md §2 ("Preparare la macchina") e §9 ("Da verificare");
+- `CMakeLists.txt`, oggi alla versione `0.0.1`;
+- `engine/core/include/kay/core/Log.h`: le destinazioni del log.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Prova da zero:**
+  - un clone nuovo in una cartella vuota, su ogni macchina;
+  - un container `fedora:44` (con podman) con i soli pacchetti del README, che compila e lancia ctest su llvmpipe. Trova i pacchetti che mancano nel README, che sulle macchine di sviluppo sono già installati.
+- **Log su file** (oggi tra i lavori "Fuori dalle tappe"): la sandbox scrive anche `kay-sandbox.log` nella cartella dei dati utente e tiene il precedente come `.old`. Chi prova la v0.1 su un'altra macchina può mandarlo.
+- **Versione:** CMake genera `kay/core/Version.h` con la versione e il commit; la sandbox ha `--version`.
+- **Prova a mano**, fatta da una persona su entrambe le macchine: un elenco dei comandi della sandbox e dei controlli del pannello, da spuntare nelle note di lavoro. Chiude i "Da verificare" di ARCHITECTURE.md §9.
+
+**Lavoro**
+
+- [ ] Prova da zero e correzioni del README.
+- [ ] Log su file, versione e `--version`.
+- [ ] Elenco delle licenze: uno script CMake copia i file di licenza delle dipendenze in `bin/licenses/`, così ogni build porta con sé i testi che MIT, zlib e BSD chiedono.
+- [ ] Tabella delle misure della v0.1, sulla RTX 4060 a 2560 × 1440 e sulla Radeon 610M a 1280 × 720: ogni pass, anche con la TAA e con l'MSAA a 2 e 4 campioni, memoria video, tempi di caricamento.
+- [ ] Prova a mano.
+
+**Test:**
+
+- la destinazione su file del log: scrittura, e il file precedente conservato;
+- la versione.
+
+**Fatto quando:**
+
+- il README, eseguito alla lettera, funziona senza errori nei tre ambienti;
+- i test sono verdi ovunque;
+- la prova a mano è fatta;
+- le misure sono in ARCHITECTURE.md §9.
+
+L'unione di `m6` a `main` e il tag `v0.1.0` vanno chiesti.
+
+**Documenti:**
+
+- README.md: stato della v0.1 e istruzioni;
+- ARCHITECTURE.md §6, §9 e la tabella dei requisiti;
+- tutte le schede toccate e `Docs/Moduli/README.md`.
+
+**Commit:** `M6.7: istruzioni di build verificate, v0.1`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M7 · Job system e profiling della CPU
+
+Criterio della tappa: la CPU lavora su tutti i core.
+
+- La stanza si carica in parallelo.
+- Tracy mostra le zone della CPU e della GPU di ogni frame.
+- La suite di test passa anche con ThreadSanitizer.
+
+È la prima delle cinque tappe della v0.2. Branch `m7`.
+
+**Decisioni da prendere prima di M7** (tabella delle decisioni in cima al piano):
+
+- la divisione della v0.2 (D22);
+- le piattaforme (D1);
+- i budget per sistema (D20);
+- il modello dei thread (D19);
+- il job system (D6) e il profiler (D13);
+- l'allocatore generale (D7).
+
+Prima di cominciare vanno approvate enkiTS e Tracy.
+
+### M7.1 · Job system
+
+**Stato:** da fare
+
+**Obiettivo.** `core` ha un job system: il programma ne crea uno, con un thread per core, e i sistemi gli affidano lavori, cicli paralleli e gruppi di lavori con dipendenze. Una configurazione con ThreadSanitizer prova che non ci sono corse sui dati condivisi.
+
+**Leggi prima:**
+
+- `engine/core/include/kay/core/Log.h` e `Handle.h`, per lo stile delle API;
+- `cmake/KayDependencies.cmake` e `cmake/KayCompilerOptions.cmake` (sanitizer);
+- `tests/CMakeLists.txt`: `kay_add_environment_test` e l'uso di `lsan.supp`.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **enkiTS dietro un'API nostra** (`kay/core/JobSystem.h`, con l'implementazione nascosta): nessun header di enkiTS fuori da `core`.
+  - `JobSystem::create(desc)` crea il job system.
+  - `parallelFor(count, minBatch, fn(begin, end, thread))` divide un ciclo tra i thread.
+  - I gruppi di lavori hanno un `wait`: chi aspetta esegue intanto altri lavori. Un gruppo può dipendere da altri.
+  - `threadIndex()` serve per i dati di ogni thread.
+  - Alcuni lavori girano solo sul thread principale (i *pinned task* di enkiTS): servono per le chiamate che SDL vuole lì.
+- **Thread:** di default uno in meno dei thread hardware, perché anche il thread principale lavora. Con `threadCount = 1` tutto gira sul thread principale: serve ai test e ai confronti.
+- **Regole per i lavori:** niente `rhi` (non è thread-safe), niente finestra né input. Il log si può usare: ha un mutex.
+- **ThreadSanitizer:** `KAY_SANITIZERS` accetta anche il valore `thread`; oggi `ON` vuol dire ASan e UBSan.
+  - Cartella di build: `build/tsan`.
+  - Se i driver danno falsi allarmi, le soppressioni vanno in `tests/tsan.supp`.
+- **Stato globale:** enkiTS potrebbe tenere il numero del thread in una variabile per thread (da verificare). In quel caso l'eccezione si scrive in ARCHITECTURE.md §8, come per volk.
+
+**Lavoro**
+
+- [ ] enkiTS in `KayDependencies.cmake`.
+- [ ] `JobSystem.h` e la sua implementazione, con i nomi dei thread (visibili in gdb e in Tracy).
+- [ ] La configurazione con ThreadSanitizer.
+
+**Test** (`tests/core/JobSystemTests.cpp`)
+
+- `parallelFor` visita ogni indice esattamente una volta.
+- Funzionano i lavori annidati e le dipendenze.
+- `wait` con un solo thread non si blocca.
+- 100.000 lavori minuscoli finiscono tutti.
+- La distruzione aspetta i lavori in corso.
+- Tutto passa anche in `build/tsan`.
+
+**Fatto quando:**
+
+- test verdi, anche con ThreadSanitizer;
+- costo di un lavoro vuoto e accelerazione di un `parallelFor` misurati sulla Ryzen 7 2700 (16 thread) e sulla Ryzen 5 7520U (8 thread).
+
+**Documenti:**
+
+- scheda `core.md` (job system);
+- ARCHITECTURE.md §2 (enkiTS), §8 e §9;
+- CLAUDE.md (build con ThreadSanitizer).
+
+**Commit:** `M7.1: job system`
+
+**Note di lavoro**
+
+—
+
+### M7.2 · Caricamento in parallelo
+
+**Stato:** da fare
+
+**Obiettivo.** `loadGltf` decodifica le immagini e ne calcola le mipmap in parallelo. Oggi la stanza si legge in 2,1–2,3 s sulla 610M (`release`), e quasi tutto il tempo va nelle 31 immagini: con il job system deve bastarne una frazione.
+
+**Leggi prima:**
+
+- `engine/assets/src/SceneAsset.cpp` (`loadGltf`, decodifica delle immagini);
+- `engine/assets/src/Image.cpp` (mipmap);
+- le misure di M4.4 nelle sue note di lavoro.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- `loadGltf(path, jobs)`: senza job system il caricamento resta in serie.
+- Un lavoro per immagine; le mipmap delle immagini grandi si dividono per righe.
+- Il risultato è identico a quello in serie.
+- Il caricamento sulla GPU resta sul thread principale; diventa asincrono in M8.5.
+- La sandbox ha `--threads N`: con 1 il caricamento è in serie, per i confronti.
+
+**Lavoro**
+
+- [ ] `assets`: decodifica e mipmap nei lavori.
+- [ ] Sandbox: crea il job system all'avvio; `--threads`.
+
+**Test**
+
+- Il caricamento in parallelo dà lo stesso risultato di quello in serie (vertici e pixel di ogni livello), con 1 e con più thread.
+- Nessuna segnalazione di ThreadSanitizer.
+
+**Fatto quando:** la stanza è misurata in serie e in parallelo sulle due macchine; sulla 610M si carica in meno di 1 s.
+
+**Documenti:**
+
+- schede `assets.md` e `sandbox.md`;
+- ARCHITECTURE.md §9.
+
+**Commit:** `M7.2: caricamento in parallelo`
+
+**Note di lavoro**
+
+—
+
+### M7.3 · Tracy e storico dei frame
+
+**Stato:** da fare
+
+**Obiettivo.** Nelle build `profile` Tracy mostra le zone della CPU (ciclo principale, pass, caricamento, lavori) e della GPU (i timer dei pass). Il pannello mostra un grafico degli ultimi frame, dove si vedono gli scatti. Si misurano due opzioni di build: LTO e x86-64-v3.
+
+**Leggi prima:**
+
+- `engine/rhi/src/Device.cpp`: i timer della GPU (`readFrameTimings`);
+- `engine/render/src/RenderGraph.cpp`: il timer di ogni pass;
+- `engine/render/src/TimingAverages.cpp` e `DebugPanel.cpp`;
+- `CMakePresets.json`.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Tracy 0.13**, solo con l'opzione `KAY_TRACY=ON`, accesa nel preset `profile` e spenta in `debug` e `release`.
+  - Con `TRACY_ON_DEMAND` raccoglie dati solo mentre il profiler è collegato.
+  - Con `TRACY_ONLY_LOCALHOST` non accetta connessioni da altre macchine.
+- **Macro** in `kay/core/Profile.h` (`KAY_PROFILE_ZONE`, `KAY_PROFILE_FRAME`, `KAY_PROFILE_THREAD`), vuote senza Tracy.
+- **Zone della GPU** in `rhi`, dai timer che il render graph apre già per ogni pass, con il contesto Vulkan di Tracy.
+  - Dove c'è, si usano i timestamp calibrati di `VK_EXT_calibrated_timestamps`, che allineano gli orologi di CPU e GPU.
+  - La loro presenza in R580 e in RADV è da verificare.
+- **Storico dei frame:**
+  - gli ultimi 600 frame: CPU, GPU e intervallo tra i frame;
+  - le linee del budget, a 16,6 e a 33,3 ms;
+  - l'1% dei frame più lenti e il numero dei frame oltre la soglia.
+  - Si disegna con i grafici di ImGui, senza ImPlot.
+- **LTO e `-march=x86-64-v3`:** si misurano tempo di caricamento, CPU per frame, dimensione del binario e tempo di build.
+  - Si adottano nel preset `release` solo se aiutano, con una riga in ARCHITECTURE.md §8.
+  - Entrambe le CPU minime hanno AVX2, ma una build x86-64-v3 non parte sulle CPU più vecchie: va deciso se distribuirne due.
+
+**Lavoro**
+
+- [ ] Tracy in `KayDependencies.cmake` e `Profile.h`.
+- [ ] Zone nel ciclo della sandbox, nel render graph, nel caricamento e nel job system.
+- [ ] Contesto GPU di Tracy in `rhi`.
+- [ ] Storico dei frame nel pannello.
+- [ ] Misure di LTO e x86-64-v3.
+
+**Test**
+
+- Lo storico: percentili e numero dei frame oltre la soglia su sequenze note.
+- Senza Tracy, la build non contiene simboli di Tracy.
+
+**Fatto quando:**
+
+- una cattura di Tracy della stanza mostra zone della CPU e della GPU allineate;
+- il pannello mostra lo storico;
+- le misure di LTO e x86-64-v3 sono scritte;
+- test verdi.
+
+**Documenti:**
+
+- schede `core.md` (profiling), `rhi.md`, `render.md` e `sandbox.md`;
+- ARCHITECTURE.md §2 (Tracy), §8 e §9;
+- CLAUDE.md (come si usa Tracy).
+
+**Commit:** `M7.3: Tracy e storico dei frame`
+
+**Note di lavoro**
+
+—
+
+### M7.4 · Memoria per categorie e allocazioni nel frame
+
+**Stato:** da fare
+
+**Obiettivo.** Il pannello mostra la memoria di sistema e quella video divise per categoria. Un test conta le allocazioni di un frame a regime: l'obiettivo è zero, come chiede il principio "nessuna allocazione dentro il frame".
+
+**Leggi prima:**
+
+- `engine/rhi/src/DeviceMemory.cpp` (`memoryStats`);
+- `engine/render/src/RenderGraph.cpp` e `TexturePool.cpp`;
+- `engine/render/src/DebugPanel.cpp`.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Memoria video per categoria**, in `rhi`: texture, target (le temporanee del grafo), buffer, staging. La categoria si ricava dagli usi.
+- **Memoria di sistema:**
+  - il totale del processo (RSS, da `/proc/self/statm`);
+  - i conti dei sistemi grandi (asset, scena, render), dichiarati dai sistemi stessi.
+  - L'engine non intercetta `malloc`.
+- **Allocazioni nel frame:**
+  - un test sostituisce `operator new` nell'eseguibile dei test e conta le allocazioni di 100 frame del `Renderer`, dopo i primi 10;
+  - dove non si arriva a zero si usa un allocatore lineare per frame (`core::LinearArena`, uno per thread) o si riserva la capacità prima;
+  - le allocazioni che restano si scrivono, con il loro motivo.
+- **Zone di memoria di Tracy** nelle build `profile`.
+- **Prova di mimalloc (D7):** solo una misura, e solo se la dipendenza è approvata.
+
+**Lavoro**
+
+- [ ] `rhi`: categorie in `memoryStats`.
+- [ ] `core`: `LinearArena`, se il test la chiede.
+- [ ] Pannello: sezione "Memoria".
+- [ ] Il test delle allocazioni.
+
+**Test**
+
+- I conti per categoria tornano: la loro somma è uguale al totale.
+- `LinearArena`: allineamento, esaurimento, azzeramento.
+- Le allocazioni nel frame, come sopra.
+
+**Fatto quando:**
+
+- test verdi;
+- le allocazioni per frame a regime sono zero, o ognuna di quelle rimaste ha il suo motivo scritto;
+- la memoria della stanza è misurata per categoria sulle due macchine.
+
+**Documenti:**
+
+- schede `core.md`, `rhi.md` e `render.md`;
+- ARCHITECTURE.md §8 e §9.
+
+**Commit:** `M7.4: memoria per categorie e allocazioni nel frame`
+
+**Note di lavoro**
+
+—
+
+### M7.5 · CVar e console
+
+**Stato:** da fare
+
+**Obiettivo.** Le impostazioni dell'engine diventano variabili con un nome, come `r.vsync` o `r.resolutionScale`. Una console in ImGui le legge e le cambia, e si possono dare anche dalla riga di comando.
+
+**Leggi prima:**
+
+- `engine/render/include/kay/render/RenderSettings.h` e `DebugPanel.h`;
+- `engine/core/include/kay/core/Log.h`: le destinazioni del log;
+- `sandbox/src/main.cpp`: le opzioni da riga di comando.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`core::CVarRegistry`:**
+  - lo possiede il programma: niente variabili statiche sparse nel codice;
+  - tipi: booleano, intero, reale, stringa ed enum con i nomi;
+  - per ogni variabile: default, intervallo, descrizione e flag (salvata, sola lettura, solo per lo sviluppo);
+  - registra anche comandi con argomenti.
+- **Le `RenderSettings` restano dati semplici:** `render::registerCVars(registry, settings)` collega ogni campo al suo nome, così pannello e console cambiano gli stessi valori.
+- **Console:**
+  - finestra di ImGui, aperta con F2;
+  - storia dei comandi, completamento con Tab, `help` e `list`;
+  - mostra il log, attraverso una destinazione del log che conserva le ultime righe.
+- **Riga di comando:** `--set nome=valore`, ripetibile.
+- **Salvataggio su file:** arriva in M8.1 con yyjson; il flag "salvata" è già pronto.
+
+**Lavoro**
+
+- [ ] `core`: `CVar.h`.
+- [ ] `render`: `registerCVars` e la console.
+- [ ] Sandbox: F2 e `--set`.
+
+**Test**
+
+- Registro:
+  - i tipi;
+  - gli intervalli, che limitano i valori;
+  - i nomi sconosciuti;
+  - le enum lette dal nome;
+  - i flag.
+- Comandi: lettura degli argomenti.
+- Collegamento alle `RenderSettings`: cambiare la variabile cambia il campo, e il contrario.
+
+**Fatto quando:** test verdi; dalla console e da `--set` si cambiano vsync, risoluzione, interruttori ed esposizione.
+
+**Documenti:**
+
+- schede `core.md`, `render.md` e `sandbox.md`;
+- ARCHITECTURE.md §8 e §9;
+- README.md e CLAUDE.md (`--set`, F2).
+
+**Commit:** `M7.5: CVar e console`
+
+**Note di lavoro**
+
+—
+
+### M7.6 · Stack trace e marcatori della GPU (chiude M7)
+
+**Stato:** da fare
+
+**Obiettivo.**
+
+- Un assert, un `panic` o un crash scrivono nel log lo stack del thread.
+- Dopo un *device lost* il log dice in quale pass si trovava la GPU.
+
+**Leggi prima:**
+
+- `engine/core/src/Assert.cpp`;
+- il log su file di M6.7;
+- `engine/render/src/RenderGraph.cpp` (etichette e timer dei pass);
+- `engine/rhi/src/Device.cpp`: estensioni facoltative, come `VK_EXT_memory_budget`.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Stack trace scritte da noi** su Linux, con `backtrace`, `dladdr` e `abi::__cxa_demangle`.
+  - Gli indirizzi sono relativi al modulo, da passare ad `addr2line` quando mancano i simboli.
+  - Windows arriva con il port.
+  - cpptrace (MIT) resta l'alternativa, se la nostra versione non basta.
+- **Gestore dei segnali** per SIGSEGV, SIGBUS, SIGFPE, SIGILL e SIGABRT: scrive lo stack nel log su file e lo chiude. Dentro il gestore si fa il minimo indispensabile: scritture su un descrittore già aperto.
+- **Marcatori della GPU:** prima e dopo ogni pass, il render graph scrive il numero del frame e del pass in un buffer che la CPU può leggere anche dopo un *device lost*.
+  - Con `VK_AMD_buffer_marker` dove c'è (RADV) e con `VK_NV_device_diagnostic_checkpoints` sui driver NVIDIA; senza nessuna delle due, niente marcatori.
+  - Con `VK_EXT_device_fault` il log aggiunge l'indirizzo e il tipo dell'errore.
+  - La disponibilità in R580 e in RADV è da verificare.
+- **Nessun test provoca un *device lost*,** perché rischia di bloccare il desktop. I test provano che i marcatori avanzano nei frame normali.
+
+**Lavoro**
+
+- [ ] `core`: `StackTrace.h` e il gestore dei segnali.
+- [ ] `rhi`: le estensioni dei marcatori, il buffer e il resoconto dopo un *device lost*.
+- [ ] `render`: un marcatore prima e dopo ogni pass.
+
+**Test**
+
+- Una stack trace presa in una funzione di prova contiene il suo nome.
+- Il gestore, in un processo figlio che va in crash di proposito, scrive lo stack nel log.
+- I marcatori alla fine di un frame indicano l'ultimo pass.
+
+**Fatto quando:**
+
+- test verdi;
+- un `KAY_ASSERT` fallito nella sandbox scrive uno stack leggibile.
+
+Il branch `m7` è pronto per l'unione, che va chiesta.
+
+**Documenti:**
+
+- schede `core.md`, `rhi.md` e `render.md`;
+- ARCHITECTURE.md §8 e §9 (come leggere uno stack e i marcatori).
+
+**Commit:** `M7.6: stack trace e marcatori della GPU`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M8 · Cooker, pacchetti e caricamento asincrono
+
+Criterio della tappa: il gioco carica solo dati cotti.
+
+- La stanza esce dal cooker con le texture compresse in BC e le mesh ottimizzate.
+- Sta in un pacchetto e si carica mentre i frame continuano.
+- Tempo di caricamento, spazio su disco e memoria video sono misurati prima e dopo la tappa.
+
+È la seconda tappa della v0.2. Branch `m8`.
+
+**Decisioni da prendere prima di M8**:
+
+- il formato di testo (D8);
+- la compressione delle texture (D12);
+- il glTF letto direttamente dalla sandbox;
+- l'approvazione di yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo e stb_image_resize2.
+
+Struttura raccomandata:
+
+- **Modulo `io`**, dopo `platform` e prima di `rhi` nella tabella dei moduli; usa solo `core`. Contiene il file system virtuale, il JSON, i pacchetti e il thread di I/O.
+- **Libreria `kay::import`:** glTF con cgltf, PNG e JPEG con stb_image, gli encoder. Escono da `assets`, e la usano il cooker e, nelle build di sviluppo, la sandbox.
+- **Strumento `kay-cook`,** in `tools/cook/`. Scrive in `content/.cooked/`, già esclusa da `.gitignore`.
+- **`assets`** legge i formati cotti attraverso `io`.
+
+### M8.1 · Modulo io, JSON e impostazioni salvate
+
+**Stato:** da fare
+
+**Obiettivo.** Nasce il modulo `io`: un file system virtuale con percorsi logici (`content:/`, `user:/`), e la lettura e la scrittura del JSON con yyjson. Primo uso: le impostazioni, cioè le CVar con il flag "salvata", si ricordano da un avvio all'altro.
+
+**Leggi prima:**
+
+- `engine/core/include/kay/core/File.h`: la lettura dei file oggi;
+- `engine/platform/include/kay/platform/Platform.h` (`userDataPath`);
+- il registro delle CVar di M7.5;
+- ARCHITECTURE.md §3.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`io::FileSystem`:**
+  - lo possiede il programma, che monta le sorgenti: `mount("content", cartella)`;
+  - i percorsi logici usano `/`, e un `..` non può uscire dal punto di montaggio;
+  - funzioni: `readFile`, `readRange`, `fileInfo`, `listDirectory`;
+  - `writeFileAtomic` scrive in un file temporaneo, fa `fsync` e rinomina;
+  - in M8.4 i pacchetti diventano un'altra sorgente dietro gli stessi percorsi.
+- **`io::Json`:**
+  - errori di lettura con file, riga e colonna;
+  - scrittura indentata, leggibile.
+- **Impostazioni:** in `user:/settings.json`, con un numero di versione e solo le CVar salvate.
+  - Un file rotto si ignora con un avviso, e se ne tiene una copia `.bad`.
+  - Si salvano all'uscita e poco dopo ogni modifica.
+
+**Lavoro**
+
+- [ ] yyjson in `KayDependencies.cmake`.
+- [ ] Il modulo `io`: `FileSystem.h` e `Json.h`.
+- [ ] Le impostazioni salvate; la sandbox monta `content:/` e `user:/`.
+
+**Test**
+
+- Punti di montaggio e percorsi; i tentativi di uscire dal punto di montaggio vengono rifiutati.
+- Scrittura atomica.
+- JSON: andata e ritorno; errori con la posizione.
+- Impostazioni: salvataggio e lettura, chiavi sconosciute ignorate, passaggio da una versione all'altra, file rotto.
+
+**Fatto quando:** test verdi; la sandbox ricorda vsync, limite agli fps, risoluzione, esposizione e le altre impostazioni salvate.
+
+**Documenti:**
+
+- scheda nuova `Docs/Moduli/io.md`;
+- `Docs/Moduli/README.md` e le schede `core.md`, `render.md` e `sandbox.md`;
+- ARCHITECTURE.md §2 (yyjson), §3, §8 e §9.
+
+**Commit:** `M8.1: modulo io, JSON e impostazioni salvate`
+
+**Note di lavoro**
+
+—
+
+### M8.2 · Cooker, database degli asset e mesh
+
+**Stato:** da fare
+
+**Obiettivo.** Nasce `kay-cook`, che trasforma i sorgenti di `content/` nei formati di runtime in `content/.cooked/` e ricostruisce solo ciò che è cambiato. Qui cuoce scene e mesh; le texture arrivano in M8.3.
+
+**Leggi prima:**
+
+- `engine/assets/` per intero;
+- `cmake/KayDependencies.cmake`;
+- `content/scenes/README.md`;
+- M8.1.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Divisione di `assets`** come detto sopra: `kay::import` per i formati sorgente, `kay::assets` per i formati cotti.
+- **Database degli asset:**
+  - accanto a ogni sorgente c'è un file `.meta` in JSON, con un GUID a 128 bit e le impostazioni dell'importazione;
+  - il `.meta` si crea alla prima cottura e va nel repository insieme al sorgente;
+  - le dipendenze (una scena usa mesh, materiali e immagini) si ricavano dai sorgenti.
+- **Cache:**
+  - la chiave è l'hash XXH3 a 128 bit di sorgente, impostazioni e versione del cooker;
+  - un asset con la stessa chiave non si ricuoce;
+  - gli asset si cuociono in parallelo, con il job system.
+- **Formato cotto:**
+  - un blocco binario per asset, con intestazione (codice di riconoscimento, versione, dimensioni);
+  - sezioni con offset al posto dei puntatori, allineate a 16 byte;
+  - si legge con una sola lettura;
+  - prima dell'uso si controlla che offset e dimensioni restino dentro il file, perché i file vengono dal disco.
+- **Mesh:**
+  - meshoptimizer riordina gli indici per la cache dei vertici e per l'overdraw, e i vertici per l'ordine di lettura;
+  - su disco vertici e indici passano dai codec di meshoptimizer;
+  - in memoria il formato dei vertici non cambia (`MeshVertex`, 48 byte); la quantizzazione si valuta con le misure.
+- **Quando gira il cooker:** a mano (`kay-cook content/ content/.cooked/`) e come target della build (`kay-content`), da cui dipende la sandbox.
+
+**Lavoro**
+
+- [ ] xxHash e meshoptimizer in `KayDependencies.cmake`.
+- [ ] `kay::import` (con il codice che esce da `assets`) e `tools/cook/`.
+- [ ] Il formato cotto di scene e mesh, con la lettura in `assets`.
+- [ ] La sandbox apre la scena cotta.
+
+**Test**
+
+- La scena cotta, riletta, ha gli stessi triangoli e gli stessi materiali del glTF.
+- Una seconda cottura non fa nulla; un sorgente cambiato ricuoce solo i suoi asset.
+- Il GUID resta stabile.
+- Un file cotto troncato o rovinato viene rifiutato senza crash, anche con ASan.
+- L'ordine nuovo degli indici riduce i miss nella cache dei vertici, misurati con `meshopt_analyzeVertexCache`.
+
+**Fatto quando:**
+
+- la stanza è cotta, e la sandbox mostra la stessa immagine che dava con il glTF, entro una tolleranza;
+- tempi di cottura e di caricamento e dimensioni su disco sono misurati.
+
+**Documenti:**
+
+- schede nuove `Docs/Moduli/import.md` e `cook.md`;
+- schede `assets.md`, `io.md` e `sandbox.md`;
+- ARCHITECTURE.md §2, §3, §8 e §9;
+- README.md (come si cuoce).
+
+**Commit:** `M8.2: cooker, database degli asset e mesh`
+
+**Note di lavoro**
+
+—
+
+### M8.3 · Texture compresse BC in KTX2
+
+**Stato:** da fare
+
+**Obiettivo.** Il cooker comprime le texture in BC7, BC5 e BC4, con mipmap di qualità, e le scrive in file KTX2 con la supercompressione zstd. `rhi` carica i formati BC, e stb_image esce dal runtime. La memoria video della stanza scende.
+
+**Leggi prima:**
+
+- `engine/rhi/include/kay/rhi/Texture.h` (`Format`) e `engine/rhi/src/DeviceTexture.cpp` (caricamento a fasce);
+- `engine/assets/src/Image.cpp` (mipmap);
+- `shaders/gbuffer.slang` (lettura della normal map);
+- M8.2.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Formati per uso:**
+
+  | Texture | Formato |
+  | --- | --- |
+  | Colore base ed emissivo | BC7 sRGB |
+  | Occlusione, rugosità e metallo | BC7 lineare |
+  | Normal map | BC5: x e y; z si ricostruisce nello shader |
+  | Maschere di un canale | BC4 |
+
+- **Encoder: bc7enc_rdo**, per BC7 e, con rgbcx, per BC1–BC5. La riduzione RDO si regola nel `.meta`: rende i blocchi più comprimibili da zstd, a un costo di qualità misurato in PSNR.
+- **Mipmap con stb_image_resize2:**
+  - i canali sRGB si filtrano in spazio lineare;
+  - nelle texture con l'alpha mask si conserva la copertura dell'alpha, altrimenti le foglie spariscono nelle mipmap lontane.
+- **KTX2 scritto da noi,** solo per ciò che serve: texture 2D, formati BC, livelli di mipmap, supercompressione zstd. I file si controllano con `ktx validate` di KTX-Software dove è installato: è uno strumento esterno, non una dipendenza.
+- **Limite di dimensione: 2048 × 2048** per le texture BC. BC7 occupa un quarto di RGBA8, quindi una 2048 compressa pesa come una 1024 di oggi.
+  - L'impostazione `r.textureMaxSize` scarta al caricamento i livelli più grandi: serve alla 610M.
+- **`rhi`:** i formati BC in `rhi::Format` e le copie per blocchi di 4 × 4, anche per i livelli più piccoli di un blocco.
+
+**Lavoro**
+
+- [ ] bc7enc_rdo, zstd e stb_image_resize2 in `KayDependencies.cmake`.
+- [ ] Cooker: le texture.
+- [ ] KTX2: scrittura nel cooker, lettura in `assets`.
+- [ ] `rhi`: i formati BC.
+- [ ] Shader: la normale da BC5.
+
+**Test**
+
+- KTX2: andata e ritorno.
+- Le texture decompresse sulla CPU hanno, rispetto alla sorgente, un PSNR sopra una soglia.
+- Campionata dalla GPU, una texture BC coincide con la decompressione della CPU.
+- Dimensioni dispari, per esempio 13 × 7.
+- La z della normale ricostruita è corretta.
+- La copertura dell'alpha si conserva nelle mipmap entro il 5%.
+
+**Fatto quando:**
+
+- la stanza è cotta con le texture BC;
+- memoria video, disco, tempo di cottura e tempo di caricamento sono misurati prima e dopo;
+- la cattura ha, rispetto a quella senza compressione, un PSNR sopra la soglia scelta.
+
+**Documenti:**
+
+- schede `rhi.md`, `assets.md`, `import.md`, `cook.md` e `shader.md`;
+- ARCHITECTURE.md §2, §5 (il limite delle texture), §8 e §9.
+
+**Commit:** `M8.3: texture compresse BC in KTX2`
+
+**Note di lavoro**
+
+—
+
+### M8.4 · Pacchetti e thread di I/O
+
+**Stato:** da fare
+
+**Obiettivo.** I file cotti si raccolgono in pacchetti: un indice e blocchi compressi con zstd, letti da un thread di I/O e decompressi nei lavori del job system. Nelle build `release` il contenuto si legge solo dai pacchetti.
+
+**Leggi prima:**
+
+- M8.1 (`io::FileSystem`);
+- M8.2 (formato cotto);
+- `engine/core/include/kay/core/JobSystem.h` (M7.1).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Formato del pacchetto** (`.kpak`):
+  - intestazione e indice: dal GUID a offset, dimensioni e compressione;
+  - dati allineati a 4 KiB, in blocchi di al massimo 256 KiB compressi con zstd;
+  - i blocchi seguono l'ordine di caricamento, e da M9 l'ordine delle celle.
+- **Thread di I/O:**
+  - uno solo, con letture normali (`pread`);
+  - una coda con priorità, e le richieste si possono annullare;
+  - la decompressione avviene nei lavori, e il risultato torna al thread principale;
+  - io_uring solo se una misura lo chiede.
+- **Sorgente del file system virtuale:** il pacchetto si monta sotto `content:/` come una cartella, e il codice che carica non cambia.
+- **zstd:** livello di compressione alto nel cooker, perché la decompressione costa uguale; niente dizionari.
+
+**Lavoro**
+
+- [ ] Il formato `.kpak`: scrittura nel cooker, lettura in `io`.
+- [ ] Il thread di I/O e la decompressione nei lavori.
+- [ ] Il preset `release` legge dai pacchetti.
+
+**Test**
+
+- Pacchetto: andata e ritorno.
+- Un indice o un blocco rovinato viene riconosciuto.
+- Richieste contemporanee; annullamento; ordine delle priorità.
+- Gli stessi byte dalla cartella e dal pacchetto.
+
+**Fatto quando:** la stanza si carica dal pacchetto; tempi e MB/s sono misurati, a cache calda e, a mano, a cache fredda; la build `release` legge solo il pacchetto.
+
+**Documenti:**
+
+- schede `io.md` e `cook.md`;
+- ARCHITECTURE.md §8 e §9.
+
+**Commit:** `M8.4: pacchetti e thread di I/O`
+
+**Note di lavoro**
+
+—
+
+### M8.5 · Caricamento asincrono sulla GPU
+
+**Stato:** da fare
+
+**Obiettivo.** Mesh e texture salgono sulla GPU mentre i frame continuano: con una coda di trasferimento dedicata dove esiste, con la coda grafica dove manca, e con un limite di MB per frame. La stanza si carica senza scatti, e ogni oggetto compare quando i suoi dati sono pronti.
+
+**Leggi prima:**
+
+- `engine/rhi/src/DeviceMemory.cpp` (staging, `flushUploads`);
+- `engine/rhi/src/Device.cpp` (scelta delle code, timeline dei frame);
+- `engine/render/src/GpuAssets.cpp`;
+- ARCHITECTURE.md §5: PCIe 3.0 x8, Resizable BAR spenta.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`rhi`:**
+  - una coda di trasferimento, cioè una famiglia di code con solo `TRANSFER`;
+  - quando le famiglie sono diverse, il passaggio di proprietà delle risorse tra le code, con una barriera di rilascio e una di acquisizione;
+  - un anello di staging e una timeline semaphore per i caricamenti;
+  - `Device::uploadBufferAsync` e `uploadTextureAsync` restituiscono un ticket, e `isUploadComplete(ticket)` dice quando ha finito.
+  - Supera la decisione del 13 dicembre 2026 sui caricamenti sincroni, che restano per test e strumenti.
+- **Limite per frame:** da misurare.
+- **`render::GpuAssets`:** una texture non ancora pronta usa una texture di riserva; una mesh non pronta non si disegna.
+- **`KAY_TRANSFER_QUEUE=0`** forza la coda grafica, per provare il ripiego anche sulle GPU che hanno la coda dedicata.
+- La coda di trasferimento di RADV sulla 610M è da verificare.
+
+**Lavoro**
+
+- [ ] `rhi`: la coda di trasferimento e i caricamenti asincroni.
+- [ ] `render`: `GpuAssets` asincrono.
+- [ ] Sandbox: il progresso del caricamento nel pannello.
+
+**Test**
+
+- Un caricamento asincrono, riletto, è identico ai dati di partenza.
+- Molti caricamenti contemporanei.
+- Una risorsa distrutta mentre il suo caricamento è in corso.
+- Il ripiego, con una voce di ctest con `KAY_TRANSFER_QUEUE=0`.
+
+**Fatto quando:**
+
+- test verdi;
+- durante il caricamento della stanza nessun frame supera il doppio della mediana, sulle due macchine.
+
+**Documenti:**
+
+- schede `rhi.md` e `render.md`;
+- ARCHITECTURE.md §4 (code), §8 e §9;
+- CLAUDE.md (`KAY_TRANSFER_QUEUE`).
+
+**Commit:** `M8.5: caricamento asincrono sulla GPU`
+
+**Note di lavoro**
+
+—
+
+### M8.6 · Ricarica a caldo dei contenuti (chiude M8)
+
+**Stato:** da fare
+
+**Obiettivo.** Nelle build di sviluppo, salvare una texture o un materiale in `content/` lo fa ricuocere e lo mostra nella sandbox in pochi secondi, senza riavviare: quello che F5 fa per gli shader.
+
+**Leggi prima:**
+
+- `engine/platform/include/kay/platform/Process.h`;
+- il codice di F5 nella sandbox e `Device::reloadShaders` (M3.6);
+- M8.2 e M8.5.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`platform::FileWatcher`:**
+  - su Linux con inotify, scritto da noi; su Windows (`ReadDirectoryChangesW`) arriva con il port;
+  - osserva le cartelle di `content/` con le sottocartelle;
+  - raccoglie per qualche centinaio di millisecondi gli eventi di un salvataggio, che spesso sono più d'uno.
+- **Ricarica:** la sandbox lancia `kay-cook` sull'asset cambiato con `platform::Process`, senza fermare i frame, e ricarica il risultato sotto gli stessi handle:
+  - le texture conservano lo stesso indice bindless;
+  - i materiali restano nella stessa riga della tabella;
+  - le mesh arrivano più avanti.
+- **Pannello:** una sezione "Content" con le ultime ricariche e gli errori del cooker.
+
+**Lavoro**
+
+- [ ] `platform`: `FileWatcher`.
+- [ ] `rhi` e `render`: sostituire il contenuto di texture e materiali sotto lo stesso handle.
+- [ ] Sandbox: il collegamento tra watcher, cooker e ricarica.
+
+**Test**
+
+- `FileWatcher` vede creazione, modifica e rinomina, con un tempo limite.
+- Più eventi ravvicinati si raccolgono in uno.
+- Una texture ricaricata conserva handle e indice bindless, con il contenuto nuovo.
+
+**Fatto quando:**
+
+- una texture della stanza modificata in un editor di immagini compare nella sandbox entro 2–3 secondi;
+- test verdi;
+- le tabelle prima e dopo M8 (caricamento, disco, memoria video) sono in ARCHITECTURE.md §9.
+
+Il branch `m8` è pronto per l'unione, che va chiesta.
+
+**Documenti:**
+
+- schede `platform.md`, `rhi.md`, `render.md`, `cook.md` e `sandbox.md`;
+- ARCHITECTURE.md §8 e §9.
+
+**Commit:** `M8.6: ricarica a caldo dei contenuti`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M9 · Celle, portali, luci clustered e trasparenti
+
+Criterio della tappa:
+
+- in un livello di più stanze si disegnano solo quelle visibili attraverso i portali;
+- centinaia di luci restano nel budget grazie alle luci clustered;
+- i materiali trasparenti si disegnano in un pass forward;
+- i costi sono misurati sulle due macchine.
+
+È la terza tappa della v0.2. Branch `m9`.
+
+**Decisioni da prendere prima di M9**, con la raccomandazione:
+
+- **Livello di prova.** Uno script del progetto, `content/scenes/make_test_level.py`, genera un glTF di più stanze con porte, aperture tra le stanze, luci e i dati di celle e portali.
+  - Ha parametri per il numero delle stanze e delle luci, anche centinaia, per le prove di carico.
+  - Il contenuto è nostro (MIT): nessuna licenza da controllare. Nel repository va lo script; il file generato solo se resta piccolo, come i dati dei test.
+  - Alternative: un livello costruito da noi in Blender; uno scaricato, con la licenza da verificare.
+- **Celle e portali nel glTF:**
+  - un nodo `cell.<nome>` è una cella: una mesh a forma di box, o di un altro volume convesso, che non si disegna;
+  - un nodo `portal.<cellaA>.<cellaB>` è un portale: un quadrilatero, che non si disegna.
+  - La convenzione vale anche per i livelli fatti in Blender.
+- **Dove sta la visibilità:** in `scene`, che tiene il grafo delle celle. La sandbox copia nella `RenderView` solo le istanze e le luci delle celle visibili. Il frustum culling di M6.1 resta in `render`.
+- **Trasparenti nella v0.2.** Il documento sui sottosistemi non li assegna a nessuna release. Però oggi i materiali `BLEND` della stanza (quadri, cornici, lampade) si disegnano come maschere, e con le luci clustered un pass forward costa poco: da confermare.
+
+### M9.1 · Livello di più stanze, celle e portali
+
+**Stato:** da fare
+
+**Obiettivo.** Lo script genera il livello di prova. `scene` ha il grafo delle celle: celle e portali, la cella di ogni istanza, di ogni luce e della camera. Il disegno di debug mostra celle e portali.
+
+**Leggi prima:**
+
+- `engine/scene/include/kay/scene/Scene.h`;
+- `tests/assets/data/make_test_gltf.py`, un esempio di glTF scritto da uno script;
+- il cooker di M8.2;
+- `render::DebugDraw` (M6.2).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`scene::CellGraph`:**
+  - una cella è un volume convesso, un box o un insieme di piani;
+  - un portale è un poligono convesso tra due celle;
+  - `cellAt(punto)` dice in quale cella si trova un punto.
+- **Assegnazione alle celle:**
+  - un'istanza appartiene alla cella che contiene il centro del suo box;
+  - una luce, a tutte le celle che il suo raggio tocca;
+  - ciò che non sta in nessuna cella, come le pareti esterne, si disegna sempre.
+- **Dati cotti:** il cooker riconosce celle e portali dai nomi e li scrive nella scena cotta di M8.2.
+- **Disegno di debug:** i bordi delle celle, i portali, e la cella della camera in evidenza.
+
+**Lavoro**
+
+- [ ] `content/scenes/make_test_level.py`.
+- [ ] Cooker: celle e portali.
+- [ ] `scene`: `CellGraph`.
+- [ ] Sandbox: il disegno di debug delle celle.
+
+**Test**
+
+- Lo script dà sempre lo stesso file con lo stesso seme.
+- Il cooker legge celle e portali dai nomi. Un portale che nomina una cella inesistente è un errore del cooker.
+- `cellAt` in ogni stanza e sui confini.
+- L'assegnazione di istanze e luci alle celle.
+- Ogni stanza del livello è raggiungibile.
+
+**Fatto quando:** test verdi; il livello si esplora nella sandbox, con celle e portali visibili nel disegno di debug.
+
+**Documenti:**
+
+- schede `scene.md`, `cook.md` e `sandbox.md`;
+- `content/scenes/README.md`;
+- ARCHITECTURE.md §8 e §9.
+
+**Commit:** `M9.1: livello di più stanze, celle e portali`
+
+**Note di lavoro**
+
+—
+
+### M9.2 · Culling attraverso i portali
+
+**Stato:** da fare
+
+**Obiettivo.** La visibilità parte dalla cella della camera e attraversa solo i portali che si vedono, restringendo ogni volta l'area di schermo. Si disegnano solo le istanze e le luci delle celle raggiunte.
+
+**Leggi prima:** M9.1, `sandbox/src/SceneView.cpp`, `engine/math/include/kay/math/Bounds.h` (M6.1).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Algoritmo:** una visita in profondità con un rettangolo di schermo per portale, come in Luebke e Georges (1995).
+  - Il rettangolo del portale è la sua proiezione, intersecata con il rettangolo corrente.
+  - Una cella raggiunta da più portali unisce i loro rettangoli.
+  - Le visite hanno un limite, perché il grafo può avere cicli.
+- **Camera fuori da ogni cella:** tutto è visibile.
+- **Porte chiuse:** un portale può essere chiuso; lo deciderà il gioco. Per ora tutti i portali sono aperti.
+- **Dove:** `scene::CellGraph::findVisibleCells(camera)` restituisce le celle visibili; la copia nella `RenderView` scarta il resto.
+- **Impostazioni e debug:**
+  - un interruttore, per misurare;
+  - statistiche: celle visibili, istanze scartate;
+  - il rettangolo di ogni portale nel disegno di debug.
+
+**Lavoro**
+
+- [ ] `scene`: `findVisibleCells`.
+- [ ] Sandbox: la copia filtrata, l'interruttore e il debug.
+
+**Test**, sul livello generato:
+
+- una camera in una stanza, rivolta verso una porta, vede la stanza dopo la porta, ma non quella dietro un muro;
+- rivolta dall'altra parte, vede solo la sua stanza;
+- sulla soglia, vede entrambe;
+- un portale alle spalle della camera non si attraversa;
+- con le stanze disposte ad anello la visita finisce.
+
+**Fatto quando:**
+
+- test verdi;
+- pass "GBuffer" e frame intero misurati con e senza portali, nel livello con molte stanze;
+- costo della visita misurato sulla CPU.
+
+**Documenti:**
+
+- schede `scene.md` e `sandbox.md`;
+- ARCHITECTURE.md §8 e §9.
+
+**Commit:** `M9.2: culling attraverso i portali`
+
+**Note di lavoro**
+
+—
+
+### M9.3 · Luci clustered
+
+**Stato:** da fare
+
+**Obiettivo.** Il pass "Lighting" smette di scorrere tutte le luci in ogni pixel. Un pass compute divide la vista in cluster, cioè riquadri di schermo per fette di profondità, e scrive per ognuno l'elenco delle luci che lo toccano. Il limite di 32 luci sale.
+
+**Leggi prima:**
+
+- M5.2 (`lighting.slang`, `GpuLight`);
+- M9.2: le luci arrivano già filtrate dalle celle visibili;
+- la scheda [render](Docs/Moduli/render.md).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Griglia:** 16 × 9 riquadri × 24 fette di profondità a distribuzione logaritmica, cioè circa 3500 cluster; da misurare.
+  - Si ricostruisce sulla GPU a ogni frame.
+  - C'è un massimo di luci per cluster (`r.clusterMaxLights`) e uno per vista (per esempio 1024).
+- **Test luce-cluster:** la sfera della luce (il `range`) contro il box del cluster. Per le spot si prova anche il cono, contro la sfera che contiene il cluster.
+- **Luci senza `range`:** ricevono il raggio dove l'illuminamento scende sotto una soglia.
+- **Luci direzionali:** restano fuori dai cluster, in un elenco a parte.
+- **Interruttore:** con i cluster spenti torna il ciclo di M5.2, utile per confrontare e per i test.
+- **Vista di debug:** il numero di luci di ogni pixel, come mappa di colore.
+
+**Lavoro**
+
+- [ ] Shader: `shaders/light_clusters.slang`; `lighting.slang` legge i cluster.
+- [ ] `render`: il pass "LightClusters", le impostazioni e la vista di debug.
+- [ ] Il livello di prova con centinaia di luci.
+
+**Test**
+
+- Con 100 luci casuali, cluster e ciclo semplice danno lo stesso `hdr`, entro 1e-3.
+- Una luce fuori dal frustum non entra in nessun cluster.
+- Un cluster con più luci del massimo viene contato e scritto nel log.
+
+**Fatto quando:** test verdi; costruzione dei cluster e illuminazione misurate con 8, 64, 256 e 1024 luci sulle due macchine.
+
+**Documenti:**
+
+- schede `render.md` e `shader.md`;
+- ARCHITECTURE.md §5 (il ciclo del pass 4 diventa clustered), §8 e §9.
+
+**Commit:** `M9.3: luci clustered`
+
+**Note di lavoro**
+
+—
+
+### M9.4 · Pass dei trasparenti (chiude M9)
+
+**Stato:** da fare
+
+**Obiettivo.** I materiali `BLEND` si disegnano in un pass forward dopo l'illuminazione, dal più lontano al più vicino, illuminati dalle stesse luci clustered e dall'ombra della spot.
+
+**Leggi prima:**
+
+- M9.3;
+- `engine/render/src/GBufferPass.cpp`: le varianti delle pipeline e l'alpha mask;
+- `engine/rhi/include/kay/rhi/Pipeline.h` (`BlendMode`).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Ordinamento:** per istanza, dal centro del box, sulla CPU; le parti di una stessa mesh nell'ordine del file. Niente trasparenza indipendente dall'ordine.
+- **Fusione:** con l'alpha premoltiplicata (`rhi::BlendMode::Premultiplied`, nuova) e il test di profondità senza scrittura.
+  - Gli oggetti a doppia faccia si disegnano due volte: prima le facce dietro, poi quelle davanti.
+- **Luce:** la stessa BRDF del G-buffer, da un modulo comune, così opachi e trasparenti ricevono la stessa luce.
+- **Fuori dalla tappa:** `KHR_materials_transmission` e la rifrazione.
+- **Con l'antialiasing:**
+  - TAA (M6.5): i trasparenti non hanno velocity. Scrivono una maschera di reattività, e lì la TAA dà più peso al frame corrente; la stessa maschera servirà agli upscaler (M17);
+  - MSAA (M6.6): si disegnano a un campione, contro la profondità risolta. I loro bordi restano senza antialiasing, poco visibile sui vetri; un target a più campioni solo se le immagini lo chiedono.
+- **Interruttore "Transparent":** spento, i trasparenti non si disegnano.
+
+**Lavoro**
+
+- [ ] `rhi`: `BlendMode::Premultiplied`.
+- [ ] Shader: `shaders/forward.slang`.
+- [ ] `render`: il pass "Transparent"; i materiali `BLEND` escono dal G-buffer.
+
+**Test**
+
+- Un quadrilatero trasparente su uno sfondo noto dà il risultato della formula della fusione, con il colore illuminato del riferimento della CPU.
+- Due quadrilatere sovrapposti, in entrambi gli ordini di disegno, danno lo stesso risultato.
+- Un trasparente dietro un opaco non si vede.
+
+**Fatto quando:**
+
+- quadri, cornici e lampade della stanza si disegnano trasparenti;
+- il livello è misurato con molte stanze e molte luci.
+
+Il branch `m9` è pronto per l'unione, che va chiesta.
+
+**Documenti:**
+
+- schede `render.md`, `rhi.md` e `shader.md`;
+- ARCHITECTURE.md §5 (pass dei trasparenti), §8 e §9.
+
+**Commit:** `M9.4: pass dei trasparenti`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M10 · Passo fisso, input ad azioni e fisica
+
+Criterio della tappa: nella stanza di prova e nel livello di più stanze si cammina in prima persona, con tastiera e mouse o con un gamepad.
+
+- Non si attraversano muri e mobili.
+- Si salgono i gradini.
+- Si spingono alcuni oggetti.
+- Logica e fisica avanzano a passo fisso, con i loro millisecondi nel pannello.
+
+È la quarta tappa della v0.2. Branch `m10`.
+
+**Decisioni da prendere prima di M10** (tabella delle decisioni in cima al piano):
+
+- l'approvazione di Jolt;
+- prima o terza persona (D2);
+- il modello delle entità (D4);
+- le forme di collisione.
+
+Moduli nuovi, come propone il documento sui sottosistemi:
+
+- **`physics`:** Jolt dietro un'API nostra; usa `core`, `math` e `assets`.
+- **`game`:** ciclo a passo fisso, azioni e personaggio; copia i dati tra scena, fisica, audio e `RenderView`; usa tutti i moduli. Prende il posto di ciò che oggi fa la sandbox, come la copia della scena.
+
+### M10.1 · Modulo game e passo fisso
+
+**Stato:** da fare
+
+**Obiettivo.** Nasce `game`. La logica, e da M10.3 la fisica, avanzano a passo fisso. Ciò che si muove viene disegnato con una trasformazione interpolata tra gli ultimi due passi, così il movimento resta fluido a ogni frame rate.
+
+**Leggi prima:**
+
+- `sandbox/src/main.cpp`: il ciclo principale e il movimento della camera;
+- `sandbox/src/SceneView.cpp`;
+- `engine/scene/include/kay/scene/Scene.h`;
+- ARCHITECTURE.md §3.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`game::FixedStepClock`:** un accumulatore con passo di 1/60 s, al più 4 passi per frame, e un valore `alpha` per l'interpolazione. Oltre i 4 passi il gioco rallenta, invece di cadere in una spirale di frame sempre più lenti.
+- **Interpolazione:** `game` tiene lo stato precedente e quello attuale dei nodi che si muovono, e scrive nella scena la trasformazione interpolata prima della copia nella `RenderView`. La copia conserva anche la trasformazione interpolata del frame prima, per la velocity (M6.4).
+- **Il ciclo della sandbox diventa:** eventi → passi fissi → interpolazione → frame. La copia della scena e il movimento della camera passano in `game`.
+- **Sezione "Game" del pannello:** pausa, velocità del tempo e avanzamento di un passo alla volta, per il debug; i millisecondi dei passi.
+
+**Lavoro**
+
+- [ ] Il modulo `game`: `FixedStepClock` e l'interpolazione.
+- [ ] Sandbox: il ciclo nuovo.
+- [ ] La sezione "Game" del pannello.
+
+**Test**
+
+- Una sequenza di durate dei frame dà il numero di passi e l'`alpha` attesi.
+- Il limite di 4 passi; la pausa.
+- L'interpolazione: posizione lineare e rotazione sferica.
+- Gli stessi input danno lo stesso stato dopo 1 s, a 30 come a 144 fps.
+
+**Fatto quando:** test verdi; la sandbox gira come prima con il ciclo nuovo, e la camera si muove uguale a ogni frame rate.
+
+**Documenti:**
+
+- scheda nuova `Docs/Moduli/game.md`;
+- schede `Docs/Moduli/README.md` e `sandbox.md`;
+- ARCHITECTURE.md §3, §8 e §9.
+
+**Commit:** `M10.1: modulo game e passo fisso`
+
+**Note di lavoro**
+
+—
+
+### M10.2 · Gamepad e input ad azioni
+
+**Stato:** da fare
+
+**Obiettivo.** Il gioco non legge più tasti, legge azioni: "Move", "Look", "Jump", "Interact". Ogni azione è collegata a tastiera, mouse e gamepad, dentro contesti con priorità. `platform` gestisce i gamepad.
+
+**Leggi prima:**
+
+- `engine/platform/include/kay/platform/Input.h` e `engine/platform/src/Input.cpp`;
+- M10.1;
+- M8.1: JSON e impostazioni salvate.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Gamepad in `platform`,** con SDL3:
+  - collegamento e scollegamento;
+  - pulsanti e assi;
+  - tipo e nome;
+  - vibrazione semplice.
+  - SDL3 ha già il suo database dei gamepad.
+- **`game::ActionMap`:**
+  - azioni a pulsante e ad assi (1D e 2D), ognuna con più collegamenti;
+  - contesti (gioco, menu, camera libera di debug), con priorità; un contesto può consumare l'input;
+  - per gli assi: zona morta radiale, curva di risposta, sensibilità separate per mouse e stick, inversione.
+- **Collegamenti:** in JSON (`content:/input/default.json`). Le modifiche dell'utente si salvano con le impostazioni.
+  - La schermata per ridefinirli arriva con l'interfaccia di gioco (v0.5); fino ad allora, file e console.
+
+**Lavoro**
+
+- [ ] `platform`: i gamepad.
+- [ ] `game`: le azioni.
+- [ ] La camera libera passa alle azioni.
+
+**Test**
+
+- Gli stati delle azioni (premuta, tenuta, rilasciata) da eventi di input sintetici.
+- Priorità e consumo tra i contesti.
+- La matematica di zona morta, curva e inversione.
+- Errori nel file dei collegamenti.
+- Il gamepad con un joystick virtuale di SDL3 (`SDL_AttachVirtualJoystick`): si prova senza un gamepad vero.
+
+**Fatto quando:** test verdi; la camera libera si guida con tastiera e mouse e con un gamepad vero, se disponibile.
+
+**Documenti:**
+
+- schede `platform.md` (gamepad), `game.md` e `sandbox.md`;
+- ARCHITECTURE.md §8 e §9;
+- README.md (comandi).
+
+**Commit:** `M10.2: gamepad e input ad azioni`
+
+**Note di lavoro**
+
+—
+
+### M10.3 · Fisica con Jolt
+
+**Stato:** da fare
+
+**Obiettivo.** Nasce `physics`, sopra Jolt: un mondo con i corpi statici della stanza e del livello, cotti dal cooker, e le query del gameplay (raggio, sweep, sovrapposizione). Il disegno di debug mostra le forme.
+
+**Leggi prima:**
+
+- `engine/core/include/kay/core/JobSystem.h` (M7.1);
+- il cooker (M8.2);
+- `render::DebugDraw` (M6.2);
+- la scheda [fisica](Docs/Moduli/fisica.md).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Jolt dietro un'API nostra** (`kay/physics/PhysicsWorld.h`):
+  - usa il `JobSystem` di M7, con un adattatore di `JPH::JobSystem`;
+  - lo stato globale di Jolt (`Factory`, tipi registrati, allocatore) è un'eccezione da scrivere in ARCHITECTURE.md §8; il programma lo inizializza una volta.
+- **Layer di collisione:** statici, dinamici, personaggio, trigger e solo-query, con filtri tra i layer.
+- **Forme cotte:** il cooker le crea e le salva con la serializzazione binaria di Jolt; a runtime si leggono senza ricostruirle.
+  - Per gli statici: mesh semplificate con meshoptimizer.
+  - Per gli oggetti mobili: box o involucri convessi.
+- **Determinismo tra piattaforme** (`JPH_CROSS_PLATFORM_DETERMINISTIC`): spento. Serve solo per rete e replay (D3).
+- **Debug:** il renderer di debug di Jolt scritto sopra il nostro `DebugDraw`, solo nelle build di sviluppo.
+- **Pannello:** i millisecondi del passo della fisica e la sua memoria.
+
+**Lavoro**
+
+- [ ] Jolt in `KayDependencies.cmake`.
+- [ ] Il modulo `physics`.
+- [ ] Cooker: le forme di collisione.
+- [ ] `game`: crea i corpi dai nodi della scena.
+
+**Test**, in un mondo con un pavimento e un box:
+
+- un raggio colpisce alla distanza attesa;
+- uno sweep si ferma prima del muro;
+- una sovrapposizione trova i corpi;
+- le forme cotte e quelle costruite a runtime danno lo stesso risultato ai raggi;
+- i filtri tra i layer funzionano.
+
+**Fatto quando:** test verdi; passo e memoria della fisica misurati sulla Ryzen 5 7520U con la stanza e con il livello.
+
+**Documenti:**
+
+- la scheda `fisica.md` diventa la scheda del modulo `physics`;
+- schede `cook.md` e `game.md`;
+- ARCHITECTURE.md §2 (Jolt), §3, §8 e §9.
+
+**Commit:** `M10.3: fisica con Jolt`
+
+**Note di lavoro**
+
+—
+
+### M10.4 · Controller del personaggio e oggetti dinamici (chiude M10)
+
+**Stato:** da fare
+
+**Obiettivo.** Si cammina nei livelli con il `CharacterVirtual` di Jolt: muri, gradini, pendenze, salto e accovacciamento. La camera in prima persona sta all'altezza degli occhi. Alcuni oggetti si spingono e cadono. Un tasto riporta alla camera libera.
+
+**Leggi prima:** M10.1–M10.3.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Personaggio:** una capsula di 1,8 m, occhi a 1,65 m, gradini fino a 0,3 m, pendenze fino a 45°; da regolare provando. Velocità di camminata e di corsa da regolare allo stesso modo.
+- **Camera:** niente oscillazione della testa; il campo visivo è un'impostazione, anche per chi soffre la nausea da movimento.
+- **Oggetti dinamici:** alcune scatole e sedie, con involucri convessi, disegnate con le trasformazioni interpolate di M10.1.
+- **Eventi per l'audio di M11:**
+  - i passi, a ogni tratto di cammino, con il materiale fisico del pavimento;
+  - gli urti, dai contatti sopra una soglia d'impulso.
+- **"Interact":** un raggio dalla camera, con l'oggetto colpito evidenziato nel disegno di debug.
+
+**Lavoro**
+
+- [ ] `game`: il personaggio, la camera in prima persona e il passaggio alla camera libera.
+- [ ] Oggetti dinamici nella stanza e nel livello.
+- [ ] Gli eventi dei passi e degli urti.
+
+**Test**, in un mondo del test:
+
+- contro un muro il personaggio si ferma;
+- sale un gradino di 0,25 m, non uno di 0,5 m;
+- sale una pendenza di 30° e scivola su una di 60°;
+- cadendo da un bordo, atterra;
+- spingendo una scatola dinamica, la sposta;
+- a 30 e a 144 fps il risultato è lo stesso.
+
+**Fatto quando:**
+
+- si cammina a mano nella stanza e nel livello, con tastiera e mouse e con un gamepad;
+- logica e fisica restano nei budget di partenza (2 + 2 ms sulla Ryzen 7 2700, 4 + 4 ms sulla 7520U).
+
+Il branch `m10` è pronto per l'unione, che va chiesta.
+
+**Documenti:**
+
+- schede `game.md`, `fisica.md` e `sandbox.md`;
+- ARCHITECTURE.md §8 e §9;
+- README.md (comandi).
+
+**Commit:** `M10.4: controller del personaggio e oggetti dinamici`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M11 · Audio di base
+
+Criterio della tappa:
+
+- nel livello si sentono suoni 3D: i passi sul pavimento, gli urti degli oggetti, una sorgente in loop in una stanza;
+- la musica arriva in streaming;
+- il mixer ha i bus effetti, musica, voci, interfaccia e ambiente;
+- il thread dell'audio ha il suo costo nel pannello.
+
+Con M11 si chiude la **v0.2**. Branch `m11`.
+
+**Decisioni da prendere prima di M11** (tabella delle decisioni in cima al piano):
+
+- l'audio (D9), l'uscita audio (D10) e i formati (D11);
+- i suoni di prova;
+- l'approvazione di miniaudio e stb_vorbis.
+
+Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per stanza, l'occlusione e il suono che passa dai portali arrivano nella v0.5, sopra le celle di M9, come propone il documento sui sottosistemi.
+
+### M11.1 · Modulo audio, dispositivo e mixer
+
+**Stato:** da fare
+
+**Obiettivo.** Nasce `audio`, sopra miniaudio:
+
+- apre il dispositivo di uscita del sistema e segue i suoi cambi, per esempio le cuffie collegate;
+- mescola i suoni nei bus;
+- legge i file attraverso il file system virtuale.
+
+**Leggi prima:**
+
+- M8.1 (`io::FileSystem`) e M7.1 (`JobSystem`);
+- la scheda [audio](Docs/Moduli/audio.md).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`ma_engine` di miniaudio:** i suoi gruppi di suoni fanno da bus.
+  - I file si leggono con il nostro file system virtuale, attraverso le funzioni `ma_vfs`.
+  - Il resource manager non ha thread propri (`MA_RESOURCE_MANAGER_FLAG_NO_THREADING`): i suoi lavori girano nel nostro job system.
+  - L'unico thread in più è quello del dispositivo audio, che crea miniaudio.
+- **Thread dell'audio:** non alloca memoria; i comandi del gioco gli arrivano attraverso una coda senza lock.
+- **Bus:** principale, effetti, musica, voci, interfaccia e ambiente. I volumi sono CVar salvate.
+- **Silenzio quando la finestra perde il fuoco:** un'impostazione.
+- **Test senza dispositivo:** `ma_engine` funziona anche senza dispositivo, e i test leggono direttamente il risultato del mixer.
+
+**Lavoro**
+
+- [ ] miniaudio in `KayDependencies.cmake`.
+- [ ] Il modulo `audio`.
+- [ ] Sandbox: il dispositivo e i volumi nel pannello.
+
+**Test**, con un tono sinusoidale generato:
+
+- il volume di un bus scala l'uscita;
+- due suoni si sommano;
+- dopo lo stop resta il silenzio;
+- un file mancante dà un errore, senza crash.
+
+**Fatto quando:** test verdi; la sandbox suona un suono di prova sul dispositivo vero, sulle due macchine.
+
+**Documenti:**
+
+- la scheda `audio.md` diventa la scheda del modulo;
+- `Docs/Moduli/README.md`;
+- ARCHITECTURE.md §2 (miniaudio), §3, §8 e §9.
+
+**Commit:** `M11.1: modulo audio, dispositivo e mixer`
+
+**Note di lavoro**
+
+—
+
+### M11.2 · Eventi, bus e voci
+
+**Stato:** da fare
+
+**Obiettivo.** Il gioco non suona file, suona eventi, per esempio "Footstep.Concrete". Ogni evento è descritto in JSON e cotto. Ha varianti casuali, un bus, una priorità e un limite di istanze, e le voci che non si sentono vengono virtualizzate.
+
+**Leggi prima:** M11.1 e il cooker (M8.2).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Descrizione di un evento:**
+  - un elenco di suoni, scelti a caso senza ripetere subito lo stesso;
+  - intervalli casuali di volume e tono;
+  - bus e priorità;
+  - numero massimo di istanze, e cosa fare oltre: togliere la più vecchia, togliere la più debole o rifiutare;
+  - parametri 3D: distanza minima e massima, curva di attenuazione;
+  - loop; streaming o caricamento intero.
+- **Limite delle voci:** per esempio 64 voci reali. Le voci virtuali si seguono senza mescolarle, e riprendono quando tornano udibili.
+- **Rimandati alla v0.5:** gli snapshot di mix e il ducking.
+- **Sezione "Audio" del pannello:**
+  - voci reali e virtuali;
+  - eventi in corso;
+  - livelli dei bus;
+  - CPU del thread dell'audio.
+
+**Lavoro**
+
+- [ ] Cooker: gli eventi.
+- [ ] `audio`: eventi, voci e virtualizzazione.
+- [ ] La sezione "Audio" del pannello.
+
+**Test**
+
+- Lettura e cottura degli eventi.
+- Le varianti non si ripetono subito.
+- Le regole sul numero massimo di istanze.
+- La virtualizzazione: una voce lontana non si mescola, e riprende quando torna udibile.
+- La priorità: una voce importante prende il posto di una meno importante.
+
+**Fatto quando:** test verdi; il pannello mostra le voci e i bus della sandbox.
+
+**Documenti:**
+
+- schede `audio.md` e `cook.md`;
+- ARCHITECTURE.md §8 e §9.
+
+**Commit:** `M11.2: eventi, bus e voci`
+
+**Note di lavoro**
+
+—
+
+### M11.3 · Suono 3D, streaming e collegamento al gioco (chiude M11 e la v0.2)
+
+**Stato:** da fare
+
+**Obiettivo.**
+
+- Suoni 3D attaccati ai nodi della scena, con l'ascoltatore sulla camera.
+- Musica e ambienti in streaming.
+- I suoni del gioco: i passi del personaggio e gli urti degli oggetti (M10.4), più una sorgente in loop nella stanza.
+
+**Leggi prima:** M10.4 (eventi dei passi e degli urti), M11.2, `engine/game/` (M10).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Copia per frame:** `game` copia a ogni frame le posizioni dell'ascoltatore e degli emettitori, come fa con la `RenderView`.
+- **Suono 3D:** attenuazione con la distanza e panning; l'effetto Doppler è spento di default.
+- **Streaming:** Vorbis a blocchi, con un buffer di qualche centinaio di millisecondi.
+- **Urti:** dai contatti di Jolt sopra una soglia d'impulso, con il materiale fisico, diventano eventi.
+- **Chiusura della v0.2:**
+  - misure di tutti i sistemi sulle due macchine: millisecondi di CPU per sistema contro i budget, memoria di sistema, memoria video, tempi di caricamento;
+  - la documentazione;
+  - l'unione a `main` e il tag `v0.2.0`, entrambi da chiedere.
+
+**Lavoro**
+
+- [ ] `audio`: ascoltatore, emettitori e streaming.
+- [ ] `game`: il collegamento con la scena e gli eventi di M10.4.
+- [ ] Suoni nella stanza e nel livello.
+
+**Test**, leggendo il risultato del mixer:
+
+- un emettitore a sinistra è più forte nel canale sinistro;
+- la curva di attenuazione con la distanza;
+- un file lungo, generato, suona in streaming senza buchi;
+- camminando per N metri in un mondo del test, il numero dei passi è quello atteso.
+
+**Fatto quando:**
+
+- si sentono passi, urti, la sorgente in loop e la musica, sulle due macchine;
+- l'audio resta nel suo budget: meno del 10% di un core sulla Ryzen 7 2700, meno del 15% sulla 7520U;
+- le misure della v0.2 sono in ARCHITECTURE.md §9.
+
+**Documenti:**
+
+- schede `audio.md`, `game.md` e `sandbox.md`;
+- ARCHITECTURE.md §6 e §7 (v0.2 fatta) e §9;
+- README.md (stato v0.2).
+
+**Commit:** `M11.3: suono 3D, streaming e collegamento al gioco`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M12 · Reflection e formato dei livelli
+
+Criterio della tappa: un livello si salva in JSON e si cuoce in binario. Ricaricato dall'una o dall'altra forma dà la stessa scena, e la sandbox apre i livelli al posto dei file glTF. È la base dell'editor (M13) e, più avanti, dei salvataggi (M21).
+
+Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livelli, nella tabella [Decisioni da prendere](#decisioni-da-prendere). Nessuna dipendenza nuova: il JSON arriva con yyjson in M8.1.
+
+### M12.1 · Reflection
+
+**Stato:** da fare
+
+**Obiettivo.** Un tipo dichiara una volta i suoi campi, con nome, tipo e metadati: intervallo, unità, descrizione. Da quella descrizione i campi si leggono e si scrivono per nome. La useranno la serializzazione (M12.2), l'ispettore dell'editor (M13.3), le impostazioni e, se arriverà, lo scripting.
+
+**Leggi prima:** il registro delle CVar (M7.5), che ha già nomi, tipi e intervalli; `RenderSettings.h`; `RenderView.h` (`RenderLight`); la scheda [core](Docs/Moduli/core.md).
+
+**Decisioni già prese:** niente RTTI e niente stato globale modificabile. Le descrizioni sono costanti (`constexpr`), e la tabella che le raccoglie per nome appartiene all'applicazione, come il registro delle CVar.
+
+**Decisioni da prendere** (D5), con la raccomandazione:
+
+- **Macro** che descrivono i campi, per esempio `KAY_REFLECT(RenderLight, KAY_FIELD(intensity, .min = 0.0f, .unit = "cd"), ...)`.
+  - Nessuna dipendenza, compila con GCC e con MSVC.
+  - Il formato della descrizione (`TypeInfo`, `FieldInfo`) va scelto in modo che la riflessione di C++26 possa generarlo quando MSVC la avrà.
+  - Scartati per ora: il generatore con libclang, che porta LLVM nella build; la riflessione di C++26, oggi solo sperimentale in GCC 16, che bloccherebbe il port Windows (M18).
+- **Tipi dei campi:** interi, float, bool, enum con i nomi dei valori, vettori e quaternioni di `kay::math`, stringhe, GUID degli asset, struct annidate e `std::vector` di questi.
+- **Identità del tipo:** un hash a 64 bit del nome, calcolato durante la compilazione.
+- **Versione del tipo:** un numero, che la serializzazione usa per aggiornare i file vecchi (M12.2).
+- **Valori fuori intervallo:** si rifiutano con un errore nel log; la correzione al limite la fa l'interfaccia, non la reflection.
+
+**Lavoro**
+
+- [ ] `kay/core/Reflection.h`: `TypeInfo`, `FieldInfo`, le macro, lettura e scrittura per nome con il controllo del tipo, enum per nome.
+- [ ] `TypeRegistry`, posseduto dall'applicazione.
+- [ ] Descrizioni di `RenderLight`, `RenderSettings`, dei parametri della camera e dei tipi della scena.
+
+**Test:** `tests/core/ReflectionTests.cpp`:
+
+- i campi escono nell'ordine dichiarato, con i loro metadati;
+- lettura e scrittura per nome; con il tipo sbagliato la scrittura fallisce e lascia il campo com'era;
+- un valore fuori intervallo viene rifiutato;
+- enum da testo e a testo, struct annidate, vettori;
+- i campi di `RenderSettings` descritti sono quelli che il pannello mostra.
+
+**Fatto quando:** test verdi; i tipi che non usano la reflection non pagano nulla; il tempo di compilazione della build `debug`, misurato prima e dopo, non cresce in modo visibile.
+
+**Documenti:** scheda `core.md`; ARCHITECTURE.md §8 (D5).
+
+**Commit:** `M12.1: reflection`
+
+**Note di lavoro**
+
+—
+
+### M12.2 · Serializzazione
+
+**Stato:** da fare
+
+**Obiettivo.** Ogni tipo descritto si scrive e si legge in JSON, per l'editor e le impostazioni, e in binario, per i dati cotti, senza codice scritto a mano per ogni tipo.
+
+**Leggi prima:** M12.1; `kay/io/Json.h` e `user:/settings.json` (M8.1); il formato binario dei dati cotti (M8.2: blocchi con versione e offset al posto dei puntatori).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **JSON:** un oggetto per valore, con `"$type"` e `"$version"` e i campi per nome.
+  - Campo sconosciuto: un avviso, e si ignora.
+  - Campo mancante: il valore di default.
+  - Campo con il tipo sbagliato: errore, e il caricamento fallisce. Non si inventano valori.
+- **Migrazioni:** una funzione per ogni passo di versione (`v1 → v2`), applicata al JSON prima della lettura. Un file più vecchio del programma si apre sempre; uno più nuovo si rifiuta con un messaggio chiaro.
+- **Binario:** blocchi allineati, offset al posto dei puntatori, nessun nome di campo. L'intestazione porta la versione del tipo e un hash della sua descrizione: se la descrizione cambia, la cache del cooker (M8.2) ricuoce.
+- **Impostazioni:** quelle di M8.1 passano alla serializzazione generica, leggendo anche i file già salvati.
+
+**Lavoro**
+
+- [ ] `kay/io/Serialize.h`, in `io`, che usa la reflection di `core`: JSON e binario.
+- [ ] Migrazioni, con un esempio vero nei test.
+- [ ] `user:/settings.json` attraverso la serializzazione generica.
+
+**Test:** `tests/io/SerializeTests.cpp`:
+
+- andata e ritorno, in JSON e in binario, di tutti i tipi di campo;
+- un file della versione precedente viene aggiornato; uno della versione successiva viene rifiutato;
+- campi sconosciuti e campi mancanti;
+- file troncati, tipi sbagliati e numeri fuori intervallo si rifiutano senza crash, anche con ASan e UBSan;
+- il binario si usa dove è stato letto, senza copie.
+
+**Fatto quando:** test verdi con i sanitizer; le impostazioni salvate con M8.1 si rileggono uguali.
+
+**Documenti:** schede `io.md` e `core.md`.
+
+**Commit:** `M12.2: serializzazione`
+
+**Note di lavoro**
+
+—
+
+### M12.3 · Formato dei livelli (chiude M12)
+
+**Stato:** da fare
+
+**Obiettivo.** Il livello diventa un file nostro: nodi, istanze di mesh indicate per GUID, luci, celle e portali, impostazioni del renderer del livello. Il glTF resta il formato da cui si importano mesh e materiali.
+
+**Leggi prima:** M12.2; `scene::Scene` e `assets::SceneAsset`; il file delle luci di M5.5; i nomi `cell.*` e `portal.*` di M9.1; il database degli asset e i file `.meta` (M8.2).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **File:** il sorgente è `content/levels/<nome>.level.json`, scritto dall'editor e leggibile in un diff. Il cooker lo cuoce in `<nome>.klevel`, dentro i pacchetti (M8.4).
+- **Import:** il cooker trasforma un glTF in un livello (`kay-cook import-level`). Mesh e materiali diventano asset con GUID; la disposizione diventa il livello.
+- **La stanza di prova:** il suo livello e i suoi `.meta` stanno nel repository, la glb no (si scarica come oggi). I GUID restano quindi stabili su ogni macchina.
+- **Luci:** il file `.lights.gltf` di M5.5 confluisce nel livello. Lo script del livello di prova di M9.1 genera direttamente un livello.
+- **Più mondi aperti insieme** (gioco, editor, anteprime): sono più istanze di `scene::Scene`, già possibili senza stato globale. Un test lo verifica, perché l'editor ne avrà bisogno (M13.4).
+- **Sandbox:** `--level NAME` apre un livello. `--scene` resta per i glTF, solo nelle build di sviluppo.
+
+**Lavoro**
+
+- [ ] `scene`: lettura e scrittura dei livelli.
+- [ ] Cooker: import da glTF e cottura dei livelli.
+- [ ] Contenuti: il livello della stanza e quello generato di M9.1.
+- [ ] Sandbox: `--level`.
+
+**Test**
+
+- Andata e ritorno: JSON → scena → JSON identico.
+- Il livello cotto e quello in JSON danno la stessa scena.
+- L'import di `tests/assets/data/scene.gltf` produce un livello con gli stessi nodi, istanze e luci.
+- Due scene aperte insieme non si influenzano.
+
+**Fatto quando:**
+
+- la sandbox apre come livelli la stanza e il livello di M9, e la cattura è identica a quella ottenuta dal glTF;
+- i livelli cotti stanno nei pacchetti;
+- test verdi, nessun messaggio di validation.
+
+**Documenti:**
+
+- schede `scene.md`, `assets.md`, `io.md` e `sandbox.md`;
+- `content/scenes/README.md` e il README della nuova cartella `content/levels/`;
+- ARCHITECTURE.md §8 (formato dei livelli) e §9.
+
+**Commit:** `M12.3: formato dei livelli`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M13 · Editor minimo
+
+Criterio della tappa: in `kay-editor` si apre un livello. Si scelgono e si spostano oggetti e luci con i gizmo, si annulla e si ripete, si salva. Il livello si gioca dentro l'editor e si torna a modificarlo.
+
+Prima di cominciare servono la decisione D17 (programma separato o modalità del gioco) e l'approvazione di due dipendenze: Dear ImGui nella variante *docking* della stessa versione e ImGuizmo.
+
+### M13.1 · Programma kay-editor
+
+**Stato:** da fare
+
+**Obiettivo.** Un programma separato, in `tools/editor/`, che contiene il gioco. Ha finestre agganciabili, la vista 3D in un pannello, l'albero della scena, il log e le statistiche, e apre e salva i livelli.
+
+**Leggi prima:** la sandbox dopo M5.1 (il `Renderer` costruisce il frame, la sandbox tiene finestra e input); l'integrazione di ImGui in `render` (M3.3); M12.3; la scheda [editor](Docs/Moduli/editor.md).
+
+**Decisioni già prese:** gli strumenti (`cook`, `bake`, `editor`) non entrano mai nell'eseguibile del gioco.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **D17:** programma separato, con "gioca nell'editor" (M13.4).
+- **ImGui:** dal tag `v1.93.1` al tag `v1.93.1-docking`, cioè lo stesso codice più il docking. I viewport multipli (finestre ImGui fuori dalla finestra principale) restano spenti.
+- **Vista 3D:** il `Renderer` disegna in un'immagine grande quanto il pannello, mostrata con `ImGui::Image`. Se il pannello cambia dimensione, le immagini del grafo si ricreano, come per la finestra.
+- **Aprire e salvare:** i dialoghi di SDL3 (`SDL_ShowOpenFileDialog`, `SDL_ShowSaveFileDialog`) dietro un'API di `platform`. Sono asincroni: il risultato arriva nel ciclo degli eventi.
+- **Preferenze:** la disposizione dei pannelli in `user:/editor.ini` (formato di ImGui), le altre in `user:/editor.json`.
+
+**Lavoro**
+
+- [ ] Target `kay-editor` e cartella `tools/editor/`.
+- [ ] Pannelli: Viewport, Outliner, Inspector (vuoto fino a M13.3), Log, Stats con lo storico dei frame (M7.3).
+- [ ] Menu File: New, Open, Save, Save As. Camera libera come nella sandbox.
+- [ ] `platform`: dialoghi dei file.
+
+**Test**
+
+- `kay-editor --level <livello del test> --frames 10`, con le finestre `offscreen`, esce con codice 0 e nessun messaggio di validation.
+- Il cambio di dimensione della vista ricrea le immagini senza errori.
+
+**Fatto quando:** si apre la stanza come livello, ci si muove, si salva un file identico all'originale.
+
+**Documenti:** scheda `editor.md` (nasce lo strumento), `platform.md`, `render.md`; ARCHITECTURE.md §3 (lo strumento `editor`), §8 (D17) e §9; README.md.
+
+**Commit:** `M13.1: programma kay-editor`
+
+**Note di lavoro**
+
+—
+
+### M13.2 · Selezione e gizmo
+
+**Stato:** da fare
+
+**Obiettivo.** Un clic nella vista seleziona l'oggetto sotto il cursore. I gizmo lo spostano, lo ruotano e lo scalano.
+
+**Leggi prima:** M13.1; il pass "GBuffer" e le sue istanze; il disegno di debug (M6.2); i volumi di `kay/math/Bounds.h` (M6.1).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Selezione:** un'immagine `R32_UINT` con l'indice dell'istanza (*ID buffer*), scritta dal pass "GBuffer" solo quando il `Renderer` lo chiede, cioè nell'editor. Il clic legge quel pixel con un frame di ritardo.
+  - Scartato: un raggio contro volumi e triangoli sulla CPU, più lento e meno preciso con oggetti sovrapposti.
+- **Oggetti senza mesh** (luci, sonde, celle): icone del disegno di debug, selezionate con un raggio contro un piccolo volume.
+- **Gizmo:** ImGuizmo, con traslazione, rotazione e scala, nello spazio locale o del mondo, e passi regolabili.
+- **Selezione multipla** con Ctrl; il contorno della selezione con i volumi del disegno di debug.
+
+**Lavoro**
+
+- [ ] `render`: l'ID buffer facoltativo e la lettura di un pixel.
+- [ ] Editor: selezione, gizmo, icone degli oggetti senza mesh.
+
+**Test**
+
+- In una scena del test con oggetti noti, il pixel al centro di ogni oggetto restituisce il suo nodo.
+- Con l'ID buffer spento, il pass "GBuffer" ha lo stesso costo di prima.
+
+**Fatto quando:** si selezionano e si spostano mobili e luci della stanza; il costo dell'ID buffer è nel pannello.
+
+**Documenti:** schede `editor.md` e `render.md`.
+
+**Commit:** `M13.2: selezione e gizmo`
+
+**Note di lavoro**
+
+—
+
+### M13.3 · Annulla, ripeti e ispettore
+
+**Stato:** da fare
+
+**Obiettivo.** Ogni modifica si annulla e si ripete. L'ispettore mostra e modifica i campi dell'oggetto scelto, costruito dalla reflection.
+
+**Leggi prima:** M12.1, M12.2, M13.2.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Comandi:** ogni modifica è un `EditorCommand` con `apply` e `revert`: proprietà, trasformazione, creazione, cancellazione, cambio di genitore.
+  - Più trascinamenti consecutivi sullo stesso campo diventano un comando solo.
+  - La pila non ha un numero massimo di passi, ma ha un limite di memoria.
+- **Widget dell'ispettore**, scelti dai metadati della reflection: numero con intervallo → cursore; colore → selettore del colore; enum → elenco; GUID di un asset → scelta dal database (M8.2).
+- **Modifiche non salvate:** un asterisco nel titolo e una domanda alla chiusura.
+- **Creare oggetti:** luci, nodi vuoti, istanze di mesh scelte dal database.
+
+**Lavoro**
+
+- [ ] Pila dei comandi e comandi di base.
+- [ ] Ispettore dalla reflection.
+- [ ] Creazione e cancellazione di oggetti.
+
+**Test**
+
+- Una sequenza di comandi, poi tutti annullati: il JSON del livello è identico all'originale. Ripetuti: identico al livello modificato.
+- La fusione dei trascinamenti.
+- Ogni tipo di widget scrive il campo giusto.
+
+**Fatto quando:** si modifica la stanza (luci, materiali, posizioni), si annulla, si salva e si riapre uguale.
+
+**Documenti:** scheda `editor.md`.
+
+**Commit:** `M13.3: annulla, ripeti e ispettore`
+
+**Note di lavoro**
+
+—
+
+### M13.4 · Gioca nell'editor (chiude M13)
+
+**Stato:** da fare
+
+**Obiettivo.** Play copia il livello in un mondo di gioco, dove gira il modulo `game` di M10. Stop scarta il mondo di gioco e torna all'editor.
+
+**Leggi prima:** M10.1–M10.4 (`game`, passo fisso, fisica, controller); M12.3 (più mondi aperti insieme).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Mondo di gioco:** una seconda `scene::Scene` e un secondo mondo fisico, costruiti dal livello in memoria. Il mondo dell'editor non cambia mai durante il gioco.
+- **Input:** durante il gioco la vista cattura il mouse; Esc lo libera, Stop chiude il gioco.
+- **Partenza:** dal punto di partenza del livello oppure dalla posizione della camera dell'editor, a scelta.
+
+**Lavoro**
+
+- [ ] Play, Pausa e Stop nella barra dell'editor.
+- [ ] Copia del livello nel mondo di gioco.
+
+**Test**
+
+- Dopo Play e Stop il livello dell'editor è identico a prima.
+- Nel mondo di gioco un corpo dinamico cade; nel mondo dell'editor no.
+
+**Fatto quando:** dall'editor si cammina nella stanza con il controller di M10.4 e si torna a modificarla.
+
+**Documenti:** schede `editor.md` e `game.md`; ARCHITECTURE.md §6, §7 e §9; README.md.
+
+**Commit:** `M13.4: gioca nell'editor`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M14 · Baker delle lightmap
+
+Criterio della tappa: la stanza di prova è illuminata da lightmap calcolate dall'editor sulla RTX 4060, con il tempo del calcolo misurato. Un test confronta il baker con un risultato noto: la prova della fornace, una scatola chiusa e uniforme.
+
+Prima di cominciare servono le decisioni su rappresentazione delle lightmap, modi delle luci, denoiser e codificatore BC6H, e l'approvazione di xatlas e Open Image Denoise. Tutte servono solo agli strumenti: il gioco non le contiene.
+
+Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall'editor e da un programma a riga di comando per i calcoli in serie.
+
+### M14.1 · UV delle lightmap e atlante
+
+**Stato:** da fare
+
+**Obiettivo.** Ogni istanza statica riceve una zona di un atlante di lightmap, con le sue UV. Un G-buffer delle lightmap dice, per ogni texel, posizione e normale sulla superficie.
+
+**Leggi prima:** il cooker (M8.2) e i `.meta`; `assets::Mesh` (le UV); M12.3 (il livello elenca le istanze).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **UV:** quelle di Blender (`TEXCOORD_1`) dove ci sono; xatlas, nel cooker, per le altre.
+- **Densità:** un numero di texel per metro, per livello e modificabile per istanza. Il valore di partenza va misurato, per esempio 10 texel per metro nella stanza.
+- **Atlante:** pagine da 1024 o 2048 texel di lato, con un margine tra le isole contro le sbavature dei filtri.
+- **G-buffer delle lightmap:** un rasterizzatore nello spazio delle UV, con più campioni per texel ai bordi delle isole.
+- **Solo istanze statiche:** gli oggetti mobili prendono la luce dalle sonde (M15.1).
+
+**Lavoro**
+
+- [ ] `assets` e cooker: seconda serie di UV; xatlas dove manca.
+- [ ] Impaginazione dell'atlante e G-buffer delle lightmap.
+- [ ] Vista di debug "Lightmap UV", con una scacchiera alla densità dei texel.
+
+**Test**
+
+- Le isole non si sovrappongono e rispettano il margine.
+- La densità dei texel è quella chiesta, entro una tolleranza.
+- Ogni istanza statica ha la sua zona.
+
+**Fatto quando:** nella stanza la scacchiera è uniforme e senza sovrapposizioni.
+
+**Documenti:** schede `bake.md` (nasce lo strumento), `assets.md` e `cook.md`.
+
+**Commit:** `M14.1: UV delle lightmap e atlante`
+
+**Note di lavoro**
+
+—
+
+### M14.2 · Strutture di accelerazione e path tracer
+
+**Stato:** da fare
+
+**Obiettivo.** Il baker calcola sulla GPU la luce diretta e indiretta di ogni texel, con un path tracer in un compute shader che usa le *ray query* di Vulkan.
+
+**Leggi prima:** M14.1; `rhi` (device, funzioni facoltative, buffer device address); `shaders/common/brdf.slang` (M5.2).
+
+**Decisioni già prese:** Vulkan solo in `rhi`; il gioco non chiede mai il ray tracing.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Funzioni facoltative di `rhi`:** `VK_KHR_acceleration_structure` e `VK_KHR_ray_query`, chieste solo da chi le vuole (baker ed editor). Senza, il device si crea come oggi, e il baker dice che non può girare.
+  - Ci sono sulla RTX 4060 e sulla Radeon 610M con RADV. Sulle GTX 10 e su llvmpipe vanno verificate. Il baker gira sulle macchine di sviluppo.
+- **API:** strutture di accelerazione di fondo (una per mesh) e di vertice (una per livello) in `rhi`.
+- **Path tracer:**
+  - parte dal G-buffer delle lightmap, con direzioni distribuite secondo il coseno;
+  - a ogni rimbalzo campiona direttamente le luci, con un raggio d'ombra (*next event estimation*), più le superfici emissive e un cielo uniforme per le finestre;
+  - il numero di rimbalzi è regolabile;
+  - progressivo: qualche campione per texel a ogni frame, così l'editor resta reattivo;
+  - seme fisso, per risultati ripetibili.
+- **Texel non validi:** se molti raggi colpiscono il retro delle facce, il texel sta dentro la geometria. Si segna non valido e lo riempiono i vicini (M14.3).
+
+**Lavoro**
+
+- [ ] `rhi`: strutture di accelerazione e ray query facoltative.
+- [ ] `tools/bake/`: path tracer progressivo, con il risultato in float.
+
+**Test**, saltati con un messaggio dove le ray query mancano:
+
+- **prova della fornace:** in una scatola chiusa, con albedo ρ ed emissione uniforme Lₑ, al massimo D intersezioni per cammino, l'irradianza attesa è π·Lₑ·(1−ρᴰ)/(1−ρ);
+- un quadrato illuminato da una luce puntiforme: l'irradianza diretta è I·cosθ/d²;
+- con lo stesso seme, risultati identici;
+- l'errore cala come 1/√N con il numero dei campioni.
+
+**Fatto quando:** test verdi sulla RTX 4060; il tempo per campione nella stanza è misurato.
+
+**Documenti:** schede `bake.md` e `rhi.md`; ARCHITECTURE.md §4 (funzioni facoltative) e §8.
+
+**Commit:** `M14.2: strutture di accelerazione e path tracer`
+
+**Note di lavoro**
+
+—
+
+### M14.3 · Denoiser, cuciture e compressione
+
+**Stato:** da fare
+
+**Obiettivo.** Dal risultato rumoroso alla texture finale: senza rumore, senza cuciture visibili tra le isole, compressa in BC6H, salvata come asset cotto.
+
+**Leggi prima:** M14.2; il formato KTX2 e la cache del cooker (M8.2, M8.3).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Denoiser:** Open Image Denoise 2, con albedo e normale come guide. Si usa il pacchetto binario ufficiale, scaricato con URL e SHA256, che contiene anche TBB: compilarla dai sorgenti chiede altri strumenti (*da verificare*).
+  - Alternativa: un filtro nostro *à-trous* guidato da normale e posizione. È più leggero, ma di qualità minore.
+- **Riempimento:** i texel non validi e il margine delle isole prendono il valore dei vicini validi.
+- **Cuciture:** i texel ai due lati di un taglio tra isole si portano allo stesso valore.
+- **BC6H:** un codificatore in compute shader scritto da noi, veloce. Compressonator (MIT) resta come riferimento di qualità nei test.
+- **Uscita:** le lightmap sono asset cotti, con GUID e voce nel database; il livello indica la sua pagina dell'atlante.
+
+**Lavoro**
+
+- [ ] Denoiser, riempimento, cuciture.
+- [ ] Codificatore BC6H e scrittura in KTX2.
+- [ ] Salvataggio come asset del livello.
+
+**Test**
+
+- Denoiser: contro un riferimento calcolato con molti campioni, l'errore scende sotto una soglia.
+- Cuciture: la differenza tra i due lati di un taglio è sotto una soglia.
+- BC6H: errore medio e massimo, contro il float, sotto soglie. Le soglie si fissano alla prima misura e poi non devono peggiorare.
+
+**Fatto quando:** nella stanza non si vedono rumore né cuciture.
+
+**Documenti:** scheda `bake.md`; ARCHITECTURE.md §2 (dipendenze degli strumenti).
+
+**Commit:** `M14.3: denoiser, cuciture e compressione`
+
+**Note di lavoro**
+
+—
+
+### M14.4 · Lightmap a runtime e calcolo dall'editor (chiude M14)
+
+**Stato:** da fare
+
+**Obiettivo.** Il pass "GBuffer" legge le lightmap e ne scrive la luce indiretta, al posto della luce ambiente uniforme di M5.2. L'editor ha un pannello "Bake" con avanzamento, anteprima e annullamento.
+
+**Leggi prima:** M14.1–M14.3; M5.2 (luce ambiente); M5.3 (occlusione ambientale); ARCHITECTURE.md §5 (`hdr`: "qui si scriveranno le lightmap").
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Rappresentazione:** irradianza direzionale, cioè L0 a colori in BC6H più la direzione della sola luminanza (L1) in BC7: circa 2 byte per texel. Le normal map continuano a cambiare la luce indiretta.
+  - Alternative: solo irradianza (1 byte per texel, ma le normal map perdono la luce indiretta); L1 a colori (circa 4 byte per texel). Si confrontano nella stanza.
+- **Modi delle luci** (`RenderLight::bakeMode`):
+  - *Baked:* diretta e indiretta nelle lightmap, nessun costo a runtime, nessun riflesso speculare diretto;
+  - *Mixed:* indiretta nelle lightmap, diretta calcolata a runtime con l'ombra;
+  - *Realtime:* nessun contributo alle lightmap.
+
+  Le lampade della stanza in *Mixed*, così restano i riflessi.
+- **Luce speculare indiretta:** arriva con le sonde di riflessione (M15.2). Fino ad allora resta l'approssimazione di M5.2.
+- **Occlusione ambientale (M5.3):** il GTAO si calcola dopo il pass "GBuffer", quindi non può scurire la luce che quel pass scrive in `hdr`.
+  - *Raccomandato:* la luce delle lightmap va in un target a parte, `indirect`, che il pass "Lighting" moltiplica per l'occlusione e somma a `hdr`. Formato HDR a 32 bit per pixel dove il device lo permette come target, altrimenti `Rgba16Float`.
+  - Alternativa: il pass "Lighting" legge le lightmap, con le loro uv nel G-buffer: stessa memoria, ma le letture delle lightmap si spostano in "Lighting".
+
+**Lavoro**
+
+- [ ] `render`: lightmap nel pass "GBuffer", modi delle luci nel pass "Lighting", vista di debug "Lightmap".
+- [ ] Editor: pannello "Bake".
+- [ ] `kay-bake` a riga di comando.
+- [ ] Misure del calcolo nella stanza, sulla RTX 4060 e, se le ray query ci sono, sulla 610M.
+
+**Test**
+
+- Una scena di Cornell generata da uno script dei test, calcolata e disegnata, si confronta con un'immagine di riferimento salvata (vedi anche M19.2).
+- Cambiare il modo di una luce cambia `hdr` come atteso.
+- Con le lightmap spente, l'immagine è quella di M5.
+
+**Fatto quando:** la stanza è illuminata dalle lightmap; tempo del calcolo e costo a runtime sono in ARCHITECTURE.md §9.
+
+**Documenti:** schede `bake.md`, `render.md`, `editor.md`; ARCHITECTURE.md §5, §8 e §9.
+
+**Commit:** `M14.4: lightmap a runtime e calcolo dall'editor`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M15 · Sonde e streaming delle texture
+
+Criterio della tappa:
+
+- gli oggetti mobili prendono la luce indiretta dalle sonde di irradianza;
+- le superfici riflettono la stanza attraverso le sonde di riflessione;
+- con il budget simulato della Radeon 610M (`KAY_VRAM_BUDGET_MB`), la stanza resta nella memoria video grazie allo streaming delle mipmap.
+
+Chiude la **v0.3**.
+
+### M15.1 · Sonde di irradianza
+
+**Stato:** da fare
+
+**Obiettivo.** Una griglia di sonde per cella. Ogni sonda conserva l'irradianza in armoniche sferiche di ordine 2, calcolate dal path tracer di M14. Gli oggetti mobili, e più avanti i personaggi, interpolano le sonde vicine.
+
+**Leggi prima:** M14.2; le celle (M9.1); il pass "Lighting".
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Posizione:** una griglia per cella, con un passo di circa 1 m, più sonde messe a mano nell'editor.
+- **Formato:** armoniche sferiche L2, cioè 9 coefficienti per colore, in float16.
+- **Validità:** le sonde dentro i muri, riconosciute come i texel di M14.2, si escludono dall'interpolazione.
+- **Uso:** interpolazione trilineare tra le sonde valide della cella che contiene il punto. Le istanze con le lightmap non le usano.
+- **Livello di luce sul giocatore:** lo stesso dato, letto dalla CPU, servirà alla percezione dell'IA (M31).
+
+**Lavoro**
+
+- [ ] Baker: calcolo delle sonde.
+- [ ] `render`: le istanze senza lightmap leggono le sonde.
+- [ ] Disegno di debug delle sonde (sfere con la loro irradianza).
+
+**Test**
+
+- La proiezione in armoniche di funzioni note: una costante dà solo L0; un lobo del coseno dà i valori analitici.
+- Con un cielo uniforme di radianza L, l'irradianza ricostruita vale π·L in ogni direzione. Con un cielo che sfuma dall'alto in basso, l'errore contro l'integrazione numerica resta sotto una soglia.
+- Una sonda dentro un muro è non valida.
+
+**Fatto quando:** un oggetto mobile cambia colore e intensità passando da una zona chiara a una scura della stanza.
+
+**Documenti:** schede `bake.md`, `render.md`, `scene.md`.
+
+**Commit:** `M15.1: sonde di irradianza`
+
+**Note di lavoro**
+
+—
+
+### M15.2 · Sonde di riflessione
+
+**Stato:** da fare
+
+**Obiettivo.** Cubemap catturate nella stanza e prefiltrate per la rugosità danno la luce speculare indiretta, al posto dell'approssimazione analitica di M5.2.
+
+**Leggi prima:** M15.1; M5.2 (approssimazione di Karis); le luci clustered (M9.3).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Cattura:** il renderer del gioco disegna una cubemap dal punto della sonda, dopo le lightmap: costa poco ed è coerente con l'immagine. Le facce sono da 256 texel.
+- **Prefiltro:** GGX sui livelli di mipmap, con lo *split sum* di Karis, in un compute shader; il risultato in BC6H.
+- **Tabella DFG** al posto dell'approssimazione analitica, con la compensazione dell'energia per lo scattering multiplo, rimandata in M5.2.
+- **Proiezione:** un box di influenza con la correzione della parallasse, e una fusione morbida ai bordi.
+- **Scelta per pixel:** le sonde entrano nelle liste dei cluster di M9.3, come le luci. Al massimo due per pixel.
+- **Occlusione speculare,** ricavata dalle due occlusioni di M5.3 (della mappa e ambientale) e dalle lightmap.
+
+**Lavoro**
+
+- [ ] Cattura e prefiltro, nell'editor e in `kay-bake`.
+- [ ] `render`: sonde nei cluster, nel pass "Lighting"; tabella DFG.
+
+**Test**
+
+- Il prefiltro di una cubemap costante è costante.
+- La tabella DFG coincide con l'integrazione numerica.
+- La proiezione con la parallasse di un punto noto dà la direzione attesa.
+
+**Fatto quando:** pavimento e metalli riflettono la stanza, senza salti visibili tra le sonde. Il costo è nel pannello.
+
+**Documenti:** schede `bake.md` e `render.md`; ARCHITECTURE.md §5 e §8.
+
+**Commit:** `M15.2: sonde di riflessione`
+
+**Note di lavoro**
+
+—
+
+### M15.3 · Streaming delle texture per mip (chiude M15 e la v0.3)
+
+**Stato:** da fare
+
+**Obiettivo.** Nella memoria video restano solo i livelli di mipmap che servono, entro un budget. Si caricano in anticipo, quando la camera si avvicina, e si liberano quando si allontana.
+
+**Leggi prima:** le categorie della memoria video (M7.4); il caricamento asincrono sulla GPU (M8.5); `rhi::Texture` e il set bindless.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Mip richiesto:** calcolato sulla CPU da distanza, dimensione sullo schermo e densità delle UV di ogni istanza, che il cooker misura e salva.
+- **Residenza:** quando cambia il numero di mip residenti, si crea un'immagine nuova, si copiano sulla GPU i mip già presenti e si scambia il descrittore bindless alla fine del frame.
+  - La *sparse residency* è scartata: è più complessa e non è uguale su tutte le GPU previste.
+- **Priorità e budget:** coda per priorità (le texture vicine e grandi sullo schermo prima), budget dalla categoria "texture", espulsione delle meno usate di recente.
+- **Il primo mip** è sempre residente: un oggetto non resta mai senza texture.
+
+**Lavoro**
+
+- [ ] `render`: gestore della residenza, budget, statistiche nel pannello.
+- [ ] Cooker: densità delle UV per istanza.
+- [ ] Test con il budget simulato.
+
+**Test**
+
+- Con `KAY_VRAM_BUDGET_MB=1024` la stanza si carica e la memoria video resta sotto il budget.
+- Dopo qualche secondo da fermi, le texture vicine alla camera sono al mip atteso.
+- Nessun messaggio di validation durante gli scambi.
+
+**Fatto quando:**
+
+- sulla Radeon 610M la stanza gira dentro il budget di D20 (1,5 GiB);
+- le misure della v0.3 (calcolo, sonde, streaming) sono in ARCHITECTURE.md §9;
+- unione a `main` e tag `v0.3.0` da chiedere.
+
+**Documenti:** schede `render.md` e `rhi.md`; ARCHITECTURE.md §6, §7 e §9; README.md (v0.3).
+
+**Commit:** `M15.3: streaming delle texture per mip`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M16 · FXAA, SMAA, SSAA e risoluzione dinamica
+
+Criterio della tappa:
+
+- il selettore dell'antialiasing offre tutte le tecniche: TAA e MSAA da M6, poi FXAA, SMAA e SSAA, ognuna con il suo costo misurato sulle due macchine;
+- quando la GPU non sta nel budget, la risoluzione dell'immagine 3D scende da sola e la TAA la riporta a quella dello schermo.
+
+Prima di cominciare va approvato SMAA (tabella delle dipendenze).
+
+### M16.1 · FXAA
+
+**Stato:** da fare
+
+**Obiettivo.** FXAA (*Fast Approximate Anti-Aliasing*, Lottes 2011): un solo pass dopo il tonemapping, che trova i bordi nella luminanza dell'immagine e li ammorbidisce. È l'antialiasing più economico, utile sulle GPU deboli e dove la TAA lascia scie.
+
+**Leggi prima:**
+
+- M5.4: il pass "Tonemap";
+- M6.2: il disegno di debug, che "Tonemap" sovrappone all'immagine;
+- M6.5: il selettore dell'antialiasing;
+- Lottes, *FXAA* (NVIDIA, 2011), versione 3.11.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Codice:** scritto da noi dall'algoritmo pubblicato di FXAA 3.11, in `shaders/fxaa.slang`: nessuna dipendenza.
+- **Dove:** dopo il tonemapping, sui colori dello schermo.
+  - "Tonemap" scrive un'immagine intermedia `Rgba8Srgb`, grande come lo schermo, con la luminanza percettiva nell'alpha;
+  - il pass "FXAA" la legge e scrive la swapchain;
+  - la stessa immagine intermedia serve a SMAA (M16.2).
+- **Cosa resta nitido:** con FXAA, la sovrapposizione del disegno di debug passa da "Tonemap" a "FXAA", dopo il filtro. L'interfaccia resta l'ultimo pass.
+- **Qualità:** i parametri di FXAA 3.11 (soglie del contrasto, passi della ricerca lungo il bordo, peso del sottopixel), in tre livelli nelle impostazioni.
+
+**Lavoro**
+
+- [ ] `shaders/fxaa.slang` e il pass "FXAA".
+- [ ] "Tonemap" scrive l'immagine intermedia quando FXAA o SMAA sono scelti; altrimenti scrive la swapchain, come prima.
+- [ ] `Fxaa` nel selettore; `--aa fxaa`.
+
+**Test**
+
+- Un bordo netto e inclinato in un'immagine del test: dopo FXAA i pixel del bordo hanno valori intermedi, e quelli lontani dal bordo restano identici.
+- Una sfumatura lenta, senza bordi, esce identica.
+- Le linee del disegno di debug non cambiano con FXAA acceso.
+
+**Fatto quando:** nella stanza i bordi sono ammorbiditi senza sfocare le texture in modo visibile; il costo di "FXAA" è misurato sulle due macchine.
+
+**Documenti:**
+
+- schede `render.md`, `shader.md` e `sandbox.md`;
+- CLAUDE.md e README.md: `--aa`;
+- ARCHITECTURE.md §5.
+
+**Commit:** `M16.1: FXAA`
+
+**Note di lavoro**
+
+—
+
+### M16.2 · SMAA
+
+**Stato:** da fare
+
+**Obiettivo.** SMAA 1x (*Enhanced Subpixel Morphological Antialiasing*, Jimenez e altri, 2012) riconosce la forma dei bordi (scalini, angoli, diagonali) e la ricostruisce. È più nitido di FXAA, a un costo poco più alto.
+
+**Leggi prima:** M16.1; l'articolo di SMAA e la sua implementazione di riferimento (MIT).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Codice:** l'implementazione di riferimento, `SMAA.hlsl` con le texture precalcolate `AreaTex` e `SearchTex`.
+  - È una dipendenza, da approvare.
+  - Si compila con Slang come pass del grafo, in `shaders/thirdparty/smaa/`. *Da verificare* che `slangc` la compili senza modifiche.
+  - Le due texture precalcolate si caricano come texture normali, solo quando SMAA è scelto.
+- **Pass:** tre, come nel riferimento:
+  - riconoscimento dei bordi sulla luminanza, in un target `Rg8Unorm`;
+  - calcolo dei pesi, in un target `Rgba8Unorm`;
+  - fusione con i vicini.
+- **Dove:** come FXAA, sull'immagine intermedia dopo il tonemapping, prima del disegno di debug e dell'interfaccia.
+- **Qualità:** i livelli del riferimento (Bassa, Media, Alta, Ultra), nelle impostazioni.
+- **Fuori dalla sotto-tappa:** SMAA T2x e S2x, che combinano SMAA con la TAA o con l'MSAA. La TAA c'è già: si valutano solo se le misure lo chiedono.
+
+**Lavoro**
+
+- [ ] Shader di SMAA in `shaders/thirdparty/smaa/`, con la licenza nell'elenco delle licenze (M6.7).
+- [ ] I tre pass e le texture precalcolate; `Smaa` nel selettore; `--aa smaa`.
+
+**Test**
+
+- Il bordo inclinato di M16.1: i pixel del bordo hanno valori intermedi, quelli lontani restano identici.
+- Il target dei bordi segna i bordi attesi di un'immagine del test.
+
+**Fatto quando:** nella stanza i bordi sono puliti e le texture restano nitide; il costo dei tre pass è misurato sulle due macchine, accanto a quello di FXAA.
+
+**Documenti:**
+
+- schede `render.md`, `shader.md` e `sandbox.md`;
+- ARCHITECTURE.md §2 e §5.
+
+**Commit:** `M16.2: SMAA`
+
+**Note di lavoro**
+
+—
+
+### M16.3 · SSAA
+
+**Stato:** da fare
+
+**Obiettivo.** SSAA (*supersampling*, il vecchio FSAA): l'immagine 3D si calcola a una risoluzione più alta di quella dello schermo e si riduce con un filtro di qualità. È il riferimento della qualità per le catture e per confrontare le altre tecniche; sulle GPU forti è anche un'opzione di gioco.
+
+**Leggi prima:** la scala della risoluzione (`RenderSettings`, `--resolution`, M3.4); il pass "Tonemap" (M5.4); M16.1.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Forma:** la scala della risoluzione sale fino al 200% per lato, cioè 4 campioni per pixel.
+  - `--resolution` accetta da 25 a 200.
+  - Non è un valore del selettore: si combina con TAA, MSAA, FXAA e SMAA.
+  - Il pannello offre due scorciatoie: "SSAA 2×" (141%) e "SSAA 4×" (200%).
+- **Riduzione:** la fa il pass "Tonemap", che oggi allunga l'immagine con un filtro bilineare.
+  - Oltre il 100% usa un filtro con il supporto grande quanto il rapporto tra le risoluzioni: a scatola per il fattore 2 esatto, Mitchell-Netravali per gli altri.
+  - I campioni si pesano con l'inverso della luminanza dopo l'esposizione, come nella TAA e nell'MSAA.
+- **Bias delle mipmap:** zero, perché la riduzione fa già da filtro.
+- **Memoria:**
+  - le immagini sono grandi quanto la scala scelta;
+  - a 2560 × 1440 con il 200% il solo G-buffer occupa circa 340 MiB;
+  - il preset della 610M (M17.3) non offre l'SSAA.
+
+**Lavoro**
+
+- [ ] La scala fino al 200% nelle impostazioni e in `--resolution`; le scorciatoie nel pannello.
+- [ ] Il filtro di riduzione in `tonemap.slang`.
+
+**Test**
+
+- Con la scala al 200% e il filtro a scatola, ogni pixel dello schermo coincide con la media pesata dei suoi 2 × 2 campioni, calcolata sulla CPU.
+- Un bordo netto di una scena del test, al 200%, ha nei pixel del bordo i valori intermedi attesi.
+- Passare dal 100% al 200% e tornare indietro non produce messaggi di validation, e dopo qualche frame la memoria video torna quella di prima.
+
+**Fatto quando:** le catture della stanza al 200% servono da riferimento visivo per le altre tecniche; costo e memoria sono misurati sulle due macchine al 141% e al 200%.
+
+**Documenti:**
+
+- schede `render.md` e `sandbox.md`;
+- CLAUDE.md e README.md: `--resolution`.
+
+**Commit:** `M16.3: SSAA`
+
+**Note di lavoro**
+
+—
+
+### M16.4 · Risoluzione dinamica (chiude M16)
+
+**Stato:** da fare
+
+**Obiettivo.** La risoluzione dell'immagine 3D cambia da sola per restare nel budget della GPU. La TAA sale alla risoluzione dello schermo, e l'interfaccia resta nitida.
+
+**Leggi prima:** M6.5 (TAA); M16.3 (la scala oltre il 100%); i tempi della GPU per frame (M3.1).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Immagini:** allocate una volta alla risoluzione massima dell'intervallo. Cambia solo la zona usata, quindi nessuna allocazione durante il gioco.
+- **Controllo:** dal tempo della GPU degli ultimi frame, contro l'obiettivo (16,6 ms a 60 fps), con passi piccoli e un'isteresi che evita le oscillazioni. Intervallo di default: dal 50 al 100%.
+- **Con gli altri antialiasing:** la salita di risoluzione la fa la TAA. Con MSAA, FXAA o SMAA l'immagine si allunga con il filtro di "Tonemap", come oggi.
+- **`--resolution`:** diventa il valore fisso quando la risoluzione dinamica è spenta.
+
+**Lavoro**
+
+- [ ] `render`: zona usata variabile in tutti i pass, controllo della scala.
+- [ ] TAA con la salita di risoluzione e il bias delle mipmap.
+- [ ] Pannello: scala corrente e storico.
+
+**Test**
+
+- Il controllo, simulato sulla CPU con tempi della GPU sintetici, converge senza oscillare.
+- Cambiare scala non crea immagini e non produce messaggi di validation.
+
+**Fatto quando:**
+
+- con un carico in più (per esempio 32 luci con l'ombra) la scala scende e il frame resta nei 16,6 ms;
+- sulla 610M la stanza a 720p regge i 30 fps;
+- il costo del controllo è misurato.
+
+**Documenti:** schede `render.md` e `sandbox.md`; ARCHITECTURE.md §5 e §9.
+
+**Commit:** `M16.4: risoluzione dinamica`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M17 · Upscaler, preset di qualità e latenza
+
+Criterio della tappa:
+
+- l'upscaler si sceglie tra TAA, FSR 3.1 e SGSR 2;
+- al primo avvio l'engine riconosce la GPU e sceglie un preset di qualità;
+- dove il driver lo permette, la CPU aspetta la presentazione vera del frame, e la latenza è misurata.
+
+Prima di cominciare servono la decisione D23 (upscaler e latenza) e l'approvazione degli shader di FSR 3.1 e di SGSR 2. DLSS, Reflex e Anti-Lag restano moduli facoltativi fuori dal repository (D21), non in questa tappa.
+
+### M17.1 · Interfaccia degli upscaler e FSR 3.1
+
+**Stato:** da fare
+
+**Obiettivo.** Un'interfaccia unica per salire dalla risoluzione dell'immagine 3D a quella dello schermo, con due implementazioni: la TAA di M6.5 e FSR 3.1.
+
+**Leggi prima:** M6.5 (TAA); M16.4 (risoluzione dinamica); il render graph.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Interfaccia** `render::Upscaler`:
+  - in ingresso colore, profondità, velocity, esposizione, jitter, la maschera di reattività dei trasparenti (M9.4) e un segnale di "storia da buttare" (taglio di camera);
+  - in uscita l'immagine alla risoluzione dello schermo.
+- **FSR 3.1:** i suoi shader HLSL (MIT) si compilano con Slang e girano come pass del nostro grafo. Così nessuna chiamata Vulkan esce da `rhi`, e ogni pass ha il suo costo nel pannello.
+  - *Da verificare* che `slangc` compili quegli shader senza modifiche.
+  - Il backend Vulkan del FidelityFX SDK è scartato: chiamerebbe Vulkan fuori da `rhi`.
+- **Preset dell'upscaler:** Qualità (67%), Bilanciato (59%), Prestazioni (50%), più la scala libera.
+
+**Lavoro**
+
+- [ ] `render::Upscaler`; la TAA passa dietro l'interfaccia.
+- [ ] FSR 3.1: shader in `shaders/thirdparty/fsr3/`, licenza in `bin/licenses/`.
+
+**Test**
+
+- Con gli stessi ingressi, TAA e FSR 3.1 danno un'immagine vicina al riferimento, sotto una soglia.
+- Cambiare upscaler durante il gioco non produce messaggi di validation.
+
+**Fatto quando:** FSR 3.1 funziona nella stanza sulle due macchine, con i costi misurati.
+
+**Documenti:** scheda `render.md`; ARCHITECTURE.md §2 e §8.
+
+**Commit:** `M17.1: interfaccia degli upscaler e FSR 3.1`
+
+**Note di lavoro**
+
+—
+
+### M17.2 · SGSR 2 per le GPU deboli
+
+**Stato:** da fare
+
+**Obiettivo.** Un upscaler temporale più economico, pensato per GPU come la Radeon 610M.
+
+**Leggi prima:** M17.1.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Variante:** SGSR 2 (BSD-3) in 2 pass sulla 610M, in 3 pass dove conviene; si sceglie misurando.
+- **Shader:** come FSR 3.1, compilati con Slang come pass del grafo.
+
+**Lavoro**
+
+- [ ] SGSR 2 dietro `render::Upscaler`.
+- [ ] Misure di TAA, FSR 3.1 e SGSR 2 sulle due macchine.
+
+**Test:** gli stessi di M17.1.
+
+**Fatto quando:** sulla 610M la stanza con SGSR 2 sta nei 30 fps a 720p con un costo misurato, e l'immagine regge il confronto con FSR 3.1.
+
+**Documenti:** scheda `render.md`; ARCHITECTURE.md §9.
+
+**Commit:** `M17.2: SGSR 2 per le GPU deboli`
+
+**Note di lavoro**
+
+—
+
+### M17.3 · Preset di qualità e riconoscimento dell'hardware
+
+**Stato:** da fare
+
+**Obiettivo.** Preset Basso, Medio, Alto e Ultra, che regolano insieme tutte le tecniche. Al primo avvio l'engine riconosce la GPU e sceglie il preset; il giocatore può cambiarlo.
+
+**Leggi prima:** le `RenderSettings`; le impostazioni salvate (M8.1, M12.2); le CVar (M7.5).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Riconoscimento:** una tabella con produttore, modello e memoria video, più una breve misura al primo avvio (qualche secondo della stanza, o di una scena di prova, a scale diverse). Il risultato si salva e si ripete solo se cambia la GPU o il driver.
+- **Contenuto dei preset:**
+  - risoluzione dell'ombra e PCF;
+  - numero massimo di luci e di luci con l'ombra;
+  - antialiasing (TAA, MSAA con il numero dei campioni, FXAA, SMAA, SSAA) e qualità dell'occlusione ambientale;
+  - upscaler e scala, risoluzione dinamica;
+  - anisotropia, mip massimo delle texture, sonde;
+  - ogni tecnica della fase 2 con la sua versione economica.
+- **File:** i preset sono dati (`content/settings/presets.json`), non codice.
+
+**Lavoro**
+
+- [ ] Tabella, misura, preset, scelta nel pannello e nel menu delle opzioni.
+
+**Test**
+
+- La tabella riconosce le GPU note.
+- La misura, con tempi sintetici, sceglie il preset atteso.
+- Il preset scelto sopravvive al riavvio.
+
+**Fatto quando:** RTX 4060, Radeon 610M e llvmpipe ricevono il preset atteso al primo avvio.
+
+**Documenti:** schede `render.md` e `sandbox.md`; ARCHITECTURE.md §5 e §8.
+
+**Commit:** `M17.3: preset di qualità e riconoscimento dell'hardware`
+
+**Note di lavoro**
+
+—
+
+### M17.4 · Attesa della presentazione e latenza (chiude M17)
+
+**Stato:** da fare
+
+**Obiettivo.** Con `VK_KHR_present_wait` e `VK_KHR_present_id`, la CPU aspetta che il frame precedente sia davvero sullo schermo prima di leggere l'input: con il vsync la latenza scende. La latenza dall'input allo schermo è misurata nel pannello.
+
+**Leggi prima:** swapchain e frame in volo (M1); il limite agli fps (M3.5) e le note sullo streaming dello schermo con KWin.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Estensioni:** facoltative; dove mancano, resta il comportamento di oggi. Il supporto nel driver R580 e in RADV è *da verificare*.
+- **Misura:** dal momento in cui si legge l'input alla presentazione segnalata; nel pannello e nelle statistiche di `--frames`.
+- **Interazione con il limite agli fps:** l'attesa della presentazione sostituisce il limite quando c'è il vsync.
+- **`VK_EXT_present_timing`:** solo se nel frattempo arriva nei driver previsti.
+
+**Lavoro**
+
+- [ ] `rhi`: id e attesa della presentazione.
+- [ ] Ciclo del frame: attesa prima dell'input; misura della latenza.
+
+**Test**
+
+- Gli id della presentazione crescono e l'attesa ritorna.
+- Senza le estensioni, il ciclo funziona come prima.
+
+**Fatto quando:** con il vsync la latenza misurata scende rispetto a M16, sulle GPU che hanno le estensioni.
+
+**Documenti:** schede `rhi.md`, `render.md` e `sandbox.md`; ARCHITECTURE.md §4 e §9.
+
+**Commit:** `M17.4: attesa della presentazione e latenza`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M18 · Port Windows
+
+Criterio della tappa: su Windows 10 e 11 l'engine si compila con MSVC senza warning, i test passano e la sandbox apre la stanza.
+
+Dipende dalla decisione D1, da prendere entro M7. Se Windows non entra tra le piattaforme, la tappa si salta e la numerazione resta. Serve una macchina con Windows: basta il desktop con la RTX 4060 in dual boot.
+
+### M18.1 · Compilazione con MSVC e CI
+
+**Stato:** da fare
+
+**Obiettivo.** Tutto il progetto si compila con MSVC, con i warning trattati come errori, e una voce della CI lo controlla a ogni push.
+
+**Leggi prima:** `cmake/KayCompilerOptions.cmake`; i preset; ARCHITECTURE.md §9, "Problemi noti" (Windows non provato).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Preset:** `windows-debug`, `windows-profile` e `windows-release`, con Ninja e `cl`. Il generatore di Visual Studio resta non supportato.
+- **Warning:** `/W4 /WX` più un elenco breve e motivato di eccezioni, come per GCC.
+- **CI:** GitHub Actions su Windows, solo compilazione: i runner non hanno una GPU.
+
+**Lavoro**
+
+- [ ] Preset e opzioni di MSVC; correzioni del codice.
+- [ ] Voce della CI per Windows.
+
+**Fatto quando:** la CI di Windows è verde.
+
+**Documenti:** CLAUDE.md (comandi), README.md (compilare su Windows), ARCHITECTURE.md §2 e §9.
+
+**Commit:** `M18.1: compilazione con MSVC e CI`
+
+**Note di lavoro**
+
+—
+
+### M18.2 · Piattaforma Windows
+
+**Stato:** da fare
+
+**Obiettivo.** Le parti scritte per Linux hanno la loro versione per Windows.
+
+**Leggi prima:** `platform` (cartella utente, processi); il file watcher (M8.6); le stack trace (M7.6); l'audio (M11).
+
+**Lavoro**
+
+- [ ] File watcher con `ReadDirectoryChangesW`.
+- [ ] Stack trace con DbgHelp, e gestore dei crash con le eccezioni strutturate di Windows.
+- [ ] Percorsi UTF-8 verso le API wide di Windows.
+- [ ] Audio: miniaudio usa WASAPI da sola; si verifica il dispositivo di default e il cambio di dispositivo.
+- [ ] `SDL_SetMainReady` se serve (ARCHITECTURE.md §9).
+
+**Test:** i test di `platform` e di `io` passano su Windows, compresi quelli del file watcher.
+
+**Fatto quando:** ogni funzione di `platform` e `io` ha un test che passa su Windows.
+
+**Documenti:** schede `platform.md`, `io.md`, `core.md` e `audio.md`.
+
+**Commit:** `M18.2: piattaforma Windows`
+
+**Note di lavoro**
+
+—
+
+### M18.3 · Test, sandbox e misure su Windows (chiude M18)
+
+**Stato:** da fare
+
+**Obiettivo.** Tutta la suite passa su Windows con i validation layer, e la sandbox apre la stanza. I tempi si confrontano con Linux sulla stessa macchina.
+
+**Lavoro**
+
+- [ ] Suite completa con validation sulla RTX 4060 sotto Windows.
+- [ ] Sandbox ed editor con la stanza.
+- [ ] Misure di frame, caricamento e memoria, Linux contro Windows.
+
+**Fatto quando:** suite verde; le misure di Windows sono in ARCHITECTURE.md §9; le istruzioni per Windows sono nel README.
+
+**Documenti:** README.md, CLAUDE.md, ARCHITECTURE.md §5 e §9.
+
+**Commit:** `M18.3: test, sandbox e misure su Windows`
+
+**Note di lavoro**
+
+—
+
+---
+
+## M19 · Test di prestazioni e di immagine, chiusura della fase 1
+
+Criterio della tappa, cioè quello della fase 1 della roadmap: la stanza di prova, con la luce precalcolata, gira a 60 fps a 1440p nativi sulla RTX 4060. Un test lo misura su un percorso registrato, e i test a immagini di riferimento proteggono il risultato. Chiude la **v0.4**.
+
+Prima di cominciare va approvato NVIDIA FLIP.
+
+### M19.1 · Percorsi della camera e test di prestazioni
+
+**Stato:** da fare
+
+**Obiettivo.** Un percorso della camera registrato si ripete sempre uguale. Le misure finiscono in un file e si confrontano con soglie per macchina.
+
+**Leggi prima:** le statistiche di `--frames` (M3); lo storico dei frame (M7.3); Tracy (M7.3).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Percorso:** registrato nella sandbox o nell'editor, salvato in JSON, ripetuto a passo fisso, indipendente dagli fps.
+- **Misure:** tempo del frame (media, 1% e 0,1% dei peggiori), millisecondi di ogni pass, memoria video e di sistema, tempo di caricamento. Il file è un CSV per ogni corsa.
+- **Soglie:** un file per macchina, in `tests/perf/`. Un peggioramento oltre la soglia fa fallire il test.
+- **Dove girano:** non nella suite normale, ma con una voce ctest a parte (etichetta `perf`), sulle macchine vere. Un runner della CI sul desktop esegue solo i branch fidati: su un repository pubblico eseguirebbe il codice di qualunque pull request.
+
+**Lavoro**
+
+- [ ] Registrazione e ripetizione dei percorsi.
+- [ ] Misure, CSV, soglie, voce ctest `perf`.
+- [ ] Percorsi della stanza e del livello di M9.
+
+**Test:** la ripetizione di un percorso dà le stesse posizioni della camera, frame per frame.
+
+**Fatto quando:** i test `perf` girano sulla RTX 4060 e sulla 610M e scrivono i loro CSV.
+
+**Documenti:** CLAUDE.md (comando), scheda `sandbox.md`, ARCHITECTURE.md §5.
+
+**Commit:** `M19.1: percorsi della camera e test di prestazioni`
+
+**Note di lavoro**
+
+—
+
+### M19.2 · Test a immagini di riferimento
+
+**Stato:** da fare
+
+**Obiettivo.** Le immagini di viste note si confrontano con immagini di riferimento, così una modifica del renderer non cambia l'immagine senza che qualcuno se ne accorga.
+
+**Leggi prima:** `--capture` (M4.4); i test della griglia di sfere (M5.5); M14.4 (scena di Cornell).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Confronto:** NVIDIA FLIP (BSD-3), che pesa le differenze come le vede l'occhio.
+- **Dove:** su llvmpipe, che dà immagini ripetibili tra macchine. Sulle GPU vere solo con soglie più larghe.
+- **Riferimenti:** PNG piccoli (per esempio 480 × 270) in `tests/render/references/`, rigenerati da uno script quando una modifica è voluta. Lo script scrive anche un'immagine delle differenze.
+- **Viste:** griglia di sfere, stanza con lightmap e sonde, ogni vista del G-buffer (comprese le due occlusioni), ogni antialiasing (TAA ferma, MSAA, FXAA, SMAA, SSAA), ogni upscaler.
+
+**Lavoro**
+
+- [ ] Integrazione di FLIP nei test; script di rigenerazione.
+- [ ] Riferimenti delle viste.
+
+**Test:** una modifica voluta di uno shader fa fallire il confronto; i riferimenti rigenerati lo fanno ripassare.
+
+**Fatto quando:** i test a immagini girano nella suite su llvmpipe e nella CI.
+
+**Documenti:** CLAUDE.md (come rigenerare i riferimenti), scheda `render.md`.
+
+**Commit:** `M19.2: test a immagini di riferimento`
+
+**Note di lavoro**
+
+—
+
+### M19.3 · Chiusura della fase 1 e v0.4 (chiude M19)
+
+**Stato:** da fare
+
+**Obiettivo.** Verificare il criterio di uscita della fase 1 e chiudere la v0.4.
+
+**Lavoro**
+
+- [ ] Test `perf` della stanza a 1440p nativi sulla RTX 4060: 60 fps con il 1% dei frame peggiori sotto i 16,6 ms.
+- [ ] Sulla Radeon 610M: 30 fps a 720p con il preset scelto e l'upscaler.
+- [ ] Se una misura non regge, una sotto-tappa di ottimizzazione (M19.4, M19.5, …) guidata da Tracy, prima della chiusura.
+- [ ] Documentazione: README (fase 1 fatta), ARCHITECTURE.md §6 e §7, schede dei moduli.
+- [ ] Unione a `main` e tag `v0.4.0`, da chiedere.
+
+**Fatto quando:** il criterio della fase 1 è verificato e scritto, con le misure, in ARCHITECTURE.md §9.
+
+**Commit:** `M19.3: chiusura della fase 1`
+
+**Note di lavoro**
+
+—
+
+---
+
+## Oltre la fase 1: dalla v0.5 alla v1.0 (proposta)
+
+Le tappe da M20 a M39 seguono il calendario del documento sui sottosistemi (§7) e le fasi 2 e 3 della roadmap del README.
+
+- **Sono una proposta.** Contenuto e ordine dipendono da decisioni da prendere prima della v0.5: D2 (tipo di gioco), D3 (multiplayer), D4 (entità), D14 (scripting), D15 (interfaccia), D16 (lingue), D24 (modding).
+- **Per questo le sotto-tappe hanno solo obiettivo e criterio.** Prima della v0.5, una sessione di pianificazione le porta al formato di M5–M19 (letture, decisioni, test, documenti) e corregge numeri e ordine. Lo stato di tutte è "proposta".
+- **La fase 2 del renderer** è distribuita in quattro tappe alternate al gameplay, una per release: M24, M28, M32 e M33. **La fase 3** è in M36. Upscaler e preset di qualità, che il README mette nella fase 3, sono anticipati alla v0.4 (M17), perché la macchina minima ne ha bisogno.
+- **Se D3 dice sì al multiplayer,** prima di M20 si aggiunge una tappa di rete (trasporto, replicazione, predizione): cambia gameplay, fisica e animazione.
+
+**Release v0.5 · Fondamenta del gioco:** tappe da M20 a M25.
+
+## M20 · Entità, eventi e gameplay ricaricabile *(proposta)*
+
+Criterio: un piccolo livello usa entità, eventi e trigger scritti in una libreria di gameplay, che si ricompila e si ricarica senza chiudere il gioco.
+
+Decisioni prima della tappa: D4, D14, D24. Dipendenze: nessuna; Luau solo se D14 lo sceglie.
+
+### M20.1 · Modello delle entità
+
+- **Obiettivo:** le entità di gioco secondo D4. Con la raccomandazione (A), l'entità è il nodo della scena, e `game` tiene i componenti di gioco in array propri, descritti dalla reflection (M12.1).
+- **Lavoro:** creazione e distruzione differite alla fine del passo; componenti di base (mesh, corpo fisico, emettitore audio, luce); riferimenti stabili con handle generazionali.
+- **Fatto quando:** un test crea e distrugge migliaia di entità senza allocazioni nel frame (M7.4); D4 è scritta in ARCHITECTURE.md §8.
+
+### M20.2 · Stati di gioco, eventi e trigger
+
+- **Obiettivo:** il ciclo di una partita (avvio, menu, caricamento, gioco, pausa), eventi tipizzati tra i sistemi, volumi trigger, interazioni.
+- **Lavoro:** macchina a stati del gioco; bus di eventi consegnati al passo fisso; trigger con i sensori di Jolt; interazioni (usare, raccogliere, aprire); salute e inventario se D2 li prevede.
+- **Fatto quando:** in un livello di prova un interruttore apre una porta e un oggetto raccolto finisce nell'inventario; il bus degli eventi ha i suoi test.
+
+### M20.3 · Gameplay in C++ ricaricabile
+
+- **Obiettivo:** il codice di gioco sta in una libreria dinamica caricata con `SDL_LoadObject`, dietro un'API di `platform`. Si ricompila e si ricarica mentre il gioco gira; lo stato resta nella memoria dell'engine.
+- **Lavoro:** API tra engine e libreria, con una versione; ricarica guidata dal file watcher (M8.6); buffer degli input e opzioni "tieni premuto" o "premi una volta"; Luau qui, se D14 lo sceglie.
+- **Fatto quando:** cambiare una regola e ricompilare la applica in pochi secondi, senza riavviare; una modifica alla disposizione dei dati chiede il riavvio con un messaggio chiaro.
+
+## M21 · Camera di gioco, salvataggi e streaming per celle *(proposta)*
+
+Criterio: si attraversa senza schermate di caricamento un livello più grande della memoria della 610M, e la partita si salva e si riprende.
+
+Decisioni prima della tappa: D2 (camera). Dipendenze: nessuna.
+
+### M21.1 · Camera di gioco
+
+- **Obiettivo:** la camera del gioco secondo D2, con collisione con i muri (sweep di Jolt), transizioni, scuotimento che si può spegnere, campo visivo regolabile.
+- **Fatto quando:** un test verifica che la camera non attraversa i muri; le opzioni sono nelle impostazioni.
+
+### M21.2 · Salvataggi
+
+- **Obiettivo:** salvataggi con versione e migrazione (M12.2), scrittura atomica (M8.1), checksum xxHash, compressione zstd, più slot e salvataggio automatico.
+- **Fatto quando:** un salvataggio della versione precedente si carica; un file corrotto si riconosce senza crash; un processo ucciso durante la scrittura lascia intatto il salvataggio precedente.
+
+### M21.3 · Streaming per celle
+
+- **Obiettivo:** le celle vicine si caricano dai pacchetti ordinati per cella (M8.4), le lontane si scaricano, con un budget di memoria e di MB per frame.
+- **Fatto quando:** con il budget simulato della 610M, un livello generato più grande della memoria si attraversa senza pause oltre una soglia, misurate dal test `perf` (M19.1).
+
+## M22 · Interfaccia di gioco, testo e localizzazione *(proposta)*
+
+Criterio: menu principale, pausa e opzioni, usabili con mouse, tastiera e gamepad, in due lingue, leggibili a 1280 × 800.
+
+Decisioni prima della tappa: D15, D16. Dipendenze: Clay o RmlUi (D15); msdf-atlas-gen e msdfgen nel cooker.
+
+### M22.1 · Modulo ui
+
+- **Obiettivo:** modulo `ui`, che disegna attraverso un pass di `render` con la libreria scelta in D15; navigazione con il gamepad.
+- **Fatto quando:** una schermata di prova si usa con mouse e gamepad; il costo del pass "UI" è nel pannello.
+
+### M22.2 · Testo MSDF
+
+- **Obiettivo:** font cotti in atlanti MSDF dal cooker; testo nitido a ogni dimensione, con la crenatura; struttura pronta per i font di riserva.
+- **Fatto quando:** test a immagini (M19.2) del testo a più dimensioni.
+
+### M22.3 · Localizzazione
+
+- **Obiettivo:** stringhe in tabelle con chiave, mai nel codice; scambio con i traduttori in PO o XLIFF; tabella binaria cotta; plurali secondo CLDR per le lingue di D16; cambio di lingua durante il gioco.
+- **Fatto quando:** il gioco gira in italiano e in inglese; una chiave mancante si vede nel log e, nelle build di sviluppo, a schermo.
+
+### M22.4 · Menu, rimappatura e accessibilità di base
+
+- **Obiettivo:** menu principale, pausa e opzioni; rimappatura completa salvata con le impostazioni; icone dei tasti secondo l'ultimo dispositivo usato; sottotitoli con dimensione e sfondo; campo visivo; interruttori per lo scuotimento della camera e per gli effetti che arriveranno; interfaccia scalabile.
+- **Fatto quando:** ogni azione si rimappa su tastiera e gamepad; la parte di base della lista di accessibilità del documento sui sottosistemi (§5.11) è verificata.
+
+## M23 · Audio delle stanze *(proposta)*
+
+Criterio: passando da una stanza all'altra cambia il riverbero, i muri attutiscono i suoni e quelli delle stanze vicine arrivano dai portali.
+
+Decisioni: nessuna nuova (D9 è presa in M11). Dipendenze: nessuna.
+
+### M23.1 · Riverbero per cella
+
+- **Obiettivo:** parametri del riverbero calcolati dal cooker per ogni cella (volume, materiali, tempo di decadimento), con un passaggio morbido attraverso i portali.
+- **Fatto quando:** il tempo di decadimento misurato sull'uscita del mixer è quello atteso; il costo resta nel budget dell'audio.
+
+### M23.2 · Occlusione e propagazione attraverso i portali
+
+- **Obiettivo:** i muri attutiscono, con raycast di Jolt distribuiti su più frame; il suono di una stanza vicina arriva dalla direzione del portale, attenuato dal percorso nel grafo delle celle; una porta chiusa isola.
+- **Fatto quando:** in un livello generato, una sorgente dietro un muro è più bassa e filtrata; con la porta aperta arriva dal portale.
+
+### M23.3 · Snapshot di mix e ducking
+
+- **Obiettivo:** stati del mix (pausa, ferito, menu) con transizioni; musica abbassata sotto i dialoghi.
+- **Fatto quando:** i test sui livelli dei bus durante le transizioni passano.
+
+## M24 · Culling sulla GPU e meshlet *(proposta, fase 2 del renderer)*
+
+Criterio: istanze e gruppi di triangoli (meshlet) si scartano sulla GPU, con il frustum, i coni delle normali e l'occlusione. La CPU prepara un livello intero in un tempo che non cresce con il numero degli oggetti.
+
+Decisioni: le mesh shader restano escluse, perché le GTX 10 non le hanno. Dipendenze: nessuna (meshoptimizer arriva in M8).
+
+### M24.1 · Meshlet nel cooker
+
+- **Obiettivo:** meshoptimizer divide le mesh in meshlet (per esempio 64 vertici e 124 triangoli), ciascuno con il suo volume e il cono delle normali.
+- **Fatto quando:** ogni triangolo sta in un solo meshlet e ogni cono contiene le normali dei suoi triangoli.
+
+### M24.2 · Culling sulla GPU e disegni indiretti
+
+- **Obiettivo:** un compute shader scarta istanze e meshlet: frustum, cono, occlusione con la piramide della profondità, in due passaggi. Poi scrive i comandi per `vkCmdDrawIndexedIndirectCount`. Anche l'ombra lo usa.
+- **Fatto quando:** l'immagine è la stessa del culling sulla CPU (test a immagini); gli oggetti dietro un muro non si disegnano (contatori nel pannello).
+
+### M24.3 · Misure e confronto
+
+- **Obiettivo:** confronto con il culling sulla CPU e con i portali (M6.1, M9.2), nella stanza e nel livello grande, sulle due macchine.
+- **Fatto quando:** le misure sono in ARCHITECTURE.md §9, e ogni preset usa la strada più economica per la sua GPU.
+
+## M25 · Robustezza e chiusura della v0.5 *(proposta)*
+
+Criterio: i caricatori resistono ai file malformati, un crash lascia un report utile, e una piccola sezione giocabile mette insieme tutto ciò che c'è.
+
+Decisioni prima della tappa: D18 (crash report) se ci sono tester esterni; D21 (SDK proprietari). Dipendenze: AFL++ (strumento, non entra nel gioco); sentry-native solo con D18.
+
+### M25.1 · Fuzzing dei caricatori
+
+- **Obiettivo:** AFL++ su import glTF, pacchetti, livelli, salvataggi, impostazioni e KTX2; ogni caso che trova un bug diventa un test.
+- **Fatto quando:** qualche ora di fuzzing per caricatore senza crash, con i casi trovati nei test.
+
+### M25.2 · Crash report, numero di build e simboli
+
+- **Obiettivo:** numero di build nell'eseguibile; simboli conservati per ogni build distribuita; crash report con sentry-native e consenso esplicito al primo avvio (D18), oppure solo file locali.
+- **Fatto quando:** un crash provocato produce un report con la stack trace leggibile.
+
+### M25.3 · Sezione giocabile e v0.5
+
+- **Obiettivo:** un piccolo livello di più stanze, giocabile dall'inizio alla fine secondo D2, con entità, eventi, salvataggi, menu, audio delle stanze e culling sulla GPU.
+- **Fatto quando:** si gioca dall'inizio alla fine sulle due macchine dentro i budget di D20; unione a `main` e tag `v0.5.0` da chiedere.
+
+**Release v0.6 · Personaggi:** tappe da M26 a M29.
+
+## M26 · Animazione: scheletri, clip e skinning *(proposta)*
+
+Criterio: un personaggio animato cammina nella stanza. Le pose si calcolano nei job, lo skinning sulla GPU.
+
+Decisioni prima della tappa: D2 (quanto si vede del personaggio). Dipendenze: ozz-animation.
+
+### M26.1 · Modulo anim e import nel cooker
+
+- **Obiettivo:** modulo `anim` con ozz-animation; il cooker importa scheletri, skin e clip dal glTF con i costruttori offline di ozz.
+- **Fatto quando:** una clip importata, campionata, coincide con le pose del glTF entro una tolleranza.
+
+### M26.2 · Campionamento e fusione nei job
+
+- **Obiettivo:** campionamento e fusione delle clip nel job system; i personaggi lontani si aggiornano meno spesso, quelli fuori dalle celle visibili per niente.
+- **Fatto quando:** 100 personaggi animati restano nel budget di D20 (1,5 ms sulla Ryzen 7 2700, 3 ms sulla 7520U).
+
+### M26.3 · Skinning e morph target in compute
+
+- **Obiettivo:** un pass compute scrive una volta per frame i vertici deformati. Li usano il pass "GBuffer", l'ombra e la velocity, con le posizioni del frame prima. Morph target per volti ed espressioni.
+- **Fatto quando:** i vertici deformati sulla GPU coincidono con lo skinning calcolato sulla CPU; il costo è nel pannello.
+
+## M27 · Grafo di animazione, IK e ragdoll *(proposta)*
+
+Criterio: il personaggio passa tra camminata, corsa e salto con fusioni morbide, poggia i piedi sui gradini e cade come un ragdoll.
+
+Dipendenze: imgui-node-editor o imnodes, per l'editor del grafo.
+
+### M27.1 · Grafo di animazione
+
+- **Obiettivo:** macchina a stati, blend space 1D e 2D, livelli additivi, maschere per parti del corpo, root motion; editor a nodi del grafo.
+- **Fatto quando:** le transizioni hanno durata e pesi attesi nei test; il grafo si modifica nell'editor e si ricarica.
+
+### M27.2 · IK ed eventi di animazione
+
+- **Obiettivo:** IK a due ossa per i piedi, con i raycast di Jolt, e IK di mira; eventi nelle clip (passi, suoni, finestre di danno) che arrivano a `game` e all'audio.
+- **Fatto quando:** sulle scale i piedi poggiano sui gradini; i passi suonano al momento giusto.
+
+### M27.3 · Ragdoll, oggetti da lanciare e vibrazione
+
+- **Obiettivo:** ragdoll di Jolt costruito dallo scheletro, con un passaggio morbido tra animazione e ragdoll; oggetti da raccogliere e lanciare; vibrazione e grilletti adattivi pilotati dagli eventi.
+- **Fatto quando:** il ragdoll resta stabile per N secondi in un test; la vibrazione è provata con un gamepad vero.
+
+## M28 · Ombre in cache, ombre di contatto e subsurface scattering *(proposta, fase 2 del renderer)*
+
+Criterio: più luci con l'ombra stanno nel budget grazie alla cache; i dettagli piccoli e i personaggi hanno ombre di contatto; la pelle ha il suo scattering.
+
+### M28.1 · Ombre in cache
+
+- **Obiettivo:** atlante delle ombre. La parte statica si ridisegna solo quando cambia la luce o la geometria statica, gli oggetti mobili si aggiungono a ogni frame. Ombre delle luci puntiformi; budget per preset.
+- **Fatto quando:** 8 luci con l'ombra nella stanza costano meno di un'ombra sola ridisegnata a ogni frame.
+
+### M28.2 · Ombre di contatto
+
+- **Obiettivo:** un breve tracciamento nello spazio dello schermo verso la luce, per le ombre piccole che la shadow map perde.
+- **Fatto quando:** costo e interruttore nel pannello; test a immagini.
+
+### M28.3 · Subsurface scattering
+
+- **Obiettivo:** scattering separabile nello spazio dello schermo (Jimenez 2015) per i materiali con il flag della pelle, con il profilo nel materiale.
+- **Fatto quando:** costo zero quando nessun pixel lo usa; test a immagini.
+
+## M29 · Editor completo *(proposta)*
+
+Criterio: un livello si costruisce tutto nell'editor, con prefab, celle e portali, zone audio, volumi di nebbia e un browser degli asset.
+
+### M29.1 · Prefab
+
+- **Obiettivo:** prefab annidati, con proprietà sovrascrivibili. La scelta D4 si rivaluta qui: flecs ha i prefab già pronti.
+- **Fatto quando:** cambiare un prefab aggiorna le sue istanze, tranne le proprietà sovrascritte.
+
+### M29.2 · Celle, portali, zone audio e volumi
+
+- **Obiettivo:** celle e portali si disegnano nell'editor invece di nominarli in Blender; zone audio e volumi di nebbia (M33.1).
+- **Fatto quando:** il livello di M9 si ricostruisce nell'editor con lo stesso grafo delle celle.
+
+### M29.3 · Browser degli asset
+
+- **Obiettivo:** elenco dal database degli asset, anteprime disegnate dal renderer, trascinamento nella scena, reimport.
+- **Fatto quando:** le anteprime si generano in background, e l'editor resta sopra i 60 fps sulla RTX 4060.
+
+**Release v0.7 · Intelligenza artificiale:** tappe da M30 a M32.
+
+## M30 · Navigazione *(proposta)*
+
+Criterio: i personaggi trovano la strada nel livello, anche quando una porta si apre o si chiude.
+
+Dipendenze: Recast e Detour.
+
+### M30.1 · Modulo nav e navmesh cotta
+
+- **Obiettivo:** modulo `nav`; navmesh a tile cotta nel cooker, con i tile costruiti in parallelo nel job system e raggruppati per cella.
+- **Fatto quando:** le navmesh della stanza e del livello di M9 si cuociono, con il tempo misurato.
+
+### M30.2 · Percorsi, porte e gruppi
+
+- **Obiettivo:** ricerca dei percorsi e movimento lungo il percorso; porte e ostacoli mobili con DetourTileCache, che ricostruisce solo i tile toccati; DetourCrowd se ci sono gruppi.
+- **Fatto quando:** un test trova un percorso attraverso due stanze, e un altro quando la porta si chiude.
+
+### M30.3 · Debug e misure
+
+- **Obiettivo:** disegno di navmesh, percorsi e agenti; costi misurati sulla 7520U.
+- **Fatto quando:** i costi stanno nel budget dell'IA di D20 (1 ms sulla Ryzen 7 2700, 2 ms sulla 7520U).
+
+## M31 · Percezione, comportamenti e coperture *(proposta)*
+
+Criterio: un nemico vede il giocatore solo se illuminato e in vista, sente i suoi passi, lo cerca dove l'ha visto l'ultima volta e usa le coperture.
+
+Dipendenze: l'editor a nodi di M27; Steam Audio solo se M31.4 lo giustifica.
+
+### M31.1 · Percezione
+
+- **Obiettivo:** coni visivi con raycast distribuiti su più frame; livello di luce del giocatore letto dalle sonde (M15.1); udito dagli eventi audio, perché ogni suono importante è anche uno stimolo; memoria dell'ultima posizione nota.
+- **Fatto quando:** nei test, al buio il giocatore non è visto oltre una distanza; un passo rumoroso si sente attraverso un portale aperto ma non attraverso un muro.
+
+### M31.2 · Decisioni
+
+- **Obiettivo:** un behavior tree piccolo scritto da noi, oppure una utility AI (da decidere); editor a nodi; debug visivo di stato e percezione; aggiornamento meno frequente lontano dal giocatore.
+- **Fatto quando:** pattuglia, allarme e ricerca funzionano e si modificano nell'editor.
+
+### M31.3 · Coperture, smart object e query sull'ambiente
+
+- **Obiettivo:** punti di copertura cotti o messi nell'editor; smart object (porte, finestre, interruttori); query come "un punto coperto, vicino, con vista sul giocatore".
+- **Fatto quando:** i test delle query passano su un livello generato.
+
+### M31.4 · Steam Audio (facoltativo)
+
+- **Obiettivo:** misurare Steam Audio (HRTF, occlusione, riverbero precalcolato) sulla 7520U, e integrarlo solo se resta nel budget dell'audio (D9, strada B2).
+- **Fatto quando:** misura e decisione sono in ARCHITECTURE.md §8.
+
+## M32 · GTAO completo, SSR e luci ad area *(proposta, fase 2 del renderer)*
+
+Criterio: occlusione ambientale completa, riflessi nello spazio dello schermo e luci ad area, ciascuno con un costo per preset e un interruttore.
+
+### M32.1 · GTAO completo
+
+- **Obiettivo:** il GTAO di M5.3 si completa: il rumore cambia a ogni frame e la TAA lo accumula; le *bent normal* orientano verso la parte libera dell'emisfero la luce letta da lightmap e sonde; l'occlusione speculare a coni (Jimenez 2016) prende il posto della formula di Lagarde; una piramide della profondità serve ai raggi più lunghi.
+- **Fatto quando:** costo per preset; test a immagini.
+
+### M32.2 · SSR stocastico
+
+- **Obiettivo:** riflessi tracciati sulla piramide della profondità, con raggi distribuiti secondo la rugosità (Stachowiak 2015) e filtrati nel tempo; le sonde di riflessione dove il raggio esce dallo schermo.
+- **Fatto quando:** costo per preset; nessun salto visibile tra SSR e sonde.
+
+### M32.3 · Luci ad area
+
+- **Obiettivo:** luci rettangolari e a disco con i *linearly transformed cosines* (Heitz 2016), per lampade e finestre; ombre approssimate.
+- **Fatto quando:** il risultato coincide con l'integrazione numerica sulla CPU entro una tolleranza; il costo per luce è misurato.
+
+**Release v0.8 · Narrazione:** tappe da M33 a M35.
+
+## M33 · Nebbia volumetrica e post-processing, chiusura della fase 2 *(proposta)*
+
+Criterio, cioè quello della fase 2: un livello intero a 1440p nativi sta nel budget, con ogni pass misurato.
+
+### M33.1 · Nebbia volumetrica
+
+- **Obiettivo:** nebbia nei froxel della griglia di M9.3 (Hillaire 2015), illuminata dalle luci con le loro ombre, con volumi di nebbia (M29.2) e riproiezione nel tempo.
+- **Fatto quando:** costo per preset; spenta nel preset Basso.
+
+### M33.2 · Post-processing
+
+- **Obiettivo:** bloom, profondità di campo con bokeh (serve alle cinematiche), motion blur, aberrazione cromatica, grana, color grading con una LUT, vignettatura. Gli effetti che disturbano si spengono anche dalle opzioni di accessibilità.
+- **Fatto quando:** ogni effetto ha costo e interruttore; test a immagini.
+
+### M33.3 · Chiusura della fase 2
+
+- **Obiettivo:** test `perf` di un livello intero a 1440p nativi sulla RTX 4060; ottimizzazioni guidate da Tracy se servono.
+- **Fatto quando:** il criterio della fase 2 è scritto con le misure in ARCHITECTURE.md §9.
+
+## M34 · Sequencer e cinematiche *(proposta)*
+
+Criterio: una cinematica di un minuto, con camera, animazioni, audio, sottotitoli e profondità di campo, gira nel renderer del gioco e si modifica nell'editor.
+
+### M34.1 · Timeline
+
+- **Obiettivo:** tracce di camera, animazione, audio, eventi, sottotitoli e parametri del renderer (profondità di campo, esposizione), descritte dalla reflection e riprodotte nel gioco.
+- **Fatto quando:** la riproduzione a tempo fisso dà gli stessi valori agli stessi istanti.
+
+### M34.2 · Editor della timeline
+
+- **Obiettivo:** pannello della timeline in `kay-editor`, con anteprima e scorrimento.
+- **Fatto quando:** la cinematica di prova si costruisce tutta nell'editor.
+
+## M35 · Dialoghi, musica adattiva, lip-sync e video *(proposta)*
+
+Criterio: un dialogo con scelte, voci, sottotitoli e labiale, con la musica che segue la scena.
+
+Decisioni prima della tappa: formato dei dialoghi (ink con inkcpp, oppure un formato nostro); video sì o no. Dipendenze: inkcpp se scelto; Rhubarb Lip Sync (strumento); dav1d o pl_mpeg solo se servono video.
+
+### M35.1 · Dialoghi
+
+- **Obiettivo:** alberi di dialogo con condizioni, collegati a voci, sottotitoli localizzati e sincronizzati, camera.
+- **Fatto quando:** un dialogo con scelte si gioca in due lingue.
+
+### M35.2 · Lip-sync e musica adattiva
+
+- **Obiettivo:** lip-sync calcolato offline con Rhubarb (visemi verso i morph target di M26.3); musica a strati, con transizioni a tempo e stacchi.
+- **Fatto quando:** le transizioni cadono a tempo nei test; il labiale segue una voce di prova.
+
+### M35.3 · Video (solo se servono)
+
+- **Obiettivo:** video AV1 con dav1d, oppure MPEG-1 con pl_mpeg se deve costare pochissimo; audio sincronizzato attraverso miniaudio.
+- **Fatto quando:** un video di prova resta sincronizzato sulla 610M.
+
+**Release v1.0 · Pubblicazione:** tappe da M36 a M39.
+
+## M36 · Particelle GPU e rifiniture del renderer *(proposta, fase 3 del renderer)*
+
+Criterio: effetti di particelle sulla GPU e rifiniture visive, ognuno con costo e interruttore.
+
+### M36.1 · Particelle GPU
+
+- **Obiettivo:** simulazione in compute, emettitori, ordinamento con i trasparenti (M9.4), luce dalle liste dei cluster, particelle morbide, collisioni con la profondità; editor degli emettitori.
+- **Fatto quando:** costo per preset con un numero fissato di particelle; test a immagini.
+
+### M36.2 · Rifiniture
+
+- **Obiettivo:** lens flare e i ritocchi emersi dalle misure. Virtual texturing e ray tracing restano facoltativi e fuori dalla v1.0.
+- **Fatto quando:** ogni effetto ha costo e interruttore.
+
+## M37 · Servizi di piattaforma e distribuzione *(proposta)*
+
+Criterio: il gioco si installa e parte su una macchina pulita di ogni piattaforma, dentro e fuori da Steam.
+
+Decisioni prima della tappa: D21 e i canali di distribuzione. Dipendenze: Steamworks come modulo facoltativo fuori dal repository.
+
+### M37.1 · Interfaccia di piattaforma
+
+- **Obiettivo:** un'interfaccia nostra per obiettivi, salvataggi nel cloud e presenza, con un'implementazione vuota di default. Steamworks e Steam Input sono un modulo facoltativo, che chi compila scarica a parte.
+- **Fatto quando:** la build senza SDK funziona; con l'SDK gli obiettivi si sbloccano.
+
+### M37.2 · Distribuzione e risparmio energetico
+
+- **Obiettivo:** pacchetti per Steam (Steam Linux Runtime) e fuori da Steam (AppImage o Flatpak, archivio o installer per Windows); elenco delle licenze controllato a mano; limite agli fps più basso a batteria (`SDL_GetPowerInfo`).
+- **Fatto quando:** ogni pacchetto parte su una macchina pulita.
+
+## M38 · Localizzazione dei contenuti e accessibilità completa *(proposta)*
+
+Criterio: tutte le lingue previste sono complete, e la lista dell'accessibilità è verificata.
+
+Dipendenze: FreeType, HarfBuzz e SheenBidi solo se D16 comprende scritture non latine.
+
+### M38.1 · Localizzazione dei contenuti
+
+- **Obiettivo:** flusso di lavoro con i traduttori; font di riserva per gli alfabeti previsti; testo che si adatta allo spazio; voci e sottotitoli separati per lingua.
+- **Fatto quando:** ogni schermata è stata riletta in ogni lingua di D16.
+
+### M38.2 · Accessibilità completa
+
+- **Obiettivo:** modalità per daltonici, didascalie dei suoni, sottotitoli completi, difficoltà e assistenze, tutti gli interruttori della lista del documento sui sottosistemi (§5.11).
+- **Fatto quando:** la lista è verificata a mano e scritta nel repository.
+
+## M39 · Verifica su tutte le piattaforme e v1.0 *(proposta)*
+
+Criterio, cioè quello della fase 3: prestazioni verificate su tutte le piattaforme.
+
+### M39.1 · Verifica delle prestazioni
+
+- **Obiettivo:** test `perf` e a immagini su Linux, Windows, Steam Deck, Radeon 610M e una GTX 10 con il driver R580.
+- **Fatto quando:** ogni piattaforma rispetta il suo obiettivo con il preset scelto in automatico.
+
+### M39.2 · Release candidate e v1.0
+
+- **Obiettivo:** lista di controllo della release (crash report, licenze, simboli, compatibilità di salvataggi e impostazioni) e correzione dei bug bloccanti.
+- **Fatto quando:** la lista è completa; unione a `main` e tag `v1.0.0` da chiedere.
+
+---
+
+
 ## Fuori dalle tappe
 
-Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tappa e l'altra.
+Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tappa e l'altra. Log su file, Tracy, LTO, la build x86-64-v3 e il caricamento asincrono, che stavano qui, ora hanno una sotto-tappa: M6.7, M7.3 e M8.5. Il port Windows è diventato la tappa M18.
 
 | Lavoro | Perché | Note |
 | --- | --- | --- |
-| CI su GitHub Actions | Con più persone, "i test passano" deve valere per tutti, non solo in locale | Linux: build e ctest con llvmpipe e validation in un container Fedora. Windows: solo compilazione con MSVC |
-| Pull request e CI | Il codice entra in `main` solo con la CI verde | Oggi ogni tappa ha il suo branch (`m2`, `m3`), unito a `main` a tappa chiusa, senza pull request né CI |
+| CI su GitHub Actions | Con più persone, "i test passano" deve valere per tutti, non solo in locale | Linux: build e ctest con llvmpipe e validation in un container Fedora. Windows: solo compilazione con MSVC. Conviene prima di M7: con il multithreading i test con ThreadSanitizer vanno lanciati spesso |
+| Pull request e CI | Il codice entra in `main` solo con la CI verde | Oggi ogni tappa ha il suo branch (`m2`, `m3`, ...), unito a `main` a tappa chiusa, senza pull request né CI |
 | CONTRIBUTING.md | Le regole di lavoro oggi stanno in CLAUDE.md, scritto per Claude | Preparazione della macchina, definizione di "fatto", aggiornamento di §9 e delle schede, stile dei commit |
-| Port Windows | Molte macchine vecchie usano Windows | Prima la sola compilazione nella CI |
 | Equivalenti AMD e Intel delle GTX 10 | La tabella dei requisiti minimi oggi nomina solo NVIDIA e la 610M | |
 | Niente disegno a finestra nascosta | Risparmia GPU e batteria | `SDL_EVENT_WINDOW_OCCLUDED`; vedi ARCHITECTURE.md §9 |
 | Fence di presentazione | Ricostruire la swapchain senza fermare la GPU | `VK_KHR_swapchain_maintenance1`; verificare che esista nel driver R580 |
-| Caricamento asincrono | Caricare senza bloccare i frame | Con il job system della v0.2 |
 | Scrittura diretta nella memoria video con la Resizable BAR | Più veloce dove c'è | Solo come ottimizzazione misurata, mai come requisito |
-| Build per x86-64-v3 (AVX2) | Entrambe le CPU minime lo supportano | Da misurare; oggi la build non usa `-march` e gira su ogni CPU x86-64 |
-| Tracy, profiler della CPU | Misurare la CPU | Dipendenza nuova: va approvata |
-| LTO nella build release | Possibile guadagno senza cambiare codice | Da misurare |
-| File di log | Chi prova l'engine su altre macchine può mandarlo | L'API delle destinazioni del log esiste già |
+| Note delle tappe chiuse in un file a parte | TODO.md supera le 5500 righe: circa 1400 sono piano e note di M2–M4, circa 1550 il piano di M12–M39 | Solo se diventa scomodo: chi riprende legge la sotto-tappa in corso, non il file intero |

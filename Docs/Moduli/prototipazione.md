@@ -26,6 +26,6 @@ Nessuno strato dedicato, ma alcuni pezzi si usano già:
 
 ## Da decidere
 
-- Se farlo, e in quale release. Le basi utili ci sono già: la camera di M2, l'interfaccia di debug e la ricarica degli shader di M3.
+- Se farlo, e in quale release. Le basi utili ci sono già: la camera di M2, l'interfaccia di debug e la ricarica degli shader di M3. Il piano in [TODO.md](../../TODO.md) aggiunge due pezzi di questo strato: il disegno di debug (M6.2) e il modulo `game`, con il passo fisso e l'input ad azioni (M10).
 - Il suo posto nella tabella dei moduli: starebbe sopra `render` e `scene`, come la sandbox.
 - Il linguaggio della logica di gioco: solo C++, C++ ricaricato a programma avviato, oppure un linguaggio di scripting. Le ultime due strade aggiungono dipendenze o complessità.

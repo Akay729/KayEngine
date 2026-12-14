@@ -2,36 +2,36 @@
 
 Una scheda per ogni modulo dell'engine: cosa fa oggi, come si usa e cosa manca. Le schede sono scritte per chi usa KayEngine per costruire un gioco o una demo; le scelte interne e i loro motivi sono in [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1), M2 e M3 chiuse. M3 ha portato i tempi della CPU e della GPU (M3.1), il render graph (M3.2), ImGui (M3.3), il pannello di debug con le impostazioni (M3.4), il limite agli fps (M3.5) e la ricompilazione degli shader con F5 (M3.6). È in corso M4, che porta il caricamento glTF (M4.1, fatto), il modulo `scene` con la `RenderView` (M4.2, fatto), mesh e materiali sulla GPU con il G-buffer (M4.3, fatto) e l'ispezione dei target con la stanza di prova (M4.4). Fino alla v1.0 le API possono cambiare a ogni tappa.
+Aggiornate al 14 dicembre 2026: tappe M1 (versione 0.0.1), M2, M3 e M4 chiuse. M3 ha portato i tempi della CPU e della GPU (M3.1), il render graph (M3.2), ImGui (M3.3), il pannello di debug con le impostazioni (M3.4), il limite agli fps (M3.5) e la ricompilazione degli shader con F5 (M3.6). M4 ha portato il caricamento glTF (M4.1), il modulo `scene` con la `RenderView` (M4.2), mesh e materiali sulla GPU con il G-buffer (M4.3) e l'ispezione dei target con la stanza di prova (M4.4). La prossima tappa è M5: luci, PBR, esposizione e tonemapping. Fino alla v1.0 le API possono cambiare a ogni tappa.
 
 ## Stato
 
 | Modulo | Stato | Cosa offre oggi | Prossimo passo |
 | --- | --- | --- | --- |
-| [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo, variabili d'ambiente | Job system (v0.2) |
+| [core](core.md) | Pronto | Tipi, log, assert, handle, file, tempo, variabili d'ambiente | Job system (M7) |
 | [math](math.md) | Pronto | Vettori, matrici e quaternioni di GLM; proiezione con la Z invertita, matrice di vista, matrice delle normali | Volumi per il frustum culling (M6) |
-| [platform](platform.md) | Pronto | Finestra, tastiera e mouse, input di testo, frequenza del monitor, cartella dei dati utente, processi lanciati senza fermare i frame | Appunti del sistema (quando servono) |
-| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno con barriere precise ed etichette di debug, tempi della CPU e della GPU con timer per parti del frame, fusione con l'alpha e scissor, vsync, anisotropia e limite agli fps che cambiano mentre gira, pipeline ricostruite quando il loro SPIR-V cambia | Caricamento di mesh e materiali sulla GPU (M4) |
-| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture; `gbuffer.slang` per il G-buffer, con il modulo `common/gbuffer`, `fullscreen.slang` per copiare un'immagine sullo schermo, `imgui.slang` per ImGui; ricompilazione con F5 a sandbox aperta | Pass del G-buffer (M4) |
-| [assets](assets.md) | Parziale | Scene glTF 2.0 (mesh con tangenti, materiali PBR, immagini, nodi, luci), immagini PNG e JPEG con mipmap, formato dei vertici, cubo di prova | Cooker (v0.2) |
-| [scene](scene.md) | Parziale | Nodi con le trasformazioni in gerarchia, istanze di mesh, luci, camera con movimento libero; costruzione da una scena glTF | Esposizione della camera (M5), portali e celle (v0.2) |
-| [render](render.md) | Parziale | Render graph: barriere calcolate dagli usi dichiarati, texture temporanee riusate tra i frame, un timer della GPU, il tempo della CPU e un'etichetta di debug per pass; Dear ImGui disegnata in un pass, con l'input di `platform`; impostazioni (`RenderSettings`, con il limite agli fps) e pannello di debug con i tempi di ogni pass; la `RenderView` (camera, istanze e luci di un frame), che il programma riempie dalla sua scena; `GpuAssets` (mesh, materiali e immagini delle scene sulla GPU) e il pass "GBuffer" con i materiali PBR | Luci, esposizione e tonemapping (M5) |
-| [sandbox](sandbox.md) | Funzionante | Programma di esempio: un cubo con texture, disegnato attraverso il render graph in un'immagine 3D a risoluzione regolabile, da esplorare con mouse e tastiera; fps a schermo e possibili e tempi nel titolo, nel pannello di debug e nelle statistiche, anche per pass; vsync, limite agli fps, anisotropia e risoluzione cambiano dal pannello; F5 ricompila gli shader | Stanza caricata da glTF (M4) |
-| [bake](bake.md) | Assente | — | Lightmap e sonde (v0.3) |
-| [editor](editor.md) | Assente | — | Dopo la v0.1, senza data |
-| [fisica](fisica.md) | Assente | — | Jolt (v0.2) |
-| [audio](audio.md) | Assente | — | miniaudio (v0.2) |
-| [animazioni](animazioni.md) | Assente | — | Non pianificato |
-| [prototipazione](prototipazione.md) | Assente | — | Non pianificato |
+| [platform](platform.md) | Pronto | Finestra, tastiera e mouse, input di testo, frequenza del monitor, cartella dei dati utente, processi lanciati senza fermare i frame | File watcher (M8), gamepad (M10) |
+| [rhi](rhi.md) | Parziale | Device Vulkan con validation, swapchain, frame in volo, memoria GPU, buffer con indirizzo, texture con descriptor set bindless, budget della memoria video, pipeline grafiche e compute con cache su disco, comandi di disegno con barriere precise ed etichette di debug, tempi della CPU e della GPU con timer per parti del frame, fusione con l'alpha e scissor, vsync, anisotropia e limite agli fps che cambiano mentre gira, pipeline ricostruite quando il loro SPIR-V cambia | Fusione additiva per il pass delle luci (M5); campioni multipli per l'MSAA (M6.6) |
+| [shader](shader.md) | Pronto | Compilazione Slang → SPIR-V durante la build, con validazione; modulo `bindless` per leggere le texture; `gbuffer.slang` per il G-buffer, con il modulo `common/gbuffer`, `fullscreen.slang` per copiare un'immagine sullo schermo, `imgui.slang` per ImGui; ricompilazione con F5 a sandbox aperta | Illuminazione, occlusione ambientale, esposizione e tonemapping (M5) |
+| [assets](assets.md) | Parziale | Scene glTF 2.0 (mesh con tangenti, materiali PBR, immagini, nodi, luci), immagini PNG e JPEG con mipmap, formato dei vertici, cubo di prova | Sfere e box delle mesh (M5, M6); cooker (M8) |
+| [scene](scene.md) | Parziale | Nodi con le trasformazioni in gerarchia, istanze di mesh, luci, camera con movimento libero; costruzione da una scena glTF | Camera fisica (M5); celle e portali (M9) |
+| [render](render.md) | Parziale | Render graph: barriere calcolate dagli usi dichiarati, texture temporanee riusate tra i frame, un timer della GPU, il tempo della CPU e un'etichetta di debug per pass; Dear ImGui disegnata in un pass, con l'input di `platform`; impostazioni (`RenderSettings`, con il limite agli fps) e pannello di debug con i tempi di ogni pass; la `RenderView` (camera, istanze e luci di un frame), che il programma riempie dalla sua scena; `GpuAssets` (mesh, materiali e immagini delle scene sulla GPU) e il pass "GBuffer" con i materiali PBR | `Renderer` e costanti del frame, luci, occlusione ambientale, esposizione e tonemapping (M5); TAA e MSAA (M6) |
+| [sandbox](sandbox.md) | Funzionante | Programma di esempio: una scena glTF, come la stanza di prova, o un cubo con texture, disegnati attraverso il render graph nel G-buffer e in un'immagine 3D a risoluzione regolabile, da esplorare con mouse e tastiera; fps a schermo e possibili e tempi nel titolo, nel pannello di debug e nelle statistiche, anche per pass; vsync, limite agli fps, anisotropia e risoluzione cambiano dal pannello; F5 ricompila gli shader | Luci della stanza e griglia di sfere (M5) |
+| [bake](bake.md) | Assente | — | Lightmap (M14) e sonde (M15), nella v0.3 |
+| [editor](editor.md) | Assente | — | Reflection e formato dei livelli (M12), editor minimo (M13), nella v0.3 |
+| [fisica](fisica.md) | Assente | — | Jolt, modulo `physics` (M10) |
+| [audio](audio.md) | Assente | — | miniaudio, modulo `audio` (M11) |
+| [animazioni](animazioni.md) | Assente | — | Modulo `anim` nella v0.6 (proposta: M26 e M27) |
+| [prototipazione](prototipazione.md) | Assente | — | Non pianificato; il disegno di debug (M6) e il modulo `game` (M10) ne coprono una parte |
 
 - **Pronto:** fa ciò che promette ed è coperto da test.
 - **Parziale:** funziona, ma copre solo una parte del suo compito.
 - **Funzionante:** vale per la sandbox, che è un programma di esempio e non una libreria.
 - **Assente:** non c'è codice; la scheda dice cosa dovrà fare e cosa esiste già che lo aiuta.
 
-Non hanno una scheda perché nessuna tappa li prevede: rete, intelligenza artificiale e navigazione, interfaccia di gioco, salvataggi, localizzazione.
+Non hanno ancora una scheda perché sono lontani: interfaccia di gioco e localizzazione (proposta: M22), salvataggi (M21), navigazione e intelligenza artificiale (M30 e M31), rete (solo se la decisione D3 la chiede). I moduli nuovi (`io`, `import`, `cook` e `game` da M8 a M11, poi `ui` e `nav`) avranno una scheda quando nascono; `physics`, `audio`, `anim`, `bake` ed `editor` partiranno dalle schede che esistono già.
 
-In M2 sono nati in anticipo `assets` (allora solo immagini e il cubo di prova: il glTF è arrivato in M4.1) e `scene` (per ora solo la camera), più un modulo nuovo, `math`, con vettori e matrici. Il piano dettagliato della tappa in corso, M4, è in [TODO.md](../../TODO.md), insieme alle note di lavoro di M2 e M3.
+In M2 sono nati in anticipo `assets` (allora solo immagini e il cubo di prova: il glTF è arrivato in M4.1) e `scene` (per ora solo la camera), più un modulo nuovo, `math`, con vettori e matrici. Il piano delle prossime tappe è in [TODO.md](../../TODO.md), insieme alle note di lavoro di M2, M3 e M4: in sotto-tappe da M5 a M19 (fino alla v0.4), come proposta da M20 a M39 (fino alla v1.0).
 
 ## Come si collegano
 

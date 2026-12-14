@@ -1,11 +1,11 @@
 # Fisica
 
-> **Stato: assente.** Non c'è ancora codice. Arriva nella v0.2, con la libreria Jolt Physics.
+> **Stato: assente.** Non c'è ancora codice. Arriva nella v0.2, con la tappa M10 e la libreria Jolt Physics, che va ancora approvata.
 
 | | |
 | --- | --- |
 | Libreria prevista | Jolt Physics |
-| Modulo | Da definire: non è ancora nella tabella dei moduli |
+| Modulo | `physics`, previsto in M10.3: userà `core`, `math` e `assets` |
 
 ## Cosa dovrà fare
 
@@ -20,9 +20,17 @@ Niente. Fino ad allora la camera di M2 si muove libera, senza collisioni.
 
 ## Quando arriva
 
-Nella v0.2, insieme al job system, che permetterà di distribuire il calcolo della fisica su più thread.
+Nella v0.2, con la tappa M10, divisa in quattro sotto-tappe nel piano ([TODO.md](../../TODO.md)):
+
+- M10.1: passo fisso;
+- M10.2: input ad azioni e gamepad;
+- M10.3: mondo, corpi statici e query;
+- M10.4: controller del personaggio e oggetti dinamici.
+
+Il job system arriva prima, in M7, e distribuirà il calcolo della fisica su più thread.
+
+Dopo la v0.2, nella proposta del piano: trigger e interazioni in M20.2, collisione della camera in M21.1, occlusione del suono con i raycast in M23.2, ragdoll e oggetti da lanciare in M27.3 (v0.6), insieme all'animazione.
 
 ## Da decidere
 
-- Il nome del modulo e il suo posto nella tabella dei moduli.
-- Da dove vengono le forme di collisione: dalle mesh del glTF, da forme semplici messe nell'editor, o da entrambe.
+- Da dove vengono le forme di collisione, prima di M10. Il piano raccomanda che il cooker le ricavi dalle mesh del glTF, semplificate, e che una mesh di Blender chiamata `<mesh>.collision` le sostituisca; forme semplici messe nell'editor si aggiungeranno con l'editor.

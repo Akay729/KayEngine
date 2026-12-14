@@ -24,4 +24,4 @@ Niente. Il baker ha bisogno di [render](render.md), [scene](scene.md) e almeno d
 
 ## Quando arriva
 
-Nella v0.3. Fino ad allora la luce ambientale è un valore costante, sommato nel pass di illuminazione (M5).
+Nella v0.3, nel piano di [TODO.md](../../TODO.md): lightmap in M14 e sonde in M15, dopo la reflection e il formato dei livelli (M12) e l'editor minimo (M13), da cui il baker si lancia. Fino ad allora la luce ambientale è un ambiente uniforme, applicato dal pass di illuminazione di M5.

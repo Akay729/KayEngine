@@ -179,7 +179,7 @@ const bool allowed = kay::environmentFlag("KAY_ALLOW_NO_VALIDATION"); // true so
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Job system | v0.2 | Per dividere il lavoro tra più thread; oggi tutto gira sul thread principale |
-| Profiler della CPU | Rimandato | Tracy, per vedere dove va il tempo della CPU funzione per funzione. Da M3 ci sono già i tempi della CPU e della GPU di ogni frame, in [rhi](rhi.md#tempi-della-cpu-e-della-gpu), e di ogni pass del render graph, in [render](render.md) |
+| Job system | M7.1 | Per dividere il lavoro tra più thread; oggi tutto gira sul thread principale |
+| Profiler della CPU | M7.3, se Tracy viene approvata | Tracy, per vedere dove va il tempo della CPU funzione per funzione. Da M3 ci sono già i tempi della CPU e della GPU di ogni frame, in [rhi](rhi.md#tempi-della-cpu-e-della-gpu), e di ogni pass del render graph, in [render](render.md) |
 
 La matematica non fa parte di `core`: vettori, matrici e quaternioni sono nel modulo [math](math.md), cioè GLM 1.0.3 con le convenzioni del progetto, da M2.4.

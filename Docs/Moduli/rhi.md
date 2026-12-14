@@ -518,8 +518,9 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Tempi della GPU in `submitImmediate` | Se servono | Oggi lì i timer non registrano nulla |
-| Altri modi di fusione | Quando un pass li chiede | Oggi ci sono solo `Opaque` e `Alpha`; mancano per esempio l'additivo, per particelle e luci, e l'alpha premoltiplicata, e un modo diverso per ogni target |
-| Caricamento asincrono | Con il job system (v0.2) | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
+| Altri modi di fusione | M5.2 (additivo), M9.4 (alpha premoltiplicata) | Oggi ci sono solo `Opaque` e `Alpha`; mancano per esempio l'additivo, per particelle e luci, e l'alpha premoltiplicata, e un modo diverso per ogni target |
+| Campioni multipli (MSAA) | M6.6 | Oggi texture e pipeline hanno sempre un campione (`VK_SAMPLE_COUNT_1_BIT` in `DeviceTexture.cpp` e `DevicePipeline.cpp`). Servono il numero dei campioni nelle descrizioni, il resolve nel rendering dinamico, i limiti del device e l'alpha to coverage |
+| Caricamento asincrono | M8.5 | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
 | Stati più fini | Quando un pass li chiede | Oggi `ShaderRead` e `Storage` valgono per tutti gli stadi degli shader, e la profondità si può solo testare e scrivere; mancano per esempio la lettura solo nel fragment shader e la profondità in sola lettura |
 | Una barriera in meno per la swapchain | Se le misure la chiedono | `beginFrame` porta l'immagine in `ColorAttachment`, e il primo pass che la pulisce ne registra un'altra: si potrebbe rimandare la prima al primo uso |
 | Disegni indiretti | Quando un pass li chiede | I buffer hanno già l'uso `indirectArgs` |

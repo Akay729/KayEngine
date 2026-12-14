@@ -133,7 +133,7 @@ Le parti di una `SceneAsset` si collegano con indici `u32`; `kNoIndex` vuol dire
 | `baseColorFactor`, `baseColorTexture` | 1, 1, 1, 1; nessuna | Colore di base RGBA, lineare; la texture è sRGB |
 | `metallicFactor`, `roughnessFactor`, `metallicRoughnessTexture` | 1; 1; nessuna | Metallo e rugosità; nella texture, lineare, la rugosità è nel verde e il metallo nel blu |
 | `normalTexture`, `normalScale` | nessuna; 1 | Normal map in spazio tangente, lineare; la scala moltiplica x e y |
-| `occlusionTexture`, `occlusionStrength` | nessuna; 1 | Occlusione ambientale nel rosso, lineare |
+| `occlusionTexture`, `occlusionStrength` | nessuna; 1 | Occlusione della mappa, cioè l'occlusione ambientale cotta dall'artista, nel rosso, lineare |
 | `emissiveFactor`, `emissiveStrength`, `emissiveTexture` | 0, 0, 0; 1; nessuna | Luce emessa, lineare; `emissiveStrength` viene da `KHR_materials_emissive_strength`; la texture è sRGB |
 | `alphaMode`, `alphaCutoff` | `Opaque`; 0,5 | `Opaque`, `Mask` (si scarta sotto la soglia) o `Blend` |
 | `doubleSided` | `false` | Si disegnano anche le facce dietro |
@@ -183,7 +183,7 @@ const kay::assets::Mesh cube = kay::assets::makeCube(1.0f); // lato di 1 m, cent
 | Camere del glTF | Se servono | Oggi si ignorano: la sandbox usa la sua camera libera |
 | Altre estensioni glTF | Quando i contenuti le chiedono | `KHR_texture_transform`, `KHR_materials_*` oltre all'emissivo, `TEXCOORD_1`, le immagini KTX2 e WebP, le immagini dentro un `.gltf` come URI `data:`, `EXT_mesh_gpu_instancing` |
 | Scheletri, animazioni, morph target | Dopo la v0.1 | Vedi [animazioni](animazioni.md) |
-| Cooker | v0.2 | Texture compresse in BC7 dentro file KTX2, mesh ottimizzate con meshoptimizer. A runtime si caricano i dati già pronti, e stb_image esce dall'engine |
+| Cooker | M8 | Texture compresse in BC7 dentro file KTX2, mesh ottimizzate con meshoptimizer. A runtime si caricano i dati già pronti, e stb_image esce dall'engine |
 
 ## Da decidere
 

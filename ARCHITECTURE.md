@@ -7,9 +7,9 @@ Ultimo aggiornamento: 14 dicembre 2026. Le ragioni di lungo periodo (tecniche sc
 - **Engine:** giochi al chiuso, qualità Battlefront II / MGS V, luce precalcolata, niente ray tracing a runtime.
 - **Prestazioni finali:** 60 fps a 1440p nativi (16,6 ms) sulla GPU di riferimento: **RTX 4060** (8 GB).
 - **Leggerezza e scalabilità:** l'engine deve restare molto più leggero degli engine generalisti e girare anche su hardware vecchio o debole. I requisiti minimi sono nella sezione 5: GPU dedicate da NVIDIA GTX 10 in su, GPU integrate della classe Radeon 610M, CPU della classe Ryzen 7 2700. Ogni tecnica ha quindi una versione più economica, o si può spegnere, e il costo di memoria e banda conta quanto quello in millisecondi.
-- **Prima release (v0.1):** una stanza caricata da file glTF, esplorabile con una camera libera, con materiali PBR, luci dinamiche, un'ombra e il costo di ogni pass a schermo.
+- **Prima release (v0.1):** una stanza caricata da file glTF, esplorabile con una camera libera, con materiali PBR, luci dinamiche, un'ombra, l'occlusione ambientale, l'antialiasing (TAA o MSAA) e il costo di ogni pass a schermo.
 
-La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, TAA, luci clustered, multithreading e async compute. La sezione 7 dice quando arrivano.
+La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, luci clustered, multithreading e async compute. La sezione 7 dice quando arrivano.
 
 ## 2. Stack della v0.1
 
@@ -30,7 +30,20 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, TA
 | Test | doctest | 2.5.3 | Leggero da compilare |
 | Diagnostica | Validation layer, RenderDoc | pacchetti Fedora | Ogni tappa si chiude con zero messaggi di validation |
 
-**Rimandati di proposito:** Jolt (fisica), miniaudio (audio), meshoptimizer e KTX2 (cooker), Tracy (profiler), EnTT (ECS). Nessuno di questi serve per la v0.1 e tutti si aggiungono senza cambiare l'architettura.
+**Rimandati di proposito:** nessuna di queste librerie serve per la v0.1, e tutte si aggiungono senza cambiare l'architettura. Il piano in [TODO.md](TODO.md) le assegna alle tappe, ognuna da approvare quando la sua tappa si avvicina:
+
+- enkiTS (job system) e Tracy (profiler): M7;
+- yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo e stb_image_resize2 (cooker): M8;
+- Jolt (fisica): M10;
+- miniaudio e stb_vorbis (audio): M11;
+- la variante *docking* di Dear ImGui e ImGuizmo (editor): M13;
+- xatlas e Open Image Denoise (baker, solo negli strumenti): M14;
+- gli shader di SMAA (antialiasing): M16;
+- gli shader di FSR 3.1 e di SGSR 2 (upscaler): M17;
+- NVIDIA FLIP (test a immagini): M19;
+- dalla v0.5, quelle della proposta (interfaccia, font, animazione, navigazione e altre), elencate in TODO.md.
+
+Un ECS (EnTT o flecs) resta escluso, come deciso il 10 dicembre 2026; se ne riparla prima della v0.5.
 
 Vietato nel codice dell'engine: eccezioni, RTTI, stato globale modificabile. L'unica eccezione è la configurazione del log (livello e destinazioni), protetta da mutex. Non si aggiungono dipendenze senza discuterne.
 
@@ -66,7 +79,7 @@ sudo dnf install gcc-c++ cmake ninja-build SDL3-devel spirv-tools vulkan-loader 
 
 - **`render` non conosce `scene`.** Ogni frame `sandbox` copia ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci). Così il renderer si prova da solo e in futuro può girare su un altro thread.
 - **`assets` non conosce la GPU.** È una modifica rispetto al documento di ricerca: permette al futuro cooker di girare senza device.
-- `bake` ed `editor` arrivano dopo la v0.1.
+- I moduli delle tappe successive entrano nella tabella quando nascono: `io` in M8, `physics` e `game` in M10, `audio` in M11, gli strumenti `editor` e `bake` in M13 e M14 (v0.3), `ui` in M22 (v0.5), `anim` in M26 (v0.6), `nav` in M30 (v0.7). Il loro posto previsto è nel piano, in [TODO.md](TODO.md).
 
 ```text
 engine/<modulo>/include/kay/<modulo>/   header pubblici, un target CMake per modulo
@@ -127,24 +140,39 @@ Implementato in M3.2: `kay::render::RenderGraph`, con le texture temporanee di `
 | # | Pass | Scrive |
 | --- | --- | --- |
 | 1 | Ombra di una luce spot | `D32` 2048×2048 |
-| 2 | G-buffer | i target qui sotto |
-| 3 | Illuminazione (triangolo a schermo intero, ciclo su massimo 32 luci) | si somma a `hdr` |
-| 4 | Esposizione e tonemapping | swapchain |
-| 5 | ImGui | swapchain |
+| 2 | G-buffer, con 2, 4 o 8 campioni per pixel quando l'MSAA è acceso | i target qui sotto |
+| 3 | Occlusione ambientale (GTAO) e il suo filtro | `ambientOcclusion` |
+| 4 | Illuminazione (triangolo a schermo intero, ciclo su massimo 32 luci) | si somma a `hdr` |
+| 5 | TAA, l'antialiasing di default | un'immagine della storia, che prende il posto di `hdr` |
+| 6 | Esposizione e tonemapping | swapchain |
+| 7 | ImGui | swapchain |
 
 | Target | Formato | Contenuto |
 | --- | --- | --- |
-| `gbufferAlbedo` | `RGBA8_SRGB` | albedo, AO |
+| `gbufferAlbedo` | `RGBA8_SRGB` | albedo, occlusione della mappa del materiale |
 | `gbufferNormal` | `RG16_SNORM` | normale ottaedrica |
 | `gbufferMaterial` | `RGBA8_UNORM` | rugosità, metallo, ID materiale, libero |
+| `velocity` | `RG16_SFLOAT` | movimento sullo schermo dall'ultimo frame, solo con la TAA |
 | `hdr` | `RGBA16_SFLOAT` | emissivo e ambiente costante; qui si scriveranno le lightmap |
 | `depth` | `D32_SFLOAT` | Z invertita |
+| `ambientOcclusion` | `R8_UNORM` | occlusione ambientale calcolata dal pass 3; non fa parte del G-buffer |
 
-Il renderer è deferred da subito, anche se per poche luci basterebbe un forward: passarci dopo obbligherebbe a riscrivere materiali e illuminazione. Le luci clustered sostituiranno soltanto il ciclo del pass 3.
+Il renderer è deferred da subito, anche se per poche luci basterebbe un forward: passarci dopo obbligherebbe a riscrivere materiali e illuminazione. Le luci clustered sostituiranno soltanto il ciclo del pass 4.
 
-Da M3.4 la sandbox ha già la forma finale del frame: disegna l'immagine 3D in una texture `hdr` (`RGBA16_SFLOAT`), alla risoluzione scelta nelle impostazioni, e un pass "Output" la copia sulla swapchain con un triangolo a schermo intero, stirandola con un filtro bilineare. In M5 il pass "Output" diventa il pass 4.
+Occlusione e antialiasing, decisi il 14 dicembre 2026 (sezione 8):
 
-Da M4.4, per controllare il G-buffer, il pass di debug "GBufferView" disegna uno dei target in un'immagine che prende il posto di `hdr`: albedo, occlusione, normale, rugosità, metallo o profondità linearizzata, scelti nel pannello di debug.
+- **Due occlusioni.** Quella della mappa del materiale sta nell'alpha di `gbufferAlbedo`; quella ambientale la calcola il pass 3. Il pass 4 usa il minimo delle due, solo per la luce indiretta.
+- **Antialiasing.** La TAA (pass 5) è il default, l'MSAA l'alternativa. Con l'MSAA:
+  - il G-buffer ha più campioni per pixel;
+  - il pass 4 calcola la luce per campione solo nei pixel sui bordi;
+  - la profondità si risolve con il campione 0 per i pass che la leggono.
+- TAA e MSAA si escludono. FXAA, SMAA e SSAA arrivano nella v0.4 (M16).
+
+Da M3.4 la sandbox ha già la forma finale del frame: disegna l'immagine 3D in una texture `hdr` (`RGBA16_SFLOAT`), alla risoluzione scelta nelle impostazioni, e un pass "Output" la copia sulla swapchain con un triangolo a schermo intero, stirandola con un filtro bilineare. In M5 il pass "Output" diventa il pass 6.
+
+Da M4.4, per controllare il G-buffer, il pass di debug "GBufferView" disegna uno dei target in un'immagine che prende il posto di `hdr`: albedo, occlusione della mappa, normale, rugosità, metallo o profondità linearizzata, scelti nel pannello di debug.
+
+Il piano di M5 e M6 in [TODO.md](TODO.md) aggiunge altri due pass a quelli della tabella: il pass compute "Exposure", per l'esposizione automatica prima del tonemapping, e il pass "DebugDraw", solo per lo sviluppo. Il frame standard lo costruisce `render::Renderer` (M5.1), non più la sandbox.
 
 ### Requisiti minimi
 
@@ -180,18 +208,39 @@ Una tappa inizia solo quando la precedente è chiusa. Tutte richiedono zero mess
 | M2 | Buffer, texture, bindless, pipeline, camera | Un cubo con texture si esplora con mouse e tastiera |
 | M3 | Render graph, tempi GPU, ImGui | Il cubo passa dal grafo e i ms di ogni pass sono a schermo |
 | M4 | Caricamento glTF, `scene`, G-buffer | La stanza è visibile e ogni target si può ispezionare a schermo |
-| M5 | PBR, luci, esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
-| M6 | Ombra spot, frustum culling, istruzioni di build | Da un clone pulito si compila e si esplora la stanza: **v0.1** |
+| M5 | PBR, luci, occlusione ambientale (GTAO), esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
+| M6 | Frustum culling, disegno di debug, ombra spot, antialiasing (TAA e MSAA), istruzioni di build | Da un clone pulito si compila e si esplora la stanza: **v0.1** |
 
-Fatte: M0, M1 e M2 (13 dicembre 2026), M3 e M4 (14 dicembre 2026). Lo stato dettagliato è nella sezione 9.
+Fatte: M0, M1 e M2 (13 dicembre 2026), M3 e M4 (14 dicembre 2026). Lo stato dettagliato è nella sezione 9. Il piano in sotto-tappe di M5 e M6 è in [TODO.md](TODO.md); il disegno di debug è entrato in M6 con quel piano, il 14 dicembre 2026. Lo stesso giorno, su richiesta del progetto, sono entrati l'occlusione ambientale in M5 e l'antialiasing (TAA e MSAA) in M6.
 
 ## 7. Dopo la v0.1
 
-| Release | Contenuto |
-| --- | --- |
-| v0.2 | Cooker (BC7/KTX2, meshoptimizer), luci clustered, portali e celle, job system, fisica con Jolt, audio |
-| v0.3 | Baker delle lightmap su GPU, sonde di irradianza e di riflessione |
-| v0.4 | TAA, velocity buffer, risoluzione dinamica: chiude la **fase 1** della roadmap (stanza a 60 fps, 1440p) |
+Il piano completo è in [TODO.md](TODO.md), con le decisioni da prendere e le dipendenze da approvare per ogni tappa.
+
+- Le release dalla v0.2 alla v0.4 completano la fase 1 della roadmap (README). Le loro tappe, da M7 a M19, sono divise in sotto-tappe.
+- Le release dalla v0.5 alla v1.0 seguono il calendario del documento sui sottosistemi dell'engine, che sta fuori dal repository. Le loro tappe, da M20 a M39, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni su tipo di gioco, multiplayer ed entità.
+- La fase 2 del renderer è distribuita dalla v0.5 alla v0.8, una tappa per release (M24, M28, M32, M33); la fase 3 è nella v1.0 (M36). Upscaler e preset di qualità, che il README mette nella fase 3, entrano già nella v0.4 (M17), perché la macchina minima ne ha bisogno.
+
+| Release | Tappa | Contenuto |
+| --- | --- | --- |
+| v0.2 | M7 | Job system, Tracy, memoria per categorie, CVar e console, stack trace e marcatori della GPU |
+| | M8 | Modulo `io`, cooker (texture BC in KTX2, mesh con meshoptimizer), pacchetti, caricamento asincrono, ricarica a caldo dei contenuti, impostazioni salvate |
+| | M9 | Celle e portali, luci clustered, pass dei trasparenti |
+| | M10 | Passo fisso, input ad azioni e gamepad, fisica con Jolt, controller del personaggio |
+| | M11 | Audio di base con miniaudio |
+| v0.3 | M12 | Reflection, serializzazione, formato dei livelli |
+| | M13 | Editor minimo: ImGui docking, selezione e gizmo, annulla e ripeti, ispettore, gioca nell'editor |
+| | M14 | Baker delle lightmap: UV con xatlas, path tracer con le ray query, denoiser, BC6H |
+| | M15 | Sonde di irradianza e di riflessione, streaming delle texture per mip |
+| v0.4 | M16 | FXAA, SMAA, SSAA, risoluzione dinamica |
+| | M17 | Upscaler (FSR 3.1, SGSR 2), preset di qualità con il riconoscimento dell'hardware, attesa della presentazione |
+| | M18 | Port Windows, se la decisione D1 lo comprende |
+| | M19 | Test di prestazioni e a immagini di riferimento; chiude la **fase 1** (stanza a 60 fps, 1440p) |
+| v0.5 *(proposta)* · fondamenta del gioco | M20–M25 | Entità, eventi, gameplay ricaricabile; camera di gioco, salvataggi, streaming per celle; interfaccia, testo, localizzazione; audio delle stanze; culling sulla GPU (fase 2); fuzzing e crash report |
+| v0.6 *(proposta)* · personaggi | M26–M29 | Animazione con ozz-animation, grafo, IK e ragdoll; ombre in cache e di contatto, subsurface scattering (fase 2); editor completo |
+| v0.7 *(proposta)* · intelligenza artificiale | M30–M32 | Navigazione con Recast e Detour; percezione, comportamenti, coperture; GTAO completo, SSR e luci ad area (fase 2) |
+| v0.8 *(proposta)* · narrazione | M33–M35 | Nebbia volumetrica e post-processing, che chiudono la **fase 2**; sequencer; dialoghi, musica adattiva, lip-sync, video |
+| v1.0 *(proposta)* · pubblicazione | M36–M39 | Particelle GPU (fase 3); servizi di piattaforma e distribuzione; localizzazione e accessibilità complete; verifica su tutte le piattaforme, che chiude la **fase 3** |
 
 ## 8. Decisioni prese
 
@@ -199,6 +248,10 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-14 | Decisioni prese prima di M5. Il frame standard lo costruisce `render::Renderer` (M5.1), che possiede i pass e riceve una `RenderView`; la sandbox tiene finestra, input, scena, pannello e cattura. Le luci della stanza di prova stanno in un glTF di sole luci scritto da noi, nel repository accanto alla scena (`<nome>.lights.gltf`). Il tonemapper di default è Khronos PBR Neutral, con ACES (Hill) per confronto e "nessuno" per il debug | Con i sette pass nuovi di M5 e M6 la sandbox diventerebbe il renderer, e ogni programma futuro (editor, gioco) dovrebbe ripeterlo. Il file della stanza non è nostro e si scarica dalla fonte, mentre le luci sono nostre e valgono anche per altre scene. PBR Neutral lascia invariati i colori fino a circa 0,8, quindi le sfere di prova mostrano il colore del loro materiale |
+| 2026-12-14 | Antialiasing: il renderer offrirà TAA, MSAA, FXAA, SMAA e SSAA in un solo selettore (`RenderSettings::antiAliasing`); l'SSAA è la scala della risoluzione oltre il 100% e si combina con gli altri. Prima TAA (M6.5, il default) e MSAA (M6.6), nella v0.1; poi FXAA, SMAA e SSAA (M16). Occlusione: due voci distinte, l'occlusione della mappa del materiale (glTF) e l'occlusione ambientale calcolata dal GTAO (M5.3, anticipato dalla v0.7). Il pass di illuminazione usa il minimo delle due, solo per la luce indiretta | Richiesta del progetto, con la priorità a TAA e MSAA. Le tecniche hanno costi e difetti diversi: la TAA sfuma e può lasciare scie; l'MSAA costa memoria e banda e non tocca l'aliasing dentro le superfici; FXAA e SMAA costano poco ma non sono stabili nel tempo. Su GPU diverse conviene poter scegliere. L'occlusione della mappa è cotta dall'artista e non vede gli altri oggetti; quella calcolata li vede, ma solo nello spazio dello schermo. Servono entrambe, e il minimo evita di scurire due volte |
+| 2026-12-14 | Il piano di TODO.md arriva fino alla v1.0. M12–M19, in sotto-tappe, chiudono la fase 1: v0.3 (reflection e livelli, editor minimo, lightmap, sonde e streaming delle texture) e v0.4 (TAA, upscaler e preset, port Windows, test di prestazioni e a immagini). M20–M39 sono una proposta per le release dalla v0.5 alla v1.0, con la fase 2 del renderer distribuita una tappa per release. Upscaler e preset entrano nella v0.4 invece che nella fase 3 | Undici tappe arrivavano solo alla v0.2, mentre il documento sui sottosistemi e la roadmap del README descrivono il lavoro fino alla v1.0: in tappe si vedono ordine e dipendenze. Dalla v0.5 il contenuto dipende da decisioni non ancora prese (D2, D3, D4, D14, D15, D16, D24), quindi lì le tappe restano una proposta. Secondo il documento sui sottosistemi la Radeon 610M ha bisogno di un upscaler: nella fase 3 arriverebbe solo alla fine |
+| 2026-12-14 | Il piano delle tappe da M5 a M11 è in TODO.md, con le decisioni da prendere e le dipendenze da approvare, ognuna con la tappa entro cui serve. La v0.1 si chiude con M6, che comprende anche il disegno di debug. La v0.2 si divide in cinque tappe, nell'ordine proposto dal documento sui sottosistemi: M7 job system e profiling, M8 cooker e caricamento asincrono, M9 celle, portali, luci clustered e trasparenti, M10 passo fisso, input e fisica, M11 audio | La v0.2 conteneva sei sistemi grandi: divisa così, ogni tappa ha un criterio verificabile e chiede poche dipendenze alla volta. Viene prima ciò su cui gli altri si appoggiano: il job system per cooker, fisica e audio; il cooker per celle e forme di collisione. Il disegno di debug serve già al frustum culling e all'ombra di M6 |
 | 2026-12-14 | La stanza di prova è la "Shapespark example room" (CC0 1.0, repository `shapespark/shapespark-assets`, commit fissato). Non entra nel repository: `cmake -P content/scenes/download.cmake` la scarica dalla fonte in `content/scenes/`, controlla lo SHA256 e riprende un download interrotto con le richieste a intervalli; la build la copia in `bin/content/scenes/` | Una stanza vera, con una licenza chiara (quella di Sponza non lo è): 1,15 milioni di triangoli, 74 materiali, 31 immagini. Nel repository peserebbe 63 MB, e alcune foto dei quadri vengono da Unsplash, che non è CC0 |
 | 2026-12-14 | Per ispezionare il G-buffer, il pass di debug "GBufferView" disegna il target scelto in un'immagine nuova, grande come il G-buffer e nel formato di `hdr`, che prende il posto di `hdr` come sorgente di "Output". Legge un texel per pixel, e i valori escono come lo schermo deve mostrarli: decodificati da sRGB, la normale da -1 a 1 come colore da 0 a 1, la profondità come distanza in grigio fino a un intervallo regolabile | Risoluzione ridotta e cattura funzionano allo stesso modo per ogni vista, e un solo pass scrive la swapchain. La normale ottaedrica non si può interpolare |
 | 2026-12-14 | Il G-buffer di M4.3: `render::GpuAssets` carica mesh (un buffer dei vertici e uno degli indici a 32 bit ciascuna), immagini e materiali (una tabella in un buffer, con il materiale 0 di default del glTF) e numera le mesh nell'ordine di arrivo, numeri che la scena usa per le istanze. `render::GBufferPass` scrive i dati delle istanze (matrice nel mondo e delle normali) in un buffer per frame e disegna con sei varianti della stessa pipeline: culling delle facce dietro, delle facce davanti (istanze specchiate) o nessuno (doppia faccia), ognuna opaca o con l'alpha mask. `hdr` riceve la luce emessa più una luce ambiente costante per l'albedo. I materiali `Blend` si disegnano come maschere finché manca il pass dei trasparenti. Il device chiede sempre `shaderDemoteToHelperInvocation` | Con le istanze in un buffer le push constant restano sotto i 128 byte e il passaggio al rendering guidato dalla GPU della fase 2 è breve. Le varianti evitano lo stato dinamico in `rhi` e lasciano il test di profondità anticipato ai materiali opachi, che `discard` toglierebbe. La luce ambiente costante è quella che §5 prevede in `hdr`, al posto delle lightmap future. `discard` in SPIR-V 1.6 è `OpDemoteToHelperInvocation`, obbligatorio in ogni device Vulkan 1.3 |
@@ -289,8 +342,13 @@ Non rimetterle in discussione senza un motivo nuovo.
     - il pass "GBuffer" costa 7,3 ms di GPU, 6,4 al 50% della risoluzione e 4,7 al 25%: circa 4,7 ms sono di geometria, perché si disegnano tutti gli 1,15 milioni di triangoli, anche fuori dall'inquadratura, finché il frustum culling di M6 non li toglie;
     - la CPU lavora 0,35 ms per frame senza display e 0,6 su Wayland con il pannello aperto; in entrambi i casi 130 fps, limitati dalla GPU;
     - il G-buffer usa 7,3 dei 33 ms per frame dell'obiettivo della 610M (30 fps a 1280×720): c'è margine, ma mancano ancora luci, ombre e post-processing.
-- **In corso:** nessuna tappa. La prossima è M5 (PBR, luci, esposizione, tonemapping), sul branch `m5` da creare da `main`; prima di cominciare, il suo piano in sotto-tappe va scritto in [TODO.md](TODO.md), come per M2–M4.
-- **Da decidere:** se e quando adottare un ECS: il documento sui sottosistemi dell'engine (fuori dal repository) lo mette tra le decisioni della fase 1 (flecs, EnTT o uno proprio), mentre per la v0.1 vale la decisione del 10 dicembre, niente ECS. La `RenderView` tiene `render` indipendente dalla forma della scena, quindi la scelta riguarda `scene` e chi la usa.
+- **In corso:** nessuna tappa. La prossima è M5 (PBR, luci, occlusione ambientale, esposizione, tonemapping), sul branch `m5` da creare da `main`. Il piano, scritto il 14 dicembre 2026, è in [TODO.md](TODO.md): da M5 a M19 in sotto-tappe, fino alla v0.4 che chiude la fase 1; da M20 a M39, fino alla v1.0, come proposta. Per ogni tappa indica le decisioni da prendere prima e le dipendenze da approvare. Lo stesso giorno vi sono entrati l'occlusione ambientale (M5.3) e tutti gli antialiasing: TAA e MSAA in M6, FXAA, SMAA e SSAA in M16.
+- **Da decidere:** le decisioni della tabella "Decisioni da prendere" di [TODO.md](TODO.md), ognuna con la tappa entro cui serve.
+  - Prima di M5: chi costruisce il frame, le luci della stanza di prova, il tonemapper.
+  - Prima di M7: la divisione della v0.2, le piattaforme, i budget per sistema, il modello dei thread, l'approvazione di enkiTS e di Tracy.
+  - Prima della v0.3: la reflection (D5), l'editor come programma separato (D17), le dipendenze dell'editor e del baker.
+  - Prima della v0.5: tipo di gioco (D2), multiplayer (D3), entità (D4), scripting (D14), interfaccia (D15), lingue (D16), modding (D24).
+  - Tra le decisioni c'è anche l'ECS. Il documento sui sottosistemi propone di restare senza, con l'entità che coincide con il nodo della scena, e di riparlarne prima della v0.5. La `RenderView` tiene `render` indipendente dalla forma della scena, quindi la scelta riguarda `scene` e chi la usa.
 - **Da verificare:** M3.6 e M4.2–M4.4 sulla RTX 4060, anche con `SDL_VIDEO_DRIVER=wayland`, con le misure della stanza di prova (pass "GBuffer", memoria video, tempi di caricamento), da confrontare con quelle della 610M qui sopra. A mano, con mouse e tastiera: i comandi della sandbox, la finestra di ImGui, le impostazioni del pannello (vsync, limite agli fps, anisotropia, risoluzione, interruttore del pass "GBuffer", vista del G-buffer) e F5, con il pulsante e il riquadro degli errori; sono coperti dai test, e F5 da una prova con una modifica temporanea, ma vanno ancora provati da una persona, anche sulla 610M.
 
 **Problemi noti**

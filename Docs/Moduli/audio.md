@@ -1,11 +1,11 @@
 # Audio
 
-> **Stato: assente.** Non c'è ancora codice: finora il progetto si è occupato solo della grafica. L'audio arriva nella v0.2, con la libreria miniaudio.
+> **Stato: assente.** Non c'è ancora codice: finora il progetto si è occupato solo della grafica. L'audio arriva nella v0.2, con la tappa M11 e la libreria miniaudio, che va ancora approvata.
 
 | | |
 | --- | --- |
 | Libreria prevista | miniaudio |
-| Modulo | Da definire: non è ancora nella tabella dei moduli |
+| Modulo | `audio`, previsto in M11.1: userà `core`, `math`, `io` e `assets` |
 
 ## Cosa dovrà fare
 
@@ -22,9 +22,19 @@ Niente. `platform` avvia solo il video di SDL; l'audio di SDL non è usato.
 
 ## Quando arriva
 
-Nella v0.2.
+Nella v0.2, con la tappa M11, divisa in tre sotto-tappe nel piano ([TODO.md](../../TODO.md)):
+
+- M11.1: dispositivo e mixer;
+- M11.2: eventi, bus e voci;
+- M11.3: suono 3D, streaming e collegamento al gioco.
+
+Riverbero per stanza, occlusione e suono che passa dai portali arrivano dopo, nella v0.5 (proposta: M23), sopra le celle di M9. Gli stimoli sonori per l'IA sono proposti in M31, la prova di Steam Audio in M31.4, musica adattiva e dialoghi in M35.
 
 ## Da decidere
 
-- Il nome del modulo e il suo posto nella tabella dei moduli.
-- I formati dei file audio.
+Prima di M11, con le raccomandazioni del piano:
+
+- la strada: miniaudio con l'audio delle stanze scritto da noi (raccomandata), Steam Audio in più, oppure un middleware come FMOD o Wwise;
+- l'uscita: miniaudio direttamente verso il sistema (raccomandata) o attraverso SDL;
+- i formati: WAV per gli effetti e Vorbis per musica e voci (raccomandati);
+- i suoni di prova.

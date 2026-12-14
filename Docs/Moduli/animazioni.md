@@ -1,6 +1,6 @@
 # Animazioni
 
-> **Stato: assente e non pianificato.** La v0.1 le esclude, e nessuna release successiva le prevede ancora.
+> **Stato: assente.** La v0.1 le esclude. Il piano delle tappe le propone nella v0.6, con ozz-animation: modulo `anim`, import e skinning in M26; grafo, IK e ragdoll in M27 ([TODO.md](../../TODO.md)).
 
 ## Cosa dovrà fare
 
@@ -10,8 +10,8 @@
 
 ## Cosa c'è già
 
-Niente. Il caricamento glTF di M4 ignorerà scheletri e animazioni, perché la v0.1 non li comprende.
+Niente. Il caricamento glTF di M4 ignora scheletri e animazioni.
 
 ## Da decidere
 
-In quale release entrano. Per un gioco con personaggi sono indispensabili; per esplorare una stanza no.
+In quale release entrano (la proposta è la v0.6) e quanto lavoro chiedono. Per un gioco con personaggi sono indispensabili; per esplorare una stanza no. Molto dipende dal tipo di gioco, in prima o in terza persona, da decidere entro la v0.5.

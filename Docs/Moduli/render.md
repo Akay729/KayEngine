@@ -369,10 +369,10 @@ gbufferPass->addPass(graph, gbuffer, renderView, gpuAssets, params);
 
 | Target | Formato | Contenuto |
 | --- | --- | --- |
-| `albedo` | `Rgba8Srgb` | Colore di base; occlusione ambientale nell'alpha |
+| `albedo` | `Rgba8Srgb` | Colore di base; occlusione della mappa del materiale (glTF `occlusionTexture`) nell'alpha |
 | `normal` | `Rg16Snorm` | Normale nel mondo, in codifica ottaedrica (`octahedralEncode` in `shaders/common/gbuffer.slang`) |
 | `material` | `Rgba8Unorm` | Rugosità, metallo, modello di shading (0: quello standard), libero |
-| `hdr` | `Rgba16Float` | Luce emessa più la luce ambiente costante (`ambient` × albedo × occlusione); l'illuminazione di M5 ci si sommerà |
+| `hdr` | `Rgba16Float` | Luce emessa più la luce ambiente costante (`ambient` × albedo × occlusione della mappa); l'illuminazione di M5 ci si sommerà |
 | `depth` | `D32Float` | Profondità, con la Z invertita |
 
 `addPass` aggiunge il pass "GBuffer": pulisce i target (`hdr` al colore di sfondo, la profondità al piano lontano) e disegna ogni istanza della `RenderView` la cui mesh è in `GpuAssets`, con una chiamata di disegno per ogni parte della mesh e il materiale della parte. Non c'è culling: il frustum culling arriva in M6.
@@ -414,7 +414,7 @@ if (settings.gbufferView != kay::render::GBufferView::Final)
 | Vista | Cosa si vede |
 | --- | --- |
 | `Albedo` | Il colore di base memorizzato |
-| `Occlusion` | L'occlusione ambientale, in grigio: bianco dove non c'è |
+| `Occlusion` | L'occlusione della mappa del materiale, in grigio: bianco dove non c'è. In M5.3 diventa `MapOcclusion`, accanto alla nuova `AmbientOcclusion` |
 | `Normal` | La normale nel mondo: x, y e z da -1 a 1 come rosso, verde e blu da 0 a 1. Il pavimento (+Y) è verde, il soffitto viola |
 | `Roughness` | La rugosità, in grigio |
 | `Metallic` | Il metallo, in grigio |
@@ -482,9 +482,9 @@ Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 5, "ImGui" (M3.3), e al posto
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Impostazioni salvate su file, preset di qualità | Con il menu delle opzioni del gioco | Oggi `RenderSettings` vive solo in memoria e a ogni avvio torna ai default |
-| Storico dei tempi nel pannello | Se serve | Oggi il pannello mostra medie al secondo; un grafico degli ultimi frame mostrerebbe gli scatti |
-| Filtro migliore per la risoluzione ridotta | Con la TAA (v0.4) | Oggi l'immagine 3D si stira con un filtro bilineare; la risoluzione dinamica della v0.4 vorrà un upscaling migliore |
+| Impostazioni salvate su file, preset di qualità | Salvate in M8.1; preset in M17.3 (v0.4) | Oggi `RenderSettings` vive solo in memoria e a ogni avvio torna ai default |
+| Storico dei tempi nel pannello | M7.3 | Oggi il pannello mostra medie al secondo; un grafico degli ultimi frame mostrerebbe gli scatti |
+| Filtro migliore per la risoluzione ridotta | Con la TAA (M6.5), la risoluzione dinamica (M16.4) e gli upscaler (M17) | Oggi l'immagine 3D si stira con un filtro bilineare; la risoluzione dinamica della v0.4 vorrà un upscaling migliore |
 | Aliasing della memoria delle temporanee | Quando la memoria lo chiede | Due temporanee che non servono mai insieme potrebbero condividere la memoria; conta sulla Radeon 610M |
 | Riordino dei pass, async compute | Dopo la v0.1 | Oggi i pass girano nell'ordine di dichiarazione, su una sola coda |
 | Texture temporanee con mipmap, buffer temporanei | Quando un pass li chiede | Oggi le temporanee sono texture 2D con un livello; i buffer si creano fuori dal grafo |
@@ -492,7 +492,9 @@ Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 5, "ImGui" (M3.3), e al posto
 | ImGui: appunti del sistema | Quando servono | Oggi si copia e incolla solo dentro ImGui; vanno collegati a quelli di SDL in [platform](platform.md) |
 | ImGui: aggiornamenti parziali delle texture | Se le misure lo chiedono | Oggi si ricarica tutto l'atlante e la CPU aspetta la GPU; basterebbe copiare il rettangolo cambiato, con un buffer per frame |
 | ImGui: temporanee del grafo in `ImGui::Image` | Quando servirà vedere un target accanto all'immagine, per esempio nell'editor | Serve un modo per dire al grafo che il pass "ImGui" legge quella texture. In M4.4 la vista del G-buffer ha preso un'altra strada: un'immagine a schermo intero al posto di quella finale |
-| Le viste del G-buffer e il tonemapping | M5 | Oggi "Output" copia e basta. Quando diventerà il tonemapping, le viste, che escono già come lo schermo deve mostrarle, dovranno saltarlo |
+| Le viste del G-buffer e il tonemapping | M5.4 | Oggi "Output" copia e basta. Quando diventerà il tonemapping, le viste, che escono già come lo schermo deve mostrarle, dovranno saltarlo |
+| Occlusione ambientale calcolata (GTAO) | M5.3 | Oggi c'è solo l'occlusione della mappa del materiale, che il pannello e `--view` chiamano "Occlusion". Diventerà "Map occlusion", accanto alla nuova "Ambient occlusion" |
+| Antialiasing | TAA in M6.5 e MSAA in M6.6 (v0.1); FXAA, SMAA e SSAA in M16 (v0.4) | Oggi c'è un campione per pixel e nessun filtro: i bordi sono seghettati. Ogni tecnica entrerà nel selettore `RenderSettings::antiAliasing` quando arriva |
 | ImGui: forme del cursore, gamepad, composizione del testo (IME) | Quando servono | ImGui le supporta, il renderer non ancora |
 | Pool più furbo | Se le misure lo chiedono | Un grafo eseguito di rado (per esempio una sonda ogni 10 frame) perde le sue texture dopo 3 esecuzioni di altri grafi, e le ricrea |
 
@@ -503,8 +505,9 @@ Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 5, "ImGui" (M3.3), e al posto
 | M2 | Ancora niente: il cubo con texture si disegna direttamente con `rhi` | fatto |
 | M3 | Render graph (M3.2), tempi GPU (M3.1, in `rhi`), ImGui (M3.3), pannello di debug e impostazioni (M3.4), limite agli fps (M3.5), ricompilazione degli shader con F5 (M3.6, in `rhi` e nella sandbox) | fatto |
 | M4 | `RenderView` (M4.2), mesh e materiali sulla GPU e G-buffer (M4.3), ispezione dei target (M4.4) | fatto |
-| M5 | PBR, luci, esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
-| M6 | Ombra spot, frustum culling | Da un clone pulito si compila e si esplora la stanza: v0.1 |
+| M5 | PBR, luci, occlusione ambientale (GTAO), esposizione, tonemapping | Una griglia di sfere con rugosità e metallo variabili è corretta |
+| M6 | Ombra spot, frustum culling, disegno di debug, antialiasing (TAA e MSAA) | Da un clone pulito si compila e si esplora la stanza: v0.1 |
 | v0.2 | Luci clustered, portali e celle | |
-| v0.3 | Lightmap e sonde, calcolate da [bake](bake.md) | |
-| v0.4 | TAA, velocity buffer, risoluzione dinamica | La stanza gira a 60 fps a 1440p su una RTX 4060 |
+| v0.3 | Livelli (M12), lightmap (M14) e sonde (M15), calcolate da [bake](bake.md); streaming delle texture (M15.3) | |
+| v0.4 | FXAA, SMAA, SSAA e risoluzione dinamica (M16), upscaler e preset (M17), test di prestazioni e a immagini (M19) | La stanza gira a 60 fps a 1440p su una RTX 4060 |
+| v0.5–v1.0 *(proposta)* | Fase 2: culling sulla GPU (M24), ombre in cache e di contatto, subsurface scattering (M28), GTAO completo, SSR e luci ad area (M32), nebbia volumetrica e post-processing (M33). Fase 3: particelle GPU (M36) | Un livello intero a 1440p nativi sta nel budget |

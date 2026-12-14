@@ -2,7 +2,7 @@
 
 KayEngine è un engine grafico open source, con licenza MIT, per giochi ambientati quasi interamente al chiuso. L'obiettivo è una resa al livello di Frostbite in *Star Wars Battlefront II* (2017) e di Fox Engine in *MGS V: The Phantom Pain* (2015), a 60 fps stabili, con illuminazione precalcolata e senza ray tracing a runtime.
 
-> **Stato: tappe M1, M2, M3 e M4 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna attraverso un render graph che misura i millisecondi di ogni pass sulla CPU e sulla GPU. Carica scene glTF (`assets::loadGltf`), ne fa una `scene::Scene` e a ogni frame una `render::RenderView`, che il pass "GBuffer" disegna con i materiali PBR nel G-buffer; ogni target del G-buffer si può guardare a schermo. La sandbox esplora con mouse e tastiera una stanza di prova scaricabile (un soggiorno CC0 da 1,15 milioni di triangoli) o un cubo con texture, con un pannello di debug fatto con Dear ImGui: tempi di ogni pass, vsync, limite agli fps, anisotropia, risoluzione e target da mostrare cambiano mentre gira; F5 ricompila gli shader senza riavviarla. M1, M2 e M3 fino al limite agli fps sono provate su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe; F5 e M4 per ora sulla Radeon 610M e su llvmpipe. M4 sta sul branch `m4`, non ancora unito a `main`. La prossima tappa è M5: luci, PBR, esposizione e tonemapping. Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+> **Stato: tappe M1, M2, M3 e M4 completate** (aggiornato al 14 dicembre 2026). Oltre alle basi (build, log, finestra, input, compilazione degli shader, test), l'engine crea il device Vulkan con la validation, la swapchain e due frame in volo; gestisce la memoria della GPU, i buffer e le texture bindless; crea pipeline, con una cache su disco, e disegna attraverso un render graph che misura i millisecondi di ogni pass sulla CPU e sulla GPU. Carica scene glTF (`assets::loadGltf`), ne fa una `scene::Scene` e a ogni frame una `render::RenderView`, che il pass "GBuffer" disegna con i materiali PBR nel G-buffer; ogni target del G-buffer si può guardare a schermo. La sandbox esplora con mouse e tastiera una stanza di prova scaricabile (un soggiorno CC0 da 1,15 milioni di triangoli) o un cubo con texture, con un pannello di debug fatto con Dear ImGui: tempi di ogni pass, vsync, limite agli fps, anisotropia, risoluzione e target da mostrare cambiano mentre gira; F5 ricompila gli shader senza riavviarla. M1, M2 e M3 fino al limite agli fps sono provate su RTX 4060 (NVIDIA), Radeon 610M (RADV) e llvmpipe; F5 e M4 per ora sulla Radeon 610M e su llvmpipe. La prossima tappa è M5: luci, PBR, occlusione ambientale, esposizione e tonemapping. Il piano delle tappe è in [TODO.md](TODO.md): in sotto-tappe fino a M19, che chiude la fase 1 con la v0.4, e come proposta fino alla v1.0 (M39). Lo stato dettagliato, con ciò che resta da verificare, è in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
 
 ## Obiettivi tecnici
 
@@ -42,20 +42,30 @@ Questa è la pipeline finale; la prima release ne usa una [versione ridotta](ARC
 
 Clustering delle luci, GTAO con ombre di contatto, nebbia volumetrica e SSR stocastico girano in async compute: partono dopo il depth pre-pass e confluiscono nel passo 6.
 
+L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono alternative a scelta.
+
 ## Moduli previsti
 
 | Modulo | Responsabilità | Dipende da |
 | --- | --- | --- |
-| `core` | log, assert, handle, file, tempo | nessuno |
-| `platform` | finestra, input | `core` |
+| `core` | log, assert, handle, file, tempo; job system dalla M7 | nessuno |
+| `math` | vettori, matrici, quaternioni; volumi per il culling dalla M6 | `core` |
+| `platform` | finestra, input, processi; gamepad dalla M10 | `core` |
+| `io` (M8) | file system virtuale, JSON, pacchetti, thread di I/O | `core` |
 | `rhi` | astrazione Vulkan, bindless | `core`, `platform` |
-| `assets` | importazione di modelli e immagini | `core` |
-| `scene` | trasformazioni, istanze, luci, camera | `core` |
-| `render` | render graph, pass, materiali, interfaccia ImGui, impostazioni e pannello di debug | `core`, `platform`, `rhi`, `assets` |
-| `bake` | lightmap, sonde, riflessi (dopo la v0.1) | `render`, `scene` |
-| `editor` | strumenti (dopo la v0.1) | tutti |
+| `assets` | modelli e immagini; dalla M8 i formati cotti | `core`; `io` dalla M8 |
+| `scene` | trasformazioni, istanze, luci, camera; celle e portali dalla M9 | `core`, `math`, `assets` |
+| `render` | render graph, pass, materiali, interfaccia ImGui, impostazioni e pannello di debug | `core`, `math`, `platform`, `rhi`, `assets` |
+| `physics` (M10) | corpi, query e controller del personaggio, con Jolt | `core`, `math`, `assets` |
+| `audio` (M11) | mixer, eventi e suono 3D, con miniaudio | `core`, `math`, `io`, `assets` |
+| `anim` (M26) | scheletri, clip, fusione e IK, con ozz-animation | `core`, `math`, `assets` |
+| `nav` (M30) | navmesh e percorsi, con Recast e Detour | `core`, `math`, `assets` |
+| `ui` (M22) | interfaccia di gioco e testo, disegnati da un pass di `render` | `core`, `math`, `platform`, `assets`, `render` |
+| `game` (M10) | passo fisso, input ad azioni; collega scena, fisica, audio e render | tutti i precedenti |
+| `bake` (M14) | lightmap e sonde; strumento, fuori dal gioco | `render`, `scene` |
+| `editor` (M13) | editor dei livelli; strumento, fuori dal gioco | tutti |
 
-Un modulo può dipendere solo da quelli che lo precedono nella tabella.
+Un modulo può dipendere solo da quelli che lo precedono nella tabella. Tra parentesi, la tappa in cui nasce un modulo che ancora non c'è.
 
 ## Roadmap
 
@@ -63,13 +73,15 @@ Le fasi non hanno date: ognuna si chiude quando raggiunge il suo criterio di usc
 
 | Fase | Contenuto | Criterio di uscita |
 | --- | --- | --- |
-| 1 · Base | RHI Vulkan bindless, render graph, PBR e camera fisica, portali e celle, baker delle lightmap, sonde di irradianza e riflessi, luci clustered, TAA e risoluzione dinamica | Una stanza di prova con luce precalcolata gira a 60 fps a 1440p nativi su GPU media |
-| 2 · Qualità | Culling GPU sui meshlet, ombre in cache e di contatto, SSR stocastico, GTAO, luci ad area, nebbia volumetrica, post-processing e DOF, subsurface scattering | Un livello intero a 1440p nativi sta nel budget, con ogni pass misurato |
+| 1 · Base | RHI Vulkan bindless, render graph, PBR e camera fisica, portali e celle, baker delle lightmap, sonde di irradianza e riflessi, luci clustered, antialiasing (TAA, MSAA, FXAA, SMAA, SSAA) e risoluzione dinamica | Una stanza di prova con luce precalcolata gira a 60 fps a 1440p nativi su GPU media |
+| 2 · Qualità | Culling GPU sui meshlet, ombre in cache e di contatto, SSR stocastico, GTAO completo, luci ad area, nebbia volumetrica, post-processing e DOF, subsurface scattering | Un livello intero a 1440p nativi sta nel budget, con ogni pass misurato |
 | 3 · Rifinitura | Particelle GPU, lens flare, preset per GPU deboli, upscaler; virtual texturing e ray tracing su PC sono opzionali | Prestazioni verificate su tutte le piattaforme |
+
+Il piano in [TODO.md](TODO.md) porta upscaler e preset di qualità già nella v0.4, perché la macchina minima ne ha bisogno, anticipa alla v0.1 una prima versione del GTAO, e distribuisce la fase 2 nelle release dalla v0.5 alla v0.8, una tappa per release.
 
 ### Prima release (v0.1)
 
-Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PBR, luci dinamiche e un'ombra. È il primo passo della fase 1, diviso in [sette tappe](ARCHITECTURE.md#6-tappe-della-v01).
+Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PBR, luci dinamiche, un'ombra, l'occlusione ambientale e l'antialiasing (TAA o MSAA). È il primo passo della fase 1, diviso in [sette tappe](ARCHITECTURE.md#6-tappe-della-v01).
 
 - [x] Scegliere lo stack e scrivere `ARCHITECTURE.md`
 - [x] Scegliere la GPU di riferimento (RTX 4060)
@@ -78,8 +90,48 @@ Una stanza caricata da glTF, esplorabile con una camera libera, con materiali PB
 - [x] M2: buffer, texture, bindless, pipeline, camera
 - [x] M3: render graph, tempi della GPU, ImGui, pannello di debug, limite agli fps, F5
 - [x] M4: caricamento glTF, `scene`, G-buffer, ispezione dei target, stanza di prova
-- [ ] M5: PBR, luci, esposizione, tonemapping
-- [ ] M6: ombra spot, frustum culling, istruzioni di build: **v0.1**
+- [ ] M5: PBR, luci, occlusione ambientale (GTAO), esposizione, tonemapping
+- [ ] M6: frustum culling, disegno di debug, ombra spot, antialiasing (TAA e MSAA), istruzioni di build: **v0.1**
+
+### Seconda release (v0.2)
+
+Le fondamenta per un gioco: lavoro distribuito su tutti i core, contenuti cotti e caricati senza fermare i frame, livelli di più stanze, fisica e audio. Il piano in sotto-tappe è in [TODO.md](TODO.md). Le release successive sono qui sotto e in [ARCHITECTURE.md §7](ARCHITECTURE.md#7-dopo-la-v01).
+
+- [ ] M7: job system, Tracy, memoria per categorie, CVar e console, diagnosi dei crash
+- [ ] M8: cooker (texture BC, mesh ottimizzate), pacchetti, caricamento asincrono, ricarica a caldo
+- [ ] M9: celle e portali, luci clustered, trasparenti
+- [ ] M10: passo fisso, input ad azioni e gamepad, fisica con Jolt, controller del personaggio
+- [ ] M11: audio con miniaudio: **v0.2**
+
+### Terza release (v0.3)
+
+L'editor e la luce precalcolata: livelli salvati in un formato nostro, un editor per modificarli, lightmap e sonde calcolate sulla GPU, texture caricate per livello di mipmap.
+
+- [ ] M12: reflection, serializzazione, formato dei livelli
+- [ ] M13: editor minimo, con gizmo, annulla e ripeti, ispettore, gioca nell'editor
+- [ ] M14: baker delle lightmap
+- [ ] M15: sonde di irradianza e di riflessione, streaming delle texture: **v0.3**
+
+### Quarta release (v0.4)
+
+Chiude la fase 1: tutti gli antialiasing, risoluzione che si adatta, un preset per ogni GPU, Windows, e i test che misurano il criterio della fase.
+
+- [ ] M16: FXAA, SMAA, SSAA, risoluzione dinamica
+- [ ] M17: upscaler (FSR 3.1, SGSR 2), preset di qualità, latenza
+- [ ] M18: port Windows
+- [ ] M19: test di prestazioni e a immagini di riferimento: **v0.4**, fine della fase 1
+
+### Dalla v0.5 alla v1.0 (proposta)
+
+Le tappe da M20 a M39 sono una proposta, da dettagliare dopo le decisioni sul tipo di gioco ([TODO.md](TODO.md#oltre-la-fase-1-dalla-v05-alla-v10-proposta)).
+
+| Release | Tappe | Contenuto |
+| --- | --- | --- |
+| v0.5 · fondamenta del gioco | M20–M25 | Entità ed eventi, gameplay ricaricabile, salvataggi, streaming per celle, interfaccia e localizzazione, audio delle stanze, culling sulla GPU |
+| v0.6 · personaggi | M26–M29 | Animazione, IK, ragdoll, ombre in cache, subsurface scattering, editor completo |
+| v0.7 · intelligenza artificiale | M30–M32 | Navigazione, percezione e comportamenti, GTAO completo, SSR, luci ad area |
+| v0.8 · narrazione | M33–M35 | Nebbia volumetrica e post-processing (fine della fase 2), cinematiche, dialoghi, musica adattiva |
+| v1.0 · pubblicazione | M36–M39 | Particelle GPU, distribuzione, localizzazione e accessibilità complete, verifica su tutte le piattaforme (fine della fase 3) |
 
 ## Compilare
 
@@ -123,7 +175,7 @@ Il codice è distribuito con licenza [MIT](LICENSE).
 ## Documentazione
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): stack, moduli, fondamenta Vulkan, tappe e decisioni prese
-- [TODO.md](TODO.md): piano dettagliato delle tappe M2, M3 e M4, una sotto-tappa per sessione
+- [TODO.md](TODO.md): piano delle tappe, in sotto-tappe da M2 a M19 e come proposta da M20 a M39 (v1.0), una sotto-tappa per sessione, con le decisioni da prendere e le dipendenze da approvare
 - [content/scenes/README.md](content/scenes/README.md): le scene di prova, con fonte e licenza
 - [CLAUDE.md](CLAUDE.md): comandi e convenzioni del codice, per chi lavora sul progetto con Claude Code
 

@@ -135,5 +135,5 @@ kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame prece
 | Spostare un nodo sotto un altro genitore | Quando serve | Oggi il genitore si sceglie alla creazione; per cambiarlo si ricrea il nodo |
 | Traslazione, rotazione e scala separate | Con l'editor | Oggi la trasformazione locale è una matrice, come nei nodi glTF che la danno così |
 | Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`) |
-| Esposizione della camera (EV100) | M5 | Con il tonemapping |
-| Portali e celle | v0.2 | Le stanze che non si vedono vengono scartate prima del rendering |
+| Esposizione della camera (EV100) | M5.4 | Con il tonemapping |
+| Portali e celle | M9 | Le stanze che non si vedono vengono scartate prima del rendering |

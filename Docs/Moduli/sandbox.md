@@ -295,5 +295,5 @@ Un programma che disegna una scena ha bisogno di un collegamento tra [scene](sce
 
 | Funzione | Quando |
 | --- | --- |
-| Impostazioni ricordate da un avvio all'altro | Con il menu delle opzioni del gioco |
+| Impostazioni ricordate da un avvio all'altro | M8.1 |
 | Camera letta dal file glTF | Quando una scena di prova ne avrà una: oggi la vista iniziale si calcola dal box della scena |

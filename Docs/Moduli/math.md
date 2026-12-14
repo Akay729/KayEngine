@@ -74,6 +74,6 @@ Le estensioni sperimentali di GLM (`GLM_ENABLE_EXPERIMENTAL`, la cartella `gtx`)
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Tipi per le trasformazioni della scena (posizione, rotazione, scala) | M4 | Con il modulo `scene` e la gerarchia dei nodi del glTF |
-| Volumi e test di visibilità (frustum, sfere, AABB) | M6 | Per il frustum culling |
+| Tipi per le trasformazioni della scena (posizione, rotazione, scala) | Con l'editor (v0.3, M13) | `scene` usa matrici, come i nodi glTF che le danno così; i tipi separati servono a un editor |
+| Volumi e test di visibilità (frustum, sfere, AABB) | M6.1 | Per il frustum culling |
 | Versioni SIMD | Se il profiler lo chiede | GLM resta in C++ semplice; si sostituisce solo se serve (ARCHITECTURE.md §2) |
