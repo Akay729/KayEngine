@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The BRDF of glTF 2.0 (Appendix B, metallic-roughness), the falloff of the lights of KHR_lights_punctual and
-// a uniform ambient light. Import it with `import common.brdf;`. Units (ARCHITECTURE.md §4): light in candela
-// and lux, luminance in cd/m². tests/render/BrdfTests.cpp checks every function against a C++ reference,
-// on the GPU through tests/shaders/brdf_test.slang.
+// a uniform ambient light with its occlusion. Import it with `import common.brdf;`. Units (ARCHITECTURE.md §4):
+// light in candela and lux, luminance in cd/m². tests/render/BrdfTests.cpp checks every function against a C++
+// reference, on the GPU through tests/shaders/brdf_test.slang.
 module brdf;
 
 import common.math;
@@ -159,13 +159,41 @@ public float3 ambientSpecularAlbedo(float3 f0, float perceptualRoughness, float 
     return f0 * ab.x + ab.y;
 }
 
-// The light a surface sends toward v from a uniform environment of `luminance` cd/m² all around, before the
-// occlusion. Like the specular lobe and the diffuse one of evaluateBrdf, the diffuse part gets the light the
-// specular part does not reflect: a white surface sends back exactly the luminance of a white environment
-// (the white furnace test), a metal only its specular part.
-public float3 ambientRadiance(BrdfMaterial material, float3 n, float3 v, float luminance)
+// The occlusion of the diffuse ambient light once the light that bounces among the surfaces around is counted:
+// the fit of Jimenez, Wu, Pesce and Jarabo ("Practical Real-Time Strategies for Accurate Indirect Occlusion",
+// 2016), a cubic in `occlusion` that assumes surfaces around of the same `diffuseColor`. The surfaces that
+// hide the light send some of it back, more the lighter they are: the result is between `occlusion` and 1,
+// and on a black surface it is almost `occlusion`.
+public float3 multiBounceOcclusion(float occlusion, float3 diffuseColor)
+{
+    let a = 2.0404 * diffuseColor - 0.3324;
+    let b = -4.7951 * diffuseColor + 0.6417;
+    let c = 2.7552 * diffuseColor + 0.6903;
+    return clamp(((occlusion * a + b) * occlusion + c) * occlusion, float3(occlusion), float3(1.0));
+}
+
+// The occlusion of the specular ambient light, from the one of the diffuse light: the fit of Lagarde and
+// de Rousiers ("Moving Frostbite to Physically Based Rendering", 2014). With no occlusion it is 1; a smooth
+// surface seen from the front, which reflects what is in front of it, keeps more light than a rough one.
+public float specularOcclusion(float occlusion, float nDotV, float alpha)
+{
+    return saturate(pow(nDotV + occlusion, exp2(-16.0 * alpha - 1.0)) - 1.0 + occlusion);
+}
+
+// The light a surface sends toward v from a uniform environment of `luminance` cd/m² all around, of which
+// `occlusion` is the part that nothing hides: 1 for all of it. Like the specular lobe and the diffuse one of
+// evaluateBrdf, the diffuse part gets the light the specular part does not reflect: with no occlusion a white
+// surface sends back exactly the luminance of a white environment (the white furnace test), a metal only its
+// specular part. `multipleBounces` adds the light that the surfaces around send back
+// (multiBounceOcclusion).
+public float3 ambientRadiance(BrdfMaterial material, float3 n, float3 v, float luminance, float occlusion,
+                              bool multipleBounces)
 {
     let nDotV = max(dot(n, v), kMinNDotV);
     let specular = ambientSpecularAlbedo(material.f0, material.perceptualRoughness, nDotV);
-    return (material.diffuseColor * (1.0 - specular) + specular) * luminance;
+    let diffuseOcclusion =
+        multipleBounces ? multiBounceOcclusion(occlusion, material.diffuseColor) : float3(occlusion);
+    return (material.diffuseColor * (1.0 - specular) * diffuseOcclusion +
+            specular * specularOcclusion(occlusion, nDotV, material.alpha)) *
+           luminance;
 }

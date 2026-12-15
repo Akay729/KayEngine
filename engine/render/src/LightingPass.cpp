@@ -162,21 +162,27 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
     constants.lights = impl.device->bufferAddress(buffer);
     constants.lightCount = impl.lightCount;
     constants.ambientLuminance = params.ambientLuminance;
+    constants.multipleBounces = params.multipleBounces ? 1 : 0;
+    PassBuilder pass = graph.addPass(kName);
+    pass.read(targets.albedo).read(targets.normal).read(targets.material).read(targets.depth);
+    if (params.ambientOcclusion)
+    {
+        pass.read(params.ambientOcclusion);
+    }
     // hdr keeps the emitted light and the background: the pass adds to them.
-    graph.addPass(kName)
-        .read(targets.albedo)
-        .read(targets.normal)
-        .read(targets.material)
-        .read(targets.depth)
-        .colorAttachment(targets.hdr, rhi::LoadOp::Load)
+    pass.colorAttachment(targets.hdr, rhi::LoadOp::Load)
         .execute(
-            [device = impl.device, &graph, targets, constants,
+            [device = impl.device, &graph, targets, ambientOcclusion = params.ambientOcclusion, constants,
              pipeline = impl.pipeline](rhi::CommandList& commands) mutable
             {
                 constants.albedo = device->textureIndex(graph.texture(targets.albedo));
                 constants.normal = device->textureIndex(graph.texture(targets.normal));
                 constants.material = device->textureIndex(graph.texture(targets.material));
                 constants.depth = device->textureIndex(graph.texture(targets.depth));
+                if (ambientOcclusion)
+                {
+                    constants.ambientOcclusion = device->textureIndex(graph.texture(ambientOcclusion));
+                }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);
                 commands.draw(3);

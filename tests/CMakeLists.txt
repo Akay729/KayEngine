@@ -15,6 +15,7 @@ add_executable(kay-tests
     platform/InputTests.cpp
     platform/PlatformTests.cpp
     platform/ProcessTests.cpp
+    render/AmbientOcclusionTests.cpp
     render/BrdfReference.h
     render/BrdfTests.cpp
     render/DebugPanelTests.cpp

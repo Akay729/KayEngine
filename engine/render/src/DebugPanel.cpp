@@ -14,6 +14,7 @@
 #include <imgui.h>
 
 #include "kay/core/Assert.h"
+#include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/RenderGraph.h"
 
 namespace kay::render
@@ -303,7 +304,8 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     const platform::Extent2D scene = settings.sceneExtent(output);
     text("3D image {}x{}, output {}x{}", scene.width, scene.height, output.width, output.height);
 
-    // The final image or a target of the G-buffer (GBufferViewPass); the depth shows up to a range.
+    // The final image, a target of the G-buffer or the ambient occlusion (GBufferViewPass); the depth shows
+    // up to a range.
     if (ImGui::BeginCombo("View", toString(settings.gbufferView).data()))
     {
         for (const GBufferView view : kGBufferViews)
@@ -330,6 +332,36 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     // The uniform ambient light of the pass "Lighting", from none to a bright sky.
     ImGui::SliderFloat("Ambient", &settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance,
                        "%.3g cd/m2", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+
+    // The ambient occlusion; its switch is in the table of the passes. The bounces also count for the
+    // occlusion of the materials' maps, so they stay available without it.
+    AmbientOcclusionSettings& occlusion = settings.ambientOcclusion;
+    ImGui::SeparatorText("Ambient occlusion");
+    ImGui::BeginDisabled(!settings.isPassEnabled(AmbientOcclusionPass::kName));
+    if (ImGui::BeginCombo("Quality", toString(occlusion.quality).data()))
+    {
+        for (const AmbientOcclusionQuality quality : kAmbientOcclusionQualities)
+        {
+            const bool selected = quality == occlusion.quality;
+            if (ImGui::Selectable(toString(quality).data(), selected))
+            {
+                occlusion.quality = quality;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SliderFloat("Radius", &occlusion.radius, AmbientOcclusionSettings::kMinRadius,
+                       AmbientOcclusionSettings::kMaxRadius, "%.2f m",
+                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Intensity", &occlusion.intensity, 0.0f, AmbientOcclusionSettings::kMaxIntensity,
+                       "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::Checkbox("Half resolution", &occlusion.halfResolution);
+    ImGui::EndDisabled();
+    ImGui::Checkbox("Multiple bounces", &occlusion.multipleBounces);
 }
 
 void DebugPanel::drawMemory()

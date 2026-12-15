@@ -1,11 +1,11 @@
 # render
 
-> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Da M4.3 `GpuAssets` porta sulla GPU mesh, materiali e immagini delle scene glTF, e il pass "GBuffer" (`GBufferPass`) disegna la `RenderView` nel G-buffer con i materiali PBR. Da M4.4 il pass di debug "GBufferView" (`GBufferViewPass`) mostra al posto dell'immagine uno dei target del G-buffer, scelto nel pannello. Da M5.1 il frame standard lo costruisce il `Renderer`, non più la sandbox: possiede i pass "GBuffer", "GBufferView" e "Output" e li aggiunge al grafo a partire da una `RenderView`; i pass leggono la camera dalle costanti del frame (`FrameConstantsBuffer`). Da M5.2 il pass "Lighting" (`LightingPass`) somma all'immagine la luce di fino a 32 luci della `RenderView` e di una luce ambiente uniforme, con la BRDF di glTF. Mancano l'occlusione ambientale (M5.3), l'esposizione e il tonemapping (M5.4).
+> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Da M4.3 `GpuAssets` porta sulla GPU mesh, materiali e immagini delle scene glTF, e il pass "GBuffer" (`GBufferPass`) disegna la `RenderView` nel G-buffer con i materiali PBR. Da M4.4 il pass di debug "GBufferView" (`GBufferViewPass`) mostra al posto dell'immagine uno dei target del G-buffer, scelto nel pannello. Da M5.1 il frame standard lo costruisce il `Renderer`, non più la sandbox: possiede i pass "GBuffer", "GBufferView" e "Output" e li aggiunge al grafo a partire da una `RenderView`; i pass leggono la camera dalle costanti del frame (`FrameConstantsBuffer`). Da M5.2 il pass "Lighting" (`LightingPass`) somma all'immagine la luce di fino a 32 luci della `RenderView` e di una luce ambiente uniforme, con la BRDF di glTF. Da M5.3 i pass "AmbientOcclusion" e "AmbientOcclusionFilter" (`AmbientOcclusionPass`) calcolano a ogni frame, dalla profondità e dalle normali, quanta luce ambiente arriva a ogni punto (GTAO). Mancano l'esposizione e il tonemapping (M5.4).
 
 | | |
 | --- | --- |
 | Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::assets`, `kay::math`, `kay::core` e Dear ImGui) |
-| Header | `#include "kay/render/Renderer.h"`, `#include "kay/render/FrameConstantsBuffer.h"`, `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/LightingPass.h"`, `#include "kay/render/GBufferViewPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
+| Header | `#include "kay/render/Renderer.h"`, `#include "kay/render/FrameConstantsBuffer.h"`, `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/AmbientOcclusionPass.h"`, `#include "kay/render/LightingPass.h"`, `#include "kay/render/GBufferViewPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
 | Namespace | `kay::render` |
 | Dipende da | `core`, `math` (le matrici della `RenderView`), `platform` (l'input per ImGui), `rhi`, `assets` (mesh, materiali, immagini e tipi delle luci) |
 
@@ -23,9 +23,10 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, logica pura provata senza GPU.
 - **Mesh e materiali sulla GPU** (`GpuAssets`): le mesh, i materiali e le immagini di una `assets::SceneAsset` in buffer e texture della GPU, con le mesh numerate come le istanze della scena.
 - **G-buffer** (`GBufferPass`): il pass "GBuffer" disegna le istanze della `RenderView` nei cinque target di ARCHITECTURE.md §5, con i materiali PBR metallic-roughness: texture, normal map, alpha mask, materiali a doppia faccia, istanze specchiate.
+- **Occlusione ambientale** (`AmbientOcclusionPass`): due pass calcolano a ogni frame, dalla profondità e dalle normali del G-buffer, quanta luce ambiente le superfici vicine nascondono a ogni punto, con il GTAO. Negli angoli, sotto i mobili e dietro i quadri la luce ambiente si scurisce.
 - **Illuminazione** (`LightingPass`): il pass "Lighting" somma a `hdr` la luce che le superfici del G-buffer riflettono verso la camera, dalle luci della `RenderView` (puntiformi, spot e direzionali, fino a 32) e da una luce ambiente uniforme, con la BRDF metallic-roughness di glTF.
-- **Vista del G-buffer** (`GBufferViewPass`): il pass "GBufferView" disegna uno dei target (albedo, occlusione, normale, rugosità, metallo, profondità) in un'immagine che il programma mostra al posto di quella finale, per controllare a occhio cosa ha scritto il pass "GBuffer".
-- **Frame standard** (`Renderer`): possiede i pass del frame e a ogni frame li aggiunge al grafo, a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Oggi sono "GBuffer", "Lighting", "GBufferView" quando una vista è scelta e "Output", che copia l'immagine sull'uscita; il programma aggiunge i suoi, come ImGui.
+- **Vista del G-buffer** (`GBufferViewPass`): il pass "GBufferView" disegna uno dei target (albedo, occlusione della mappa, normale, rugosità, metallo, profondità) o l'occlusione ambientale in un'immagine che il programma mostra al posto di quella finale, per controllare a occhio cosa hanno scritto i pass prima di "Lighting".
+- **Frame standard** (`Renderer`): possiede i pass del frame e a ogni frame li aggiunge al grafo, a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Oggi sono "GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter", "Lighting", "GBufferView" quando una vista è scelta e "Output", che copia l'immagine sull'uscita; il programma aggiunge i suoi, come ImGui.
 - **Costanti del frame** (`FrameConstantsBuffer`): la camera (vista, proiezione, le loro inverse, posizione e piano vicino), la dimensione dell'immagine 3D e il numero del frame, scritte una volta per frame in un buffer che i pass leggono tramite il suo indirizzo.
 
 ## Render graph
@@ -268,13 +269,25 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | `gbufferView` | `GBufferView::Final` | Cosa mostra il frame: la sua immagine o un target del G-buffer ([vista del G-buffer](#la-vista-del-g-buffer)) |
 | `depthViewRange` | `20` | Distanza in metri che la vista `Depth` mostra bianca, da `kMinDepthViewRange` (1) a `kMaxDepthViewRange` (1000) |
 | `ambientLuminance` | `0.25` | Luminanza della luce ambiente uniforme del pass "Lighting", in cd/m², da 0 a `kMaxAmbientLuminance` (10000, un cielo coperto luminoso). Fa le veci della luce che rimbalza nella stanza, finché non arrivano lightmap e sonde (v0.3). Il default va bene finché `hdr` arriva allo schermo così com'è, con 1 bianco: con l'esposizione di M5.4 andrà rivisto |
+| `ambientOcclusion` | vedi sotto | Le impostazioni dell'[occlusione ambientale](#locclusione-ambientale) (`AmbientOcclusionSettings`) |
+
+I campi di `AmbientOcclusionSettings`:
+
+| Campo | Default | Significato |
+| --- | --- | --- |
+| `radius` | `0.5` | Distanza in metri entro cui una superficie può nascondere la luce ambiente a un punto, da `kMinRadius` (0,05) a `kMaxRadius` (5) |
+| `intensity` | `1.0` | Esponente sul risultato, da 0 (nessuna occlusione) a `kMaxIntensity` (4): 1 è il valore calcolato |
+| `quality` | `AmbientOcclusionQuality::Medium` | Quanti punti guarda attorno a ogni pixel: `Low` 4, `Medium` 8, `High` 18, `Ultra` 54 |
+| `halfResolution` | `false` | La calcola per un pixel su quattro; il filtro la riporta a piena risoluzione seguendo i bordi degli oggetti |
+| `multipleBounces` | `true` | Il pass "Lighting" restituisce alle superfici occluse la luce che rimbalza tra quelle attorno: negli angoli i materiali chiari restano più chiari. Vale anche per l'occlusione della mappa |
 
 - `applyDeviceSettings(device, settings, frequenzaDelMonitor)` passa vsync, anisotropia e limite agli fps al device; la frequenza è quella di `platform::Window::displayRefreshRate`, chiesta a ogni giro perché la finestra può cambiare monitor. Se nulla è cambiato non fa nulla, quindi si chiama a ogni giro, prima di `beginFrame`: un cambio di vsync vale da quel `beginFrame`, un limite nuovo dall'attesa successiva, un cambio di anisotropia aspetta prima che la GPU finisca.
 - `frameRateLimitFor(frequenzaDelMonitor)` dà il limite da passare a `rhi::Device::setFrameRateLimit`: 0 con `Off`, e anche con `Display` se la frequenza non si conosce (0); `customFrameRate` portato tra 10 e 1000 con `Custom`. Il default è `Off`, così senza vsync gli fps dicono quanto può la macchina. Con il vsync spento e `Display` i frame seguono il monitor anche dove il sistema delle finestre rallenta il vsync, come KWin mentre cattura lo schermo ([rhi](rhi.md#limite-agli-fps)).
 - `sceneExtent(uscita)` dà la dimensione dell'immagine 3D: ogni lato per `resolutionScale` (portato tra 0,25 e 1), arrotondato, almeno 1 pixel. Sotto 1 la GPU colora meno pixel e l'immagine si stira sull'uscita con un filtro bilineare.
 - `declarePass(nome)` aggiunge un pass che si può spegnere, acceso; dichiararlo di nuovo non cambia nulla. `isPassEnabled(nome)` è falso solo per un pass dichiarato e spento: un pass mai dichiarato è sempre acceso. `setPassEnabled(nome, acceso)` lo cambia; con un nome mai dichiarato è un assert.
-- Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: "GBuffer", spento, pulisce soltanto il G-buffer, perché "Output" legge comunque `hdr`; "Lighting", spento, non c'è, e in `hdr` resta solo la luce emessa.
-- `GBufferView` ha i valori `Final`, `Albedo`, `Occlusion`, `Normal`, `Roughness`, `Metallic` e `Depth`; `kGBufferViews` li elenca tutti, nell'ordine. `toString(vista)` dà il nome ("Normal"), `gbufferViewFromString("normal")` la vista di un nome, senza distinguere maiuscole e minuscole (`nullopt` per un nome sconosciuto): la sandbox lo usa per `--view`.
+- Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: "GBuffer", spento, pulisce soltanto il G-buffer, perché "Output" legge comunque `hdr`; "AmbientOcclusion", spento, non c'è, né c'è il suo filtro, e la luce ambiente la scurisce solo l'occlusione della mappa; "Lighting", spento, non c'è, e in `hdr` resta solo la luce emessa.
+- `GBufferView` ha i valori `Final`, `Albedo`, `MapOcclusion`, `AmbientOcclusion`, `Normal`, `Roughness`, `Metallic` e `Depth`; `kGBufferViews` li elenca tutti, nell'ordine. `toString(vista)` dà il nome ("Map occlusion"), `gbufferViewFromString("map-occlusion")` la vista di un nome, senza distinguere maiuscole e minuscole e con il trattino al posto dello spazio (`nullopt` per un nome sconosciuto): la sandbox lo usa per `--view`. Fino a M5.2 `MapOcclusion` si chiamava `Occlusion`, e il nome vecchio non vale più.
+- `AmbientOcclusionQuality` ha le stesse funzioni: `kAmbientOcclusionQualities`, `toString` e `ambientOcclusionQualityFromString`, che la sandbox usa per `--ambient-occlusion`.
 - Le impostazioni vivono solo in memoria: a ogni avvio tornano ai valori di default.
 
 ### Il pannello
@@ -283,7 +296,8 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 
 - gli fps a schermo, quelli possibili e chi limita, tra CPU e GPU; i tempi di CPU e GPU del frame;
 - la tabella dei pass: ms della GPU, ms della CPU e, per i pass dichiarati in `RenderSettings`, la casella che li accende e spegne. Un timer annidato dentro un altro è rientrato. Un pass che non gira ha "-" al posto dei tempi, ma resta in tabella al suo posto, così si può riaccendere;
-- le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final o un target del G-buffer) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); la luce ambiente ("Ambient", da 0 a 10000 cd/m², su una scala logaritmica);
+- le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final, un target del G-buffer o l'occlusione ambientale) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); la luce ambiente ("Ambient", da 0 a 10000 cd/m², su una scala logaritmica);
+- la sezione "Ambient occlusion": qualità ("Quality"), raggio ("Radius"), intensità ("Intensity") e mezza risoluzione ("Half resolution"), grigie quando il pass è spento, e i rimbalzi multipli ("Multiple bounces"), che restano attivi perché valgono anche per l'occlusione della mappa. L'interruttore è la casella della riga "AmbientOcclusion" nella tabella dei pass;
 - la memoria video usata, riservata e il budget, e quanti buffer e texture sono vivi;
 - la GPU, il driver, la versione di Vulkan e se la validation è attiva (sezione chiusa all'inizio);
 - la casella della demo di ImGui.
@@ -357,14 +371,15 @@ device->endFrame();
 
 Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [Pass della v0.1](#pass-della-v01) qui sotto): possiede i pass e le loro pipeline, e a ogni frame li aggiunge al grafo a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Il programma tiene la finestra, l'input, la scena, l'interfaccia e la cattura: riempie la `RenderView`, importa nel grafo l'immagine in cui il frame finisce, chiama `addFrame`, aggiunge i suoi pass, come ImGui, ed esegue il grafo.
 
-- `create` legge dalla cartella `shaderFolder` gli SPIR-V dei pass (`gbuffer.spv`, `lighting.spv`, `gbuffer_view.spv` e `fullscreen.spv`) e crea pipeline e buffer. Le pipeline ricordano i loro file, così F5 (`Device::reloadShaders`) le ricostruisce quando cambiano. Se manca uno shader, o una pipeline o un buffer non si crea, restituisce `nullopt` e il motivo è nel log.
+- `create` legge dalla cartella `shaderFolder` gli SPIR-V dei pass (`gbuffer.spv`, `ambient_occlusion.spv`, `lighting.spv`, `gbuffer_view.spv` e `fullscreen.spv`) e crea pipeline e buffer. Le pipeline ricordano i loro file, così F5 (`Device::reloadShaders`) le ricostruisce quando cambiano. Se manca uno shader, o una pipeline o un buffer non si crea, restituisce `nullopt` e il motivo è nel log.
 - `outputFormat` è il formato dell'immagine in cui il frame finisce: quello della swapchain, o quello di un'immagine di prova nei test.
 - `extraUsage` si aggiunge agli usi del G-buffer e dell'immagine della vista, per esempio `CopySource` per rileggere l'immagine del frame: è così che la sandbox fa `--capture`.
 - `addFrame` lavora alla risoluzione delle impostazioni (`RenderSettings::sceneExtent` dell'uscita) e aggiunge questi pass:
   1. "GBuffer" disegna la `RenderView` nel G-buffer ([Il G-buffer](#il-g-buffer)), sopra lo sfondo `RenderView::background`, con la luce emessa in `hdr`. Spento dal pannello, pulisce soltanto.
-  2. "Lighting" somma a `hdr` la luce delle luci della `RenderView` e della luce ambiente `RenderSettings::ambientLuminance` ([L'illuminazione](#lilluminazione)). Gira anche quando una vista del G-buffer è scelta, così il suo costo resta nel pannello. Spento dal pannello, non c'è.
-  3. "GBufferView", solo se `RenderSettings::gbufferView` sceglie un target ([La vista del G-buffer](#la-vista-del-g-buffer)).
-  4. "Output" copia `hdr`, o l'immagine della vista, sull'uscita, con un triangolo a schermo intero (`shaders/fullscreen.slang`). Se l'immagine è più piccola la stira, con un filtro bilineare. In M5.4 diventa il tonemapping.
+  2. "AmbientOcclusion" e "AmbientOcclusionFilter" calcolano quanta luce ambiente arriva a ogni pixel, con `RenderSettings::ambientOcclusion` ([L'occlusione ambientale](#locclusione-ambientale)). Hanno un solo interruttore, "AmbientOcclusion", che li spegne entrambi.
+  3. "Lighting" somma a `hdr` la luce delle luci della `RenderView` e della luce ambiente `RenderSettings::ambientLuminance`, scurita dalle due occlusioni ([L'illuminazione](#lilluminazione)). Gira anche quando una vista del G-buffer è scelta, così il suo costo resta nel pannello. Spento dal pannello, non c'è.
+  4. "GBufferView", solo se `RenderSettings::gbufferView` sceglie una vista ([La vista del G-buffer](#la-vista-del-g-buffer)).
+  5. "Output" copia `hdr`, o l'immagine della vista, sull'uscita, con un triangolo a schermo intero (`shaders/fullscreen.slang`). Se l'immagine è più piccola la stira, con un filtro bilineare. In M5.4 diventa il tonemapping.
 - `FrameResult` dice quale immagine il frame mostra (`image`, una texture del grafo nel formato di `hdr`, con i colori lineari) e quanto è grande (`imageSize`). Dopo `execute`, `graph.texture(frame->image)` la dà, per esempio per una cattura.
 - `drawCount()` e `skippedInstances()` riguardano il pass "GBuffer" dell'ultimo frame; `lightCount()` dice quante luci aveva la sua `RenderView` e `shadedLightCount()` quante ne ha usate "Lighting": al massimo 32, nessuna se il pass è spento. La sandbox le mostra nel pannello.
 - `addFrame` scrive subito i dati del frame, cioè le costanti del frame, le istanze e le luci, in buffer che ruotano sui `rhi::kFramesInFlight` frame. Va quindi chiamato una volta per frame, tra `beginFrame` e l'esecuzione del grafo. La `RenderView` e le `GpuAssets` devono vivere finché il grafo non è eseguito.
@@ -467,11 +482,94 @@ gbufferPass->addPass(graph, gbuffer, constants, renderView, gpuAssets, params);
 - Un'istanza la cui mesh non è in `GpuAssets` si salta: `skippedInstances()` le conta, `drawCount()` conta le chiamate di disegno.
 - Fino a M5.1 il pass scriveva in `hdr` anche una luce ambiente costante (`GBufferPassParams::ambient` × albedo × occlusione). Da M5.2 la luce ambiente la aggiunge il pass "Lighting", con la BRDF, e il parametro non c'è più (ARCHITECTURE.md §8).
 - Con `drawInstances` a `false` il pass pulisce soltanto: è l'interruttore del pannello di debug.
-- Con la stanza di prova (1,15 milioni di triangoli, 74 materiali) il pass costa 7,3 ms di GPU sulla Radeon 610M a 1280×720, 4,7 ms al 25% della risoluzione: senza culling la geometria pesa più dei pixel (ARCHITECTURE.md §9).
+- Con la stanza di prova (1,15 milioni di triangoli, 74 materiali) il pass costa circa 6 ms di GPU sulla Radeon 610M a 1280×720 (15 dicembre 2026; con M4.4, il giorno prima, 7,3 ms, e 4,7 al 25% della risoluzione): senza culling la geometria pesa più dei pixel (ARCHITECTURE.md §9).
+
+## L'occlusione ambientale
+
+Anche questi pass li usa il [`Renderer`](#il-frame-standard) da solo, tra "GBuffer" e "Lighting".
+
+La luce ambiente arriva da ogni direzione, ma in un angolo, sotto un tavolo o dietro un quadro una parte è coperta dalle superfici vicine. L'occlusione ambientale dice, per ogni pixel, quanta ne arriva: 1 se niente la copre, 0 se tutto è coperto. `AmbientOcclusionPass` la calcola a ogni frame da ciò che il G-buffer ha già, la profondità e le normali, con il GTAO (*Ground Truth Ambient Occlusion*, Jimenez e altri, 2016).
+
+Le occlusioni sono due, e non vanno confuse:
+
+| | Occlusione della mappa | Occlusione ambientale |
+| --- | --- | --- |
+| Da dove viene | Dal materiale glTF (`occlusionTexture`), cotta da chi ha fatto il modello | Calcolata a ogni frame |
+| Cosa vede | I dettagli dell'oggetto stesso, anche quelli più piccoli di un pixel | Anche gli oggetti vicini, che la mappa non conosce |
+| Dove sta | Nell'alpha di `albedo` | In una texture sua, `R8Unorm` |
+| Vista | `MapOcclusion` | `AmbientOcclusion` |
+
+Il pass "Lighting" usa la più scura delle due, e solo per la luce ambiente: le luci avranno le loro ombre (M6.3).
+
+```cpp
+#include "kay/render/AmbientOcclusionPass.h"
+
+// Alla partenza, dopo il device.
+kay::render::AmbientOcclusionPassDesc desc;
+desc.shader = *ambientOcclusionSpirv;                     // bin/shaders/ambient_occlusion.spv
+desc.shaderPath = shaderFolder / "ambient_occlusion.spv"; // per F5
+std::optional<kay::render::AmbientOcclusionPass> occlusionPass =
+    kay::render::AmbientOcclusionPass::create(*device, desc);
+
+// A ogni frame, dopo il pass "GBuffer", con le stesse costanti del frame.
+kay::render::GraphTexture ambientOcclusion; // non valida: nessuna occlusione calcolata
+if (settings.isPassEnabled(kay::render::AmbientOcclusionPass::kName))
+{
+    ambientOcclusion = occlusionPass->addPasses(graph, gbuffer, constants, settings.ambientOcclusion);
+}
+// Poi, nei parametri di "Lighting" e della vista del G-buffer:
+params.ambientOcclusion = ambientOcclusion;
+```
+
+`addPasses` aggiunge due pass, entrambi un triangolo a schermo intero (`shaders/ambient_occlusion.slang`, [shader](shader.md)), e restituisce l'immagine filtrata, grande come il G-buffer:
+
+- **"AmbientOcclusion"** (`kName`) guarda attorno a ogni pixel lungo alcune fette dello schermo, da una parte e dall'altra. In ogni fetta trova i due orizzonti, cioè quanto in alto arrivano le superfici entro il raggio, e integra in forma chiusa la luce che passa tra loro, pesata con il coseno. Su una superficie libera il risultato è esattamente 1, qualunque sia la sua inclinazione.
+- **"AmbientOcclusionFilter"** (`kFilterName`) toglie il rumore delle poche fette con una media di 3 × 3 pixel che lascia fuori le superfici a un'altra profondità, applica l'intensità e, a mezza risoluzione, riporta l'immagine a quella piena.
+
+| Qualità | Fette × passi per lato | Punti per pixel |
+| --- | --- | --- |
+| `Low` | 1 × 2 | 4 |
+| `Medium` | 2 × 2 | 8 |
+| `High` | 3 × 3 | 18 |
+| `Ultra` | 9 × 3 | 54, per confrontare le altre |
+
+- La direzione delle fette cambia da un pixel all'altro con uno schema di 3 × 3 pixel, lo stesso in ogni frame: il filtro lo cancella, e un'immagine ferma resta ferma.
+- Una superficie copre del tutto fino al 40% del raggio; da lì il suo effetto cala, e al raggio è zero. Un oggetto che si avvicina non fa quindi scattare l'immagine.
+- Dove non c'è nulla (profondità 0) vale 1. Lo stesso dove il raggio, visto da lontano, è più piccolo di un pixel.
+- I valori delle impostazioni fuori dai loro intervalli vengono riportati dentro. `extraUsage` aggiunge usi all'immagine, per esempio `CopySource` per rileggerla.
+
+**Cosa non vede.** Il GTAO conosce solo ciò che è sullo schermo:
+
+- un oggetto fuori dall'immagine, o nascosto dietro un altro, non copre nulla. Lungo i bordi dell'immagine l'occlusione è quindi più chiara del giusto, e cambia quando la camera gira;
+- di un oggetto vede solo la faccia davanti, e lo tratta come se fosse spesso: un oggetto sottile, come la gamba di una sedia, scurisce un po' più del dovuto ciò che gli sta dietro, entro il raggio;
+- a mezza risoluzione un oggetto largo un pixel può perdere la sua occlusione.
+
+### Costo dell'occlusione ambientale
+
+Misurato il 15 dicembre 2026 sulla Radeon 610M, con la sandbox `release` e la stanza di prova, a 1280×720 senza vsync e senza pannello, mediana su 1200 frame (`--ambient-occlusion`):
+
+| Qualità | "AmbientOcclusion" | "AmbientOcclusionFilter" | fps | Scarto da `Ultra` |
+| --- | --- | --- | --- | --- |
+| spenta | – | – | 141–145 | |
+| `Low` | 2,37 ms | 1,02 ms | 93 | 0,043 |
+| `Medium` (default) | 3,30 ms | 1,07 ms | 82 | 0,035 |
+| `High` | 5,49 ms | 1,08 ms | 71 | 0,009 |
+| `Ultra` | 13,64 ms | 1,03 ms | 45 | – |
+| `Low`, mezza risoluzione | 1,07 ms | 1,02 ms | 106 | 0,049 |
+| `Medium`, mezza risoluzione | 1,80 ms | 1,06 ms | 97 | 0,043 |
+| `High`, mezza risoluzione | 1,97 ms | 0,94 ms | 98 | 0,026 |
+| `Ultra`, mezza risoluzione | 3,88 ms | 0,97 ms | 80 | 0,024 |
+
+Lo scarto è quello quadratico medio tra le immagini della vista "Ambient occlusion", da 0 a 1, dal punto di partenza della stanza.
+
+- Con l'occlusione accesa "Lighting" costa circa 0,2 ms in più (1,2 invece di 1,0), per la texture in più, i rimbalzi multipli e l'occlusione speculare.
+- Sulle GPU deboli conviene `High` a mezza risoluzione: qui costa meno di `Low` a piena risoluzione e si avvicina a `Ultra` più di `Medium`. In cambio i bordi degli oggetti sottili sono meno precisi.
+- Le due immagini aggiungono 4,8 MiB di memoria video a 1280×720, 1,9 a mezza risoluzione. La CPU registra i due pass in 0,02 ms.
+- Sulla RTX 4060 i due pass non sono ancora misurati.
 
 ## L'illuminazione
 
-Anche questo pass lo usa il [`Renderer`](#il-frame-standard) da solo, subito dopo "GBuffer".
+Anche questo pass lo usa il [`Renderer`](#il-frame-standard) da solo, dopo "GBuffer" e l'occlusione ambientale.
 
 ```cpp
 #include "kay/render/LightingPass.h"
@@ -485,6 +583,8 @@ std::optional<kay::render::LightingPass> lightingPass = kay::render::LightingPas
 // A ogni frame, dopo il pass "GBuffer", con le stesse costanti del frame.
 kay::render::LightingParams params;
 params.ambientLuminance = settings.ambientLuminance; // cd/m²
+params.ambientOcclusion = ambientOcclusion; // da AmbientOcclusionPass; non valida: solo quella della mappa
+params.multipleBounces = settings.ambientOcclusion.multipleBounces;
 if (settings.isPassEnabled(kay::render::LightingPass::kName))
 {
     lightingPass->addPass(graph, gbuffer, constants, renderView.lights, params);
@@ -497,7 +597,10 @@ if (settings.isPassEnabled(kay::render::LightingPass::kName))
 - **Attenuazione con la distanza:** l'inverso del quadrato, con la finestra sul `range` raccomandata dall'estensione, `saturate(1 − (d / range)⁴) / d²`: la luce si spegne del tutto a `range` metri, e con `range` 0 non ha limite. La distanza minima è 1 cm, perché il valore resti finito.
 - **Attenuazione degli spot:** quella dell'estensione, 1 dentro il cono interno, 0 fuori da quello esterno e in mezzo una rampa sul coseno dell'angolo, al quadrato. I due fattori della rampa (`spotScale` e `spotOffset`) li calcola la CPU, una volta per luce.
 - **BRDF:** quella dell'appendice B della specifica glTF 2.0: la diffusione di Lambert, pesata per la luce che il riflesso non prende, più il riflesso GGX, con la visibilità di Smith ad altezze correlate e il Fresnel di Schlick. α = rugosità², con la rugosità percettiva non sotto 0,045, perché con una luce puntiforme una superficie liscia del tutto darebbe un riflesso infinito. Non c'è la compensazione dell'energia che lo scattering multiplo perde sui materiali ruvidi: serve la tabella DFG, che arriva con le sonde (M15).
-- **Luce ambiente:** uniforme, con la luminanza `ambientLuminance` in cd/m², uguale da ogni direzione. Il riflesso usa l'approssimazione analitica della DFG di Karis, così i metalli non restano neri; la diffusione prende la luce che il riflesso non prende. Un materiale bianco non metallico rimanda così esattamente la luminanza dell'ambiente (il test del forno bianco). L'occlusione della mappa del materiale, nell'alpha di `albedo`, scurisce sia la diffusione sia il riflesso della luce ambiente, non le luci. M5.3 vi aggiungerà l'occlusione ambientale calcolata; le lightmap e le sonde della v0.3 prenderanno il posto della luce uniforme.
+- **Luce ambiente:** uniforme, con la luminanza `ambientLuminance` in cd/m², uguale da ogni direzione. Il riflesso usa l'approssimazione analitica della DFG di Karis, così i metalli non restano neri; la diffusione prende la luce che il riflesso non prende. Un materiale bianco non metallico rimanda così esattamente la luminanza dell'ambiente (il test del forno bianco). Le lightmap e le sonde della v0.3 prenderanno il posto della luce uniforme.
+- **Occlusione:** la più scura tra quella della mappa del materiale e quella [ambientale](#locclusione-ambientale), come in Filament, perché il prodotto scurirebbe due volte gli angoli che vedono entrambe. Vale solo per la luce ambiente, non per le luci:
+  - la diffusione si moltiplica per l'occlusione. Con `multipleBounces` si usa invece la cubica di Jimenez e altri (2016), che restituisce la luce rimbalzata tra le superfici attorno: un angolo bianco resta più chiaro di uno scuro, e su un materiale nero non cambia quasi nulla;
+  - il riflesso usa l'occlusione speculare di Lagarde e de Rousiers (2014), ricavata dall'occlusione, da N·V e dalla rugosità: una superficie liscia vista di fronte perde meno riflesso di una ruvida. Fino a M5.2 l'occlusione della mappa moltiplicava anche il riflesso.
 - **Posizione dei pixel:** ricostruita dalla profondità con `worldFromClip` delle [costanti del frame](#le-costanti-del-frame).
 - **Pronto per l'MSAA:** la luce di un campione la calcola una funzione a parte (`shadeSample` in `lighting.slang`), che riceve i valori del G-buffer già letti e decodificati. Con l'MSAA (M6.6) il pass la chiamerà per ogni campione dei pixel sui bordi.
 - Le luci vanno subito in un buffer `Upload` del frame (32 × 52 byte), uno per ogni frame in volo, come le istanze del pass "GBuffer": `addPass` si chiama una volta per frame.
@@ -517,11 +620,11 @@ Misurato il 15 dicembre 2026 sulla RTX 4060, con la sandbox `release` e la stanz
 - 2560×1366 è la finestra più grande che KWin concede su un monitor 2560×1440, per il pannello di Plasma: il 95% dei pixel di 1440p. Riportato a 2560×1440, il costo è circa 0,16, 0,18, 0,64 e 2,32 ms.
 - Il costo cresce con i pixel per le luci: ogni pixel somma tutte le luci, anche quelle lontane. Le luci clustered (M9.3) faranno calcolare a ogni pixel solo quelle vicine.
 - Calcolare una volta per pixel ciò che della BRDF non dipende dalla luce (`BrdfView` in `common/brdf.slang`) ha tolto circa il 4% con 32 luci.
-- Sulla Radeon 610M il pass non è ancora misurato.
+- Sulla Radeon 610M, a 1280×720 e con la build di M5.2, il pass costa 0,92 ms con la luce di riserva, 1,05 con una luce puntiforme, 3,97 con 8 e 14,19 con 32: con 32 luci la stanza scende a 48 fps. Con l'occlusione ambientale accesa vanno aggiunti circa 0,2 ms.
 
 ## La vista del G-buffer
 
-Anche questo pass lo usa il [`Renderer`](#il-frame-standard), quando `RenderSettings::gbufferView` sceglie un target.
+Anche questo pass lo usa il [`Renderer`](#il-frame-standard), quando `RenderSettings::gbufferView` sceglie una vista.
 
 ```cpp
 #include "kay/render/GBufferViewPass.h"
@@ -539,17 +642,19 @@ if (settings.gbufferView != kay::render::GBufferView::Final)
     kay::render::GBufferViewParams params;
     params.view = settings.gbufferView;
     params.depthRange = settings.depthViewRange;
+    params.ambientOcclusion = ambientOcclusion; // da AmbientOcclusionPass; non valida: la sua vista è bianca
     shown = viewPass->addPass(graph, gbuffer, constants, params);
 }
 // "Output" copia `shown` sull'uscita
 ```
 
-`addPass` aggiunge il pass "GBufferView", che legge i quattro target e disegna quello scelto in un'immagine nuova del grafo, grande come il G-buffer e nel formato di `hdr`, e la restituisce: il programma la mostra al posto di `hdr`. Così la risoluzione ridotta, che stira l'immagine sull'uscita, e la cattura della sandbox funzionano come con l'immagine finale.
+`addPass` aggiunge il pass "GBufferView", che legge i quattro target e l'occlusione ambientale e disegna ciò che la vista chiede in un'immagine nuova del grafo, grande come il G-buffer e nel formato di `hdr`, e la restituisce: il programma la mostra al posto di `hdr`. Così la risoluzione ridotta, che stira l'immagine sull'uscita, e la cattura della sandbox funzionano come con l'immagine finale.
 
 | Vista | Cosa si vede |
 | --- | --- |
 | `Albedo` | Il colore di base memorizzato |
-| `Occlusion` | L'occlusione della mappa del materiale, in grigio: bianco dove non c'è. In M5.3 diventa `MapOcclusion`, accanto alla nuova `AmbientOcclusion` |
+| `MapOcclusion` | L'occlusione della mappa del materiale, in grigio: bianco dove non c'è. La stanza di prova non ha mappe di occlusione, quindi lì è tutta bianca |
+| `AmbientOcclusion` | L'[occlusione ambientale](#locclusione-ambientale) calcolata e filtrata, in grigio: bianco dove niente copre la luce, e su ogni superficie se il pass è spento |
 | `Normal` | La normale nel mondo: x, y e z da -1 a 1 come rosso, verde e blu da 0 a 1. Il pavimento (+Y) è verde, il soffitto viola |
 | `Roughness` | La rugosità, in grigio |
 | `Metallic` | Il metallo, in grigio |
@@ -617,7 +722,7 @@ view.background = sfondo; // colore lineare dove non si disegna nulla
 | 6 | Esposizione e tonemapping | swapchain |
 | 7 | Interfaccia di debug (ImGui) | swapchain |
 
-Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 4, "Lighting" (M5.2), il pass 7, "ImGui" (M3.3), e al posto del 6 il pass "Output" (M3.4), che copia `hdr` sull'uscita e in M5.4 diventa il tonemapping (`shaders/fullscreen.slang`, vedi [shader](shader.md)). Il pass di debug "GBufferView" (M4.4), quando una vista è scelta, sta tra il 2 e il 6 e dà a "Output" la sua immagine al posto di `hdr`. Da M5.1 i pass dall'1 al 6 li aggiunge il [`Renderer`](#il-frame-standard), man mano che arrivano; il 7 lo aggiunge il programma. Il piano di M5 e M6 aggiunge anche il pass compute "Exposure", prima del tonemapping, e "DebugDraw", solo per lo sviluppo. Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: il `Renderer` lo dichiara in `RenderSettings` (`declarePasses`) e chiede `isPassEnabled` prima di aggiungerlo.
+Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 3, "AmbientOcclusion" e "AmbientOcclusionFilter" (M5.3), il pass 4, "Lighting" (M5.2), il pass 7, "ImGui" (M3.3), e al posto del 6 il pass "Output" (M3.4), che copia `hdr` sull'uscita e in M5.4 diventa il tonemapping (`shaders/fullscreen.slang`, vedi [shader](shader.md)). Il pass di debug "GBufferView" (M4.4), quando una vista è scelta, sta tra il 4 e il 6 e dà a "Output" la sua immagine al posto di `hdr`. Da M5.1 i pass dall'1 al 6 li aggiunge il [`Renderer`](#il-frame-standard), man mano che arrivano; il 7 lo aggiunge il programma. Il piano di M5 e M6 aggiunge anche il pass compute "Exposure", prima del tonemapping, e "DebugDraw", solo per lo sviluppo. Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: il `Renderer` lo dichiara in `RenderSettings` (`declarePasses`) e chiede `isPassEnabled` prima di aggiungerlo.
 
 ## Cosa manca
 
@@ -635,9 +740,9 @@ Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 4, "Lighting" (M5.2), il pass
 | ImGui: temporanee del grafo in `ImGui::Image` | Quando servirà vedere un target accanto all'immagine, per esempio nell'editor | Serve un modo per dire al grafo che il pass "ImGui" legge quella texture. In M4.4 la vista del G-buffer ha preso un'altra strada: un'immagine a schermo intero al posto di quella finale |
 | Le viste del G-buffer e il tonemapping | M5.4 | Oggi "Output" copia e basta. Quando diventerà il tonemapping, le viste, che escono già come lo schermo deve mostrarle, dovranno saltarlo |
 | Molte luci: ogni pixel solo con le sue | Luci clustered in M9.3 (v0.2) | Oggi ogni pixel somma tutte le luci, al massimo 32: il costo cresce con pixel per luci, 2,3 ms con 32 luci a 1440p sulla RTX 4060 |
-| Luce ambiente vera | Lightmap in M14 e sonde in M15 (v0.3) | Oggi la luce ambiente è uniforme e uguale ovunque, anche negli angoli: la scurisce solo l'occlusione della mappa, e da M5.3 quella calcolata |
+| Luce ambiente vera | Lightmap in M14 e sonde in M15 (v0.3) | Oggi la luce ambiente è la stessa in ogni punto e da ogni direzione; negli angoli la scuriscono solo le due occlusioni |
 | Energia dello scattering multiplo | Con la tabella DFG delle sonde (M15) | I materiali ruvidi, soprattutto i metalli, perdono un po' di luce, come nella specifica glTF |
-| Occlusione ambientale calcolata (GTAO) | M5.3 | Oggi c'è solo l'occlusione della mappa del materiale, che il pannello e `--view` chiamano "Occlusion". Diventerà "Map occlusion", accanto alla nuova "Ambient occlusion" |
+| Occlusione ambientale più pulita e più economica | Accumulo nel tempo con la TAA (M32.1) | Oggi lo schema delle fette è fermo e ogni frame parte da zero: con la TAA gli stessi punti, spalmati su più frame, danno meno rumore. Non c'è una piramide della profondità, che chiede temporanee con mipmap, né una correzione per gli oggetti sottili |
 | Antialiasing | TAA in M6.5 e MSAA in M6.6 (v0.1); FXAA, SMAA e SSAA in M16 (v0.4) | Oggi c'è un campione per pixel e nessun filtro: i bordi sono seghettati. Ogni tecnica entrerà nel selettore `RenderSettings::antiAliasing` quando arriva |
 | ImGui: forme del cursore, gamepad, composizione del testo (IME) | Quando servono | ImGui le supporta, il renderer non ancora |
 | Pool più furbo | Se le misure lo chiedono | Un grafo eseguito di rado (per esempio una sonda ogni 10 frame) perde le sue texture dopo 3 esecuzioni di altri grafi, e le ricrea |
@@ -649,7 +754,7 @@ Oggi esistono il pass 2, "GBuffer" (M4.3), il pass 4, "Lighting" (M5.2), il pass
 | M2 | Ancora niente: il cubo con texture si disegna direttamente con `rhi` | fatto |
 | M3 | Render graph (M3.2), tempi GPU (M3.1, in `rhi`), ImGui (M3.3), pannello di debug e impostazioni (M3.4), limite agli fps (M3.5), ricompilazione degli shader con F5 (M3.6, in `rhi` e nella sandbox) | fatto |
 | M4 | `RenderView` (M4.2), mesh e materiali sulla GPU e G-buffer (M4.3), ispezione dei target (M4.4) | fatto |
-| M5 | `Renderer` e costanti del frame (M5.1), illuminazione con la BRDF di glTF (M5.2), fatte il 15 dicembre 2026; occlusione ambientale (GTAO), esposizione, tonemapping, luci della stanza | Una griglia di sfere con rugosità e metallo variabili è corretta |
+| M5 | `Renderer` e costanti del frame (M5.1), illuminazione con la BRDF di glTF (M5.2) e occlusione ambientale (GTAO, M5.3), fatte il 15 dicembre 2026; esposizione, tonemapping, luci della stanza | Una griglia di sfere con rugosità e metallo variabili è corretta |
 | M6 | Ombra spot, frustum culling, disegno di debug, antialiasing (TAA e MSAA) | Da un clone pulito si compila e si esplora la stanza: v0.1 |
 | v0.2 | Luci clustered, portali e celle | |
 | v0.3 | Livelli (M12), lightmap (M14) e sonde (M15), calcolate da [bake](bake.md); streaming delle texture (M15.3) | |

@@ -18,11 +18,13 @@ using TextureHandle = Handle<TextureTag>;
 enum class Format : u8
 {
     Undefined,
+    R8Unorm,     // R8_UNORM: one value from 0 to 1, such as the ambient occlusion
     Rgba8Unorm,  // R8G8B8A8_UNORM: data, such as normal maps and roughness
     Rgba8Srgb,   // R8G8B8A8_SRGB: colors; shaders read them already converted to linear
     Bgra8Srgb,   // B8G8R8A8_SRGB: the swapchain
     Rgba16Float, // R16G16B16A16_SFLOAT: HDR colors
     Rg16Snorm,   // R16G16_SNORM: octahedral normals in the G-buffer
+    Rg16Float,   // R16G16_SFLOAT: pairs of values, such as the ambient occlusion and its depth
     D32Float,    // D32_SFLOAT: depth, with reversed Z
 };
 

@@ -12,6 +12,31 @@
 
 namespace kay::render
 {
+namespace
+{
+
+// The value of `values` whose toString is `name`, ignoring case and with a hyphen in place of a space.
+template <typename Values>
+[[nodiscard]] auto fromString(const Values& values, std::string_view name)
+    -> std::optional<typename Values::value_type>
+{
+    const auto folded = [](char c)
+    {
+        return c == ' ' ? '-' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    };
+    for (const auto value : values)
+    {
+        const std::string_view candidate = toString(value);
+        if (std::equal(candidate.begin(), candidate.end(), name.begin(), name.end(),
+                       [&folded](char a, char b) { return folded(a) == folded(b); }))
+        {
+            return value;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
 
 std::string_view toString(GBufferView view)
 {
@@ -21,8 +46,10 @@ std::string_view toString(GBufferView view)
             return "Final";
         case GBufferView::Albedo:
             return "Albedo";
-        case GBufferView::Occlusion:
-            return "Occlusion";
+        case GBufferView::MapOcclusion:
+            return "Map occlusion";
+        case GBufferView::AmbientOcclusion:
+            return "Ambient occlusion";
         case GBufferView::Normal:
             return "Normal";
         case GBufferView::Roughness:
@@ -38,20 +65,29 @@ std::string_view toString(GBufferView view)
 
 std::optional<GBufferView> gbufferViewFromString(std::string_view name)
 {
-    const auto lower = [](char c)
+    return fromString(kGBufferViews, name);
+}
+
+std::string_view toString(AmbientOcclusionQuality quality)
+{
+    switch (quality)
     {
-        return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    };
-    for (const GBufferView view : kGBufferViews)
-    {
-        const std::string_view candidate = toString(view);
-        if (std::equal(candidate.begin(), candidate.end(), name.begin(), name.end(),
-                       [&lower](char a, char b) { return lower(a) == lower(b); }))
-        {
-            return view;
-        }
+        case AmbientOcclusionQuality::Low:
+            return "Low";
+        case AmbientOcclusionQuality::Medium:
+            return "Medium";
+        case AmbientOcclusionQuality::High:
+            return "High";
+        case AmbientOcclusionQuality::Ultra:
+            return "Ultra";
     }
-    return std::nullopt;
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
+std::optional<AmbientOcclusionQuality> ambientOcclusionQualityFromString(std::string_view name)
+{
+    return fromString(kAmbientOcclusionQualities, name);
 }
 
 void RenderSettings::declarePass(std::string_view name)

@@ -4,15 +4,17 @@
 // and images go to the GPU (render::GpuAssets), and a scene::Scene places them and holds the camera. Every
 // frame what render draws is copied out of the scene into a render::RenderView (SceneView.h), and
 // render::Renderer adds the standard frame to the render graph, ending in the backbuffer: the pass "GBuffer"
-// draws the RenderView into the G-buffer, at the resolution of the settings; the pass "Lighting" adds to its
-// hdr target the light of the scene's lights and of a uniform ambient light; the pass "Output" copies hdr
-// onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView". The sandbox adds the
-// pass "ImGui", which draws the debug panel over it. A scene without lights gets a directional light from
-// above (SceneView.h). A free camera explores the scene with mouse and keyboard, when ImGui does not want
-// them. The panel shows the frame rate and the CPU and GPU times of the frame and of each pass, the lights,
-// and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the ambient light, the
-// passes "GBuffer" and "Lighting"); the title shows the frame rate and the times of the frame. F5 rebuilds
-// the shaders and reloads the pipelines without restarting.
+// draws the RenderView into the G-buffer, at the resolution of the settings; the passes "AmbientOcclusion"
+// and "AmbientOcclusionFilter" compute from it how much of the ambient light reaches each pixel; the pass
+// "Lighting" adds to its hdr target the light of the scene's lights and of a uniform ambient light; the pass
+// "Output" copies hdr onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView".
+// The sandbox adds the pass "ImGui", which draws the debug panel over it. A scene without lights gets a
+// directional light from above (SceneView.h). A free camera explores the scene with mouse and keyboard, when
+// ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the frame and of each
+// pass, the lights, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the
+// ambient light and its occlusion, the passes "GBuffer", "AmbientOcclusion" and "Lighting"); the title shows
+// the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without
+// restarting.
 
 #include <algorithm>
 #include <array>
@@ -50,6 +52,7 @@
 #include "kay/platform/Platform.h"
 #include "kay/platform/Process.h"
 #include "kay/platform/Window.h"
+#include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/DebugPanel.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
@@ -91,6 +94,9 @@ using kay::platform::PlatformDesc;
 using kay::platform::Process;
 using kay::platform::Window;
 using kay::platform::WindowDesc;
+using kay::render::AmbientOcclusionPass;
+using kay::render::AmbientOcclusionQuality;
+using kay::render::AmbientOcclusionSettings;
 using kay::render::DebugPanel;
 using kay::render::FrameFigures;
 using kay::render::FrameRateLimit;
@@ -110,8 +116,8 @@ using kay::scene::FlyCameraInput;
 
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE] [--frames N] [--no-vsync] [--fps-limit N|display] [--no-interface]\n"
-    "                   [--resolution PERCENT] [--view NAME] [--lights N] [--window WIDTHxHEIGHT]\n"
-    "                   [--capture FILE] [--help]\n"
+    "                   [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL] [--lights N]\n"
+    "                   [--window WIDTHxHEIGHT] [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name "
     "of\n"
@@ -131,7 +137,12 @@ constexpr const char* kUsage =
     "                  draw the 3D image at PERCENT of each side of the window, from 25 to 100 (default\n"
     "                  100); the debug panel changes it too\n"
     "  --view NAME     show a target of the G-buffer instead of the final image: final (default), albedo,\n"
-    "                  occlusion, normal, roughness, metallic or depth; the debug panel changes it too\n"
+    "                  map-occlusion, ambient-occlusion, normal, roughness, metallic or depth; the debug\n"
+    "                  panel changes it too\n"
+    "  --ambient-occlusion LEVEL\n"
+    "                  quality of the ambient occlusion: off, low, medium (default), high or ultra, with\n"
+    "                  -half after it to compute it at half resolution (medium-half); the debug panel\n"
+    "                  changes it too\n"
     "  --lights N      add N point lights (1 to 64) around the point where the camera starts, which light\n"
     "                  everything it sees there: to measure the pass Lighting with as many lights. Without\n"
     "                  them, a scene with no lights gets a directional light from above\n"
@@ -147,9 +158,9 @@ constexpr const char* kUsage =
     "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
     "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
     "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of the\n"
-    "G-buffer and the ambient light, and turns the passes \"GBuffer\" and \"Lighting\" off. F5 rebuilds the\n"
-    "shaders with the build folder the sandbox comes from and reloads the pipelines whose SPIR-V has\n"
-    "changed; the panel shows the compiler's errors.\n";
+    "G-buffer, the ambient light and its occlusion, and turns the passes \"GBuffer\", \"AmbientOcclusion\"\n"
+    "and \"Lighting\" off. F5 rebuilds the shaders with the build folder the sandbox comes from and reloads\n"
+    "the pipelines whose SPIR-V has changed; the panel shows the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -186,6 +197,9 @@ struct Options
     u32 customFrameRate = 60; // for FrameRateLimit::Custom
     std::string scene;        // --scene: empty for the cube
     GBufferView view = GBufferView::Final;
+    bool ambientOcclusion = true; // --ambient-occlusion: false for "off"
+    AmbientOcclusionQuality ambientOcclusionQuality = AmbientOcclusionSettings{}.quality;
+    bool ambientOcclusionHalf = false;
     u32 circleLights = 0;   // --lights: 0 for none
     u32 windowWidth = 1280; // --window, in window coordinates
     u32 windowHeight = 720;
@@ -351,12 +365,47 @@ struct Options
             {
                 std::fprintf(
                     stderr,
-                    "kay-sandbox: invalid view '%s': give final, albedo, occlusion, normal, roughness, "
-                    "metallic or depth\n",
+                    "kay-sandbox: invalid view '%s': give final, albedo, map-occlusion, ambient-occlusion, "
+                    "normal, roughness, metallic or depth\n",
                     argv[i]);
                 return std::nullopt;
             }
             options.view = *view;
+            continue;
+        }
+        if (argument == "--ambient-occlusion")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --ambient-occlusion needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            std::string_view level = argv[i];
+            if (level == "off")
+            {
+                options.ambientOcclusion = false;
+                continue;
+            }
+            constexpr std::string_view kHalf = "-half";
+            const bool half = level.ends_with(kHalf);
+            if (half)
+            {
+                level.remove_suffix(kHalf.size());
+            }
+            const std::optional<AmbientOcclusionQuality> quality =
+                kay::render::ambientOcclusionQualityFromString(level);
+            if (!quality)
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid ambient occlusion '%s': give off, low, medium, high or "
+                             "ultra, with -half after it for half resolution\n",
+                             argv[i]);
+                return std::nullopt;
+            }
+            options.ambientOcclusion = true;
+            options.ambientOcclusionQuality = *quality;
+            options.ambientOcclusionHalf = half;
             continue;
         }
         if (argument == "--frames")
@@ -831,6 +880,9 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     }
     // The panel lists the passes that can be turned off.
     renderer->declarePasses(settings);
+    settings.setPassEnabled(AmbientOcclusionPass::kName, options.ambientOcclusion);
+    settings.ambientOcclusion.quality = options.ambientOcclusionQuality;
+    settings.ambientOcclusion.halfResolution = options.ambientOcclusionHalf;
     // The frame's passes, rebuilt every frame, and their temporary textures (the G-buffer), kept between
     // frames. The pool is declared after the device, so it goes first.
     RenderGraph graph;

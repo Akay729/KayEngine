@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The G-buffer as shaders see it: the material table that render::GpuAssets fills, and the encoding of the
 // normals. shaders/gbuffer.slang writes the G-buffer; the passes that read it (the view of the targets,
-// shaders/lighting.slang) import this module too: `import common.gbuffer;`.
+// shaders/ambient_occlusion.slang, shaders/lighting.slang) import this module too: `import common.gbuffer;`.
 //
 // The targets (ARCHITECTURE.md §5), in the order of render::GBufferTargets:
-//   0 albedo    RGBA8_SRGB     base color; ambient occlusion in alpha
+//   0 albedo    RGBA8_SRGB     base color; the occlusion of the material's map in alpha
 //   1 normal    RG16_SNORM     world-space normal, octahedral (octahedralEncode)
 //   2 material  RGBA8_UNORM    roughness, metallic, shading model (0: standard), free
 //   3 hdr       RGBA16_SFLOAT  emitted light; the lighting pass adds the reflected light to it

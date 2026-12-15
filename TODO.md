@@ -6,7 +6,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M5 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 14 dicembre 2026 (piano di M5–M39, con l'antialiasing e l'occlusione ambientale).
+Ultimo aggiornamento: 15 dicembre 2026 (M5.1, M5.2 e M5.3 fatte).
 
 ## Come si usa
 
@@ -55,7 +55,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M4.4 Ispezione dei target e stanza di prova | fatto |
 | M5 | M5.1 Frame standard in render e costanti del frame | fatto |
 | | M5.2 Pass di illuminazione e BRDF | fatto |
-| | M5.3 Occlusione ambientale (GTAO) | da fare |
+| | M5.3 Occlusione ambientale (GTAO) | fatto |
 | | M5.4 Esposizione e tonemapping | da fare |
 | | M5.5 Griglia di sfere e luci della stanza | da fare |
 | M6 | M6.1 Volumi e frustum culling | da fare |
@@ -1869,7 +1869,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`.
 
   - "GBuffer" costa 0,005 ms in più, l'1,5%, in entrambe le prove: il vertex shader legge `clipFromWorld` dalla memoria invece che dalle push constant. È il prezzo delle costanti in un buffer; da rimisurare sulla Radeon 610M.
   - Gli altri numeri della stanza sulla RTX 4060, che mancavano dopo M4.4: lettura del `.glb` 2,5 s, caricamento sulla GPU 63 ms, 201 MiB di memoria video, circa 2100 fps (0,47 ms per frame). Sulla 610M il pass "GBuffer" costa 7,3 ms.
-- **Verifica:** build `debug`, `profile` e `release` senza warning. `ctest --preset debug` è verde con finestre `offscreen`, con finestre Wayland (`SDL_VIDEO_DRIVER=wayland`) e su llvmpipe; l'intera suite è verde anche con ASan e UBSan. La sandbox `debug` gira senza messaggi di validation sulla RTX 4060 con Wayland (il cubo, la stanza, la stanza con la vista della profondità al 50%) e su llvmpipe senza display. Non ancora provata sulla Radeon 610M.
+- **Verifica:** build `debug`, `profile` e `release` senza warning. `ctest --preset debug` è verde con finestre `offscreen`, con finestre Wayland (`SDL_VIDEO_DRIVER=wayland`) e su llvmpipe; l'intera suite è verde anche con ASan e UBSan. La sandbox `debug` gira senza messaggi di validation sulla RTX 4060 con Wayland (il cubo, la stanza, la stanza con la vista della profondità al 50%) e su llvmpipe senza display. Provata il 15 dicembre 2026 anche sulla Radeon 610M, insieme a M5.2: test verdi, e "GBuffer" a circa 6,0 ms (7,3 con M4.4, misurati il giorno prima). Tra le due misure è cambiato anche il kernel, quindi la differenza non si può attribuire alle costanti del frame.
 
 158 casi di test nella suite, più 7 che cambiano l'ambiente.
 
@@ -2010,7 +2010,16 @@ Fatta il 15 dicembre 2026, sul branch `m5`.
   - KWin non concede più di 2560×1366 a una finestra sul monitor 2560×1440, per il pannello di Plasma: il 95% dei pixel. Riportati a 1440p, i costi sono circa 0,16, 0,18, 0,64 e 2,32 ms.
   - Con 32 luci il pass prende 2,3 dei 16,6 ms del budget a 60 fps. Va bene per la v0.1; le luci clustered (M9.3) lo ridurranno. `BrdfView`, che calcola una volta i termini della vista, ha tolto circa il 4% con 32 luci (da 2,29 a 2,20 ms, due prove per versione).
   - Nella stessa prova "GBuffer" costa circa 0,61 ms e "Output" 0,051 ms a 2560×1366; a 1280×720 "GBuffer" costa 0,33 ms.
-  - **Sulla Radeon 610M il pass non è ancora misurato**, ed è in ARCHITECTURE.md §9 tra le cose da verificare. Il comando: `./build/release/bin/kay-sandbox --scene shapespark-example-room.glb --no-vsync --no-interface --frames 1200`, una volta senza altre opzioni (luce di riserva) e una con `--lights N` per N = 1, 8, 32.
+- **Misure sulla Radeon 610M**, lo stesso giorno: stanza di prova, `release`, finestra Wayland 1280×720 senza vsync e senza pannello, 1200 frame, mediana:
+
+  | Luci | "Lighting" | "GBuffer" | fps |
+  | --- | --- | --- | --- |
+  | Luce di riserva (1 direzionale) | 0,922 ms | 6,004 ms | 138 |
+  | 1 puntiforme | 1,049 ms | 6,219 ms | 132 |
+  | 8 puntiformi | 3,969 ms | 5,876 ms | 97 |
+  | 32 puntiformi | 14,189 ms | 5,982 ms | 48 |
+
+  - Il pass costa circa 23–25 volte più che sulla RTX 4060. 32 luci che illuminano tutta l'immagine prendono 14 dei 33 ms dell'obiettivo (30 fps a 1280×720): sulla macchina minima le luci clustered (M9.3) servono prima che sul riferimento.
 - **Verifica:**
   - build `debug`, `profile` e `release` senza warning;
   - `ctest --preset debug` verde con finestre `offscreen`, con finestre Wayland e su llvmpipe, e l'intera suite verde con ASan e UBSan;
@@ -2023,7 +2032,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`.
 
 ### M5.3 · Occlusione ambientale (GTAO)
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Le occlusioni diventano due voci distinte:
 
@@ -2076,10 +2085,10 @@ Il pass "Lighting" le combina e le applica alla sola luce ambiente.
 
 **Lavoro**
 
-- [ ] Shader: `shaders/ambient_occlusion.slang` (calcolo e filtro); i rimbalzi multipli e l'occlusione speculare in `shaders/common/brdf.slang`.
-- [ ] `render`: i due pass, il target, le impostazioni e la combinazione nel pass "Lighting".
-- [ ] Viste: `MapOcclusion` e `AmbientOcclusion` in `GBufferView` e in `gbuffer_view.slang`; `--view map-occlusion` e `--view ambient-occlusion` nella sandbox.
-- [ ] Pannello: le impostazioni dell'occlusione ambientale.
+- [x] Shader: `shaders/ambient_occlusion.slang` (calcolo e filtro); i rimbalzi multipli e l'occlusione speculare in `shaders/common/brdf.slang`.
+- [x] `render`: i due pass, il target, le impostazioni e la combinazione nel pass "Lighting".
+- [x] Viste: `MapOcclusion` e `AmbientOcclusion` in `GBufferView` e in `gbuffer_view.slang`; `--view map-occlusion` e `--view ambient-occlusion` nella sandbox.
+- [x] Pannello: le impostazioni dell'occlusione ambientale.
 
 **Test**
 
@@ -2109,7 +2118,70 @@ Il pass "Lighting" le combina e le applica alla sola luce ambiente.
 
 **Note di lavoro**
 
-—
+Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - `render::AmbientOcclusionPass` (`kay/render/AmbientOcclusionPass.h`): `create(device, AmbientOcclusionPassDesc{shader, shaderPath})` e `addPasses(graph, targets, frameConstants, AmbientOcclusionSettings, extraUsage)`, che aggiunge i due pass e restituisce l'immagine filtrata. Il `Renderer` li mette tra "GBuffer" e "Lighting".
+  - L'interruttore si chiama "AmbientOcclusion", come il primo pass, e non "Ambient occlusion": così la sua casella sta sulla riga del pass, nella tabella del pannello.
+  - Le impostazioni stanno in `RenderSettings::ambientOcclusion` (`AmbientOcclusionSettings`): raggio da 0,05 a 5 m, intensità da 0 a 4, `AmbientOcclusionQuality`, mezza risoluzione, rimbalzi multipli. I rimbalzi multipli valgono anche per l'occlusione della mappa, quindi restano attivi con il pass spento.
+  - `LightingParams::ambientOcclusion` e `GBufferViewParams::ambientOcclusion` sono texture del grafo; non valide, "Lighting" usa la sola mappa e la vista è bianca.
+  - `rhi` ha due formati nuovi: `R8Unorm`, per il risultato, e `Rg16Float`, per l'immagine prima del filtro. Il secondo serviva comunque a `velocity` (M6.4).
+  - **Sandbox, fuori dal piano:** `--ambient-occlusion off|low|medium|high|ultra`, con `-half` in fondo per la mezza risoluzione. Serve alle misure. In `--view` il trattino vale uno spazio.
+- **Come calcola:**
+  - ogni fetta contiene la direzione verso la camera e una direzione dello schermo. Il campione si legge dal texel più vicino, che sta un po' a lato della fetta: la sua profondità si corregge con la pendenza del piano del punto. Un piano quindi non si nasconde mai da solo, qualunque sia la sua inclinazione, e i conti di ogni campione sono in due dimensioni. La prima versione prendeva il centro del texel com'era, e un pavimento libero scendeva fino a 0,58;
+  - il risultato si divide per ciò che le stesse fette darebbero senza occlusione: con poche fette quel valore non è 1, e senza la divisione una superficie libera mostrerebbe lo schema;
+  - l'effetto di una superficie è pieno fino al 40% del raggio e cala fino a zero al raggio, sul quadrato della distanza;
+  - l'arcocoseno è approssimato (Abramowitz e Stegun 4.4.45, errore sotto 5e-5);
+  - oltre il bordo dell'immagine i campioni tornano sull'ultimo pixel. `rhi` non accende `robustImageAccess`, quindi leggere fuori dall'immagine sarebbe indefinito. Nessun test può accorgersene, perché questi driver restituiscono 0.
+- **Cambiato rispetto al piano:**
+  - lo schema delle direzioni è di **3 × 3 pixel, non 4 × 4**: la finestra del filtro, anch'essa di 3 × 3, contiene sempre tutte le direzioni e lo cancella. Su uno spigolo il rumore che resta è 0,004 a ogni qualità, un livello degli 8 bit; con il 4 × 4 era 0,106 a qualità Bassa, 0,063 Media, 0,051 Alta e 0,031 Ultra;
+  - il filtro legge la profondità dall'immagine del primo pass, non dal G-buffer, e con i `Gather`: 10 letture al posto di 23 a piena risoluzione e 37 a metà. Costa circa 1 ms invece di 2 e di 3;
+  - la profondità che il filtro si aspetta da un vicino segue la pendenza della superficie, con una tolleranza del 2%: così non scarta i vicini di un pavimento visto di taglio;
+  - l'occlusione speculare di Lagarde vale anche per la mappa del materiale: in M5.2 la mappa moltiplicava il riflesso.
+- **Limiti noti:**
+  - occlude solo ciò che è sullo schermo, quindi i bordi dell'immagine sono più chiari;
+  - un oggetto sottile occlude come se fosse spesso;
+  - **la stanza di prova non ha mappe di occlusione** (0 materiali su 74), e nemmeno normal map. La vista "Map occlusion" è tutta bianca, e il criterio "la mappa mostra i dettagli dei materiali" non si può vedere lì. Lo coprono solo i test: quello della vista e quelli di "Lighting" con una mappa a 0,6.
+- **Immagini:** nella vista "Ambient occlusion" si vedono gli angoli, i libri, il divano, i quadri e le gambe delle sedie. Nell'immagine finale l'effetto è leggero, perché la luce di riserva, che l'occlusione non tocca, pesa più della luce ambiente.
+- **Test:** 14 casi nuovi.
+  - `tests/render/AmbientOcclusionTests.cpp`, 8 casi. Cinque disegnano la scena con il pass "GBuffer":
+    - un pavimento libero, dall'alto, di sbieco, di taglio fino all'orizzonte e a mezza risoluzione: ovunque almeno 0,98, bordi compresi;
+    - lo spigolo tra pavimento e muro, da due punti di vista, a piena e a mezza risoluzione: a 4 mm dallo spigolo 0,5 entro 0,05 (0,1 a metà, dove la finestra del filtro copre 6 × 6 pixel); a 10 cm 0,79 entro 0,06, il valore dell'integrale con infinite fette; oltre il raggio almeno 0,98;
+    - le quattro qualità, che concordano entro 0,08, e le impostazioni: intensità, raggio, immagine con i lati dispari;
+    - lo schema delle direzioni, che non si deve vedere: tra 12 colonne vicine dello stesso spigolo lo scarto è al massimo 0,02;
+    - un palo a 1 m da un muro, che non lo scurisce.
+  - Gli altri tre danno al filtro un'immagine del test: costante, con uno schema 3 × 3, con un salto della profondità.
+  - `LightingTests.cpp`: con la mappa a 0,6 la luce ambiente si moltiplica per 0,6 se l'occlusione ambientale è 0,8, per 0,4 se è 0,4; con l'ambientale a 1 l'immagine non cambia; le luci non si scuriscono.
+  - `BrdfTests.cpp`: i rimbalzi multipli e l'occlusione speculare, con i loro limiti, e la GPU contro il riferimento in C++.
+  - `RendererTests.cpp`: un cubo su un pavimento. Il pavimento si scurisce vicino al cubo, la vista lo mostra, e con l'interruttore spento i due pass non girano e il frame è identico a quello costruito a mano senza occlusione.
+  - Casi più piccoli per la vista senza occlusione, i nomi delle qualità e i formati da un byte.
+- **Mutazioni:** 22 difetti messi apposta negli shader, 20 scoperti dai test. Il primo dei due sfuggiti era lo schema 4 × 4, e ora lo prende un test scritto per questo ("the pattern of the directions does not show"). L'altro è il limite ai bordi dell'immagine, che qui non si può vedere (sopra).
+- **Misure sulla Radeon 610M:** stanza di prova, `release`, finestra Wayland 1280×720 senza vsync e senza pannello, 1200 frame, mediana. Lo scarto da Ultra è quello quadratico medio tra le immagini della vista:
+
+  | Qualità | "AmbientOcclusion" | "AmbientOcclusionFilter" | fps | Scarto da Ultra |
+  | --- | --- | --- | --- | --- |
+  | spenta | – | – | 141–145 | |
+  | Bassa | 2,374 ms | 1,016 ms | 93 | 0,043 |
+  | Media (default) | 3,298 ms | 1,073 ms | 82 | 0,035 |
+  | Alta | 5,485 ms | 1,078 ms | 71 | 0,009 |
+  | Ultra | 13,640 ms | 1,029 ms | 45 | – |
+  | Bassa, metà | 1,070 ms | 1,024 ms | 106 | 0,049 |
+  | Media, metà | 1,803 ms | 1,055 ms | 97 | 0,043 |
+  | Alta, metà | 1,969 ms | 0,935 ms | 98 | 0,026 |
+  | Ultra, metà | 3,880 ms | 0,972 ms | 80 | 0,024 |
+
+  - "Lighting" sale da 1,0 a 1,2 ms con l'occlusione accesa. La memoria video da 205,8 a 210,6 MiB, 207,7 a mezza risoluzione. La CPU registra i due pass in 0,017 ms.
+  - Alta a mezza risoluzione costa meno di Media a piena (2,9 ms contro 4,4) ed è più vicina a Ultra: è la candidata per il preset della macchina minima (M17.3). Il default resta Media a piena risoluzione, come nel piano.
+  - Il primo pass è limitato dai calcoli, non dalla memoria: accorciare la distanza dei campioni o togliere lo schema non ne cambia il costo. Riscrivere i conti in due dimensioni lo ha portato da 3,8 a 3,3 ms a qualità Media e da 21,0 a 13,6 a Ultra. Un compute shader non è servito.
+  - **Sulla RTX 4060 i due pass non sono ancora misurati**: il comando è in ARCHITECTURE.md §9, tra le cose da verificare.
+- **Verifica**, sulla Radeon 610M:
+  - build `debug`, `profile`, `release` e con ASan e UBSan senza warning;
+  - suite verde in tutte e quattro, ogni volta anche su llvmpipe; in `debug` anche con finestre Wayland;
+  - sandbox `debug` su Wayland senza messaggi di validation: il cubo, con e senza pannello; la stanza; le due viste dell'occlusione; Alta a mezza risoluzione con l'immagine 3D al 50%; Ultra a mezza risoluzione; l'occlusione spenta. Un livello sbagliato e il nome vecchio `--view occlusion` escono con 2 e l'elenco dei valori;
+  - la sezione nuova del pannello guardata in un'immagine disegnata da un test temporaneo, con il pass acceso e spento. I comandi con il mouse vanno ancora provati da una persona;
+  - **non provata su X11:** quel giorno KWin non mostrava le finestre X11 nuove (ARCHITECTURE.md §9, "Problemi noti"). Non provata sulla RTX 4060.
+
+187 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M5.4 · Esposizione e tonemapping
 
@@ -2494,7 +2566,7 @@ Branch `m6`, come per M5.
   - la `RenderView` porta, per ogni istanza, anche la matrice del mondo del frame prima, e per la camera vista e proiezione del frame prima;
   - le fornisce chi copia la scena, che sa cosa si è mosso: `render` non tiene memoria della scena tra i frame;
   - da M10.1 la copia usa le trasformazioni interpolate del passo fisso.
-- **Target:** `velocity`, `Rg16Float`: lo spostamento in coordinate dello schermo (da 0 a 1), scritto dal pass "GBuffer" come target in più.
+- **Target:** `velocity`, `Rg16Float` (il formato c'è già in `rhi`, da M5.3): lo spostamento in coordinate dello schermo (da 0 a 1), scritto dal pass "GBuffer" come target in più.
 - **Jitter:**
   - la sequenza di Halton (2, 3), di 8 campioni, nella matrice di proiezione delle costanti del frame;
   - la velocity si calcola con le matrici senza jitter, così un'immagine ferma ha velocity zero.

@@ -18,6 +18,7 @@
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
@@ -85,10 +86,11 @@ struct ViewFixture
 // What the targets are cleared to: a G-buffer where the same surface covers every pixel.
 struct TargetValues
 {
-    Color albedo = {0.25f, 0.5f, 0.75f, 0.6f}; // linear; occlusion in alpha
-    std::array<f32, 2> normal = {0.0f, 0.0f};  // octahedral
-    Color material = {0.3f, 0.7f, 0.0f, 0.0f}; // roughness, metallic
-    f32 depth = 0.25f;                         // 0: nothing drawn
+    Color albedo = {0.25f, 0.5f, 0.75f, 0.6f};  // linear; the map's occlusion in alpha
+    std::array<f32, 2> normal = {0.0f, 0.0f};   // octahedral
+    Color material = {0.3f, 0.7f, 0.0f, 0.0f};  // roughness, metallic
+    f32 depth = 0.25f;                          // 0: nothing drawn
+    std::optional<f32> ambientOcclusion = 0.8f; // nullopt: the frame does not compute it
 };
 
 // The view's image, every pixel, in linear RGBA. The camera that "drew" the targets has its near plane at
@@ -109,6 +111,14 @@ struct TargetValues
         .colorAttachment(targets.normal, LoadOp::Clear, {values.normal[0], values.normal[1], 0.0f, 0.0f})
         .colorAttachment(targets.material, LoadOp::Clear, values.material)
         .depthAttachment(targets.depth, LoadOp::Clear, values.depth);
+    if (values.ambientOcclusion)
+    {
+        params.ambientOcclusion = graph.createTexture(
+            {kSize, kSize, kay::render::kAmbientOcclusionFormat, {}, "test: ambient occlusion"});
+        graph.addPass("Fill the ambient occlusion")
+            .colorAttachment(params.ambientOcclusion, LoadOp::Clear,
+                             {*values.ambientOcclusion, 0.0f, 0.0f, 0.0f});
+    }
     params.extraUsage = TextureUsage::CopySource;
     const GraphTexture image = fixture.pass->addPass(graph, targets, frameConstants, params);
     bool executed = false;
@@ -198,7 +208,8 @@ TEST_CASE("render::GBufferViewPass: each view shows its target as stored")
     CHECK(albedo[1] == doctest::Approx(0.5f).epsilon(0.01));
     CHECK(albedo[2] == doctest::Approx(0.75f).epsilon(0.01));
     // The values come out decoded, so that the screen shows them as they are: 8 bits each.
-    checkShown(viewColor(fixture, values, GBufferView::Occlusion), Vec3(0.6f));
+    checkShown(viewColor(fixture, values, GBufferView::MapOcclusion), Vec3(0.6f));
+    checkShown(viewColor(fixture, values, GBufferView::AmbientOcclusion), Vec3(0.8f));
     checkShown(viewColor(fixture, values, GBufferView::Roughness), Vec3(0.3f));
     checkShown(viewColor(fixture, values, GBufferView::Metallic), Vec3(0.7f));
     checkShown(viewColor(fixture, values, GBufferView::Normal), normal * 0.5f + 0.5f);
@@ -214,13 +225,23 @@ TEST_CASE("render::GBufferViewPass: where nothing was drawn the views are black 
     ViewFixture fixture;
     TargetValues values;
     values.depth = 0.0f; // the far plane, at infinity
-    for (const GBufferView view : {GBufferView::Albedo, GBufferView::Occlusion, GBufferView::Normal,
-                                   GBufferView::Roughness, GBufferView::Metallic})
+    for (const GBufferView view :
+         {GBufferView::Albedo, GBufferView::MapOcclusion, GBufferView::AmbientOcclusion, GBufferView::Normal,
+          GBufferView::Roughness, GBufferView::Metallic})
     {
         const std::string name(kay::render::toString(view));
         CAPTURE(name);
         checkShown(viewColor(fixture, values, view), Vec3(0.0f), 0.0f);
     }
     checkShown(viewColor(fixture, values, GBufferView::Depth), Vec3(1.0f), 0.001f);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::GBufferViewPass: without the ambient occlusion its view is white")
+{
+    ViewFixture fixture;
+    TargetValues values;
+    values.ambientOcclusion = std::nullopt;
+    checkShown(viewColor(fixture, values, GBufferView::AmbientOcclusion), Vec3(1.0f), 0.001f);
     checkNoMessages(*fixture.device);
 }

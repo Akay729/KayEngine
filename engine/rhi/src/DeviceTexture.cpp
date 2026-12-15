@@ -22,10 +22,13 @@ u32 formatBytesPerPixel(Format format)
     {
         case Format::Undefined:
             return 0;
+        case Format::R8Unorm:
+            return 1;
         case Format::Rgba8Unorm:
         case Format::Rgba8Srgb:
         case Format::Bgra8Srgb:
         case Format::Rg16Snorm:
+        case Format::Rg16Float:
         case Format::D32Float:
             return 4;
         case Format::Rgba16Float:
@@ -45,6 +48,8 @@ VkFormat toVkFormat(Format format)
     {
         case Format::Undefined:
             return VK_FORMAT_UNDEFINED;
+        case Format::R8Unorm:
+            return VK_FORMAT_R8_UNORM;
         case Format::Rgba8Unorm:
             return VK_FORMAT_R8G8B8A8_UNORM;
         case Format::Rgba8Srgb:
@@ -55,6 +60,8 @@ VkFormat toVkFormat(Format format)
             return VK_FORMAT_R16G16B16A16_SFLOAT;
         case Format::Rg16Snorm:
             return VK_FORMAT_R16G16_SNORM;
+        case Format::Rg16Float:
+            return VK_FORMAT_R16G16_SFLOAT;
         case Format::D32Float:
             return VK_FORMAT_D32_SFLOAT;
     }

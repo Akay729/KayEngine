@@ -2,9 +2,9 @@
 // The standard frame of render::Renderer and the constants of the frame. The frame draws a cube, seen from a
 // corner, into a 64x64 sRGB image of the test, in place of the backbuffer; the tests read the image back. The
 // cube emits its own color, so that without lights and without ambient light it shows that color, as the
-// frame built by hand from the passes does; the light the pass "Lighting" adds is checked on top of it. The
-// constants of the frame are read on the GPU by tests/shaders/frame_test.slang. The renderer's pipelines are
-// rebuilt when their shader files change (F5), in a folder of the test.
+// frame built by hand from the passes does; the light the pass "Lighting" adds and the ambient occlusion are
+// checked on top of it. The constants of the frame are read on the GPU by tests/shaders/frame_test.slang. The
+// renderer's pipelines are rebuilt when their shader files change (F5), in a folder of the test.
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
@@ -56,6 +58,7 @@ using kay::u8;
 using kay::usize;
 using kay::math::Mat4;
 using kay::math::Vec3;
+using kay::render::AmbientOcclusionPass;
 using kay::render::FrameConstantsBuffer;
 using kay::render::FrameResult;
 using kay::render::GBufferPass;
@@ -185,10 +188,11 @@ struct RendererFixture
     return std::move(*pixels);
 }
 
-// The frame of the renderer, with the settings of the fixture. `result` gets what addFrame returned, and
-// `image` the pixels of FrameResult::image, RGBA16F, when it is given.
+// The frame of the renderer, with the settings of the fixture. `result` gets what addFrame returned, `image`
+// the pixels of FrameResult::image, RGBA16F, and `passes` the names of the passes, when they are given.
 [[nodiscard]] Pixels drawFrame(RendererFixture& fixture, FrameResult* result = nullptr,
-                               std::vector<std::byte>* image = nullptr)
+                               std::vector<std::byte>* image = nullptr,
+                               std::vector<std::string>* passes = nullptr)
 {
     Device& device = *fixture.device;
     TexturePool pool(device);
@@ -209,6 +213,14 @@ struct RendererFixture
         REQUIRE(bytes.has_value());
         *image = std::move(*bytes);
     }
+    if (passes != nullptr)
+    {
+        passes->clear();
+        for (u32 pass = 0; pass < graph.passCount(); ++pass)
+        {
+            passes->emplace_back(graph.passName(pass));
+        }
+    }
     return pixels;
 }
 
@@ -218,9 +230,9 @@ struct OutputConstants
     u32 sourceTexture = 0;
 };
 
-// The same frame built by hand from the passes, as the sandbox built it before the Renderer: the G-buffer
-// pass draws the view, and a full-screen triangle of shaders/fullscreen.slang copies hdr onto the output.
-// Without lights and ambient light, the pass "Lighting" of the Renderer adds nothing to it.
+// The same frame built by hand from the passes, without ambient occlusion: the G-buffer pass draws the view,
+// the pass "Lighting" adds the ambient light of the fixture's settings, and a full-screen triangle of
+// shaders/fullscreen.slang copies hdr onto the output.
 [[nodiscard]] Pixels drawByHand(RendererFixture& fixture)
 {
     Device& device = *fixture.device;
@@ -230,12 +242,19 @@ struct OutputConstants
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "gbuffer.spv");
     const std::optional<std::vector<std::byte>> outputShader =
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "fullscreen.spv");
+    const std::optional<std::vector<std::byte>> lightingShader =
+        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "lighting.spv");
     REQUIRE(gbufferShader.has_value());
     REQUIRE(outputShader.has_value());
+    REQUIRE(lightingShader.has_value());
     kay::render::GBufferPassDesc gbufferDesc;
     gbufferDesc.shader = *gbufferShader;
     std::optional<GBufferPass> gbufferPass = GBufferPass::create(device, gbufferDesc);
     REQUIRE(gbufferPass.has_value());
+    kay::render::LightingPassDesc lightingDesc;
+    lightingDesc.shader = *lightingShader;
+    std::optional<LightingPass> lightingPass = LightingPass::create(device, lightingDesc);
+    REQUIRE(lightingPass.has_value());
     kay::rhi::GraphicsPipelineDesc outputDesc;
     outputDesc.shader = *outputShader;
     outputDesc.colorFormats = {kOutputFormat};
@@ -253,6 +272,9 @@ struct OutputConstants
     kay::render::GBufferPassParams params;
     params.background = {kBackground[0], kBackground[1], kBackground[2], 1.0f};
     REQUIRE(gbufferPass->addPass(graph, gbuffer, constants, fixture.view, *fixture.assets, params));
+    kay::render::LightingParams lightingParams;
+    lightingParams.ambientLuminance = fixture.settings.ambientLuminance;
+    lightingPass->addPass(graph, gbuffer, constants, fixture.view.lights, lightingParams);
     graph.addPass("Output")
         .read(gbuffer.hdr)
         .colorAttachment(output, kay::rhi::LoadOp::DontCare)
@@ -433,9 +455,10 @@ TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the ima
 TEST_CASE("render::Renderer: the standard frame of a cube")
 {
     RendererFixture fixture;
-    REQUIRE(fixture.settings.passes.size() == 2);
+    REQUIRE(fixture.settings.passes.size() == 3);
     CHECK(fixture.settings.passes[0].name == GBufferPass::kName);
-    CHECK(fixture.settings.passes[1].name == LightingPass::kName);
+    CHECK(fixture.settings.passes[1].name == AmbientOcclusionPass::kName);
+    CHECK(fixture.settings.passes[2].name == LightingPass::kName);
 
     FrameResult result;
     std::vector<std::byte> image;
@@ -549,11 +572,64 @@ TEST_CASE(
     checkNoMessages(*fixture.device);
 }
 
+TEST_CASE("render::Renderer: the ambient occlusion dims the ambient light where objects touch")
+{
+    RendererFixture fixture;
+    // The cube stands on a floor, made of the same cube.
+    const u32 cube = fixture.view.instances.front().mesh;
+    Mat4 floor = glm::translate(Mat4(1.0f), Vec3(0.0f, -0.55f, 0.0f));
+    floor = glm::scale(floor, Vec3(6.0f, 0.1f, 6.0f));
+    fixture.view.instances.push_back(kay::render::RenderInstance{cube, floor});
+    fixture.settings.ambientLuminance = 0.5f;
+    fixture.settings.ambientOcclusion.quality = kay::render::AmbientOcclusionQuality::Ultra;
+
+    const auto red = [](const std::vector<std::byte>& image, const Vec3& point, const RenderView& view)
+    {
+        const glm::vec4 clip = view.camera.projection * view.camera.view * glm::vec4(point, 1.0f);
+        const auto x = static_cast<usize>((clip.x / clip.w * 0.5f + 0.5f) * static_cast<f32>(kSize));
+        const auto y = static_cast<usize>((0.5f - clip.y / clip.w * 0.5f) * static_cast<f32>(kSize));
+        REQUIRE(x < kSize);
+        REQUIRE(y < kSize);
+        kay::u16 half = 0;
+        std::memcpy(&half, image.data() + (y * kSize + x) * 8, 2);
+        return kay::math::halfToFloat(half);
+    };
+    // On the floor, 3 cm in front of the cube, and 1 m away from it.
+    const Vec3 corner(0.0f, -0.5f, 0.53f);
+    const Vec3 open(0.0f, -0.5f, 1.5f);
+
+    std::vector<std::byte> image;
+    std::vector<std::string> passes;
+    const Pixels occluded = drawFrame(fixture, nullptr, &image, &passes);
+    CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+                                              "Lighting", "Output"}));
+    const f32 cornerOccluded = red(image, corner, fixture.view);
+    const f32 openOccluded = red(image, open, fixture.view);
+
+    // Its view shows it: white in the open, gray near the cube.
+    fixture.settings.gbufferView = GBufferView::AmbientOcclusion;
+    static_cast<void>(drawFrame(fixture, nullptr, &image));
+    CHECK(red(image, open, fixture.view) == 1.0f);
+    CHECK(red(image, corner, fixture.view) < 0.6f);
+    fixture.settings.gbufferView = GBufferView::Final;
+
+    // Turned off, neither of its passes runs, and the frame is the one without it, pixel by pixel.
+    fixture.settings.setPassEnabled(AmbientOcclusionPass::kName, false);
+    const Pixels whole = drawFrame(fixture, nullptr, &image, &passes);
+    CHECK((passes == std::vector<std::string>{"GBuffer", "Lighting", "Output"}));
+    CHECK(drawByHand(fixture) == whole);
+    CHECK(whole != occluded);
+    CHECK(cornerOccluded < red(image, corner, fixture.view) - 0.03f);
+    CHECK(openOccluded == red(image, open, fixture.view));
+    checkNoMessages(*fixture.device);
+}
+
 TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 rebuilds them")
 {
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
-    for (const char* name : {"gbuffer.spv", "lighting.spv", "gbuffer_view.spv", "fullscreen.spv"})
+    for (const char* name :
+         {"gbuffer.spv", "ambient_occlusion.spv", "lighting.spv", "gbuffer_view.spv", "fullscreen.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -568,9 +644,10 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     std::optional<Renderer> renderer = Renderer::create(*device, desc);
     REQUIRE(renderer.has_value());
 
-    // The six pipelines of "GBuffer" and those of "Lighting", "GBufferView" and "Output": none has changed.
+    // The six pipelines of "GBuffer", the two of the ambient occlusion and those of "Lighting", "GBufferView"
+    // and "Output": none has changed.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 9);
+    CHECK(result.checked == 11);
     CHECK(result.reloaded == 0);
     // The shader of "Output" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -578,7 +655,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 9);
+    CHECK(result.checked == 11);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

@@ -14,6 +14,7 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
+#include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
@@ -37,6 +38,7 @@ struct Renderer::Impl
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
     std::optional<FrameConstantsBuffer> frameConstants;
     std::optional<GBufferPass> gbufferPass;
+    std::optional<AmbientOcclusionPass> ambientOcclusionPass;
     std::optional<LightingPass> lightingPass;
     std::optional<GBufferViewPass> gbufferViewPass;
     // shaders/fullscreen.slang: a full-screen triangle that copies the image onto the output.
@@ -65,14 +67,16 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     KAY_ASSERT_MSG(desc.outputFormat != rhi::Format::Undefined && !rhi::isDepthFormat(desc.outputFormat),
                    "RendererDesc::outputFormat must be a color format");
     const std::filesystem::path gbufferPath = desc.shaderFolder / "gbuffer.spv";
+    const std::filesystem::path ambientOcclusionPath = desc.shaderFolder / "ambient_occlusion.spv";
     const std::filesystem::path lightingPath = desc.shaderFolder / "lighting.spv";
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
     const std::filesystem::path outputPath = desc.shaderFolder / "fullscreen.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
+    const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
     const std::optional<std::vector<std::byte>> outputShader = readBinaryFile(outputPath);
-    if (!gbufferShader || !lightingShader || !gbufferViewShader || !outputShader)
+    if (!gbufferShader || !ambientOcclusionShader || !lightingShader || !gbufferViewShader || !outputShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -86,6 +90,10 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     gbufferDesc.shader = *gbufferShader;
     gbufferDesc.shaderPath = gbufferPath;
     impl->gbufferPass = GBufferPass::create(device, gbufferDesc);
+    AmbientOcclusionPassDesc ambientOcclusionDesc;
+    ambientOcclusionDesc.shader = *ambientOcclusionShader;
+    ambientOcclusionDesc.shaderPath = ambientOcclusionPath;
+    impl->ambientOcclusionPass = AmbientOcclusionPass::create(device, ambientOcclusionDesc);
     LightingPassDesc lightingDesc;
     lightingDesc.shader = *lightingShader;
     lightingDesc.shaderPath = lightingPath;
@@ -101,8 +109,8 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     outputDesc.cullMode = rhi::CullMode::None;
     outputDesc.debugName = kOutputPassName;
     impl->outputPipeline = device.createGraphicsPipeline(outputDesc);
-    if (!impl->frameConstants || !impl->gbufferPass || !impl->lightingPass || !impl->gbufferViewPass ||
-        !impl->outputPipeline)
+    if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass || !impl->lightingPass ||
+        !impl->gbufferViewPass || !impl->outputPipeline)
     {
         return std::nullopt; // the device has logged why
     }
@@ -120,6 +128,7 @@ Renderer& Renderer::operator=(Renderer&& other) noexcept = default;
 void Renderer::declarePasses(RenderSettings& settings) const
 {
     settings.declarePass(GBufferPass::kName);
+    settings.declarePass(AmbientOcclusionPass::kName);
     settings.declarePass(LightingPass::kName);
 }
 
@@ -146,6 +155,15 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         return std::nullopt; // the pass has logged why
     }
 
+    // How much of the ambient light reaches each pixel. Turned off, both of its passes are: the texture stays
+    // invalid, and only the occlusion of the materials' maps darkens the ambient light.
+    GraphTexture ambientOcclusion;
+    if (settings.isPassEnabled(AmbientOcclusionPass::kName))
+    {
+        ambientOcclusion =
+            impl.ambientOcclusionPass->addPasses(graph, gbuffer, frameConstants, settings.ambientOcclusion);
+    }
+
     // The pass "GBuffer" leaves in hdr the emitted light; "Lighting" adds the light of the lights and of the
     // ambient. Turned off, hdr keeps the emitted light alone.
     impl.lightCount = static_cast<u32>(view.lights.size());
@@ -155,17 +173,21 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         LightingParams lightingParams;
         lightingParams.ambientLuminance =
             std::clamp(settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance);
+        lightingParams.ambientOcclusion = ambientOcclusion;
+        lightingParams.multipleBounces = settings.ambientOcclusion.multipleBounces;
         impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
         impl.shadedLightCount = impl.lightingPass->lightCount();
     }
 
-    // The image the frame shows: hdr, or a target of the G-buffer as the pass "GBufferView" draws it.
+    // The image the frame shows: hdr, or a target of the G-buffer or the ambient occlusion as the pass
+    // "GBufferView" draws them.
     result.image = gbuffer.hdr;
     if (settings.gbufferView != GBufferView::Final)
     {
         GBufferViewParams viewParams;
         viewParams.view = settings.gbufferView;
         viewParams.depthRange = settings.depthViewRange;
+        viewParams.ambientOcclusion = ambientOcclusion;
         viewParams.extraUsage = impl.extraUsage;
         result.image = impl.gbufferViewPass->addPass(graph, gbuffer, frameConstants, viewParams);
     }

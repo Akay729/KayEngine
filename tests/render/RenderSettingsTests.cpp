@@ -121,9 +121,16 @@ TEST_CASE("render::GBufferView: every view once, by its name in any case")
         CHECK(static_cast<usize>(view) == index); // in the order of the enum, which the shader numbers
         CHECK(namesView(kay::render::toString(view), view));
     }
-    CHECK(kay::render::kGBufferViews.size() == 7);
+    CHECK(kay::render::kGBufferViews.size() == 8);
     CHECK(std::string(kay::render::toString(GBufferView::Final)) == "Final");
-    CHECK(std::string(kay::render::toString(GBufferView::Occlusion)) == "Occlusion");
+    // The two occlusions: the one of the materials' maps and the one computed every frame. On a command line
+    // a hyphen takes the place of the space.
+    CHECK(std::string(kay::render::toString(GBufferView::MapOcclusion)) == "Map occlusion");
+    CHECK(std::string(kay::render::toString(GBufferView::AmbientOcclusion)) == "Ambient occlusion");
+    CHECK(namesView("map-occlusion", GBufferView::MapOcclusion));
+    CHECK(namesView("Ambient-Occlusion", GBufferView::AmbientOcclusion));
+    CHECK_FALSE(gbufferViewFromString("occlusion").has_value());
+    CHECK_FALSE(gbufferViewFromString("mapocclusion").has_value());
     CHECK(namesView("normal", GBufferView::Normal));
     CHECK(namesView("DEPTH", GBufferView::Depth));
     CHECK_FALSE(gbufferViewFromString("").has_value());
@@ -131,4 +138,25 @@ TEST_CASE("render::GBufferView: every view once, by its name in any case")
     CHECK_FALSE(gbufferViewFromString("normals").has_value());
     // The frame shows its image until the panel or --view chooses otherwise.
     CHECK(std::string(kay::render::toString(RenderSettings{}.gbufferView)) == "Final");
+}
+
+TEST_CASE("render::AmbientOcclusionQuality: every quality once, by its name in any case")
+{
+    using kay::render::AmbientOcclusionQuality;
+    using kay::render::ambientOcclusionQualityFromString;
+    for (usize index = 0; index < kay::render::kAmbientOcclusionQualities.size(); ++index)
+    {
+        const AmbientOcclusionQuality quality = kay::render::kAmbientOcclusionQualities[index];
+        const std::string name(kay::render::toString(quality));
+        CAPTURE(name);
+        CHECK(static_cast<usize>(quality) == index);
+        const std::optional<AmbientOcclusionQuality> parsed = ambientOcclusionQualityFromString(name);
+        REQUIRE(parsed.has_value());
+        CHECK((*parsed == quality));
+    }
+    CHECK(kay::render::kAmbientOcclusionQualities.size() == 4);
+    CHECK((ambientOcclusionQualityFromString("ultra") == AmbientOcclusionQuality::Ultra));
+    CHECK_FALSE(ambientOcclusionQualityFromString("").has_value());
+    CHECK_FALSE(ambientOcclusionQualityFromString("medium-half").has_value());
+    CHECK((RenderSettings{}.ambientOcclusion.quality == AmbientOcclusionQuality::Medium));
 }

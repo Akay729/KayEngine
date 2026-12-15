@@ -2,8 +2,8 @@
 // The BRDF of shaders/common/brdf.slang. On the GPU, tests/shaders/brdf_test.slang runs its functions on a
 // table of cases (directions, roughness, metallic, colors, distances, cones) and the results must match the
 // C++ reference of BrdfReference.h within 1e-4, relative. On the CPU only, the reference itself: the energy
-// each lobe reflects, the symmetry between light and view, Fresnel at normal incidence and the white furnace
-// of the ambient light.
+// each lobe reflects, the symmetry between light and view, Fresnel at normal incidence, the white furnace of
+// the ambient light and the limits of its occlusion.
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -40,7 +40,7 @@ using kay::rhi::Device;
 using kay::tests::brdf::DVec3;
 namespace brdf = kay::tests::brdf;
 
-// Mirror of BrdfCase in tests/shaders/brdf_test.slang: 76 bytes, scalar layout.
+// Mirror of BrdfCase in tests/shaders/brdf_test.slang: 80 bytes, scalar layout.
 struct BrdfCase
 {
     Vec3 normal{0.0f};
@@ -54,11 +54,12 @@ struct BrdfCase
     f32 cosAngle = 0.0f;
     f32 spotScale = 0.0f;
     f32 spotOffset = 1.0f;
+    f32 occlusion = 1.0f;
 };
-static_assert(sizeof(BrdfCase) == 76 && offsetof(BrdfCase, metallic) == 48 &&
-              offsetof(BrdfCase, spotOffset) == 72);
+static_assert(sizeof(BrdfCase) == 80 && offsetof(BrdfCase, metallic) == 48 &&
+              offsetof(BrdfCase, occlusion) == 76);
 
-// Mirror of BrdfResult in tests/shaders/brdf_test.slang: 52 bytes.
+// Mirror of BrdfResult in tests/shaders/brdf_test.slang: 92 bytes.
 struct BrdfResult
 {
     Vec3 brdf{0.0f};
@@ -68,9 +69,13 @@ struct BrdfResult
     f32 visibility = 0.0f;
     f32 distance = 0.0f;
     f32 spot = 0.0f;
+    Vec3 bounces{0.0f};
+    Vec3 occluded{0.0f};
+    Vec3 bounced{0.0f};
+    f32 specular = 0.0f;
 };
-static_assert(sizeof(BrdfResult) == 52 && offsetof(BrdfResult, distribution) == 36 &&
-              offsetof(BrdfResult, spot) == 48);
+static_assert(sizeof(BrdfResult) == 92 && offsetof(BrdfResult, distribution) == 36 &&
+              offsetof(BrdfResult, bounces) == 52 && offsetof(BrdfResult, specular) == 88);
 
 // Mirror of the push constants of brdf_test.slang.
 struct BrdfTestConstants
@@ -101,6 +106,8 @@ constexpr std::array<f32, 6> kDistances = {0.005f, 0.5f, 1.0f, 2.5f, 4.9f, 6.0f}
 constexpr std::array<f32, 2> kRanges = {0.0f, 5.0f};                              // 0: none
 constexpr std::array<std::array<f32, 2>, 3> kCones = {{{0.0f, 0.785398f}, {0.2f, 0.5f}, {0.35f, 0.45f}}};
 constexpr std::array<f32, 6> kSpotAngles = {0.0f, 0.1f, 0.25f, 0.4f, 0.6f, 1.0f};
+// Seven, so that each one meets every direction, roughness and material over the table.
+constexpr std::array<f32, 7> kOcclusions = {0.0f, 0.1f, 0.3f, 0.5f, 0.7f, 0.9f, 1.0f};
 
 // A unit vector `polar` degrees from `normal`, turned `azimuth` degrees around it.
 [[nodiscard]] Vec3 direction(const Vec3& normal, f32 polar, f32 azimuth)
@@ -149,6 +156,7 @@ constexpr std::array<f32, 6> kSpotAngles = {0.0f, 0.1f, 0.25f, 0.4f, 0.6f, 1.0f}
                             c.spotScale = 1.0f / std::max(std::cos(cone[0]) - cosOuter, 0.001f);
                             c.spotOffset = -cosOuter * c.spotScale;
                             c.cosAngle = std::cos(kSpotAngles[i % kSpotAngles.size()]);
+                            c.occlusion = kOcclusions[i % kOcclusions.size()];
                             cases.push_back(c);
                         }
                     }
@@ -173,6 +181,20 @@ constexpr std::array<f32, 6> kSpotAngles = {0.0f, 0.1f, 0.25f, 0.4f, 0.6f, 1.0f}
 [[nodiscard]] bool close(const Vec3& gpu, const DVec3& reference)
 {
     return close(gpu.x, reference.x) && close(gpu.y, reference.y) && close(gpu.z, reference.z);
+}
+
+// The same for values between 0 and 1 that come from the difference of two others of that size, such as the
+// occlusions: within 1e-5.
+[[nodiscard]] bool closeFraction(double gpu, double reference)
+{
+    return std::abs(gpu - reference) <= 1e-5;
+}
+
+[[nodiscard]] bool closeFraction(const Vec3& gpu, const DVec3& reference)
+{
+    return closeFraction(static_cast<double>(gpu.x), reference.x) &&
+           closeFraction(static_cast<double>(gpu.y), reference.y) &&
+           closeFraction(static_cast<double>(gpu.z), reference.z);
 }
 
 [[nodiscard]] double toDouble(f32 value)
@@ -329,6 +351,43 @@ TEST_CASE("render::common/brdf: Fresnel is f0 at normal incidence and the white 
     }
 }
 
+TEST_CASE("render::common/brdf: the bounces only add light and no occlusion leaves the ambient light whole")
+{
+    for (const double color : {0.0, 0.04, 0.18, 0.5, 0.8, 1.0})
+    {
+        CAPTURE(color);
+        double previous = 0.0;
+        for (u32 step = 0; step <= 100; ++step)
+        {
+            const double occlusion = step / 100.0;
+            CAPTURE(occlusion);
+            const double bounced = brdf::multiBounceOcclusion(occlusion, DVec3(color)).x;
+            // Never below the occlusion it starts from, never above 1, and more light with less occlusion.
+            CHECK(bounced >= occlusion);
+            CHECK(bounced <= 1.0);
+            CHECK(bounced >= previous);
+            previous = bounced;
+        }
+        CHECK(brdf::multiBounceOcclusion(0.0, DVec3(color)).x == 0.0);
+        CHECK(std::abs(brdf::multiBounceOcclusion(1.0, DVec3(color)).x - 1.0) <= 1e-3);
+    }
+    // The lighter the surface, the more light comes back.
+    const DVec3 bounced = brdf::multiBounceOcclusion(0.5, DVec3(0.1, 0.5, 0.9));
+    CHECK(bounced.x < bounced.y);
+    CHECK(bounced.y < bounced.z);
+
+    for (const double roughness : kAlbedoRoughness)
+    {
+        for (const double degrees : kAlbedoViewAngles)
+        {
+            const double nDotV = std::cos(degrees * brdf::kPi / 180.0);
+            const double alpha = brdf::material(DVec3(1.0), 0.0, roughness).alpha;
+            CHECK(brdf::specularOcclusion(1.0, nDotV, alpha) == 1.0);
+            CHECK(brdf::specularOcclusion(0.0, nDotV, alpha) == 0.0);
+        }
+    }
+}
+
 TEST_CASE("render::common/brdf: the GPU computes what the reference does")
 {
     const std::vector<BrdfCase> cases = makeCases();
@@ -397,8 +456,16 @@ TEST_CASE("render::common/brdf: the GPU computes what the reference does")
             brdf::distanceAttenuation(toDouble(c.distanceSquared), toDouble(range));
         const double expectedSpot =
             brdf::spotAttenuation(toDouble(c.cosAngle), toDouble(cone[0]), toDouble(cone[1]));
+        const double occlusion = toDouble(c.occlusion);
+        const bool sameOcclusion =
+            closeFraction(gpu.bounces, brdf::multiBounceOcclusion(occlusion, material.diffuseColor)) &&
+            closeFraction(gpu.occluded, brdf::ambientRadiance(material, n, v, 1.0, occlusion)) &&
+            closeFraction(gpu.bounced, brdf::ambientRadiance(material, n, v, 1.0, occlusion, true)) &&
+            closeFraction(toDouble(gpu.specular),
+                          brdf::specularOcclusion(occlusion, angles.nDotV, material.alpha));
         const bool same =
-            close(gpu.brdf, expectedBrdf) && close(gpu.ambient, brdf::ambientRadiance(material, n, v, 1.0)) &&
+            sameOcclusion && close(gpu.brdf, expectedBrdf) &&
+            close(gpu.ambient, brdf::ambientRadiance(material, n, v, 1.0)) &&
             close(gpu.fresnel, brdf::fresnel(material.f0, angles.vDotH)) &&
             close(gpu.distribution, brdf::distribution(angles.nDotH, material.alpha)) &&
             close(gpu.visibility, brdf::visibility(angles.nDotV, angles.nDotL, material.alpha)) &&
@@ -411,6 +478,8 @@ TEST_CASE("render::common/brdf: the GPU computes what the reference does")
                 CAPTURE(i);
                 CAPTURE(c.roughness);
                 CAPTURE(c.metallic);
+                CAPTURE(c.occlusion);
+                CAPTURE(sameOcclusion);
                 CAPTURE(gpu.brdf.x);
                 CAPTURE(expectedBrdf.x);
                 CAPTURE(gpu.distance);

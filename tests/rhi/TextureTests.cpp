@@ -104,6 +104,38 @@ TEST_CASE("rhi::Device: a texture keeps every mip level uploaded into it")
     checkNoMessages(*device);
 }
 
+TEST_CASE("rhi::Device: a one-byte format keeps rows of any length")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+
+    // Rows of 7 bytes, not a multiple of 4, after another upload that leaves the staging buffer at an odd
+    // byte count.
+    constexpr u32 kWidth = 7;
+    constexpr u32 kHeight = 5;
+    std::vector<std::byte> pixels(usize{kWidth} * kHeight);
+    for (usize i = 0; i < pixels.size(); ++i)
+    {
+        pixels[i] = static_cast<std::byte>((i * 37u + 5u) & 0xFFu);
+    }
+    const TextureHandle first = createTexture(*device, kWidth, kHeight, 1, Format::R8Unorm,
+                                              TextureUsage::Sampled | TextureUsage::CopySource, "test: R8");
+    const TextureHandle second = createTexture(*device, kWidth, kHeight, 1, Format::R8Unorm,
+                                               TextureUsage::Sampled | TextureUsage::CopySource, "test: R8");
+    REQUIRE(first.isValid());
+    REQUIRE(second.isValid());
+    REQUIRE(device->uploadTexture(first, 0, pixels));
+    REQUIRE(device->uploadTexture(second, 0, pixels));
+    for (const TextureHandle texture : {first, second})
+    {
+        const std::optional<std::vector<std::byte>> read = device->readTexture(texture, 0);
+        REQUIRE(read.has_value());
+        CHECK(std::ranges::equal(*read, pixels));
+    }
+
+    checkNoMessages(*device);
+}
+
 TEST_CASE("rhi::Device: a texture larger than the staging buffer uploads in bands of rows")
 {
     std::optional<Device> device = createTestDevice();
@@ -149,6 +181,12 @@ TEST_CASE("rhi::Device: textures of every format and usage can be created")
     const TextureHandle normals =
         createTexture(*device, 64, 32, 1, Format::Rg16Snorm,
                       TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: G-buffer normals");
+    const TextureHandle occlusion =
+        createTexture(*device, 64, 32, 1, Format::R8Unorm,
+                      TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: ambient occlusion");
+    const TextureHandle pairs =
+        createTexture(*device, 64, 32, 1, Format::Rg16Float,
+                      TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: pairs of floats");
     const TextureHandle storage =
         createTexture(*device, 64, 32, 1, Format::Rgba16Float, TextureUsage::Storage | TextureUsage::Sampled,
                       "test: storage");
@@ -157,13 +195,16 @@ TEST_CASE("rhi::Device: textures of every format and usage can be created")
     REQUIRE(color.isValid());
     REQUIRE(depth.isValid());
     REQUIRE(normals.isValid());
+    REQUIRE(occlusion.isValid());
+    REQUIRE(pairs.isValid());
     REQUIRE(storage.isValid());
     REQUIRE(data.isValid());
-    CHECK(device->memoryStats().liveTextures == 5u);
+    CHECK(device->memoryStats().liveTextures == 7u);
 
     // Every texture has its own bindless index.
-    std::vector<u32> indices = {device->textureIndex(color), device->textureIndex(depth),
-                                device->textureIndex(normals), device->textureIndex(storage),
+    std::vector<u32> indices = {device->textureIndex(color),   device->textureIndex(depth),
+                                device->textureIndex(normals), device->textureIndex(occlusion),
+                                device->textureIndex(pairs),   device->textureIndex(storage),
                                 device->textureIndex(data)};
     std::ranges::sort(indices);
     CHECK(std::ranges::adjacent_find(indices) == indices.end());

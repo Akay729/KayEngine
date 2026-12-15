@@ -2,7 +2,9 @@
 // The lighting pass (render::LightingPass): a full-screen triangle that adds to hdr the light the surfaces of
 // the G-buffer send toward the camera, from up to 32 lights and from a uniform ambient light, with the BRDF
 // of common/brdf.slang. Additive blending sums it onto the emitted light that the G-buffer pass wrote. Where
-// nothing was drawn (depth 0, the far plane at infinity) it adds nothing.
+// nothing was drawn (depth 0, the far plane at infinity) it adds nothing. Two occlusions darken the ambient
+// light, and only that: the one of the material's map and the one computed every frame
+// (shaders/ambient_occlusion.slang). The lights will have their shadows.
 
 import common.bindless;
 import common.brdf;
@@ -27,9 +29,9 @@ struct Light
     uint type;             // 48: kLight*
 };
 
-// Scalar layout, 40 bytes: frame at 0, lights at 8, lightCount at 16, albedo at 20, normal at 24, material
-// at 28, depth at 32, ambientLuminance at 36. Mirrored by LightingPushConstants in
-// engine/render/src/GpuTypes.h.
+// Scalar layout, 48 bytes: frame at 0, lights at 8, lightCount at 16, albedo at 20, normal at 24, material
+// at 28, depth at 32, ambientOcclusion at 36, ambientLuminance at 40, multipleBounces at 44. Mirrored by
+// LightingPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame;  // the constants of the frame that drew the G-buffer: camera and image size
@@ -39,7 +41,9 @@ struct PushConstants
     uint normal;
     uint material;
     uint depth;
+    uint ambientOcclusion;  // Device::textureIndex of the filtered ambient occlusion, or kNoTexture for none
     float ambientLuminance; // cd/m², the same in every direction
+    uint multipleBounces;   // 1: the occluded surfaces get the light that bounces around them
 };
 
 [[vk::push_constant]]
@@ -60,7 +64,7 @@ struct GBufferSample
     float3 position;    // world space, meters
     float3 normal;      // world space, unit
     float3 baseColor;   // linear
-    float occlusion;    // of the material's map: it darkens the ambient light only
+    float occlusion;    // of the ambient light: 1 where nothing hides it
     float roughness;    // perceptual
     float metallic;
 };
@@ -99,8 +103,8 @@ float3 shadeSample(GBufferSample sample, float3 cameraPosition)
     let toCamera = normalize(cameraPosition - sample.position);
     // What the BRDF needs of the view, once for all the lights.
     let view = brdfView(material, sample.normal, toCamera);
-    var radiance =
-        ambientRadiance(material, sample.normal, toCamera, pushConstants.ambientLuminance) * sample.occlusion;
+    var radiance = ambientRadiance(material, sample.normal, toCamera, pushConstants.ambientLuminance,
+                                   sample.occlusion, pushConstants.multipleBounces != 0);
     for (uint i = 0; i < pushConstants.lightCount; ++i)
     {
         radiance += directRadiance(material, view, pushConstants.lights[i], sample);
@@ -136,7 +140,14 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
     sample.position = worldPosition(position.xy, depth);
     sample.normal = octahedralDecode(gTextures[pushConstants.normal].Load(texel).xy);
     sample.baseColor = albedo.rgb;
+    // The map's occlusion in the alpha of albedo, and the computed one. The darker of the two, as in
+    // Filament: both see the same corners, and the product would darken them twice.
     sample.occlusion = albedo.a;
+    if (pushConstants.ambientOcclusion != kNoTexture)
+    {
+        sample.occlusion =
+            min(sample.occlusion, gTextures[pushConstants.ambientOcclusion].Load(texel).r);
+    }
     sample.roughness = material.r;
     sample.metallic = material.g;
     // Alpha 0: additive blending leaves hdr's alpha as it is.

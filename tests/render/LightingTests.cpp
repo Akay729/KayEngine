@@ -2,7 +2,8 @@
 // The pass "Lighting" (render::LightingPass) on the GPU. tests/shaders/gbuffer_fill_test.slang fills a 32x32
 // G-buffer as if the pass "GBuffer" had drawn a wall facing the camera, 2 m away along its axis: one color,
 // normal and material everywhere, at one depth. The pass adds to hdr the light of the test's lights and of
-// the ambient light; the tests read hdr back and compare every pixel with the C++ reference of
+// the ambient light, darkened by the occlusion of the material's map and by an ambient occlusion that the
+// test clears to one value; the tests read hdr back and compare every pixel with the C++ reference of
 // BrdfReference.h. The reference gets the G-buffer as the GPU stored it, with the albedo as the GPU decodes
 // it (tests/shaders/texel_read_test.slang), and the wall's points computed from the camera, not from the
 // matrices the shader inverts.
@@ -24,6 +25,7 @@
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/LightingPass.h"
@@ -109,11 +111,18 @@ static_assert(sizeof(TexelReadConstants) == 24 && offsetof(TexelReadConstants, t
 struct Wall
 {
     std::array<u8, 3> baseColor = {200, 150, 100}; // sRGB bytes of the albedo target
-    u8 occlusion = 255;                            // its alpha
+    u8 occlusion = 255;                            // its alpha: the occlusion of the material's map
     u8 roughness = 128;                            // bytes of the material target
     u8 metallic = 0;
     // Reversed Z: kNearPlane / distance. 0 is the far plane: nothing drawn.
     f32 depth = static_cast<f32>(static_cast<double>(kNearPlane) / kWallDistance);
+};
+
+// The ambient occlusion the pass gets besides the map's.
+struct Occlusion
+{
+    std::optional<u8> ambient; // the byte of its image, the same everywhere; nullopt: no image
+    bool multipleBounces = false;
 };
 
 [[nodiscard]] double srgbToLinear(double value)
@@ -130,7 +139,8 @@ struct Wall
 struct StoredWall
 {
     DVec3 baseColor{0.0};
-    double occlusion = 1.0;
+    double occlusion = 1.0; // the smaller of the map's and of the ambient one
+    bool multipleBounces = false;
     DVec3 normal{0.0, 0.0, 1.0};
     double roughness = 0.0;
     double metallic = 0.0;
@@ -232,10 +242,11 @@ struct LitWall
     [[nodiscard]] const std::array<f32, 4>& at(u32 x, u32 y) const { return hdr[usize{y} * kSize + x]; }
 };
 
-// Fills the G-buffer with `wall`, adds the pass with `lights` and the ambient light, executes the graph and
-// reads hdr and the G-buffer back.
+// Fills the G-buffer with `wall`, adds the pass with `lights`, the ambient light and its occlusion, executes
+// the graph and reads hdr and the G-buffer back.
 [[nodiscard]] LitWall lightWall(LightingFixture& fixture, const Wall& wall,
-                                std::span<const RenderLight> lights, f32 ambientLuminance)
+                                std::span<const RenderLight> lights, f32 ambientLuminance,
+                                const Occlusion& occlusion = {})
 {
     Device& device = *fixture.device;
     TexturePool pool(device);
@@ -285,6 +296,16 @@ struct LitWall
             });
     kay::render::LightingParams params;
     params.ambientLuminance = ambientLuminance;
+    params.multipleBounces = occlusion.multipleBounces;
+    if (occlusion.ambient)
+    {
+        params.ambientOcclusion = graph.createTexture({kSize, kSize, kay::render::kAmbientOcclusionFormat,
+                                                       TextureUsage::None, "test: ambient occlusion"});
+        // A pass with no function only clears its attachment.
+        graph.addPass("test: ambient occlusion")
+            .colorAttachment(params.ambientOcclusion, kay::rhi::LoadOp::Clear,
+                             {static_cast<f32>(byteValue(*occlusion.ambient)), 0.0f, 0.0f, 0.0f});
+    }
     fixture.pass->addPass(graph, targets, frameConstants, lights, params);
     bool executed = false;
     REQUIRE(device.submitImmediate([&](CommandList& commands) { executed = graph.execute(pool, commands); }));
@@ -314,7 +335,9 @@ struct LitWall
     REQUIRE(device.readBuffer(fixture.texel, 0, std::as_writable_bytes(std::span(albedo))));
     result.stored.baseColor =
         DVec3(static_cast<double>(albedo[0]), static_cast<double>(albedo[1]), static_cast<double>(albedo[2]));
-    result.stored.occlusion = static_cast<double>(albedo[3]);
+    result.stored.occlusion =
+        std::min(static_cast<double>(albedo[3]), byteValue(occlusion.ambient.value_or(255)));
+    result.stored.multipleBounces = occlusion.multipleBounces;
     const std::vector<std::byte> normal = read(targets.normal, 4);
     const std::vector<std::byte> material = read(targets.material, 4);
     const auto byteAt = [](const std::vector<std::byte>& bytes, usize i)
@@ -340,8 +363,8 @@ struct LitWall
     return kCameraPosition + kForward * kWallDistance + kRight * (ndcX * halfSide) + kUp * (ndcY * halfSide);
 }
 
-// The reference's hdr at pixel (x, y): the emitted light, the ambient light times the occlusion, and the
-// light of the first LightingPass::kMaxLights lights.
+// The reference's hdr at pixel (x, y): the emitted light, the ambient light with its occlusion, and the light
+// of the first LightingPass::kMaxLights lights.
 [[nodiscard]] DVec3 expectedAt(const StoredWall& stored, u32 x, u32 y, std::span<const RenderLight> lights,
                                double ambientLuminance)
 {
@@ -350,7 +373,8 @@ struct LitWall
     const brdf::Material material = brdf::material(stored.baseColor, stored.metallic, stored.roughness);
     DVec3 radiance(static_cast<double>(kEmissive[0]), static_cast<double>(kEmissive[1]),
                    static_cast<double>(kEmissive[2]));
-    radiance += brdf::ambientRadiance(material, stored.normal, toCamera, ambientLuminance) * stored.occlusion;
+    radiance += brdf::ambientRadiance(material, stored.normal, toCamera, ambientLuminance, stored.occlusion,
+                                      stored.multipleBounces);
     const usize count = std::min<usize>(lights.size(), LightingPass::kMaxLights);
     for (usize i = 0; i < count; ++i)
     {
@@ -399,6 +423,21 @@ void checkWall(const LitWall& lit, std::span<const RenderLight> lights, double a
 [[nodiscard]] u32 countUnlit(const LitWall& lit)
 {
     return static_cast<u32>(std::count(lit.hdr.begin(), lit.hdr.end(), kEmissive));
+}
+
+// Every pixel of hdr holds the emitted light plus `added` in every channel.
+void checkAdded(const LitWall& lit, f32 added)
+{
+    u32 wrong = 0;
+    for (const std::array<f32, 4>& pixel : lit.hdr)
+    {
+        for (usize channel = 0; channel < 3; ++channel)
+        {
+            const f32 expected = kEmissive[channel] + added;
+            wrong += std::abs(pixel[channel] - expected) > 1e-3f * expected ? 1u : 0u;
+        }
+    }
+    CHECK(wrong == 0u);
 }
 
 void checkNoMessages(const Device& device)
@@ -565,22 +604,15 @@ TEST_CASE("render::LightingPass: of 33 lights only the first 32 count")
 TEST_CASE("render::LightingPass: the ambient light")
 {
     LightingFixture fixture;
-    SUBCASE("a white dielectric sends back the ambient luminance, times the occlusion")
+    SUBCASE("a white dielectric sends back the ambient luminance")
     {
-        // The white furnace, from any direction: 0.8 cd/m² times an occlusion of 0.6.
+        // The white furnace, from any direction: 0.8 cd/m².
         Wall wall;
         wall.baseColor = {255, 255, 255};
-        wall.occlusion = 153;
         const LitWall lit = lightWall(fixture, wall, {}, 0.8f);
         CHECK(fixture.pass->lightCount() == 0);
         checkWall(lit, {}, 0.8);
-        for (const std::array<f32, 4>& pixel : lit.hdr)
-        {
-            for (usize channel = 0; channel < 3; ++channel)
-            {
-                CHECK(pixel[channel] == doctest::Approx(kEmissive[channel] + 0.48f).epsilon(1e-3));
-            }
-        }
+        checkAdded(lit, 0.8f);
     }
     SUBCASE("a metal reflects it with its color")
     {
@@ -589,6 +621,80 @@ TEST_CASE("render::LightingPass: the ambient light")
         const LitWall lit = lightWall(fixture, wall, {}, 0.8f);
         checkWall(lit, {}, 0.8);
         CHECK(countUnlit(lit) == 0u);
+    }
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::LightingPass: the darker of the two occlusions dims the ambient light")
+{
+    LightingFixture fixture;
+    // A white wall as rough as it can be, whose specular part loses as much light as the diffuse one (the fit
+    // of specularOcclusion tends to the occlusion): 0.8 cd/m² times the occlusion, from any direction.
+    Wall rough;
+    rough.baseColor = {255, 255, 255};
+    rough.roughness = 255;
+    SUBCASE("the map's alone")
+    {
+        rough.occlusion = 153; // 0.6
+        const LitWall lit = lightWall(fixture, rough, {}, 0.8f);
+        checkWall(lit, {}, 0.8);
+        checkAdded(lit, 0.8f * 0.6f);
+    }
+    SUBCASE("the map's, 0.6, with an ambient one of 0.8: not their product")
+    {
+        rough.occlusion = 153;
+        const LitWall lit = lightWall(fixture, rough, {}, 0.8f, Occlusion{u8{204}});
+        checkWall(lit, {}, 0.8);
+        checkAdded(lit, 0.8f * 0.6f);
+    }
+    SUBCASE("the ambient one, 0.4, with a map of 0.6")
+    {
+        rough.occlusion = 153;
+        const LitWall lit = lightWall(fixture, rough, {}, 0.8f, Occlusion{u8{102}});
+        checkWall(lit, {}, 0.8);
+        checkAdded(lit, 0.8f * 0.4f);
+    }
+    SUBCASE("the reflection of a smooth surface loses less than its diffuse light")
+    {
+        // A metal has the specular part alone.
+        Wall metal;
+        metal.metallic = 255;
+        metal.roughness = 64;
+        const LitWall open = lightWall(fixture, metal, {}, 0.8f);
+        const LitWall occluded = lightWall(fixture, metal, {}, 0.8f, Occlusion{u8{153}});
+        checkWall(occluded, {}, 0.8);
+        const f32 whole = open.at(16, 16)[0] - kEmissive[0];
+        const f32 left = occluded.at(16, 16)[0] - kEmissive[0];
+        CHECK(left < whole);
+        CHECK(left > whole * 0.65f);
+    }
+    SUBCASE("with the bounces a light surface gets some of it back, a black one nothing")
+    {
+        rough.baseColor = {255, 255, 255};
+        const LitWall white = lightWall(fixture, rough, {}, 0.8f, Occlusion{u8{153}, true});
+        checkWall(white, {}, 0.8);
+        CHECK(white.at(16, 16)[0] - kEmissive[0] > 0.8f * 0.7f);
+        rough.baseColor = {0, 0, 0};
+        const LitWall black = lightWall(fixture, rough, {}, 0.8f, Occlusion{u8{153}, true});
+        checkWall(black, {}, 0.8);
+        CHECK(black.hdr == lightWall(fixture, rough, {}, 0.8f, Occlusion{u8{153}, false}).hdr);
+    }
+    SUBCASE("an ambient occlusion of 1 changes nothing, not even with the bounces")
+    {
+        // A surface with both parts: the specular occlusion is 1 too.
+        const LitWall without = lightWall(fixture, Wall{}, {}, 0.8f);
+        CHECK(lightWall(fixture, Wall{}, {}, 0.8f, Occlusion{u8{255}}).hdr == without.hdr);
+        CHECK(lightWall(fixture, Wall{}, {}, 0.8f, Occlusion{u8{255}, true}).hdr == without.hdr);
+    }
+    SUBCASE("the lights do not see it")
+    {
+        rough.occlusion = 0;
+        const std::array lights = {sunLight(3.0f)};
+        const LitWall lit = lightWall(fixture, rough, lights, 0.0f, Occlusion{u8{0}});
+        checkWall(lit, lights, 0.0);
+        CHECK(countUnlit(lit) == 0u);
+        // With both at 0 the ambient light does not arrive at all.
+        CHECK(countUnlit(lightWall(fixture, rough, {}, 0.8f, Occlusion{u8{0}})) == kSize * kSize);
     }
     checkNoMessages(*fixture.device);
 }

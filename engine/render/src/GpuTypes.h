@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Private to render: the C++ mirrors of what the shaders read from buffers and push constants, in the scalar
 // layout: shaders/common/frame.slang, shaders/common/gbuffer.slang, shaders/gbuffer.slang,
-// shaders/gbuffer_view.slang, shaders/lighting.slang and shaders/fullscreen.slang. Change both sides
-// together: the asserts below catch a size or an offset that moved on this side only.
+// shaders/gbuffer_view.slang, shaders/ambient_occlusion.slang, shaders/lighting.slang and
+// shaders/fullscreen.slang. Change both sides together: the asserts below catch a size or an offset that
+// moved on this side only.
 #pragma once
 
 #include <array>
@@ -36,7 +37,8 @@ static_assert(offsetof(FrameConstants, clipFromWorld) == 128 &&
                   offsetof(FrameConstants, frameNumber) == 408,
               "must match FrameConstants in shaders/common/frame.slang");
 
-// common/gbuffer.slang: a material slot without a texture, and the bits of GpuMaterial::flags.
+// common/gbuffer.slang: a material slot without a texture, or a pass without one of its textures, and the
+// bits of GpuMaterial::flags.
 inline constexpr u32 kNoTexture = 0xFFFF'FFFFu;
 inline constexpr u32 kMaterialAlphaMask = 1;
 inline constexpr u32 kMaterialDoubleSided = 2;
@@ -92,7 +94,7 @@ static_assert(offsetof(GBufferPushConstants, instances) == 8 &&
                   offsetof(GBufferPushConstants, flags) == 40,
               "must match PushConstants in shaders/gbuffer.slang");
 
-// PushConstants in gbuffer_view.slang: 32 bytes.
+// PushConstants in gbuffer_view.slang: 36 bytes, and 4 more that the alignment of the u64 adds here.
 struct GBufferViewPushConstants
 {
     u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
@@ -100,14 +102,40 @@ struct GBufferViewPushConstants
     u32 normal = 0;
     u32 material = 0;
     u32 depth = 0;
-    u32 view = 0; // GBufferView
+    u32 ambientOcclusion = kNoTexture; // of the filtered ambient occlusion, if it is computed
+    u32 view = 0;                      // GBufferView
     f32 depthRange = 0.0f;
+    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
 };
-static_assert(sizeof(GBufferViewPushConstants) == 32,
+static_assert(sizeof(GBufferViewPushConstants) == 40,
               "must match PushConstants in shaders/gbuffer_view.slang");
 static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
-                  offsetof(GBufferViewPushConstants, view) == 24,
+                  offsetof(GBufferViewPushConstants, ambientOcclusion) == 24 &&
+                  offsetof(GBufferViewPushConstants, view) == 28 &&
+                  offsetof(GBufferViewPushConstants, depthRange) == 32,
               "must match PushConstants in shaders/gbuffer_view.slang");
+
+// PushConstants in ambient_occlusion.slang: 40 bytes, the same for its two passes.
+struct AmbientOcclusionPushConstants
+{
+    u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
+    u32 depth = 0;  // Device::textureIndex of the targets of the G-buffer
+    u32 normal = 0; // the first pass
+    u32 source = 0; // the filter: the same of the image the first pass drew
+    u32 scale = 1;  // pixels of the G-buffer for each pixel of that image, on each side: 1 or 2
+    u32 sliceCount = 0;
+    u32 stepCount = 0;
+    f32 radius = 0.0f;    // meters
+    f32 intensity = 0.0f; // the filter
+};
+static_assert(sizeof(AmbientOcclusionPushConstants) == 40,
+              "must match PushConstants in shaders/ambient_occlusion.slang");
+static_assert(offsetof(AmbientOcclusionPushConstants, depth) == 8 &&
+                  offsetof(AmbientOcclusionPushConstants, source) == 16 &&
+                  offsetof(AmbientOcclusionPushConstants, sliceCount) == 24 &&
+                  offsetof(AmbientOcclusionPushConstants, radius) == 32 &&
+                  offsetof(AmbientOcclusionPushConstants, intensity) == 36,
+              "must match PushConstants in shaders/ambient_occlusion.slang");
 
 // lighting.slang: the values of Light::type (kLight*), those of assets::LightType.
 inline constexpr u32 kLightDirectional = 0;
@@ -130,7 +158,7 @@ static_assert(offsetof(GpuLight, direction) == 16 && offsetof(GpuLight, intensit
                   offsetof(GpuLight, spotOffset) == 44 && offsetof(GpuLight, type) == 48,
               "must match Light in shaders/lighting.slang");
 
-// PushConstants in lighting.slang: 40 bytes.
+// PushConstants in lighting.slang: 48 bytes.
 struct LightingPushConstants
 {
     u64 frame = 0;      // Device::bufferAddress of this frame's FrameConstants
@@ -140,12 +168,16 @@ struct LightingPushConstants
     u32 normal = 0;
     u32 material = 0;
     u32 depth = 0;
-    f32 ambientLuminance = 0.0f; // cd/m²
+    u32 ambientOcclusion = kNoTexture; // the same of the filtered ambient occlusion, if it is computed
+    f32 ambientLuminance = 0.0f;       // cd/m²
+    u32 multipleBounces = 0;           // 1: multiBounceOcclusion in common/brdf.slang
 };
-static_assert(sizeof(LightingPushConstants) == 40, "must match PushConstants in shaders/lighting.slang");
+static_assert(sizeof(LightingPushConstants) == 48, "must match PushConstants in shaders/lighting.slang");
 static_assert(offsetof(LightingPushConstants, lightCount) == 16 &&
                   offsetof(LightingPushConstants, depth) == 32 &&
-                  offsetof(LightingPushConstants, ambientLuminance) == 36,
+                  offsetof(LightingPushConstants, ambientOcclusion) == 36 &&
+                  offsetof(LightingPushConstants, ambientLuminance) == 40 &&
+                  offsetof(LightingPushConstants, multipleBounces) == 44,
               "must match PushConstants in shaders/lighting.slang");
 
 // PushConstants in fullscreen.slang, the pass "Output": 4 bytes.

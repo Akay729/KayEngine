@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// The view of the G-buffer (render::GBufferViewPass): draws one target of the G-buffer as an image to look at,
-// at the size of the G-buffer, one pixel per texel. The program shows that image in place of the final one,
-// to check what the G-buffer pass wrote. Where the G-buffer pass drew nothing (depth 0, the far plane at
-// infinity) every view but the depth is black.
+// The view of the G-buffer (render::GBufferViewPass): draws one target of the G-buffer, or the ambient
+// occlusion computed from it, as an image to look at, at the size of the G-buffer, one pixel per texel. The
+// program shows that image in place of the final one, to check what the passes before "Lighting" wrote. Where
+// the G-buffer pass drew nothing (depth 0, the far plane at infinity) every view but the depth is black.
 
 import common.bindless;
 import common.frame;
@@ -11,14 +11,16 @@ import common.math;
 
 // What psMain shows: the values of render::GBufferView.
 static const uint kViewAlbedo = 1;
-static const uint kViewOcclusion = 2;
-static const uint kViewNormal = 3;
-static const uint kViewRoughness = 4;
-static const uint kViewMetallic = 5;
-static const uint kViewDepth = 6;
+static const uint kViewMapOcclusion = 2;
+static const uint kViewAmbientOcclusion = 3;
+static const uint kViewNormal = 4;
+static const uint kViewRoughness = 5;
+static const uint kViewMetallic = 6;
+static const uint kViewDepth = 7;
 
-// Scalar layout, 32 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20, view at 24,
-// depthRange at 28. Mirrored by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 36 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
+// ambientOcclusion at 24, view at 28, depthRange at 32. Mirrored by GBufferViewPushConstants in
+// engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: its near plane
@@ -26,6 +28,7 @@ struct PushConstants
     uint normal;
     uint material;
     uint depth;
+    uint ambientOcclusion; // the same of the filtered ambient occlusion, or kNoTexture when it is turned off
     uint view;             // kView*
     float depthRange;      // distance shown white by kViewDepth, in meters
 };
@@ -73,8 +76,13 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
             // Sampling the sRGB target has decoded it: the output encodes it again, and the screen shows the
             // stored colors.
             return float4(gTextures[pushConstants.albedo].Load(texel).rgb, 1.0);
-        case kViewOcclusion:
+        case kViewMapOcclusion:
             return shown(float3(gTextures[pushConstants.albedo].Load(texel).a));
+        case kViewAmbientOcclusion:
+            // Turned off, nothing is occluded: white.
+            return shown(float3(pushConstants.ambientOcclusion != kNoTexture
+                                    ? gTextures[pushConstants.ambientOcclusion].Load(texel).r
+                                    : 1.0));
         case kViewNormal:
         {
             let normal = octahedralDecode(gTextures[pushConstants.normal].Load(texel).xy);

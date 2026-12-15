@@ -55,9 +55,10 @@ struct FrameResult
 // adds its own passes (ImGui) and executes the graph. Created after the Device and destroyed before it.
 //
 // The frame today: "GBuffer" draws the view into the G-buffer, at the resolution of the settings, with the
-// emitted light in hdr; "Lighting" adds to hdr the light of the view's lights and of the ambient light;
-// "GBufferView" draws a target of the G-buffer when the settings ask for one; "Output" copies hdr, or that
-// image, onto the output, stretching it when it is smaller. M5 and M6 add the ambient occlusion, the
+// emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter" compute how much of the ambient light
+// reaches each pixel; "Lighting" adds to hdr the light of the view's lights and of the ambient light;
+// "GBufferView" draws a target of the G-buffer, or the ambient occlusion, when the settings ask for one;
+// "Output" copies hdr, or that image, onto the output, stretching it when it is smaller. M5 and M6 add the
 // exposure, the tonemapping, the shadows and the antialiasing.
 class Renderer
 {
@@ -74,8 +75,9 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     // Declares in `settings` the passes that can be turned off (RenderSettings::declarePass), so that the
-    // debug panel lists them: "GBuffer", which then only clears the G-buffer, and "Lighting", without which
-    // hdr holds the emitted light alone.
+    // debug panel lists them: "GBuffer", which then only clears the G-buffer; "AmbientOcclusion", without
+    // which its filter does not run either and only the occlusion of the materials' maps counts; "Lighting",
+    // without which hdr holds the emitted light alone.
     void declarePasses(RenderSettings& settings) const;
 
     // Adds the passes of the frame to `graph`, ending in `output`, and returns the image the frame shows.

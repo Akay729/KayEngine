@@ -4,6 +4,7 @@ add_library(kay::render ALIAS kay-render)
 
 target_sources(kay-render
     PRIVATE
+        src/AmbientOcclusionPass.cpp
         src/DebugPanel.cpp
         src/FrameConstantsBuffer.cpp
         src/GBufferPass.cpp
@@ -21,6 +22,7 @@ target_sources(kay-render
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/render/AmbientOcclusionPass.h
             include/kay/render/DebugPanel.h
             include/kay/render/FrameConstantsBuffer.h
             include/kay/render/GBufferPass.h

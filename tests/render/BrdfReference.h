@@ -143,13 +143,43 @@ struct Angles
     return f0 * a + DVec3(b);
 }
 
-// The light toward v from a uniform environment of `luminance` cd/m², before the occlusion.
+// Jimenez and others 2016, equation 10: the occlusion of the diffuse light with the bounces among surfaces of
+// the same diffuse color. The paper takes the larger of the cubic and the occlusion; on a white surface the
+// cubic passes 1 by 1e-4, and is cut there.
+[[nodiscard]] inline DVec3 multiBounceOcclusion(double occlusion, const DVec3& diffuseColor)
+{
+    DVec3 result(0.0);
+    for (glm::length_t channel = 0; channel < 3; ++channel)
+    {
+        const double color = diffuseColor[channel];
+        const double cubic = (2.0404 * color - 0.3324) * std::pow(occlusion, 3.0) +
+                             (-4.7951 * color + 0.6417) * std::pow(occlusion, 2.0) +
+                             (2.7552 * color + 0.6903) * occlusion;
+        result[channel] = std::min(std::max(cubic, occlusion), 1.0);
+    }
+    return result;
+}
+
+// Lagarde and de Rousiers 2014, listing 26: the occlusion of the specular light.
+[[nodiscard]] inline double specularOcclusion(double occlusion, double nDotV, double alpha)
+{
+    const double exponent = std::exp2(-16.0 * alpha - 1.0);
+    return std::clamp(std::pow(nDotV + occlusion, exponent) - 1.0 + occlusion, 0.0, 1.0);
+}
+
+// The light toward v from a uniform environment of `luminance` cd/m², of which `occlusion` is the part that
+// nothing hides.
 [[nodiscard]] inline DVec3 ambientRadiance(const Material& material, const DVec3& n, const DVec3& v,
-                                           double luminance)
+                                           double luminance, double occlusion = 1.0,
+                                           bool multipleBounces = false)
 {
     const double nDotV = std::max(glm::dot(n, v), kMinNDotV);
     const DVec3 specular = ambientSpecularAlbedo(material.f0, material.perceptualRoughness, nDotV);
-    return (material.diffuseColor * (DVec3(1.0) - specular) + specular) * luminance;
+    const DVec3 diffuseOcclusion =
+        multipleBounces ? multiBounceOcclusion(occlusion, material.diffuseColor) : DVec3(occlusion);
+    return (material.diffuseColor * (DVec3(1.0) - specular) * diffuseOcclusion +
+            specular * specularOcclusion(occlusion, nDotV, material.alpha)) *
+           luminance;
 }
 
 // The light a point at `position`, with unit normal n, sends toward v (a unit vector toward the camera) from

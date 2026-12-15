@@ -12,10 +12,12 @@ namespace kay::render
 {
 
 // The shader tells the views apart by these numbers (kView* in shaders/gbuffer_view.slang).
-static_assert(static_cast<u32>(GBufferView::Albedo) == 1 && static_cast<u32>(GBufferView::Occlusion) == 2 &&
-                  static_cast<u32>(GBufferView::Normal) == 3 &&
-                  static_cast<u32>(GBufferView::Roughness) == 4 &&
-                  static_cast<u32>(GBufferView::Metallic) == 5 && static_cast<u32>(GBufferView::Depth) == 6,
+static_assert(static_cast<u32>(GBufferView::Albedo) == 1 &&
+                  static_cast<u32>(GBufferView::MapOcclusion) == 2 &&
+                  static_cast<u32>(GBufferView::AmbientOcclusion) == 3 &&
+                  static_cast<u32>(GBufferView::Normal) == 4 &&
+                  static_cast<u32>(GBufferView::Roughness) == 5 &&
+                  static_cast<u32>(GBufferView::Metallic) == 6 && static_cast<u32>(GBufferView::Depth) == 7,
               "must match kView* in shaders/gbuffer_view.slang");
 
 std::optional<GBufferViewPass> GBufferViewPass::create(rhi::Device& device, const GBufferViewPassDesc& desc)
@@ -77,21 +79,26 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     constants.frame = frameConstants;
     constants.view = static_cast<u32>(params.view);
     constants.depthRange = params.depthRange;
+    PassBuilder pass = graph.addPass(kName);
+    pass.read(targets.albedo).read(targets.normal).read(targets.material).read(targets.depth);
+    if (params.ambientOcclusion)
+    {
+        pass.read(params.ambientOcclusion);
+    }
     // Every pixel is drawn: the old contents are not needed.
-    graph.addPass(kName)
-        .read(targets.albedo)
-        .read(targets.normal)
-        .read(targets.material)
-        .read(targets.depth)
-        .colorAttachment(image, rhi::LoadOp::DontCare)
+    pass.colorAttachment(image, rhi::LoadOp::DontCare)
         .execute(
-            [device = m_device, &graph, targets, constants,
+            [device = m_device, &graph, targets, ambientOcclusion = params.ambientOcclusion, constants,
              pipeline = m_pipeline](rhi::CommandList& commands) mutable
             {
                 constants.albedo = device->textureIndex(graph.texture(targets.albedo));
                 constants.normal = device->textureIndex(graph.texture(targets.normal));
                 constants.material = device->textureIndex(graph.texture(targets.material));
                 constants.depth = device->textureIndex(graph.texture(targets.depth));
+                if (ambientOcclusion)
+                {
+                    constants.ambientOcclusion = device->textureIndex(graph.texture(ambientOcclusion));
+                }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);
                 commands.draw(3);

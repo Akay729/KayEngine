@@ -211,6 +211,8 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [assets](assets.md#car
 | `Bgra8Srgb` | Il formato della swapchain, se la GPU lo offre (altrimenti `Rgba8Srgb`): `backbufferFormat()` dice quale | 4 |
 | `Rgba16Float` | Colori HDR, render target | 8 |
 | `Rg16Snorm` | Normali del G-buffer | 4 |
+| `Rg16Float` | Due valori con la virgola, render target: l'occlusione ambientale prima del filtro, con la profondità (M5.3); in M6.4 la velocità per la TAA | 4 |
+| `R8Unorm` | Un valore da 0 a 1, render target: l'occlusione ambientale (M5.3) | 1 |
 | `D32Float` | Profondità, con la Z invertita | 4 |
 
 | `TextureUsage` | Permette di |

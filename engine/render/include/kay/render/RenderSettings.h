@@ -26,28 +26,76 @@ enum class FrameRateLimit : u8
     Custom,  // RenderSettings::customFrameRate
 };
 
-// What the frame shows: its final image or, to inspect the G-buffer, one of its targets as GBufferViewPass
-// draws it. Each value is a word, also on the command line (gbufferViewFromString).
+// What the frame shows: its final image or, to inspect what the passes before "Lighting" wrote, a target of
+// the G-buffer or the ambient occlusion, as GBufferViewPass draws it. The same names work on the command line
+// (gbufferViewFromString).
 enum class GBufferView : u8
 {
-    Final,     // the frame's image: the hdr target, lit by the pass "Lighting"
-    Albedo,    // base color
-    Occlusion, // ambient occlusion, gray
-    Normal,    // world-space normal: x, y and z from -1 to 1 as red, green and blue from 0 to 1
-    Roughness, // gray
-    Metallic,  // gray
+    Final,            // the frame's image: the hdr target, lit by the pass "Lighting"
+    Albedo,           // base color
+    MapOcclusion,     // the occlusion of the materials' maps (glTF's occlusionTexture), gray
+    AmbientOcclusion, // the one computed every frame (AmbientOcclusionPass), gray; white when turned off
+    Normal,           // world-space normal: x, y and z from -1 to 1 as red, green and blue from 0 to 1
+    Roughness,        // gray
+    Metallic,         // gray
     Depth, // distance along the camera's axis, gray: black at the camera, white at depthViewRange and beyond
 };
 
 // Every GBufferView, in the order of the enum: for menus and for parsing.
 inline constexpr std::array kGBufferViews = {
-    GBufferView::Final,     GBufferView::Albedo,   GBufferView::Occlusion, GBufferView::Normal,
-    GBufferView::Roughness, GBufferView::Metallic, GBufferView::Depth};
+    GBufferView::Final,  GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
+    GBufferView::Normal, GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth};
 
-// "Final", "Albedo", "Occlusion", "Normal", "Roughness", "Metallic", "Depth".
+// "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth".
 [[nodiscard]] std::string_view toString(GBufferView view);
-// The view whose toString is `name`, ignoring case; nullopt for any other text.
+// The view whose toString is `name`, ignoring case and with a hyphen in place of a space, as on a command
+// line ("map-occlusion"); nullopt for any other text.
 [[nodiscard]] std::optional<GBufferView> gbufferViewFromString(std::string_view name);
+
+// How many points around each pixel the ambient occlusion looks at: more of them see the thin objects and the
+// corners better, and leave less noise, at a higher cost.
+enum class AmbientOcclusionQuality : u8
+{
+    Low,    // 1 slice, 2 steps on each side: 4 points
+    Medium, // 2 slices, 2 steps: 8 points
+    High,   // 3 slices, 3 steps: 18 points
+    Ultra,  // 9 slices, 3 steps: 54 points, to compare the others with
+};
+
+// Every AmbientOcclusionQuality, in the order of the enum: for menus and for parsing.
+inline constexpr std::array kAmbientOcclusionQualities = {
+    AmbientOcclusionQuality::Low, AmbientOcclusionQuality::Medium, AmbientOcclusionQuality::High,
+    AmbientOcclusionQuality::Ultra};
+
+// "Low", "Medium", "High", "Ultra".
+[[nodiscard]] std::string_view toString(AmbientOcclusionQuality quality);
+// The quality whose toString is `name`, ignoring case; nullopt for any other text.
+[[nodiscard]] std::optional<AmbientOcclusionQuality> ambientOcclusionQualityFromString(std::string_view name);
+
+// The ambient occlusion computed every frame from the depth and the normals of the G-buffer
+// (AmbientOcclusionPass), which darkens the ambient light in the corners and where objects touch. Its switch
+// is the one of the pass "AmbientOcclusion" (RenderSettings::isPassEnabled).
+struct AmbientOcclusionSettings
+{
+    // Range of radius, in meters.
+    static constexpr f32 kMinRadius = 0.05f;
+    static constexpr f32 kMaxRadius = 5.0f;
+    // Largest intensity.
+    static constexpr f32 kMaxIntensity = 4.0f;
+
+    // Distance within which a surface can hide the ambient light of a point, in meters, between kMinRadius
+    // and kMaxRadius.
+    f32 radius = 0.5f;
+    // Exponent of the result, between 0 (no occlusion) and kMaxIntensity: 1 is the computed value.
+    f32 intensity = 1.0f;
+    AmbientOcclusionQuality quality = AmbientOcclusionQuality::Medium;
+    // Computes it for one pixel in four; the filter brings it back to the full resolution, following the
+    // edges of the objects. Thin objects can lose their own.
+    bool halfResolution = false;
+    // The pass "Lighting" gives back to the occluded surfaces the light that bounces among those around them:
+    // light materials get lighter corners. For the occlusion of the maps too.
+    bool multipleBounces = true;
+};
 
 // A pass that can be turned off (RenderSettings::declarePass).
 struct PassSwitch
@@ -85,7 +133,7 @@ struct RenderSettings
     f32 resolutionScale = 1.0f;
     // The passes that can be turned off, in the order they were declared.
     std::vector<PassSwitch> passes;
-    // What the frame shows: its image or a target of the G-buffer.
+    // What the frame shows: its image, a target of the G-buffer or the ambient occlusion.
     GBufferView gbufferView = GBufferView::Final;
     // Distance shown white by GBufferView::Depth, in meters, between kMinDepthViewRange and
     // kMaxDepthViewRange.
@@ -95,6 +143,7 @@ struct RenderSettings
     // until the lightmaps and the probes of v0.3. Until the exposure of M5.4, hdr reaches the screen as it
     // is, 1 being white: the default suits that.
     f32 ambientLuminance = 0.25f;
+    AmbientOcclusionSettings ambientOcclusion;
 
     // Adds a pass that can be turned off, switched on. A name already declared keeps its state.
     void declarePass(std::string_view name);

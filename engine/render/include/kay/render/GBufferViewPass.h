@@ -34,17 +34,20 @@ struct GBufferViewParams
     GBufferView view = GBufferView::Albedo;
     // Distance shown white by GBufferView::Depth, in meters (RenderSettings::depthViewRange).
     f32 depthRange = 20.0f;
+    // The image GBufferView::AmbientOcclusion shows, as AmbientOcclusionPass returns it. Invalid, the
+    // default, when the frame does not compute it: the view is then white, nothing being occluded.
+    GraphTexture ambientOcclusion;
     // Added to the usages of the image the pass draws, for example CopySource to read it back.
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
 };
 
-// The pass "GBufferView": draws one target of the G-buffer as an image to look at, so that what the pass
-// "GBuffer" wrote can be checked on screen (RenderSettings::gbufferView, chosen in the debug panel). The
-// image has the size of the G-buffer and the format of hdr, whose place it takes: the program shows it
-// instead of the final image. Colors and values come out as they are stored: an albedo, a roughness of 0.5
-// as middle gray, a normal with x, y and z from -1 to 1 as red, green and blue from 0 to 1, the distance in
-// gray up to the depth range. Where nothing was drawn every view but the depth is black. Created after the
-// Device and destroyed before it.
+// The pass "GBufferView": draws one target of the G-buffer, or the ambient occlusion computed from it, as an
+// image to look at, so that what the passes before "Lighting" wrote can be checked on screen
+// (RenderSettings::gbufferView, chosen in the debug panel). The image has the size of the G-buffer and the
+// format of hdr, whose place it takes: the program shows it instead of the final image. Colors and values
+// come out as they are stored: an albedo, a roughness of 0.5 as middle gray, a normal with x, y and z from -1
+// to 1 as red, green and blue from 0 to 1, the distance in gray up to the depth range. Where nothing was
+// drawn every view but the depth is black. Created after the Device and destroyed before it.
 class GBufferViewPass
 {
 public:
