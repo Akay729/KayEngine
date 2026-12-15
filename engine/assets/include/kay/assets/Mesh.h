@@ -35,4 +35,12 @@ struct Mesh
 // seen from the front, +Z): 24 vertices and 36 indices.
 [[nodiscard]] Mesh makeCube(f32 size = 1.0f);
 
+// A sphere centered on the origin, made of `slices` wedges around the Y axis (at least 3) and `stacks` bands
+// from one pole to the other (at least 2). Its normals are the sphere's, not the triangles': the direction
+// from the center, so the shading is smooth. The image wraps around it once, upright: u grows to the right
+// seen from outside, with the middle of the image in front (+Z) and its edges meeting at the back; v goes
+// from the top pole (+Y) to the bottom one. The vertices where the edges meet and those at the poles are
+// repeated, each with its uv and its tangent: (slices + 1) * (stacks + 1) in all, at most 65536.
+[[nodiscard]] Mesh makeSphere(f32 radius = 0.5f, u32 slices = 64, u32 stacks = 32);
+
 } // namespace kay::assets

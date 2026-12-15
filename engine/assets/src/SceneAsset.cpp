@@ -136,12 +136,20 @@ struct DataDeleter
 };
 using DataPointer = std::unique_ptr<cgltf_data, DataDeleter>;
 
+// A string of the file, which cgltf leaves as the JSON writes it: \" for a quote, \u00e8 for an è.
+[[nodiscard]] std::string decodeString(const char* json)
+{
+    std::string text = json;
+    text.resize(cgltf_decode_string(text.data()));
+    return text;
+}
+
 // The name of a glTF object, or "<kind> <index>" when it has none.
 [[nodiscard]] std::string nameOr(const char* name, std::string_view kind, cgltf_size index)
 {
     if (name != nullptr && name[0] != '\0')
     {
-        return name;
+        return decodeString(name);
     }
     return std::format("{} {}", kind, index);
 }
@@ -231,11 +239,11 @@ private:
     {
         if (image.name != nullptr && image.name[0] != '\0')
         {
-            return image.name;
+            return decodeString(image.name);
         }
         if (image.uri != nullptr && !std::string_view(image.uri).starts_with("data:"))
         {
-            return toUtf8String(pathFromUtf8(image.uri).filename());
+            return toUtf8String(pathFromUtf8(decodeString(image.uri).c_str()).filename());
         }
         return std::format("image {}", index);
     }
@@ -269,7 +277,7 @@ private:
             return std::nullopt;
         }
         // A URI relative to the folder of the .gltf, with %-escapes such as %20 for a space.
-        std::string relative = image.uri;
+        std::string relative = decodeString(image.uri);
         relative.resize(cgltf_decode_uri(relative.data()));
         return loadImage(m_folder / pathFromUtf8(relative.c_str()), options);
     }

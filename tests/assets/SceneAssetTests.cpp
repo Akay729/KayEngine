@@ -284,6 +284,34 @@ TEST_CASE("assets::loadGltf: an image that cannot be loaded leaves its texture s
     CHECK(scene->nodes.size() == 5);
 }
 
+TEST_CASE("assets::loadGltf: names and image files that the JSON writes with escapes")
+{
+    const ScratchDirectory scratch("kay-gltf-tests");
+    std::error_code error;
+    REQUIRE(std::filesystem::copy_file(
+        dataPath("rgba_2x2.png"), scratch.path() / std::filesystem::path(u8"caff\u00e8 nero.png"), error));
+    const std::string text = R"({
+        "asset": {"version": "2.0"},
+        "images": [{"uri": "caff\u00e8%20nero.png"}],
+        "textures": [{"source": 0}],
+        "materials": [{"name": "A \"large\" cup",
+                       "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        "nodes": [{"name": "Caff\u00e8 \\ t\u00e8"}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0
+    })";
+    REQUIRE(kay::writeBinaryFile(scratch.path() / "names.gltf", std::as_bytes(std::span(text))));
+    const std::optional<SceneAsset> scene = kay::assets::loadGltf(scratch.path() / "names.gltf");
+    REQUIRE(scene.has_value());
+    REQUIRE(scene->nodes.size() == 1);
+    CHECK(scene->nodes[0].name == "Caff\u00e8 \\ t\u00e8");
+    REQUIRE(scene->materials.size() == 1);
+    CHECK(scene->materials[0].name == "A \"large\" cup");
+    CHECK(scene->materials[0].baseColorTexture == 0);
+    REQUIRE(scene->images.size() == 1);
+    CHECK(scene->images[0].image.width == 2);
+}
+
 TEST_CASE("assets::loadGltf: files that cannot be loaded give nothing")
 {
     const ExpectedErrors expectedErrors;

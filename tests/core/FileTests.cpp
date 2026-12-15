@@ -148,6 +148,56 @@ TEST_CASE("File: non-ASCII paths work, and toUtf8String keeps them intact")
     CHECK(*loaded == data);
 }
 
+TEST_CASE("File: replaceBinaryFile changes the file all at once and leaves nothing beside it")
+{
+    const ScratchDirectory scratch;
+    const std::filesystem::path file = scratch.path() / "data.bin";
+    const auto entries = [&scratch]
+    {
+        std::error_code error;
+        std::size_t count = 0;
+        for (std::filesystem::directory_iterator entry(scratch.path(), error), end; !error && entry != end;
+             entry.increment(error))
+        {
+            ++count;
+        }
+        REQUIRE_FALSE(error);
+        return count;
+    };
+
+    // A new file, then a shorter one in its place.
+    REQUIRE(kay::replaceBinaryFile(file, makeTestBytes(1000)));
+    REQUIRE(kay::replaceBinaryFile(file, makeTestBytes(10)));
+    const std::optional<std::vector<std::byte>> loaded = kay::readBinaryFile(file);
+    REQUIRE(loaded.has_value());
+    CHECK(*loaded == makeTestBytes(10));
+    CHECK(entries() == 1u);
+
+    // Where the temporary file cannot be written, the previous file stays as it was.
+    std::error_code error;
+    REQUIRE(std::filesystem::create_directory(scratch.path() / "data.bin.tmp", error));
+    REQUIRE(kay::writeBinaryFile(scratch.path() / "data.bin.tmp" / "inside", makeTestBytes(1)));
+    {
+        ErrorLogCapture errors; // not const: its sink callback updates the count
+        REQUIRE(errors.isActive());
+        CHECK_FALSE(kay::replaceBinaryFile(file, makeTestBytes(20)));
+        CHECK(errors.errorCount() == 1u);
+    }
+    CHECK(kay::readBinaryFile(file) == makeTestBytes(10));
+
+    // A folder that is not empty cannot be replaced by a file: the temporary file goes away.
+    const std::filesystem::path folder = scratch.path() / "folder";
+    REQUIRE(std::filesystem::create_directory(folder, error));
+    REQUIRE(kay::writeBinaryFile(folder / "inside", makeTestBytes(1)));
+    {
+        ErrorLogCapture errors; // not const: its sink callback updates the count
+        REQUIRE(errors.isActive());
+        CHECK_FALSE(kay::replaceBinaryFile(folder, makeTestBytes(20)));
+        CHECK(errors.errorCount() == 1u);
+    }
+    CHECK(entries() == 3u); // data.bin, the folder data.bin.tmp made above, and folder
+}
+
 TEST_CASE("File: failures return nothing and log one error each")
 {
     const ScratchDirectory scratch;

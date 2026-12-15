@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT
-// KayEngine sandbox: opens a window and draws a glTF scene (--scene), or a textured cube, over a background
-// that slowly changes color. The cube is a scene asset, like a room loaded from glTF: the meshes, materials
-// and images go to the GPU (render::GpuAssets), and a scene::Scene places them and holds the camera. Every
-// frame what render draws is copied out of the scene into a render::RenderView (SceneView.h), and
-// render::Renderer adds the standard frame to the render graph, ending in the backbuffer: the pass "GBuffer"
-// draws the RenderView into the G-buffer, at the resolution of the settings; the passes "AmbientOcclusion"
-// and "AmbientOcclusionFilter" compute from it how much of the ambient light reaches each pixel; the pass
-// "Lighting" adds to its hdr target the light of the scene's lights and of a uniform ambient light; the pass
-// "Exposure" measures how bright hdr is, and the pass "Tonemap" brings it onto the backbuffer, or, to inspect
-// the G-buffer, the image of the pass "GBufferView".
-// The sandbox adds the pass "ImGui", which draws the debug panel over it. A scene without lights gets a
-// directional light from above (SceneView.h). A free camera explores the scene with mouse and keyboard, when
-// ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the frame and of each
-// pass, the lights, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the
-// exposure and the tonemapping, the emitted and the ambient light with its occlusion, the passes "GBuffer",
-// "AmbientOcclusion" and "Lighting"); the title shows the frame rate and the times of the frame. F5 rebuilds
-// the shaders and reloads the pipelines without restarting.
+// KayEngine sandbox: opens a window and draws a glTF scene (--scene), the sphere grid that checks the
+// materials (--scene spheres) or a textured cube, over a background that slowly changes color. All three are
+// scene assets (SceneSetup.h): the meshes, materials and images go to the GPU (render::GpuAssets), and a
+// scene::Scene places them and holds the lights and the camera. Every frame what render draws is copied out
+// of the scene into a render::RenderView (SceneView.h), and render::Renderer adds the standard frame to the
+// render graph, ending in the backbuffer: the pass "GBuffer" draws the RenderView into the G-buffer, at the
+// resolution of the settings; the passes "AmbientOcclusion" and "AmbientOcclusionFilter" compute from it how
+// much of the ambient light reaches each pixel; the pass "Lighting" adds to its hdr target the light of the
+// scene's lights and of a uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass
+// "Tonemap" brings it onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView".
+// The sandbox adds the pass "ImGui", which draws two windows over it. The debug panel shows the frame rate
+// and the CPU and GPU times of the frame and of each pass, the lights, and changes the settings (vsync,
+// anisotropy, resolution, the view of the G-buffer, the exposure and the tonemapping, the emitted and the
+// ambient light with its occlusion, the passes "GBuffer", "AmbientOcclusion" and "Lighting"). The window
+// "Scene" (SceneWindow.h) changes the lights of the scene and saves them into a file beside it
+// (SceneLights.h); a scene without lights gets a directional light from above (SceneView.h). A free camera
+// explores the scene with mouse and keyboard, when ImGui does not want them. The title shows the frame rate
+// and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -39,11 +40,11 @@
 
 #include <imgui.h>
 
+#include "SceneLights.h"
 #include "SceneSetup.h"
 #include "SceneView.h"
-#include "kay/assets/Image.h"
-#include "kay/assets/Mesh.h"
-#include "kay/assets/SceneAsset.h"
+#include "SceneWindow.h"
+#include "kay/assets/LightsFile.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
 #include "kay/core/Time.h"
@@ -73,6 +74,9 @@
 #endif
 #ifndef KAY_BUILD_DIR
 #    error "KAY_BUILD_DIR must name the build folder (defined in sandbox/CMakeLists.txt)"
+#endif
+#ifndef KAY_CONTENT_DIR
+#    error "KAY_CONTENT_DIR must name the repository's content folder (defined in sandbox/CMakeLists.txt)"
 #endif
 
 namespace
@@ -114,19 +118,23 @@ using kay::render::Tonemapper;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
+using kay::sandbox::SceneSetup;
+using kay::sandbox::SceneWindow;
 using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--scene FILE] [--frames N] [--no-vsync] [--fps-limit N|display] [--no-interface]\n"
-    "                   [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL] [--lights N]\n"
-    "                   [--exposure auto|camera|EV] [--tonemapper NAME] [--window WIDTHxHEIGHT]\n"
-    "                   [--capture FILE] [--help]\n"
+    "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
+    "                   [--no-interface] [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL]\n"
+    "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME]\n"
+    "                   [--window WIDTHxHEIGHT] [--capture FILE] [--help]\n"
     "\n"
-    "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name "
-    "of\n"
-    "                  a file in content/scenes/ next to the program, where the build copies the scenes of\n"
-    "                  content/scenes/ (see its README.md for the test room)\n"
+    "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
+    "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
+    "                  of content/scenes/ (see its README.md for the test room). The lights that the\n"
+    "                  window Scene has saved beside it, in NAME.lights.gltf, replace those of the scene\n"
+    "  --scene spheres draw the sphere grid, the check of the materials: from left to right the spheres get\n"
+    "                  rougher, from the bottom to the top more metallic\n"
     "  --frames N      exit after N frames and print statistics of the frame, CPU and GPU times, and of\n"
     "                  the GPU and CPU time of each pass; exit code 1 if Vulkan reported validation or\n"
     "                  loader messages, or the video memory went over the budget simulated with\n"
@@ -147,15 +155,16 @@ constexpr const char* kUsage =
     "                  quality of the ambient occlusion: off, low, medium (default), high or ultra, with\n"
     "                  -half after it to compute it at half resolution (medium-half); the debug panel\n"
     "                  changes it too\n"
-    "  --lights N      add N point lights (1 to 64) around the point where the camera starts, which light\n"
-    "                  everything it sees there: to measure the pass Lighting with as many lights. Without\n"
-    "                  them, a scene with no lights gets a directional light from above\n"
+    "  --lights N      put N point lights (1 to 64) around the point where the camera starts, in place of\n"
+    "                  those of the scene: they light everything the camera sees there, to measure the pass\n"
+    "                  Lighting with as many lights. Without them, a scene with no lights gets a\n"
+    "                  directional light from above\n"
     "  --exposure auto|camera|EV\n"
     "                  how bright the image is: auto measures it and adapts over time, as the eye does\n"
-    "                  (default with --scene); camera follows the aperture, the shutter time and the ISO of\n"
-    "                  the camera, f/2.8, 1/60 s and ISO 800 (default for the cube); a number from -8 to\n"
-    "                  17.5 is a fixed exposure value at ISO 100: 6 for a room in the evening, 15 for a\n"
-    "                  sunny day. The debug panel changes it too\n"
+    "                  (default for a scene file); camera follows the aperture, the shutter time and the\n"
+    "                  ISO of the camera, f/2.8, 1/60 s and ISO 800 (default for the cube and the spheres);\n"
+    "                  a number from -8 to 17.5 is a fixed exposure value at ISO 100: 6 for a room in the\n"
+    "                  evening, 15 for a sunny day. The debug panel changes it too\n"
     "  --tonemapper NAME\n"
     "                  the curve that brings the bright colors within those of the screen: pbr-neutral\n"
     "                  (default), aces or none; the debug panel changes it too\n"
@@ -166,17 +175,15 @@ constexpr const char* kUsage =
     "                  as a binary PPM\n"
     "  --help          show this help and exit\n"
     "\n"
-    "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up, "
-    "Shift\n"
-    "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
-    "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
-    "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of the\n"
-    "G-buffer, the exposure and the tonemapping, the emitted and the ambient light with its occlusion, and\n"
-    "turns the passes \"GBuffer\", \"AmbientOcclusion\" and \"Lighting\" off. F5 rebuilds the shaders with "
-    "the\n"
-    "build folder the sandbox comes from and reloads the pipelines whose SPIR-V has changed; the panel "
-    "shows\n"
-    "the compiler's errors.\n";
+    "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up,\n"
+    "Shift to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and\n"
+    "the keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The\n"
+    "debug panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of\n"
+    "the G-buffer, the exposure and the tonemapping, the emitted and the ambient light with its occlusion,\n"
+    "and turns the passes \"GBuffer\", \"AmbientOcclusion\" and \"Lighting\" off; the window Scene, at the\n"
+    "top right, changes the lights and saves them. F5 rebuilds the shaders with the build folder the\n"
+    "sandbox comes from and reloads the pipelines whose SPIR-V has changed; the panel shows the\n"
+    "compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -199,7 +206,7 @@ constexpr u64 kMaxCircleLights = 64;
 // Range of each side of --window, in window coordinates.
 constexpr u64 kMinWindowSide = 320;
 constexpr u64 kMaxWindowSide = 7680;
-// RenderSettings::emissiveScale for the scenes of --scene: the glTF files that programs without an exposure
+// RenderSettings::emissiveScale for the scene files: the glTF files that programs without an exposure
 // write give their lamps an emissive color of 1, the white of the screen. 100 cd/m² is that of a screen.
 constexpr f32 kSceneEmissiveScale = 100.0f;
 // Height of the panel's box with the output of a failed shader build, in pixels.
@@ -214,12 +221,12 @@ struct Options
     u64 resolutionPercent = 100; // RenderSettings::resolutionScale, in percent
     FrameRateLimit frameRateLimit = FrameRateLimit::Off;
     u32 customFrameRate = 60; // for FrameRateLimit::Custom
-    std::string scene;        // --scene: empty for the cube
+    std::string scene;        // --scene (sandbox::setUpScene): empty for the cube
     GBufferView view = GBufferView::Final;
     bool ambientOcclusion = true; // --ambient-occlusion: false for "off"
     AmbientOcclusionQuality ambientOcclusionQuality = AmbientOcclusionSettings{}.quality;
     bool ambientOcclusionHalf = false;
-    // --exposure: without it, Automatic for a scene and Camera for the cube.
+    // --exposure: without it, Automatic for a scene file and Camera for the cube and the spheres.
     std::optional<ExposureMode> exposureMode;
     f32 ev100 = ExposureSettings{}.ev100; // for ExposureMode::Manual
     Tonemapper tonemapper = RenderSettings{}.tonemapper;
@@ -541,76 +548,6 @@ struct Options
     return fly;
 }
 
-// The cube (assets::makeCube) as a scene asset, as if it came from a glTF file: one mesh with one part, a
-// material with `checker` as its base color, and a node at the origin. It goes to the GPU and into the scene
-// the way a room does.
-[[nodiscard]] kay::assets::SceneAsset makeCubeAsset(kay::assets::Image checker)
-{
-    const kay::assets::Mesh cube = kay::assets::makeCube(1.0f);
-    kay::assets::SceneAsset asset;
-    kay::assets::SceneMesh& mesh = asset.meshes.emplace_back();
-    mesh.name = "Cube";
-    mesh.vertices = cube.vertices;
-    mesh.indices.assign(cube.indices.begin(), cube.indices.end());
-    kay::assets::MeshPart part;
-    part.indexCount = static_cast<u32>(mesh.indices.size());
-    part.material = 0;
-    mesh.parts.push_back(part);
-
-    kay::assets::Material& material = asset.materials.emplace_back();
-    material.name = "Checker";
-    material.baseColorTexture = 0;
-    material.metallicFactor = 0.0f; // glTF's default is 1: a metal
-    material.roughnessFactor = 0.8f;
-    asset.images.push_back(kay::assets::SceneImage{"checker.png", std::move(checker)});
-
-    kay::assets::Node& node = asset.nodes.emplace_back();
-    node.name = "Cube";
-    constexpr std::array<f32, 16> kIdentity = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-                                               0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
-    node.localTransform = kIdentity;
-    node.worldTransform = kIdentity;
-    node.mesh = 0;
-    return asset;
-}
-
-// The asset the sandbox draws: the glTF scene that `sceneArgument` names (--scene; SceneSetup.h says where it
-// is looked for), or, when it is empty, the cube with content/textures/checker.png. nullopt (logged) when it
-// cannot be loaded.
-[[nodiscard]] std::optional<kay::assets::SceneAsset> loadSceneAsset(const std::string& sceneArgument,
-                                                                    const std::filesystem::path& basePath)
-{
-    if (sceneArgument.empty())
-    {
-        std::optional<kay::assets::Image> checker =
-            kay::assets::loadImage(basePath / "content" / "textures" / "checker.png");
-        if (!checker)
-        {
-            return std::nullopt; // loadImage has logged why
-        }
-        return makeCubeAsset(std::move(*checker));
-    }
-    const std::filesystem::path path =
-        kay::sandbox::resolveScenePath(sceneArgument, basePath / "content" / "scenes");
-    const kay::Stopwatch stopwatch;
-    std::optional<kay::assets::SceneAsset> asset = kay::assets::loadGltf(path);
-    if (!asset)
-    {
-        return std::nullopt; // loadGltf has logged why
-    }
-    usize triangles = 0;
-    for (const kay::assets::SceneMesh& mesh : asset->meshes)
-    {
-        triangles += mesh.indices.size() / 3;
-    }
-    kay::logInfo(
-        "Scene {}: read in {:.0f} ms; {} nodes, {} meshes with {} triangles, {} materials, {} images, "
-        "{} lights",
-        kay::toUtf8String(path), stopwatch.elapsedMilliseconds(), asset->nodes.size(), asset->meshes.size(),
-        triangles, asset->materials.size(), asset->images.size(), asset->lights.size());
-    return asset;
-}
-
 // --capture: writes `texture`, an image of `size` pixels in render::kCaptureFormat, to `path` as a binary
 // PPM; alpha is dropped. False (logged) when it cannot be read or written.
 [[nodiscard]] bool writeCapture(Device& device, kay::rhi::TextureHandle texture, Extent2D size,
@@ -873,10 +810,11 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         return 1; // readBinaryFile has already logged why
     }
     // What the sandbox draws, in CPU memory until the GPU and the scene have their copies.
-    std::optional<kay::assets::SceneAsset> asset = loadSceneAsset(options.scene, platform->basePath());
-    if (!asset)
+    std::optional<SceneSetup> setup =
+        kay::sandbox::setUpScene(options.scene, platform->basePath() / "content", KAY_CONTENT_DIR);
+    if (!setup)
     {
-        return 1; // loadSceneAsset has already logged why
+        return 1; // setUpScene has already logged why
     }
 
     WindowDesc windowDesc;
@@ -897,12 +835,13 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     settings.customFrameRate = options.customFrameRate;
     settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
     settings.gbufferView = options.view;
-    // The cube covers a small part of the image, and its dark background would set the automatic exposure.
+    // The cube and the spheres leave much of the image to the dark background, which would set the automatic
+    // exposure.
     settings.exposure.mode =
-        options.exposureMode.value_or(options.scene.empty() ? ExposureMode::Camera : ExposureMode::Automatic);
+        options.exposureMode.value_or(setup->fromFile ? ExposureMode::Automatic : ExposureMode::Camera);
     settings.exposure.ev100 = options.ev100;
     settings.tonemapper = options.tonemapper;
-    settings.emissiveScale = options.scene.empty() ? 1.0f : kSceneEmissiveScale;
+    settings.emissiveScale = setup->fromFile ? kSceneEmissiveScale : 1.0f;
 
     // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
     DeviceDesc deviceDesc;
@@ -925,9 +864,9 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // Both are declared after the device, so they go first.
     GpuAssets gpuAssets(*device);
     const kay::Stopwatch uploadStopwatch;
-    const std::optional<u32> firstMesh = gpuAssets.addAsset(*asset);
+    const std::optional<u32> firstMesh = gpuAssets.addAsset(setup->asset);
     device->flushUploads();
-    if (firstMesh && !options.scene.empty())
+    if (firstMesh && setup->fromFile)
     {
         kay::logInfo("Scene on the GPU in {:.0f} ms: {} meshes, {} materials, {} textures",
                      uploadStopwatch.elapsedMilliseconds(), gpuAssets.meshCount(), gpuAssets.materialCount(),
@@ -976,52 +915,46 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // F5 and the panel's button start a shader build; one still running when the sandbox closes is stopped.
     ShaderReloader shaderReloader;
 
-    // The scene: the asset, placed by its nodes, and the camera. For the cube it starts where it sees the
-    // front, right and top faces; in a loaded scene, inside the room or in front of the object
-    // (sandbox::startingView). Every frame, what render draws is copied out of the scene into renderView
-    // (SceneView.h), whose lists keep their memory.
+    // The scene: the asset, placed by its nodes, the lights, each on a node of its own, and the camera. Every
+    // frame, what render draws is copied out of the scene into renderView (SceneView.h), whose lists keep
+    // their memory.
     kay::scene::Scene scene;
     kay::scene::AssetPlacement placement;
     placement.firstMesh = *firstMesh;
-    static_cast<void>(scene.addAsset(*asset, placement));
+    static_cast<void>(scene.addAsset(setup->asset, placement));
     Camera& camera = scene.camera();
-    if (options.scene.empty())
-    {
-        camera.position = Vec3(1.6f, 1.3f, 2.4f);
-        camera.lookAt(Vec3(0.0f, 0.0f, 0.0f));
-    }
-    else
-    {
-        const kay::sandbox::Bounds bounds = kay::sandbox::sceneBounds(*asset);
-        const kay::sandbox::StartingView start = kay::sandbox::startingView(bounds, camera.verticalFov);
-        camera.position = start.position;
-        camera.lookAt(start.target);
-        kay::logInfo(
-            "Scene bounds from ({:.2f}, {:.2f}, {:.2f}) to ({:.2f}, {:.2f}, {:.2f}) m; the camera starts "
-            "at ({:.2f}, {:.2f}, {:.2f})",
-            bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z,
-            camera.position.x, camera.position.y, camera.position.z);
-    }
-    // The lights of --lights, where the camera starts; without them, until the room's lights (M5.5), a scene
-    // without lights gets one from above.
+    camera.position = setup->start.position;
+    camera.lookAt(setup->start.target);
+    camera.verticalFov = setup->start.verticalFov;
+    // --lights puts its lights, where the camera starts, in place of the scene's, which then stay as they are
+    // in their file.
     if (options.circleLights > 0)
     {
         kay::sandbox::addLightCircle(scene, camera.position, options.circleLights);
-        kay::logInfo("{} point lights of {:.3g} cd around the camera's starting point (--lights)",
+        setup->lightsSavePaths.clear();
+        kay::logInfo("{} point lights of {:.3g} cd around the camera's starting point (--lights), in place "
+                     "of the {} of the scene",
                      options.circleLights,
-                     kay::sandbox::kLightCircleIntensity / static_cast<f32>(options.circleLights));
+                     kay::sandbox::kLightCircleIntensity / static_cast<f32>(options.circleLights),
+                     setup->lights.size());
+    }
+    else
+    {
+        for (const kay::assets::PlacedLight& light : setup->lights)
+        {
+            kay::sandbox::addLight(scene, light);
+        }
     }
     if (kay::sandbox::addFallbackLight(scene))
     {
         kay::logInfo("The scene has no lights: a directional light of {} lux shines from above",
                      kay::sandbox::kFallbackLightIlluminance);
     }
-    // The GPU and the scene have their copies: the CPU one is not needed any more.
-    const std::string sceneLabel =
-        options.scene.empty()
-            ? std::string("Scene: cube")
-            : std::format("Scene: {}", kay::toUtf8String(std::filesystem::path(options.scene).filename()));
-    asset.reset();
+    // The window "Scene" changes the lights. The GPU and the scene have their copies of the rest: the one in
+    // CPU memory is not needed any more.
+    SceneWindow sceneWindow(std::move(setup->lightsSavePaths));
+    const std::string sceneLabel = std::format("Scene: {}", setup->name);
+    setup.reset();
     kay::render::RenderView renderView;
     bool looking = false; // right mouse button held: relative mouse mode, the mouse turns the camera
 
@@ -1124,6 +1057,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                     shaderReloader.drawPanelSection();
                 }
                 ImGui::End();
+                sceneWindow.draw(scene);
             }
 
             // The 3D image has the backbuffer's proportions, at the resolution of the settings: the

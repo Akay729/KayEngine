@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// The sandbox's window "Scene": it lists the lights of the scene, changes them, adds and removes them, and
+// saves them into the scene's lights file (SceneLights.h). It belongs to the sandbox, not to render's
+// DebugPanel, because render does not know the scene. Compiled into the tests too (tests/sandbox/).
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "kay/core/Types.h"
+#include "kay/scene/Scene.h"
+
+namespace kay::sandbox
+{
+
+class SceneWindow
+{
+public:
+    static constexpr const char* kWindowName = "Scene";
+
+    // `savePaths` are the files "Save lights" writes (lightsSavePaths); empty when the lights of the scene
+    // cannot be saved, and then the button is off.
+    explicit SceneWindow(std::vector<std::filesystem::path> savePaths);
+
+    // Draws the window, within a frame of ImGui. Its controls change the lights of `scene` and the transforms
+    // of their nodes, which must place nothing else (addLight): call it before Scene::updateTransforms, so
+    // that the changes are in the frame being drawn. A new light takes the position and the direction of the
+    // scene's camera.
+    void draw(scene::Scene& scene);
+
+private:
+    enum class SaveState : u8
+    {
+        Untouched, // nothing has changed since the scene was opened
+        Changed,   // something has, and it is not in the file
+        Saved,
+        Failed,
+    };
+
+    void drawList(scene::Scene& scene);
+    void drawSelectedLight(scene::Scene& scene);
+    void drawSaving(scene::Scene& scene);
+
+    std::vector<std::filesystem::path> m_savePaths;
+    scene::LightHandle m_selected; // stale once its light is destroyed
+    SaveState m_saveState = SaveState::Untouched;
+    std::string m_text; // working memory for the lines of the window
+};
+
+} // namespace kay::sandbox

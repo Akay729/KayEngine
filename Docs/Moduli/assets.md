@@ -1,11 +1,11 @@
 # assets
 
-> **Stato: parziale.** Carica le scene glTF 2.0 (da M4.1): mesh con tangenti, materiali PBR, immagini, nodi e luci. Carica le immagini PNG e JPEG e ne genera le mipmap; crea il cubo di prova. Manca il cooker, che arriva nella v0.2.
+> **Stato: parziale.** Carica le scene glTF 2.0 (da M4.1): mesh con tangenti, materiali PBR, immagini, nodi e luci. Salva le luci di una scena in un glTF di sole luci (M5.5). Carica le immagini PNG e JPEG e ne genera le mipmap; crea il cubo, la sfera e la griglia di sfere con cui si controllano i materiali. Manca il cooker, che arriva nella v0.2.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::assets` (porta con sé `kay::core`) |
-| Header | `#include "kay/assets/Image.h"`; `kay/assets/Mesh.h` per le mesh; `kay/assets/SceneAsset.h` per le scene glTF |
+| Header | `#include "kay/assets/Image.h"`; `kay/assets/Mesh.h` per le mesh; `kay/assets/SceneAsset.h` per le scene glTF; `kay/assets/LightsFile.h` per salvare le luci; `kay/assets/SphereGrid.h` per la griglia di sfere |
 | Namespace | `kay::assets` |
 | Dipende da | `core` |
 | Librerie | stb_image 2.34 (commit `6b5799b`), cgltf 1.15 |
@@ -21,7 +21,9 @@ Trasforma i file dei contenuti in dati pronti in memoria, senza toccare la GPU: 
 - **Limite della v0.1:** un'immagine con un lato oltre 1024 pixel perde i livelli più grandi, con un avviso nel log. Nella v0.1 le texture non sono compresse, e 1024×1024 è il limite deciso per la memoria video della GPU minima ([ARCHITECTURE.md §5](../../ARCHITECTURE.md#5-rendering-della-v01)).
 - **Errori:** un file mancante o rovinato dà un errore nel log e `std::nullopt`, mai un crash.
 - **Scene glTF 2.0** (`loadGltf`), da file `.gltf` con i buffer e le immagini accanto o da file `.glb`: le mesh con posizioni, normali, tangenti, uv e indici a 32 bit; i materiali PBR metallic-roughness con fattori e texture; le immagini, nello spazio colore che il loro uso chiede; i nodi con le trasformazioni; le luci di `KHR_lights_punctual`. Il risultato è una `SceneAsset`, tutta in memoria della CPU.
-- **Mesh:** il formato dei vertici che gli shader leggono (`MeshVertex`, 48 byte, con la tangente) e un cubo generato dal codice (`makeCube`), per la sandbox e i test.
+- **Il file delle luci** (`saveLights`): un glTF che contiene solo luci, con la loro posizione e direzione, da tenere accanto a una scena che non ne ha o le cui luci si vogliono cambiare senza esportarla di nuovo. Si rilegge con `loadGltf`.
+- **Mesh:** il formato dei vertici che gli shader leggono (`MeshVertex`, 48 byte, con la tangente), un cubo e una sfera generati dal codice (`makeCube`, `makeSphere`), per la sandbox e i test.
+- **La griglia di sfere** (`makeSphereGrid`): 7 × 7 sfere con rugosità e metallo che cambiano, e due luci, come se venissero da un file glTF. È la scena con cui si controllano a occhio i materiali, e il test dell'illuminazione la confronta con la BRDF calcolata sulla CPU.
 
 ## Come si usa
 
@@ -83,6 +85,7 @@ Lo spazio colore va scelto in base al contenuto, non al file: una normal map sal
 - `decodeImage(byte, nome, opzioni)` decodifica un file già in memoria; il nome serve solo al log.
 - `imageFromPixels(larghezza, altezza, pixel, nome, opzioni)` costruisce un'immagine da pixel RGBA8 già pronti, per esempio generati dal programma, e applica le opzioni.
 - `generateMips(image)` ricostruisce tutti i livelli a partire dal livello 0.
+- `srgbToLinear(valore)` e `linearToSrgb(valore)` sono le curve sRGB (IEC 61966-2-1), le stesse che la GPU applica alle texture `*_SRGB`: servono quando un colore scelto a schermo diventa quello, lineare, di una luce o di un materiale, e viceversa.
 
 ### Caricare una scena glTF
 
@@ -144,11 +147,38 @@ Ogni fattore moltiplica la sua texture; una texture assente (`kNoIndex`) lascia 
 
 **Luci** (`Light`): `name`, `type` (`Directional`, `Point`, `Spot`), `color` (RGB lineare), `intensity` (candele per le luci puntiformi e spot, lux per quelle direzionali), `range` (in metri; 0 vuol dire nessun limite) e, per gli spot, `innerConeAngle` e `outerConeAngle`, in radianti dall'asse.
 
+I nomi e i percorsi delle immagini si leggono come testo anche quando il JSON li scrive con le sue sequenze (`\"`, `\u00e8`): fino a M5.4 restavano com'erano nel file.
+
 Unità e assi sono quelli del glTF, gli stessi dell'engine: metri, sistema destrorso, Y in alto.
 
 Con la stanza di prova (M4.4: un `.glb` da 63 MB, 1,15 milioni di triangoli, 74 materiali, 31 immagini JPEG e PNG; vedi [sandbox](sandbox.md#la-stanza-di-prova)) `loadGltf` impiega circa 2 s in `release` e 7,5 in `debug`, quasi tutti per decodificare le immagini e generare le mipmap. Il log ha un avviso per ognuna delle 17 immagini più grandi di 1024 pixel e per ognuno dei 9 materiali `BLEND`; `KHR_materials_clearcoat`, usata senza essere richiesta, e il secondo set di uv si ignorano senza avvisi.
 
 Il caricamento fallisce, con il motivo nel log, se il file o uno dei suoi buffer non si legge, se il file non è glTF 2.0 valido, o se richiede un'estensione che l'engine non legge, come la compressione Draco o meshopt. Le estensioni lette sono `KHR_lights_punctual`, `KHR_materials_emissive_strength` e `KHR_mesh_quantization`; le altre, se il file le usa senza richiederle, si ignorano, come glTF permette (`KHR_texture_transform` con un avviso).
+
+### Salvare le luci
+
+```cpp
+#include "kay/assets/LightsFile.h"
+
+std::vector<kay::assets::PlacedLight> lights(1);
+lights[0].light.name = "Lampada";
+lights[0].light.intensity = 64.0f; // candele: circa una lampadina da 800 lumen
+lights[0].light.color = {1.0f, 0.78f, 0.55f};
+lights[0].position = {-0.88f, 1.59f, 4.83f}; // metri
+if (!kay::assets::saveLights(lights, "stanza.lights.gltf"))
+{
+    return false; // il motivo è già nel log, e il file di prima è ancora lì
+}
+```
+
+Una `PlacedLight` è una luce (`Light`) con la sua posizione e, per le direzionali e le spot, la direzione (`direction`, di qualsiasi lunghezza tranne 0) in cui illumina.
+
+- Il file è un `.gltf` di solo testo: un nodo per luce, con nome, posizione e rotazione, e le luci in `KHR_lights_punctual`. Qualsiasi programma che legge quell'estensione lo apre; `loadGltf` ne rilegge le luci uguali, con le direzioni esatte entro pochi milionesimi di radiante.
+- Ogni luce ha la sua riga, e i numeri hanno solo le cifre che servono: il file si legge, si corregge a mano e si confronta con `git diff`. Salvarlo di nuovo senza aver cambiato niente dà gli stessi byte.
+- Il file cambia tutto in una volta (`replaceBinaryFile` di [core](core.md#file)). Se un valore non è un numero, manca una direzione o il disco è pieno, resta quello di prima.
+- Lo scrive codice nostro, non `cgltf_write`, che fa parte di cgltf: quello copia i nomi senza proteggere le virgolette e dà a ogni numero nove cifre (`0.779999971` per 0,78).
+
+La sandbox tiene così le lampade della stanza di prova, in `shapespark-example-room.lights.gltf`, e le cambia dalla finestra "Scene" ([sandbox](sandbox.md#la-finestra-scene)).
 
 ### Mesh
 
@@ -157,6 +187,9 @@ Il caricamento fallisce, con il motivo nel log, se il file o uno dei suoi buffer
 
 const kay::assets::Mesh cube = kay::assets::makeCube(1.0f); // lato di 1 m, centrato nell'origine
 // cube.vertices: 24 MeshVertex; cube.indices: 36 indici a 16 bit
+
+const kay::assets::Mesh sphere = kay::assets::makeSphere(0.5f, 64, 32); // raggio, spicchi, fasce
+// sphere.vertices: (64 + 1) * (32 + 1) MeshVertex
 ```
 
 | Campo di `MeshVertex` | Byte | Contenuto |
@@ -169,6 +202,13 @@ const kay::assets::Mesh cube = kay::assets::makeCube(1.0f); // lato di 1 m, cent
 - Un vertice occupa 48 byte senza spazi, lo stesso layout che gli shader leggono dal buffer (`Vertex` in `shaders/gbuffer.slang`): il buffer dei vertici si carica così com'è, con `std::as_bytes(std::span(mesh.vertices))`. Fino a M4.1 i vertici erano di 32 byte, senza la tangente.
 - Le facce davanti sono in senso antiorario viste da fuori, come in glTF.
 - Nel cubo ogni faccia ha i suoi quattro vertici, quindi la sua normale, la sua tangente e l'intera texture, dritta vista da fuori. Le facce di sopra e di sotto sono dritte guardandole dal davanti (+Z).
+- Nella sfera le normali sono quelle della sfera, cioè la direzione dal centro, e non quelle dei triangoli: la luce vi scorre sopra senza spigoli. La texture l'avvolge una volta, dritta, con il suo centro davanti (+Z) e i bordi che si incontrano dietro. Almeno 3 spicchi e 2 fasce, al massimo 65536 vertici, quanti ne contano gli indici a 16 bit.
+
+### La griglia di sfere
+
+`makeSphereGrid()` (`kay/assets/SphereGrid.h`) dà una `SceneAsset` con 7 righe di 7 sfere dello stesso arancio, nel piano z = 0 attorno all'origine, da guardare da +Z. Da sinistra a destra cresce la rugosità (`sphereGridRoughness`, da 0,2 a 1), dal basso in alto il metallo (`sphereGridMetallic`, da 0 a 1). Una luce direzionale illumina da dietro chi guarda e una puntiforme da destra. La sandbox la mostra con `--scene spheres` ([cosa guardare](sandbox.md#la-griglia-di-sfere)).
+
+Le sfere hanno il raggio di 10 cm e i centri a 25 cm l'uno dall'altro. Il nodo, la mesh e il materiale di una sfera hanno lo stesso numero, `riga * kSphereGridSide + colonna`, contando le righe dal basso. I valori dei materiali sono multipli di 1/255, che il G-buffer conserva esattamente: per questo il test può chiedere che i pixel coincidano con la BRDF entro il 2%.
 
 ## Regole
 
@@ -187,4 +227,4 @@ const kay::assets::Mesh cube = kay::assets::makeCube(1.0f); // lato di 1 m, cent
 
 ## Da decidere
 
-- La scena di prova di M4: una stanza esportata da Blender in glTF, con le tangenti.
+- Una scena di prova con le normal map: la [stanza di prova](sandbox.md#la-stanza-di-prova) non ne ha, quindi oggi le tangenti le provano solo i test.

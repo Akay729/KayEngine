@@ -18,10 +18,11 @@ imgui.ini
 # Contenuti cotti dal cooker (dalla v0.2): si rigenerano dai sorgenti
 /content/.cooked/
 
-# Scene di prova: le scarica content/scenes/download.cmake, non entrano nel repository
+# Scene di prova: le scarica content/scenes/download.cmake, non entrano nel repository; le loro luci sì
 /content/scenes/*
 !/content/scenes/README.md
 !/content/scenes/download.cmake
+!/content/scenes/*.lights.gltf
 
 # Catture e profiling
 *.rdc

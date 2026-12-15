@@ -101,6 +101,16 @@ TEST_CASE("math::Mat4: column-major in memory, like the shaders")
     CHECK(floats[3] == 0.0f);
 }
 
+TEST_CASE("math::matrixFromColumns: the translation in the last four values, as in glTF")
+{
+    const Mat4 matrix = kay::math::matrixFromColumns(
+        {0.0f, 0.0f, -2.0f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f, 5.0f, 6.0f, 7.0f, 1.0f});
+    CHECK((Vec3(matrix[3]) == Vec3(5.0f, 6.0f, 7.0f)));
+    // The first column is where X goes: to -Z, and twice as long.
+    CHECK((Vec3(matrix * Vec4(1.0f, 0.0f, 0.0f, 1.0f)) == Vec3(5.0f, 6.0f, 5.0f)));
+    CHECK((Vec3(matrix * Vec4(0.0f, 0.0f, 1.0f, 0.0f)) == Vec3(4.0f, 0.0f, 0.0f)));
+}
+
 TEST_CASE("math::radians and math::degrees")
 {
     CHECK(kay::math::radians(180.0f) == doctest::Approx(kay::math::kPi));

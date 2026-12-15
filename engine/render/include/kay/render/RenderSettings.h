@@ -209,9 +209,9 @@ struct RenderSettings
     f32 depthViewRange = 20.0f;
     // Luminance of the uniform ambient light that the pass "Lighting" adds, in cd/m², the same from every
     // direction, between 0 and kMaxAmbientLuminance: a stand-in for the light that bounces around a room,
-    // until the lightmaps and the probes of v0.3. The default is that of a white wall of a room in the
-    // evening.
-    f32 ambientLuminance = 20.0f;
+    // until the lightmaps and the probes of v0.3. The default is about what the lamps of a living room leave
+    // on its walls in the evening: much more would hide the pools of light around them.
+    f32 ambientLuminance = 5.0f;
     AmbientOcclusionSettings ambientOcclusion;
     // Multiplies the light that the materials emit, between 0 and kMaxEmissiveScale. At 1, the default, an
     // emissive color of 1 is 1 cd/m², the unit of glTF. Many files are made for programs without an exposure,

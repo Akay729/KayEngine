@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include <glm/gtc/packing.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include "kay/core/Assert.h"
 
@@ -25,6 +26,11 @@ Mat4 perspectiveReverseZ(f32 fovY, f32 aspect, f32 nearPlane)
     projection[2][3] = -1.0f;
     projection[3][2] = nearPlane;
     return projection;
+}
+
+Mat4 matrixFromColumns(const std::array<f32, 16>& values)
+{
+    return glm::make_mat4(values.data());
 }
 
 Mat3 normalMatrix(const Mat4& transform)

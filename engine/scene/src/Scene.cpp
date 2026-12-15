@@ -2,7 +2,6 @@
 #include "kay/scene/Scene.h"
 
 #include <algorithm>
-#include <array>
 #include <utility>
 #include <vector>
 
@@ -10,25 +9,6 @@
 
 namespace kay::scene
 {
-namespace
-{
-
-// A column-major 4x4 matrix of a SceneAsset as a math::Mat4, which is column-major too.
-[[nodiscard]] math::Mat4 toMat4(const std::array<f32, 16>& values)
-{
-    math::Mat4 matrix(1.0f);
-    for (usize column = 0; column < 4; ++column)
-    {
-        for (usize row = 0; row < 4; ++row)
-        {
-            matrix[static_cast<math::Mat4::length_type>(column)][static_cast<math::Mat4::length_type>(row)] =
-                values[column * 4 + row];
-        }
-    }
-    return matrix;
-}
-
-} // namespace
 
 const Scene::NodeRecord& Scene::nodeRecord(NodeHandle node) const
 {
@@ -252,7 +232,7 @@ std::vector<NodeHandle> Scene::addAsset(const assets::SceneAsset& asset, const A
         {
             desc.parent = placement.parent;
         }
-        desc.localTransform = toMat4(source.localTransform);
+        desc.localTransform = math::matrixFromColumns(source.localTransform);
         const NodeHandle node = createNode(desc);
         nodes.push_back(node);
         if (source.mesh != assets::kNoIndex)

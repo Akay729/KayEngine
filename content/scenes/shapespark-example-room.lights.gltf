@@ -1,0 +1,26 @@
+{
+  "asset": {"version": "2.0", "generator": "KayEngine"},
+  "scene": 0,
+  "scenes": [{"nodes": [0, 1, 2, 3, 4, 5]}],
+  "nodes": [
+    {"name": "Lamp_01", "translation": [-0.88, 1.59, 4.83], "extensions": {"KHR_lights_punctual": {"light": 0}}},
+    {"name": "Lamp_02", "translation": [-3.29, 2.19, -3.85], "extensions": {"KHR_lights_punctual": {"light": 1}}},
+    {"name": "Lamp_03", "translation": [0.91, 1.38, -6.01], "extensions": {"KHR_lights_punctual": {"light": 2}}},
+    {"name": "Lamp_04", "translation": [1.67, 1.06, 1.85], "extensions": {"KHR_lights_punctual": {"light": 3}}},
+    {"name": "Lamp_05", "translation": [-5.72, 1.01, -6.56], "extensions": {"KHR_lights_punctual": {"light": 4}}},
+    {"name": "Ceiling spot", "translation": [-1.2, 3.4, -1.2], "rotation": [-0.394634, 0.271311, 0, 0.877869], "extensions": {"KHR_lights_punctual": {"light": 5}}}
+  ],
+  "extensionsUsed": ["KHR_lights_punctual"],
+  "extensions": {
+    "KHR_lights_punctual": {
+      "lights": [
+        {"name": "Lamp_01", "type": "point", "color": [1, 0.78, 0.55], "intensity": 64},
+        {"name": "Lamp_02", "type": "point", "color": [1, 0.78, 0.55], "intensity": 64},
+        {"name": "Lamp_03", "type": "point", "color": [1, 0.78, 0.55], "intensity": 64},
+        {"name": "Lamp_04", "type": "point", "color": [1, 0.78, 0.55], "intensity": 64},
+        {"name": "Lamp_05", "type": "point", "color": [1, 0.78, 0.55], "intensity": 64},
+        {"name": "Ceiling spot", "type": "spot", "color": [1, 0.85, 0.68], "intensity": 900, "spot": {"innerConeAngle": 0.383972, "outerConeAngle": 0.663225}}
+      ]
+    }
+  }
+}

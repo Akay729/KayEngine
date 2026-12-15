@@ -371,26 +371,13 @@ void Device::Impl::destroyPipelineResources()
             }
             data.resize(std::min(size, data.size()));
         }
-        // Written beside the old file and then renamed over it: an interrupted write never leaves a damaged
-        // cache behind.
         std::error_code error;
         std::filesystem::create_directories(pipelineCachePath.parent_path(), error);
-        std::filesystem::path temporary = pipelineCachePath;
-        temporary += ".tmp";
-        if (!data.empty() && writeBinaryFile(temporary, data))
+        // replaceBinaryFile: an interrupted write never leaves a damaged cache behind.
+        if (!data.empty() && replaceBinaryFile(pipelineCachePath, data))
         {
-            std::filesystem::rename(temporary, pipelineCachePath, error);
-            if (error)
-            {
-                logWarn("Cannot save the pipeline cache to {}: {}", toUtf8String(pipelineCachePath),
-                        error.message());
-                std::filesystem::remove(temporary, error);
-            }
-            else
-            {
-                logDebug("Pipeline cache saved to {} ({:.0f} KiB)", toUtf8String(pipelineCachePath),
-                         static_cast<f64>(data.size()) / kBytesPerKiB);
-            }
+            logDebug("Pipeline cache saved to {} ({:.0f} KiB)", toUtf8String(pipelineCachePath),
+                     static_cast<f64>(data.size()) / kBytesPerKiB);
         }
     }
     vkDestroyPipelineCache(device.device, pipelineCache, nullptr);

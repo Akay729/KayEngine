@@ -26,6 +26,11 @@ enum class ColorSpace : u8
     Linear, // data (normal maps, roughness, masks): averaged as they are
 };
 
+// The sRGB curves of IEC 61966-2-1, the same the GPU applies to *_SRGB textures: from the encoded value of an
+// image or of a color picker to the linear one of the materials and of the lights, and back.
+[[nodiscard]] f32 srgbToLinear(f32 encoded);
+[[nodiscard]] f32 linearToSrgb(f32 linear);
+
 // One mipmap level of an Image.
 struct ImageLevel
 {

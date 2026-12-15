@@ -1,19 +1,27 @@
 // SPDX-License-Identifier: MIT
-// How the sandbox sets up a scene of --scene (sandbox/src/SceneSetup.h, compiled into the tests): where the
-// file is looked for, the box around the scene, and where the camera starts.
+// How the sandbox sets up what --scene names (sandbox/src/SceneSetup.h, compiled into the tests): where the
+// file is looked for, the box around the scene, where the camera starts, the cube and the sphere grid. The
+// scenes with a file, and their lights, are in SceneLightsTests.cpp.
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <system_error>
 
 #include <doctest/doctest.h>
 
 #include "SceneSetup.h"
+#include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+
+#ifndef KAY_TEST_DATA_DIR
+#    error "KAY_TEST_DATA_DIR must name the tests folder (defined in tests/CMakeLists.txt)"
+#endif
 
 namespace
 {
@@ -24,6 +32,7 @@ using kay::assets::SceneAsset;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::sandbox::Bounds;
+using kay::sandbox::SceneSetup;
 using kay::sandbox::StartingView;
 
 void checkNear(const Vec3& actual, const Vec3& expected)
@@ -153,4 +162,57 @@ TEST_CASE("sandbox::startingView: inside a room, in front of an object")
         checkNear(view.position, Vec3(0.0f));
         checkNear(view.target, Vec3(0.0f, 0.0f, -1.0f));
     }
+}
+
+TEST_CASE("sandbox::frontView: straight in front of the box, with its front face in view")
+{
+    const f32 fov = kay::math::radians(20.0f);
+    const Bounds bounds = box(Vec3(-1.0f, 2.0f, -0.5f), Vec3(3.0f, 4.0f, 0.5f));
+    const StartingView view = kay::sandbox::frontView(bounds, fov);
+    CHECK(view.verticalFov == fov);
+    checkNear(view.target, bounds.center());
+    CHECK(view.position.x == bounds.center().x);
+    CHECK(view.position.y == bounds.center().y);
+    // Half the height of the view where the front face is: that of the box, and a tenth more.
+    const f32 distance = view.position.z - bounds.max.z;
+    CHECK(distance * std::tan(fov * 0.5f) == doctest::Approx(1.1f));
+    // Nothing to look at: from the origin, as startingView.
+    checkNear(kay::sandbox::frontView(Bounds{}, fov).position, Vec3(0.0f));
+}
+
+TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with its own")
+{
+    const kay::tests::ScratchDirectory scratch("kay-scene-setup");
+    std::error_code error;
+    REQUIRE(std::filesystem::create_directory(scratch.path() / "textures", error));
+    REQUIRE(std::filesystem::copy_file(std::filesystem::path(KAY_TEST_DATA_DIR) / "assets" / "data" /
+                                           "rgba_2x2.png",
+                                       scratch.path() / "textures" / "checker.png", error));
+
+    const std::optional<SceneSetup> cube = kay::sandbox::setUpScene("", scratch.path(), scratch.path());
+    REQUIRE(cube.has_value());
+    CHECK(cube->name == "cube");
+    CHECK_FALSE(cube->fromFile);
+    CHECK(cube->asset.meshes.size() == 1);
+    CHECK(cube->asset.images.size() == 1);
+    CHECK(cube->lights.empty());
+    CHECK(cube->lightsSavePaths.empty());
+
+    const std::optional<SceneSetup> spheres =
+        kay::sandbox::setUpScene("spheres", scratch.path(), scratch.path());
+    REQUIRE(spheres.has_value());
+    CHECK(spheres->name == "spheres");
+    CHECK_FALSE(spheres->fromFile);
+    CHECK(spheres->asset.meshes.size() == 49);
+    CHECK(spheres->lights.size() == 2);
+    CHECK(spheres->asset.lights.empty());
+    CHECK(spheres->lightsSavePaths.empty());
+    // The camera stands on the axis of the grid, in front of it.
+    CHECK(spheres->start.position.x == doctest::Approx(0.0f));
+    CHECK(spheres->start.position.y == doctest::Approx(0.0f));
+    CHECK(spheres->start.position.z > 1.0f);
+
+    const kay::tests::ExpectedErrors expectedErrors;
+    CHECK_FALSE(kay::sandbox::setUpScene("", scratch.path() / "missing", scratch.path()).has_value());
+    CHECK_FALSE(kay::sandbox::setUpScene("missing.glb", scratch.path(), scratch.path()).has_value());
 }

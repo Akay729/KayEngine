@@ -1,19 +1,19 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna una scena glTF con il frame standard di [render](render.md#il-frame-standard), attraverso il render graph, il G-buffer, l'occlusione ambientale e il pass di illuminazione, con le luci della scena o, se non ne ha, una [luce di riserva](#le-luci), per esempio la [stanza di prova](#la-stanza-di-prova) (`--scene`), oppure un cubo con texture; la scena si esplora con una camera libera, con mouse e tastiera, e ogni target del G-buffer si può guardare a schermo. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer, luce ambiente, occlusione ambientale, esposizione, tonemapping e i pass "GBuffer", "AmbientOcclusion" e "Lighting" mentre la sandbox gira. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna una scena glTF, per esempio la [stanza di prova](#la-stanza-di-prova) con le sue lampade, la [griglia di sfere](#la-griglia-di-sfere) con cui si controllano i materiali, oppure un cubo con texture. Il frame è quello standard di [render](render.md#il-frame-standard), attraverso il render graph: G-buffer, occlusione ambientale, illuminazione, esposizione e tonemapping. La scena si esplora con una camera libera, con mouse e tastiera, e ogni target del G-buffer si può guardare a schermo. Le luci si cambiano dalla [finestra "Scene"](#la-finestra-scene) e si salvano in un file accanto alla scena. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer, luce ambiente, occlusione ambientale, esposizione, tonemapping e i pass "GBuffer", "AmbientOcclusion" e "Lighting" mentre la sandbox gira. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | `sandbox/src/main.cpp`; `sandbox/src/SceneView.cpp` copia la scena nella `RenderView`; `sandbox/src/SceneSetup.cpp` trova il file di `--scene`, calcola il box della scena e la vista iniziale |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneView.cpp` copia la scena nella `RenderView`; `SceneLights.cpp` sposta le luci e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `rhi`, `assets`, `scene`, `render`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
-1. Legge `shaders/imgui.spv` e la scena: il file glTF di `--scene` (`assets::loadGltf`) o, senza, `content/textures/checker.png` per il cubo. La build li copia accanto all'eseguibile: una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
+1. Legge `shaders/imgui.spv` e prepara la scena (`sandbox::setUpScene`): il file glTF di `--scene`, con il suo [file delle luci](#il-file-delle-luci) se c'è, la griglia di sfere con `--scene spheres` o, senza `--scene`, il cubo, con `content/textures/checker.png`. La build copia i file accanto all'eseguibile: una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720, o grande come dice `--window`, e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
-3. Senza `--scene` costruisce il cubo come una piccola scena glTF (`makeCubeAsset`: la mesh di `assets::makeCube`, un materiale con la scacchiera come colore di base, un nodo nell'origine). Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato; poi libera la copia nella memoria della CPU. Aggiunge alla scena le luci di `--lights` e, se la scena resta senza luci, la luce di riserva ([Le luci](#le-luci)). Crea il `render::Renderer` ([render](render.md#il-frame-standard)), che legge da `shaders/` gli shader dei suoi pass (`gbuffer.spv`, `ambient_occlusion.spv`, `lighting.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv`) e dichiara nelle impostazioni gli interruttori dei pass "GBuffer", "AmbientOcclusion" e "Lighting"; poi il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
-4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo), poi disegna la scena sopra uno sfondo che cambia lentamente colore: lo mette nella `RenderView` (`background`), insieme al tempo passato dal frame precedente (`deltaSeconds`), che serve all'esposizione automatica. Per il cubo la camera parte da un punto da cui si vedono tre facce; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
+3. Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato. Anche il cubo e le sfere sono `assets::SceneAsset`, come se venissero da un file glTF: il cubo è la mesh di `assets::makeCube`, con la scacchiera come colore di base e un nodo nell'origine. Poi mette le [luci](#le-luci), ognuna su un nodo suo, e libera la copia della scena nella memoria della CPU. Crea il `render::Renderer` ([render](render.md#il-frame-standard)), che legge da `shaders/` gli shader dei suoi pass (`gbuffer.spv`, `ambient_occlusion.spv`, `lighting.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv`) e dichiara nelle impostazioni gli interruttori dei pass "GBuffer", "AmbientOcclusion" e "Lighting"; poi il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
+4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo), poi disegna la scena sopra uno sfondo che cambia lentamente colore: lo mette nella `RenderView` (`background`), insieme al tempo passato dal frame precedente (`deltaSeconds`), che serve all'esposizione automatica. Per il cubo la camera parte da un punto da cui si vedono tre facce; per le sfere, di fronte; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
 5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame: il `Renderer` vi aggiunge il frame standard, che finisce sull'immagine della swapchain, e la sandbox il pass di ImGui:
    - "GBuffer" disegna le istanze della `RenderView` nel G-buffer ([render](render.md#il-g-buffer)): cinque texture temporanee alla risoluzione delle impostazioni. Nel target `hdr` scrive la luce emessa dalle superfici. Spento dal pannello, pulisce soltanto.
    - "AmbientOcclusion" e "AmbientOcclusionFilter" calcolano quanta luce ambiente arriva a ogni pixel, date le superfici vicine ([render](render.md#locclusione-ambientale)). Spenti dal pannello, con la sola casella "AmbientOcclusion", la luce ambiente arriva intera anche negli angoli.
@@ -22,7 +22,7 @@
    - "GBufferView", solo quando nel pannello ("View") o con `--view` è scelto un target del G-buffer o l'occlusione ambientale: lo disegna in un'immagine che prende il posto di `hdr` ([render](render.md#la-vista-del-g-buffer)).
    - "Tonemap" porta `hdr` sull'immagine della swapchain con l'esposizione, la curva di tonemapping e il dithering, oppure l'immagine della vista così com'è, stirandola con un filtro bilineare se è più piccola ([render](render.md#lesposizione-e-il-tonemapping)).
    - "Capture", solo con `--capture`, disegna la stessa immagine una seconda volta in una texture che si può rileggere.
-   - "ImGui", aggiunto dalla sandbox, disegna il pannello sopra.
+   - "ImGui", aggiunto dalla sandbox, disegna sopra il pannello e la finestra "Scene".
 
    Il grafo registra barriere e rendering, mette ogni pass in un timer della GPU e in un'etichetta di debug, visibile in RenderDoc, e misura il tempo della CPU di ogni pass. Le temporanee vengono dal pool di texture del grafo, che le tiene tra un frame e l'altro e le sostituisce quando cambiano la dimensione della finestra o la risoluzione.
 6. All'uscita scrive, con `--capture`, l'immagine dell'ultimo frame, poi nel log quanti frame ha eseguito e quanti ne ha disegnati, le [statistiche dei frame](#statistiche-dei-frame) se è partita con `--frames`, e quanta memoria video usava l'engine rispetto al budget, con il numero di buffer e texture ancora vivi. Scrive anche l'esposizione dell'ultimo frame. Per il cubo: 15 buffer (vertici e indici del cubo, la tabella dei materiali, l'esposizione automatica e quella fissa di "Tonemap", e due per ciascuno di questi, uno per frame in volo: le istanze del G-buffer, le costanti del frame, le luci, la copia dell'esposizione per la CPU, ImGui) e 9 texture (la scacchiera, i cinque target del G-buffer, le due immagini dell'occlusione ambientale e l'atlante dei font di ImGui). Con il pannello nascosto dall'avvio (`--no-interface`) restano 13 buffer e 8 texture; una vista del G-buffer aggiunge la sua immagine, `--capture` un buffer e la sua.
@@ -38,7 +38,7 @@ La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto 
 | E, Q | Sale e scende, in verticale |
 | Shift, tenuto premuto | Velocità di 12 m/s invece di 3 |
 | Spazio, tenuto premuto | Schiarisce lo sfondo: mostra che la tastiera arriva al ciclo |
-| F1 | Nasconde e mostra il pannello di debug, cioè l'interfaccia di ImGui. Nascosto, il pass "ImGui" non c'è e il suo costo sparisce. Funziona anche mentre ImGui ha la tastiera |
+| F1 | Nasconde e mostra l'interfaccia di ImGui: il pannello di debug e la finestra "Scene". Nascosta, il pass "ImGui" non c'è e il suo costo sparisce. Funziona anche mentre ImGui ha la tastiera |
 | F5 | Ricompila gli shader e ricarica le pipeline il cui SPIR-V è cambiato, mentre la sandbox continua a disegnare (vedi [Ricompilare gli shader](#ricompilare-gli-shader-f5)). Funziona anche mentre ImGui ha la tastiera |
 | Esc | Chiude la sandbox |
 
@@ -57,11 +57,12 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--fps-limit N` o `--fps-limit display` | Parte con un limite agli fps: N da 10 a 1000, oppure la frequenza del monitor su cui sta la finestra, che segue la finestra quando cambia monitor. Con `--no-vsync --fps-limit display` i frame seguono il monitor anche mentre lo schermo è condiviso (vedi [Vsync e cattura dello schermo](#vsync-e-cattura-dello-schermo)). Il pannello lo cambia |
 | `--no-interface` | Parte con il pannello nascosto, come dopo F1: confrontando due prove si misura quanto costa |
 | `--resolution PERCENT` | Disegna l'immagine 3D a PERCENT di ogni lato della finestra, da 25 a 100 (di default 100): per misurare quanto costa la risoluzione. Il pannello la cambia |
-| `--scene FILE` | Disegna una scena glTF (`.gltf` o `.glb`) invece del cubo. FILE è un percorso, oppure il nome di un file in `bin/content/scenes/`, dove la build copia le scene di `content/scenes/`: `--scene shapespark-example-room.glb` (vedi [La stanza di prova](#la-stanza-di-prova)) |
+| `--scene FILE` | Disegna una scena glTF (`.gltf` o `.glb`) invece del cubo. FILE è un percorso, oppure il nome di un file in `bin/content/scenes/`, dove la build copia le scene di `content/scenes/`: `--scene shapespark-example-room.glb` (vedi [La stanza di prova](#la-stanza-di-prova)). Se accanto c'è il suo [file delle luci](#il-file-delle-luci), usa quelle |
+| `--scene spheres` | Disegna la [griglia di sfere](#la-griglia-di-sfere): da sinistra a destra cresce la rugosità, dal basso in alto il metallo |
 | `--view NAME` | Parte mostrando un target del G-buffer invece dell'immagine finale: `final` (il default), `albedo`, `map-occlusion` (l'occlusione delle mappe dei materiali), `ambient-occlusion` (quella calcolata a ogni frame), `normal`, `roughness`, `metallic` o `depth`, senza distinzione tra maiuscole e minuscole. Il pannello la cambia |
 | `--ambient-occlusion LEVEL` | Parte con questa qualità dell'[occlusione ambientale](render.md#locclusione-ambientale): `off`, `low`, `medium` (il default), `high` o `ultra`. Con `-half` in fondo la calcola a mezza risoluzione: `medium-half`. Serve a misurarne il costo a ogni livello. Il pannello la cambia |
-| `--lights N` | Aggiunge N luci puntiformi bianche, da 1 a 64, su un cerchio orizzontale di 0,5 m attorno al punto da cui parte la camera: illuminano tutto ciò che la camera vede da lì, quindi ogni pixel le calcola tutte. Serve a misurare il pass "Lighting" con quel numero di luci; oltre 32 si vede l'avviso del pass. Vedi [Le luci](#le-luci) |
-| `--exposure auto`, `--exposure camera` o `--exposure EV` | Da dove viene l'[esposizione](render.md#lesposizione): `auto` la misura sull'immagine e la adatta nel tempo (il default con `--scene`); `camera` la prende da apertura, tempo e ISO della camera, f/2,8, 1/60 s e ISO 800 (il default per il cubo, il cui sfondo scuro ingannerebbe la misura); un numero da −8 a 17,5 la fissa in EV100: 6 una stanza di sera, 15 una giornata di sole. Con un valore fisso due catture si confrontano. Il pannello la cambia |
+| `--lights N` | Mette N luci puntiformi bianche, da 1 a 64, al posto di quelle della scena, su un cerchio orizzontale di 0,5 m attorno al punto da cui parte la camera: illuminano tutto ciò che la camera vede da lì, quindi ogni pixel le calcola tutte. Serve a misurare il pass "Lighting" con quel numero di luci; oltre 32 si vede l'avviso del pass. Vedi [Le luci](#le-luci) |
+| `--exposure auto`, `--exposure camera` o `--exposure EV` | Da dove viene l'[esposizione](render.md#lesposizione): `auto` la misura sull'immagine e la adatta nel tempo (il default per un file di `--scene`); `camera` la prende da apertura, tempo e ISO della camera, f/2,8, 1/60 s e ISO 800 (il default per il cubo e per le sfere, dove lo sfondo scuro ingannerebbe la misura); un numero da −8 a 17,5 la fissa in EV100: 6 una stanza di sera, 15 una giornata di sole. Con un valore fisso due catture si confrontano. Il pannello la cambia |
 | `--tonemapper NAME` | La [curva](render.md#le-curve) che porta le luci forti dentro lo schermo: `pbr-neutral` (il default), `aces` o `none`. Il pannello la cambia |
 | `--window LARGHEZZAxALTEZZA` | Apre la finestra di quella dimensione, in coordinate della finestra, ogni lato da 320 a 7680 (di default `1280x720`): per esempio `--window 2560x1440` per le misure sulla RTX 4060. Il sistema delle finestre può darne una più piccola: KWin, sul monitor 2560×1440 con il pannello di Plasma, la ferma a 2560×1366 |
 | `--capture FILE` | All'uscita scrive in FILE l'ultimo frame come lo mostra la finestra, grande come lei, senza l'interfaccia, in un PPM binario: con l'esposizione e il tonemapping, oppure la vista del G-buffer. Fino a M5.3 scriveva l'immagine 3D prima di "Output", alla sua risoluzione. Aggiunge al frame il pass "Capture". Per confrontare macchine e versioni e guardare un cambiamento anche senza display; `magick FILE immagine.png` la converte |
@@ -76,7 +77,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 
 Con `SDL_VIDEO_DRIVER=offscreen` la GPU NVIDIA non può presentare: il suo driver non supporta le superfici senza display (`VK_EXT_headless_surface`), quindi la sandbox gira su llvmpipe. Le variabili di `rhi` sono spiegate nella sua [scheda](rhi.md#variabili-dambiente).
 
-Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader, texture o scena mancanti o illeggibili, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato, cattura non scritta); `2` per un'opzione sbagliata.
+Codici di uscita: `0` se tutto è andato bene; `1` per un errore (finestra o device non creati, shader, texture o scena mancanti o illeggibili, [file delle luci](#il-file-delle-luci) illeggibile, messaggi della validation o del loader Vulkan, memoria video oltre il budget simulato, cattura non scritta); `2` per un'opzione sbagliata.
 
 ## Il titolo della finestra
 
@@ -96,7 +97,7 @@ Le medie del titolo le calcola il pannello di debug (`DebugPanel::figures`), anc
 
 ## Il pannello di debug
 
-La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine ([render](render.md#il-pannello)), con in fondo tre righe della sandbox: la scena (il nome del file o "cube"), la posizione della camera e le luci ("Lights 33, shaded 32": quante ne ha la scena e quante ne ha usate il pass "Lighting" nel frame prima, al massimo 32 e nessuna se il pass è spento). Mostra, con le medie dell'ultimo secondo:
+La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine ([render](render.md#il-pannello)), con in fondo tre righe della sandbox: la scena (il nome del file, "cube" o "spheres"), la posizione della camera e le luci ("Lights 33, shaded 32": quante ne ha la scena e quante ne ha usate il pass "Lighting" nel frame prima, al massimo 32 e nessuna se il pass è spento). Mostra, con le medie dell'ultimo secondo:
 
 - gli fps a schermo e quelli possibili, e i tempi della CPU e della GPU del frame;
 - la tabella dei pass "GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter", "Lighting", "Exposure" (con l'esposizione automatica), "GBufferView" (quando c'è), "Tonemap" e "ImGui", con i millisecondi della GPU e della CPU di ciascuno; la casella della colonna "On" spegne "GBuffer", che allora pulisce soltanto il G-buffer, "AmbientOcclusion", con il suo filtro, e "Lighting";
@@ -107,6 +108,18 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - in fondo, dopo la posizione della camera e le luci, la sezione "Shaders" della sandbox: il pulsante "Rebuild (F5)", che fa ciò che fa F5, l'esito dell'ultima ricompilazione e, se è fallita, l'output del compilatore in un riquadro che scorre.
 
 Le impostazioni valgono dal frame successivo e non si salvano: a ogni avvio tornano ai valori di default, o a quelli delle opzioni. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
+
+### La finestra "Scene"
+
+In alto a destra; al primo avvio è ridotta alla barra del titolo, e si apre con la freccia. Elenca le luci della scena, le cambia mentre la sandbox gira e le salva. Sta nella sandbox (`sandbox/src/SceneWindow.cpp`) e non nel pannello di `render`, che la scena non la conosce.
+
+- **L'elenco** dice nome, tipo e intensità di ogni luce. Un clic ne sceglie una, e sotto compaiono i suoi comandi.
+- **"Add light"** aggiunge una lampadina da 800 lumen, cioè una puntiforme da 64 candele, dove sta la camera, e la sceglie. **"Delete"** toglie la luce scelta.
+- **I comandi della luce:** il tipo; il colore; l'intensità, in candele, o in lux per le direzionali (sotto quella di una puntiforme c'è scritto quanti lumen sono); la portata ("Range", 0 per nessun limite); i due coni degli spot; la posizione; la direzione, con yaw e pitch come quelli della camera. Un valore si cambia trascinandolo, o scrivendolo dopo un Ctrl+clic.
+- **"Move to the camera"** porta la luce dove sta la camera e la gira verso ciò che la camera guarda: è il modo più rapido di mettere una spot.
+- **"Save lights"** scrive tutte le luci nel [file delle luci](#il-file-delle-luci) della scena; accanto al pulsante si legge se ci sono modifiche non salvate, o se il salvataggio è fallito. È spento per il cubo, per le sfere e con `--lights`, che non hanno un file delle luci.
+
+Una modifica vale già nel frame che si sta disegnando. Chi chiude senza salvare la perde.
 
 ### Vsync e cattura dello schermo
 
@@ -174,6 +187,22 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 - Su llvmpipe, che fa il lavoro della GPU sul processore e dà un'idea di una GPU debole, in `release`: "Cube" 1,9 ms al 100%, 1,06 al 50%, 0,78 al 25%; "Output" circa 2,1 ms a ogni risoluzione; "ImGui" 1,3 ms.
 - Sulla Radeon 610M, in `release`, il 14 dicembre 2026: 0,13 ms di CPU e 0,32 di GPU per frame, circa 2500 fps a schermo, e qui il limite è la GPU. "Cube" costa 0,13 ms al 100%, 0,07 al 50% e 0,02 al 25%; "Output" 0,15 ms al 100%, 0,13 al 50% e 0,11 al 25%; "ImGui" 0,03. "Output" era il costo minimo di ogni pass a schermo intero: a 1280×720 vale 0,15 ms, a 2560×1440 si può stimare quattro volte tanto, circa 0,6 ms. Le misure complete sono nelle note di lavoro di M3.6 in [TODO.md](../../TODO.md).
 
+## La griglia di sfere
+
+```sh
+./build/release/bin/kay-sandbox --scene spheres
+```
+
+49 sfere dello stesso arancio ([assets](assets.md#la-griglia-di-sfere)), in 7 righe e 7 colonne: da sinistra a destra cresce la rugosità, dal basso in alto il metallo. Le illuminano una luce direzionale, da dietro la camera, e una puntiforme da destra. Serve a controllare i materiali a colpo d'occhio, per esempio mentre si cambia uno shader e si preme F5. Cosa guardare:
+
+- **Da sinistra a destra** i riflessi si allargano e si spengono, senza salti da una sfera all'altra. Nelle prime colonne sono due: quello della luce direzionale al centro e quello della puntiforme a destra.
+- **In basso**, i materiali che non sono metalli: il colore arancio è luce diffusa, e i riflessi sono bianchi.
+- **In alto**, i metalli: nessuna luce diffusa, e i riflessi prendono il colore del materiale. Attorno ai riflessi i metalli lisci sono scuri, perché da riflettere hanno solo le due luci e la luce ambiente uniforme; una stanza da specchiare arriverà con le sonde (M15).
+
+La camera sta di fronte, a circa 5 m, con un campo visivo di 20°: con quello solito di 60°, da vicino, le sfere negli angoli sembrerebbero ovali. L'esposizione è quella della camera, perché lo sfondo scuro ingannerebbe la misura. La finestra "Scene" cambia anche le luci delle sfere, ma non le salva.
+
+Il controllo esatto lo fa un test, che confronta i pixel con la BRDF calcolata sulla CPU ([render](render.md#lilluminazione)).
+
 ## La stanza di prova
 
 La stanza di prova è la "Shapespark example room": un soggiorno con balcone di circa 8 × 14 m, CC0 1.0, con 1,15 milioni di triangoli, 74 materiali e 31 immagini in un `.glb` da 63 MB. Non sta nel repository: si scarica una volta dalla fonte, con lo SHA256 controllato (fonte, licenza e contenuto in `content/scenes/README.md`).
@@ -186,10 +215,11 @@ cmake --build --preset release               # la copia in build/release/bin/con
 
 - La lettura del file costa circa 2 s in `release` e 7,5 in `debug`, quasi tutti per decodificare le immagini e generare le mipmap; il caricamento sulla GPU 0,2–0,4 s. Il log li riporta, con il numero di nodi, mesh, triangoli, materiali e immagini.
 - Il caricatore avvisa per ognuna delle 17 immagini più grandi di 1024 pixel, che riduce, e per ognuno dei 9 materiali `BLEND`, che disegna come maschere (vedi [assets](assets.md)).
-- Il file non ha luci: finché M5.5 non porta le sue lampade, la illuminano la [luce di riserva](#le-luci) e la luce ambiente uniforme del pannello. La luce di riserva non fa ombra (nella v0.1 la farà solo una luce spot, M6.3), quindi attraversa il soffitto e illumina il pavimento ovunque.
+- Il file non ha luci: le sue lampade sono accese da un [file delle luci](#il-file-delle-luci) che sta nel repository. In ognuna delle cinque lampade c'è una luce puntiforme da 64 candele, cioè una lampadina da circa 800 lumen, dal colore caldo; una spot dal soffitto illumina il divano e il tappeto, e in M6.3 sarà la prima luce a fare ombra.
+- Nessuna luce fa ancora ombra: la luce attraversa i paralumi, i mobili e i muri. Il paralume di una lampada accesa non si illumina da dentro, perché il suo materiale non lascia passare la luce.
 - L'unico materiale emissivo è quello dei globi della lampada da tavolo. Vale 1, che in glTF è 1 cd/m², molto meno di un globo acceso: con `--scene` la sandbox moltiplica l'emissivo per 100 (`kSceneEmissiveScale`, "Emissive" nel pannello), e i globi escono bianchi ([render](render.md#lunità-dellemissivo)).
-- Sulla Radeon 610M, a 1280×720 in `release`, il pass "GBuffer" costa circa 6 ms e la sandbox gira a circa 82 fps senza vsync, 145 con l'occlusione ambientale spenta; 211 MiB di memoria video (15 dicembre 2026, ARCHITECTURE.md §9).
-- Il file non ha mappe di occlusione: la vista "Map occlusion" è tutta bianca. In "Ambient occlusion" si vedono gli angoli, i libri, il divano, i quadri sul muro e le gambe delle sedie; nell'immagine finale l'effetto è leggero, perché la luce di riserva, che l'occlusione non tocca, pesa più della luce ambiente.
+- Sulla Radeon 610M, a 1280×720 in `release`, senza vsync e con il portatile a batteria, la stanza gira a circa 60 fps, 88 con l'occlusione ambientale spenta: il pass "GBuffer" costa circa 6 ms, l'occlusione 4,7, "Lighting" 3 con le sei luci. Usa 211 MiB di memoria video (15 dicembre 2026, note di M5.5 in [TODO.md](../../TODO.md)).
+- Il file non ha mappe di occlusione: la vista "Map occlusion" è tutta bianca. In "Ambient occlusion" si vedono gli angoli, i libri, il divano, i quadri sul muro e le gambe delle sedie; nell'immagine finale l'effetto è leggero vicino alle lampade, la cui luce l'occlusione non tocca, e si vede meglio dove arriva quasi solo la luce ambiente.
 
 ### La vista iniziale
 
@@ -201,14 +231,31 @@ La camera parte dalla vista di `sandbox::startingView`, calcolata sul box della 
 
 Le camere dei file glTF non si leggono ancora.
 
-### Le luci
+## Le luci
 
-`sandbox/src/SceneView.h` aggiunge alla scena, prima del primo frame, le luci che il file glTF non ha:
+Le luci della scena vengono da uno solo di questi posti, il primo che c'è:
 
-- **La luce di riserva** (`addFallbackLight`): se la scena non ha luci, un nodo "Fallback light" con una luce direzionale bianca di 200 lux (`kFallbackLightIlluminance`), quelli di una stanza con le lampade accese, che scende inclinata verso -X e -Z (`fallbackLightDirection`), così le tre facce del cubo che la camera vede all'inizio hanno luminosità diverse. Il log lo dice. Con le lampade della stanza (M5.5) la luce di riserva servirà solo alle scene senza luci.
-- **Le luci di `--lights N`** (`addLightCircle`): N luci puntiformi bianche, senza `range`, su un cerchio orizzontale di 0,5 m (`kLightCircleRadius`) attorno al punto da cui parte la camera, con 1500 candele in tutto (`kLightCircleIntensity`), circa 24 lampadine da 800 lumen, divise in parti uguali: l'immagine ha circa la stessa luminosità con qualunque N, e solo il costo cambia. Con queste luci la scena ne ha, quindi la luce di riserva non c'è.
+1. l'opzione `--lights N`;
+2. il file delle luci accanto alla scena;
+3. il file glTF della scena, o la griglia di sfere;
+4. la luce di riserva, se la scena resta senza luci.
 
-La luce ambiente non viene dalla scena: è `RenderSettings::ambientLuminance`, 20 cd/m² di default, e il pannello la cambia ("Ambient").
+La luce ambiente non viene dalla scena: è `RenderSettings::ambientLuminance`, 5 cd/m² di default, e il pannello la cambia ("Ambient").
+
+### Il file delle luci
+
+`<nome>.lights.gltf`, accanto a `<nome>.glb` o `<nome>.gltf`: un glTF che contiene solo luci ([assets](assets.md#salvare-le-luci)). Se c'è, le sue luci prendono il posto di quelle della scena. Così una scena scaricata, o esportata da qualcun altro, riceve le luci senza essere toccata, e le luci stanno nel repository anche quando la scena è troppo grande per starci: è il caso di `content/scenes/shapespark-example-room.lights.gltf`.
+
+- **Per farne uno:** si apre la scena con `--scene`, si aggiungono le luci dalla [finestra "Scene"](#la-finestra-scene) e si preme "Save lights". È anche un file di testo con una riga per luce, che si può correggere a mano.
+- **Dove si salva:** accanto alla scena. Le scene di `bin/content/scenes/` però sono copie che la build fa di quelle di `content/scenes/`: per queste il file si scrive prima nel repository, poi accanto alla copia, altrimenti la build successiva riporterebbe le luci di prima. `git diff` mostra cosa è cambiato.
+- **Se è rovinato** la sandbox lo scrive nel log ed esce con codice 1: partire con altre luci porterebbe a salvarle sopra quelle da recuperare.
+
+### Le luci che aggiunge la sandbox
+
+Le crea `sandbox/src/SceneView.cpp`, prima del primo frame:
+
+- **La luce di riserva** (`addFallbackLight`): se la scena non ha luci, un nodo "Fallback light" con una luce direzionale bianca di 200 lux (`kFallbackLightIlluminance`), quelli di una stanza con le lampade accese, che scende inclinata verso -X e -Z (`fallbackLightDirection`), così le tre facce del cubo che la camera vede all'inizio hanno luminosità diverse. Il log lo dice. Serve al cubo e alle scene che non hanno luci, né nel loro file né in uno accanto. Nella finestra "Scene" è una luce come le altre: chi ne aggiunge di proprie la toglie con "Delete", altrimenti si salva con loro.
+- **Le luci di `--lights N`** (`addLightCircle`): N luci puntiformi bianche, senza `range`, su un cerchio orizzontale di 0,5 m (`kLightCircleRadius`) attorno al punto da cui parte la camera, con 1500 candele in tutto (`kLightCircleIntensity`), circa 24 lampadine da 800 lumen, divise in parti uguali: l'immagine ha circa la stessa luminosità con qualunque N, e solo il costo cambia. Prendono il posto delle luci della scena, così una misura con N luci ne ha proprio N. Fino a M5.4 si aggiungevano a quelle.
 
 ## File che scrive
 
@@ -217,7 +264,9 @@ La sandbox salva due file nella cartella dei dati utente (`Platform::userDataPat
 - `pipeline-cache.bin`, la cache delle pipeline. Al secondo avvio la pipeline del cubo si crea in 0,3 ms invece di 30: il log, a livello debug, riporta entrambe le cose.
 - `imgui.ini`, posizione e dimensione delle finestre di ImGui, scritto da ImGui stessa.
 
-I file si possono cancellare in ogni momento; se la cartella non si può creare, la sandbox gira senza cache e le finestre di ImGui ripartono ogni volta dalla loro posizione iniziale.
+Solo quando lo si chiede scrive anche altrove: "Save lights" il [file delle luci](#il-file-delle-luci), `--capture` l'immagine.
+
+I due file della cartella si possono cancellare in ogni momento; se la cartella non si può creare, la sandbox gira senza cache e le finestre di ImGui ripartono ogni volta dalla loro posizione iniziale.
 
 ## Un programma minimo
 
@@ -362,7 +411,7 @@ Per avere le stesse regole dell'engine (avvisi trattati come errori nei preset, 
 
 Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirectory` o `FetchContent`, non è ancora provato.
 
-Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo. `sandbox/src/SceneSetup.h` e `SceneSetup.cpp` danno il box di una `assets::SceneAsset` e una vista iniziale da cui guardarla.
+Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo. `sandbox/src/SceneSetup.h` e `SceneSetup.cpp` danno il box di una `assets::SceneAsset` e una vista iniziale da cui guardarla; `SceneLights.h` e `SceneLights.cpp` aggiungono le luci lette da un file e le salvano.
 
 ## Cosa manca
 

@@ -1,6 +1,6 @@
 # Scene di prova
 
-Le scene glTF che la sandbox carica con `--scene`. I file non stanno nel repository: si scaricano dalla fonte con
+Le scene glTF che la sandbox carica con `--scene`, e le loro luci. Le scene non stanno nel repository: si scaricano dalla fonte con
 
 ```sh
 cmake -P content/scenes/download.cmake
@@ -11,6 +11,8 @@ Lo script mette i file in questa cartella e ne controlla lo SHA256; un file già
 ```sh
 ./build/release/bin/kay-sandbox --scene shapespark-example-room.glb
 ```
+
+Le luci invece sono nostre e stanno nel repository. Ogni scena può avere accanto un file `<nome>.lights.gltf`, un glTF di sole luci: la sandbox lo carica con la scena, e le sue luci prendono il posto di quelle del file. Lo scrive il pulsante "Save lights" della finestra "Scene" della sandbox, in questa cartella ([scheda della sandbox](../../Docs/Moduli/sandbox.md#il-file-delle-luci)).
 
 ## Shapespark example room
 
@@ -38,8 +40,20 @@ Cosa ne fa l'engine nella v0.1:
 - i 9 materiali `BLEND` si disegnano come maschere con soglia 0,5, con un avviso ciascuno, finché non ci sarà un pass per le superfici trasparenti;
 - il vetro delle finestre e quello dei bicchieri sono materiali `OPAQUE` con alpha 0,1 e 0,02: glTF ignora l'alpha dei materiali opachi, e l'engine li disegna opachi;
 - `KHR_materials_clearcoat` e il secondo set di coordinate UV (`TEXCOORD_1`, in 17 primitive) si ignorano;
+- le luci, che il file non ha, vengono da `shapespark-example-room.lights.gltf` (qui sotto);
 - la camera parte dal centro della stanza, a circa 1,5 m da terra, e guarda verso −Z (`sandbox::startingView`).
 
 Le misure dell'engine con questa stanza stanno in ARCHITECTURE.md §9.
 
 Attenzione: alcune immagini dei quadri hanno i nomi di foto di Unsplash (`steve-johnson-…-unsplash` e simili). Il repository dichiara CC0 tutto il suo contenuto, ma quelle foto nascono con la licenza di Unsplash, che non è CC0. Anche per questo il file non entra nel repository di KayEngine e si scarica dalla fonte.
+
+### Le luci della stanza
+
+`shapespark-example-room.lights.gltf`, sei luci messe a mano:
+
+| Luce | Dove | Intensità |
+| --- | --- | --- |
+| `Lamp_01`…`Lamp_05` | Puntiformi, una in ognuna delle cinque lampade della stanza, i cui nodi hanno lo stesso nome: al centro del paralume o dei globi | 64 candele ciascuna, cioè circa 800 lumen: una lampadina LED da 8–9 W, dal colore caldo |
+| `Ceiling spot` | Spot, dal soffitto verso il divano e il tappeto | 900 candele, con i coni a 22° e 38° dall'asse. In M6.3 sarà la prima luce a fare ombra |
+
+I nodi delle lampade non dicono dove sta la lampadina: alcuni hanno l'origine alla base, uno non ha traslazione. Le posizioni vengono quindi dalla geometria delle lampade, corretta a occhio.

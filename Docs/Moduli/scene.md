@@ -68,7 +68,9 @@ Le matrici sono per colonne, con le convenzioni di [math](math.md): metri, siste
 
 **Istanze di mesh.** `createMeshInstance(nodo, mesh)` colloca una mesh nel punto del nodo. `mesh` è un numero del programma: la scena lo passa avanti senza interpretarlo, e di solito è la posizione della mesh nell'elenco di quelle caricate sulla GPU. `destroyMeshInstance`, `node(istanza)`, `mesh(istanza)` e `meshInstanceCount()` completano l'insieme.
 
-**Luci.** `createLight(nodo, luce)` colloca una luce, descritta da un `assets::Light`: tipo, colore, intensità (candele, o lux per le direzionali), portata e coni degli spot. La luce sta nell'origine del nodo e illumina lungo il suo asse -Z. `light(handle)` la restituisce modificabile, per cambiarne colore o intensità mentre il programma gira.
+**Luci.** `createLight(nodo, luce)` colloca una luce, descritta da un `assets::Light`: tipo, colore, intensità (candele, o lux per le direzionali), portata e coni degli spot. La luce sta nell'origine del nodo e illumina lungo il suo asse -Z. `light(handle)` la restituisce modificabile, per cambiarne colore o intensità mentre il programma gira; `node(handle)` dà il nodo che la colloca, da spostare o girare con `setLocalTransform`. Distruggere quel nodo toglie anche la luce.
+
+La sandbox aggiunge ogni luce su un nodo radice suo, così spostarla non sposta altro: `sandbox::addLight` in `sandbox/src/SceneLights.cpp`, dove ci sono anche le conversioni tra la trasformazione di un nodo e posizione, yaw e pitch. La finestra "Scene" ([sandbox](sandbox.md#la-finestra-scene)) è l'esempio completo di luci che cambiano mentre il programma gira.
 
 **Da una scena glTF.** `addAsset(asset, placement)` crea un nodo per ogni nodo della `SceneAsset`, nello stesso ordine, e restituisce i loro handle in quell'ordine; per ogni nodo che colloca una mesh crea un'istanza, e per ogni nodo che colloca una luce crea la luce. Con `AssetPlacement`:
 

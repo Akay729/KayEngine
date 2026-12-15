@@ -115,4 +115,24 @@ bool writeBinaryFile(const std::filesystem::path& path, std::span<const std::byt
     }
     return true;
 }
+
+bool replaceBinaryFile(const std::filesystem::path& path, std::span<const std::byte> data)
+{
+    std::filesystem::path temporary = path;
+    temporary += ".tmp";
+    std::error_code error;
+    if (!writeBinaryFile(temporary, data))
+    {
+        std::filesystem::remove(temporary, error); // what was written before the failure, if anything
+        return false;
+    }
+    std::filesystem::rename(temporary, path, error);
+    if (error)
+    {
+        logError("Cannot replace '{}': {}", toUtf8String(path), error.message());
+        std::filesystem::remove(temporary, error);
+        return false;
+    }
+    return true;
+}
 } // namespace kay

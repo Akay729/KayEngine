@@ -2,11 +2,11 @@
 
 Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si costruisce e *perché*; qui c'è *come*, una sotto-tappa alla volta, con abbastanza contesto per riprendere anche dopo un'interruzione.
 
-- Le tappe M2, M3 e M4 sono chiuse: le loro sezioni conservano piano e note di lavoro.
-- Le tappe da M5 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
+- Le tappe M2, M3, M4 e M5 sono chiuse: le loro sezioni conservano piano e note di lavoro.
+- Le tappe da M6 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 15 dicembre 2026 (M5.1, M5.2, M5.3 e M5.4 fatte).
+Ultimo aggiornamento: 15 dicembre 2026 (M5 chiusa, con M5.5; la prossima è M6.1).
 
 ## Come si usa
 
@@ -57,7 +57,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M5.2 Pass di illuminazione e BRDF | fatto |
 | | M5.3 Occlusione ambientale (GTAO) | fatto |
 | | M5.4 Esposizione e tonemapping | fatto |
-| | M5.5 Griglia di sfere e luci della stanza | da fare |
+| | M5.5 Griglia di sfere e luci della stanza | fatto |
 | M6 | M6.1 Volumi e frustum culling | da fare |
 | | M6.2 Disegno di debug | da fare |
 | | M6.3 Ombra della luce spot | da fare |
@@ -2325,7 +2325,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
 
 ### M5.5 · Griglia di sfere e luci della stanza (chiude M5)
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Una scena di verifica, con il test che la controlla sulla GPU contro la BRDF della CPU: è il criterio della tappa. È una griglia di 7 × 7 sfere: la rugosità cresce da sinistra a destra, il metallo dal basso in alto. La stanza di prova riceve le sue luci, e la sandbox permette di modificarle e di salvarle.
 
@@ -2352,13 +2352,13 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
 
 **Lavoro**
 
-- [ ] `assets`: `makeSphere` e la scena della griglia.
-- [ ] Sandbox:
+- [x] `assets`: `makeSphere` e la scena della griglia.
+- [x] Sandbox:
   - `--scene spheres`;
   - caricamento di `<nome>.lights.gltf`;
   - finestra "Scene" e salvataggio delle luci.
-- [ ] Contenuti: `content/scenes/shapespark-example-room.lights.gltf`, l'eccezione in `.gitignore`, `content/scenes/README.md`.
-- [ ] Misure del frame completo nella stanza, sulle due macchine.
+- [x] Contenuti: `content/scenes/shapespark-example-room.lights.gltf`, l'eccezione in `.gitignore`, `content/scenes/README.md`.
+- [ ] Misure del frame completo nella stanza, sulle due macchine: fatte sulla Radeon 610M, mancano sulla RTX 4060.
 
 **Test**
 
@@ -2388,7 +2388,61 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
 
 **Note di lavoro**
 
-—
+Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - `assets::makeSphere(radius, slices, stacks)` (`Mesh.h`) e `assets::makeSphereGrid()` (`kay/assets/SphereGrid.h`): sfere di 10 cm di raggio, a 25 cm l'una dall'altra, arancio (240, 140, 40 in sRGB). La rugosità va da 0,2 a 1 e il metallo da 0 a 1, in multipli di 1/255, che il G-buffer conserva esatti.
+  - `assets::PlacedLight` (una luce con posizione e direzione) e `assets::saveLights` (`kay/assets/LightsFile.h`): un `.gltf` di sole luci, una riga per luce. Salvarlo di nuovo senza modifiche dà gli stessi byte.
+  - Nella sandbox, `setUpScene` (`SceneSetup.h`) prepara ciò che `--scene` chiede, cubo, sfere o file; `SceneLights.h` sposta le luci e le salva; `SceneWindow.h` è la finestra "Scene". I test li compilano tutti: in `main.cpp` restano le opzioni e il ciclo dei frame.
+  - Ogni luce sta su un nodo radice suo, così spostarla non sposta altro.
+  - Le luci di `<nome>.lights.gltf` prendono il posto di quelle della scena. Se il file è rovinato la sandbox esce con 1: partire con altre luci porterebbe a salvarle sopra quelle da recuperare.
+  - Le scene di `bin/content/scenes/` sono copie: le loro luci si salvano prima in `content/scenes/` del repository (`KAY_CONTENT_DIR`), poi accanto alla copia, altrimenti la build successiva riporterebbe quelle di prima.
+- **Cambiato rispetto al piano:**
+  - **il file delle luci lo scrive codice nostro, non `cgltf_write`**, che copia i nomi senza proteggere le virgolette e dà nove cifre a ogni numero (`0.779999971` per 0,78): un nome con le virgolette darebbe un file rotto, e `git diff` non si leggerebbe;
+  - **`--lights N` prende il posto delle luci della scena**, invece di aggiungersi: con sei luci nella stanza, `--lights 1` ne misurerebbe sette;
+  - **la luce ambiente di default scende da 20 a 5 cd/m².** A 20 gli aloni delle lampade e la macchia della spot sparivano. Una stima: circa 3900 lumen su 386 m² di superfici che riflettono in media la metà lasciano 10 lux, cioè 3 cd/m². Il 5 è scelto a occhio tra 3, 5 e 20;
+  - la griglia si guarda con un campo visivo di 20° (`sandbox::frontView`): con 60° le sfere negli angoli sembravano ovali.
+- **Fuori dal piano**, perché servivano qui:
+  - `core`: `replaceBinaryFile`, che cambia un file tutto in una volta. Il codice c'era già nella cache delle pipeline, che ora la usa;
+  - `math`: `matrixFromColumns`, al posto di tre cicli uguali;
+  - `assets`: `srgbToLinear` e `linearToSrgb` diventano pubbliche, per il colore della finestra "Scene"; `loadGltf` decodifica le sequenze JSON (`\"`, `\u00e8`) nei nomi e nei percorsi delle immagini, che prima restavano com'erano nel file.
+- **Le luci della stanza:** una puntiforme da 64 candele (800 lumen) in ognuna delle cinque lampade, colore (1; 0,78; 0,55), e una spot da 900 candele dal soffitto verso il divano, coni a 22° e 38°, che farà l'ombra di M6.3. Le posizioni vengono dai box delle parti di ogni lampada, corrette guardando nove viste.
+  - Senza ombre la luce attraversa paralumi, mobili e muri, e i paralumi non si illuminano da dentro. Per quelli servirebbe un materiale che lascia passare la luce, o un po' di emissivo: da riprendere quando ci sarà un pass per le superfici trasparenti.
+- **L'adattamento dell'esposizione**, rifatto con le lampade (M5.4 lo chiedeva), con una passeggiata della camera scritta apposta e poi tolta: 3 secondi fermi accanto a `Lamp_05` (EV 5,17), 4 di cammino fino a `Lamp_01` (3,92), sosta e ritorno, 899 frame. Da fermi il valore chiesto non cambia; in cammino quello in uso si muove al massimo di 0,016 EV per frame e non oscilla. Il valore chiesto va da 3,60 a 5,17: 1,6 EV, come senza lampade.
+- **Trappole trovate:**
+  - nel test della griglia la camera sta a 600 m: a 60 i raggi non erano abbastanza paralleli alla luce, e il riflesso dei metalli lisci non cadeva al centro della sfera;
+  - cgltf accetta nei nomi i caratteri di controllo, che JSON vieta: rileggere il file non basta a controllare che sia giusto, e il test guarda anche il testo;
+  - una luce verticale non dice da sola il suo yaw: `lightPlacement` lo legge dall'asse X del nodo, altrimenti il cursore della finestra "Scene" salterebbe.
+- **Test:** 19 casi nuovi, 229 in tutto.
+  - `tests/render/SphereGridTests.cpp`, 3 casi, sulla GPU e su llvmpipe. Dieci pixel per sfera contro la BRDF calcolata sulla CPU a partire dalla sola scena, cioè dal raggio del pixel e dai triangoli della mesh, non dal G-buffer: la differenza massima è lo 0,3% sulla Radeon e l'1,1% su llvmpipe, con una tolleranza del 2%. I riflessi calano con la rugosità in ogni riga; i metalli non hanno luce diffusa.
+  - `MeshTests.cpp`: la sfera ha normali e tangenti giuste, è chiusa e rivolta verso fuori.
+  - `LightsFileTests.cpp`, `SceneLightsTests.cpp`: il file delle luci si salva e si rilegge uguale, anche con nomi difficili e luci verticali; una luce che non si può scrivere lascia il file di prima.
+  - `SceneWindowTests.cpp`: la finestra "Scene" disegnata senza GPU, con i pulsanti premuti dal test. Guardare una luce non la cambia di un bit; aggiungere, spostare, togliere e salvare fanno ciò che dicono.
+  - Casi più piccoli per `replaceBinaryFile`, `matrixFromColumns`, i nomi del glTF, `frontView` e `setUpScene`.
+- **Mutazioni:** 43 difetti messi uno alla volta, 38 nel codice e 5 negli shader. Ne sfuggivano due: i caratteri di controllo nei nomi salvati e la direzione con "Move to the camera". Ora c'è un controllo per entrambi, e vengono scoperti tutti; i 5 degli shader li trova la griglia di sfere da sola.
+- **Misure sulla Radeon 610M:** stanza di prova, `release`, finestra Wayland 1280×720 senza vsync e senza pannello, 1200 frame, mediana. Il portatile andava a batteria: i pass che non sono cambiati costano fino al 10% in più che in M5.4.
+
+  | Luci e impostazioni | "GBuffer" | Occlusione, due pass | "Lighting" | "Exposure" | "Tonemap" | fps |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | le sei della stanza (default) | 6,0–6,8 ms | 4,7–5,0 ms | 3,0–3,1 ms | 0,19–0,24 ms | 0,25 ms | 57–62 |
+  | `--lights 1` | 6,3 ms | 4,7–4,8 ms | 1,34 ms | 0,19–0,21 ms | 0,25 ms | 69 |
+  | `--lights 6` | 6,3–6,5 ms | 4,6 ms | 3,3 ms | 0,20–0,22 ms | 0,25 ms | 59–61 |
+  | le sei, senza occlusione ambientale | 6,3 ms | – | 3,0 ms | 0,20 ms | 0,25 ms | 88 |
+  | le sei, occlusione Alta a mezza risoluzione | 6,2 ms | 3,5 ms | 3,0 ms | 0,22 ms | 0,25 ms | 67 |
+  | le sei, immagine 3D al 50% | 4,7 ms | 1,0 ms | 0,77 ms | 0,10 ms | 0,24 ms | 124 |
+
+  - Ogni luce puntiforme in più costa circa 0,4 ms. Il frame intero sta in 16–18 ms, circa la metà dei 33 dell'obiettivo della 610M.
+  - La CPU lavora 0,49 ms per frame. La memoria video resta 210,6 MiB.
+  - **Sulla RTX 4060 M5.5 non è ancora provata né misurata.**
+- **Verifica**, sulla Radeon 610M:
+  - build `debug`, `profile`, `release` e con ASan e UBSan senza warning;
+  - suite verde in tutte e quattro, ogni volta anche su llvmpipe; in `debug` anche con finestre Wayland;
+  - sandbox `debug` su Wayland senza messaggi di validation: le sfere, il cubo e la stanza, con le opzioni di M5.4, con `--lights` e con ogni vista. Una scena che non esiste esce con 1, un'opzione sbagliata con 2;
+  - "Save lights" premuto nel programma vero: i due file scritti, uguali, e quello del repository identico byte per byte a prima;
+  - guardate le immagini della griglia, della stanza da nove viste e della finestra "Scene". Con il mouse la finestra va ancora provata da una persona;
+  - **non provata su X11** (come M5.3 e M5.4) né sulla RTX 4060.
+
+229 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ---
 

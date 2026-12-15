@@ -16,19 +16,19 @@
 
 namespace kay::assets
 {
-namespace
-{
 
-// The sRGB curves of IEC 61966-2-1, the same the GPU applies to *_SRGB textures.
-[[nodiscard]] f32 srgbToLinear(f32 encoded)
+f32 srgbToLinear(f32 encoded)
 {
     return encoded <= 0.04045f ? encoded / 12.92f : std::pow((encoded + 0.055f) / 1.055f, 2.4f);
 }
 
-[[nodiscard]] f32 linearToSrgb(f32 linear)
+f32 linearToSrgb(f32 linear)
 {
     return linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
 }
+
+namespace
+{
 
 // Linear value in [0, 1] of every sRGB-encoded byte, computed on first use and never changed after.
 [[nodiscard]] const std::array<f32, 256>& srgbDecodeTable()

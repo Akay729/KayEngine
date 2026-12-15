@@ -429,7 +429,7 @@ if (const std::optional<std::filesystem::path> userData = platform->userDataPath
 }
 ```
 
-- Il device carica il file quando nasce e lo salva quando viene distrutto. Il salvataggio scrive un file temporaneo e poi lo rinomina, così un crash non lascia un file a metà.
+- Il device carica il file quando nasce e lo salva quando viene distrutto. Il salvataggio sostituisce il file tutto in una volta (`replaceBinaryFile` di [core](core.md#file)), così un crash non lascia un file a metà.
 - Un file scritto da un'altra GPU o da un altro driver, o rovinato, viene ignorato con un messaggio di livello info, e alla fine sovrascritto. Chi alterna due GPU sullo stesso file, per esempio con `KAY_GPU=llvmpipe`, riparte ogni volta senza cache.
 - Se il file non si può scrivere, il log riporta un avviso e il programma continua.
 - Ogni driver decide cosa conservare: llvmpipe non salva nulla oltre all'intestazione di 32 byte.

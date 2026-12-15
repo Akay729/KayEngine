@@ -7,6 +7,8 @@
 // (cmake/KayDependencies.cmake): depth from 0 to 1 and no implicit conversions between vector types. GLM's
 // own functions (glm::dot, glm::normalize, glm::translate, ...) work on these types directly.
 
+#include <array>
+
 #include <glm/ext/matrix_float3x3.hpp>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/matrix_transform.hpp>
@@ -53,6 +55,9 @@ inline constexpr f32 kPi = 3.14159265358979323846f;
 // of view in radians, `aspect` is width / height, `nearPlane` is in meters. No Y flip: the viewport's
 // negative height takes care of it (rhi::CommandList::beginRendering).
 [[nodiscard]] Mat4 perspectiveReverseZ(f32 fovY, f32 aspect, f32 nearPlane);
+
+// The matrix whose 16 values are listed column by column, as glTF and assets::SceneAsset store it.
+[[nodiscard]] Mat4 matrixFromColumns(const std::array<f32, 16>& values);
 
 // The matrix that carries normals through `transform`: the inverse transpose of its upper-left 3x3, which
 // keeps them perpendicular to the surface under a non-uniform scale. The results are not unit length:

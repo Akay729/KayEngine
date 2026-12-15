@@ -137,6 +137,7 @@ const bool saved = kay::writeBinaryFile(path, *bytes);
 - In caso di errore le funzioni scrivono un `logError` e restituiscono `std::nullopt` o `false`: non serve un secondo messaggio.
 - `readTextFile` restituisce i byte così come sono, senza convertire gli a capo.
 - `writeBinaryFile` crea il file, o lo svuota se esiste già.
+- `replaceBinaryFile`, con gli stessi argomenti, cambia il file tutto in una volta o per niente: scrive accanto un file temporaneo (il nome più `.tmp`), poi gli fa prendere il posto del vecchio. Se qualcosa fallisce, o il programma muore a metà, il file di prima resta com'era. È da preferire per ciò che non si vuole perdere: la usano la cache delle pipeline di [rhi](rhi.md) e il file delle luci di [assets](assets.md#salvare-le-luci).
 - Per scrivere un percorso nel log usa `kay::toUtf8String(path)`, che funziona anche su Windows.
 - Un percorso relativo parte dalla cartella di lavoro. Per i file accanto all'eseguibile, come gli shader, usa `Platform::basePath()` (vedi [platform](platform.md)).
 

@@ -4,6 +4,7 @@ add_executable(kay-tests
     ScopedLogLevel.h
     ScratchDirectory.h
     assets/ImageTests.cpp
+    assets/LightsFileTests.cpp
     assets/MeshTests.cpp
     assets/SceneAssetTests.cpp
     core/EnvironmentTests.cpp
@@ -28,6 +29,7 @@ add_executable(kay-tests
     render/RenderGraphTests.cpp
     render/RendererTests.cpp
     render/RenderSettingsTests.cpp
+    render/SphereGridTests.cpp
     render/TimingAveragesTests.cpp
     render/TonemapReference.h
     render/TonemapTests.cpp
@@ -39,8 +41,10 @@ add_executable(kay-tests
     rhi/ShaderReloadTests.cpp
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
+    sandbox/SceneLightsTests.cpp
     sandbox/SceneSetupTests.cpp
     sandbox/SceneViewTests.cpp
+    sandbox/SceneWindowTests.cpp
     scene/CameraTests.cpp
     scene/SceneTests.cpp
     shaders/ShaderBuildTests.cpp)
@@ -52,10 +56,12 @@ target_link_libraries(kay-tests
             kay-warnings kay-sanitizers)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-# The sandbox's bridge between scene and render, and the setup of the scenes it loads, are compiled into the
-# tests too, which check them (tests/sandbox/).
-target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
-                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp")
+# Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
+# the setup of the scenes, their lights, the bridge between scene and render and the window "Scene".
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")

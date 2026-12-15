@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// How the sandbox sets up a scene loaded with --scene: where its file is, how large it is, and where the
-// camera starts. Compiled into the tests too (tests/sandbox/).
+// How the sandbox sets up what --scene names: the asset and its lights, how large it is, and where the camera
+// starts. Compiled into the tests too (tests/sandbox/).
 
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
+#include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/scene/Camera.h"
 
 namespace kay::sandbox
 {
@@ -37,11 +42,12 @@ struct Bounds
 // has a mesh with vertices.
 [[nodiscard]] Bounds sceneBounds(const assets::SceneAsset& asset);
 
-// Where the camera starts, and the point it looks at.
+// Where the camera starts, the point it looks at, and its vertical field of view (radians).
 struct StartingView
 {
     math::Vec3 position{0.0f};
     math::Vec3 target{0.0f, 0.0f, -1.0f};
+    f32 verticalFov = scene::Camera{}.verticalFov;
 };
 
 // Smallest width, depth and height, in meters, of a scene the camera starts inside: a room one can stand in.
@@ -53,5 +59,37 @@ inline constexpr f32 kMinWalkableSize = 2.0f;
 // right and above, far enough for the whole box to fit in `verticalFov` (radians), and looks at its center.
 // An empty box gives the view from the origin along -Z.
 [[nodiscard]] StartingView startingView(const Bounds& bounds, f32 verticalFov);
+
+// The view of the box from straight in front, towards -Z, with a little more than its height in `verticalFov`
+// (radians): the smaller the angle, the farther the camera and the less the perspective stretches the
+// corners.
+[[nodiscard]] StartingView frontView(const Bounds& bounds, f32 verticalFov);
+
+// What the sandbox shows, in CPU memory, before the GPU and the scene have their copies.
+struct SceneSetup
+{
+    // Without lights: they are in `lights`, each to be placed by a node of its own (addLight).
+    assets::SceneAsset asset;
+    std::vector<assets::PlacedLight> lights;
+    std::string name; // "cube", "spheres" or the name of the file
+    StartingView start;
+    bool fromFile = false; // a glTF file, not the cube or the spheres
+    // The files the lights are saved into (SceneLights.h); empty when there is no scene file to go with.
+    std::vector<std::filesystem::path> lightsSavePaths;
+};
+
+// The name that --scene gives to the sphere grid (assets::makeSphereGrid).
+inline constexpr std::string_view kSphereGridName = "spheres";
+
+// Sets up what --scene names in `argument`:
+// - nothing (an empty argument): the cube, with textures/checker.png of `contentFolder` (bin/content/);
+// - kSphereGridName: the grid, seen from the front through a long lens;
+// - anything else: a glTF file, where resolveScenePath finds it in scenes/ of `contentFolder`. When there is
+//   a lights file beside it (lightsPath), its lights replace those of the scene. `sourceFolder` is the
+//   content/ folder of the repository, for lightsSavePaths.
+// nullopt, after logging why, when a file cannot be loaded, the lights file included.
+[[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument,
+                                                   const std::filesystem::path& contentFolder,
+                                                   const std::filesystem::path& sourceFolder);
 
 } // namespace kay::sandbox

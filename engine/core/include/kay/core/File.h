@@ -22,4 +22,9 @@ namespace kay
 
 /// Writes `data` to a file, creating it or truncating it. On failure logs an Error and returns false.
 [[nodiscard]] bool writeBinaryFile(const std::filesystem::path& path, std::span<const std::byte> data);
+
+/// Like writeBinaryFile, but the file changes all at once or not at all: `data` goes to a temporary file
+/// beside it (its name followed by ".tmp"), which then takes its place. A failure, or a crash halfway, leaves
+/// the previous file as it was.
+[[nodiscard]] bool replaceBinaryFile(const std::filesystem::path& path, std::span<const std::byte> data);
 } // namespace kay
