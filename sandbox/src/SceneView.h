@@ -18,6 +18,10 @@ namespace kay::sandbox
 // from frame to frame. The background and the time since the previous frame are the program's.
 void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view);
 
+// A light of the scene as render takes it: at the origin of its node, `world`, shining along the node's -Z
+// axis.
+[[nodiscard]] render::RenderLight renderLight(const assets::Light& light, const math::Mat4& world);
+
 // The light the sandbox gives a scene that has none, so that it is not lit by the ambient light alone: a
 // white directional light from above, with the illuminance of a room with its lamps on, in lux.
 inline constexpr f32 kFallbackLightIlluminance = 200.0f;

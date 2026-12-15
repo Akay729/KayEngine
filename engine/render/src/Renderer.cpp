@@ -18,6 +18,8 @@
 #include "kay/core/Time.h"
 #include "kay/math/Bounds.h"
 #include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/DebugDraw.h"
+#include "kay/render/DebugDrawPass.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/FrameGeometry.h"
@@ -49,10 +51,12 @@ struct Renderer::Impl
     std::optional<ExposurePass> exposurePass;
     std::optional<TonemapPass> tonemapPass;
     std::optional<TonemapPass> capturePass; // with RendererDesc::capture: the same for kCaptureFormat
+    std::optional<DebugDrawPass> debugDrawPass;
     u32 frameNumber = 0;
-    // The frustum the parts are compared with: the camera's, or the one it had when
-    // RenderSettings::freezeCulling was turned on.
+    // The frustum the parts are compared with, and the matrix it comes from: the camera's, or the one it had
+    // when RenderSettings::freezeCulling was turned on.
     std::optional<math::Frustum> cullingFrustum;
+    std::optional<math::Mat4> cullingClipFromWorld;
     f64 cullingMilliseconds = 0.0;
     // About the last addFrame: the lights of the view, those the pass "Lighting" used, and the exposure.
     u32 lightCount = 0;
@@ -70,14 +74,16 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
     const std::filesystem::path exposurePath = desc.shaderFolder / "exposure.spv";
     const std::filesystem::path tonemapPath = desc.shaderFolder / "tonemap.spv";
+    const std::filesystem::path debugDrawPath = desc.shaderFolder / "debug_draw.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
     const std::optional<std::vector<std::byte>> exposureShader = readBinaryFile(exposurePath);
     const std::optional<std::vector<std::byte>> tonemapShader = readBinaryFile(tonemapPath);
+    const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
     if (!gbufferShader || !ambientOcclusionShader || !lightingShader || !gbufferViewShader ||
-        !exposureShader || !tonemapShader)
+        !exposureShader || !tonemapShader || !debugDrawShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -118,9 +124,13 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
         tonemapDesc.outputFormat = kCaptureFormat;
         impl->capturePass = TonemapPass::create(device, tonemapDesc);
     }
+    DebugDrawPassDesc debugDrawDesc;
+    debugDrawDesc.shader = *debugDrawShader;
+    debugDrawDesc.shaderPath = debugDrawPath;
+    impl->debugDrawPass = DebugDrawPass::create(device, debugDrawDesc);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass || !impl->lightingPass ||
         !impl->gbufferViewPass || !impl->exposurePass || !impl->tonemapPass ||
-        (desc.capture && !impl->capturePass))
+        (desc.capture && !impl->capturePass) || !impl->debugDrawPass)
     {
         return std::nullopt; // the device has logged why
     }
@@ -140,11 +150,12 @@ void Renderer::declarePasses(RenderSettings& settings) const
     settings.declarePass(GBufferPass::kName);
     settings.declarePass(AmbientOcclusionPass::kName);
     settings.declarePass(LightingPass::kName);
+    settings.declarePass(DebugDrawPass::kName);
 }
 
 std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOutput& output,
                                               const RenderView& view, const GpuAssets& assets,
-                                              const RenderSettings& settings)
+                                              const RenderSettings& settings, DebugDraw* debugDraw)
 {
     KAY_ASSERT_MSG(m_impl != nullptr, "Renderer::addFrame on a moved-from renderer");
     Impl& impl = *m_impl;
@@ -164,7 +175,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     }
     if (!impl.cullingFrustum || !settings.freezeCulling)
     {
-        impl.cullingFrustum = math::Frustum::fromViewProjection(view.camera.projection * view.camera.view);
+        impl.cullingClipFromWorld = view.camera.projection * view.camera.view;
+        impl.cullingFrustum = math::Frustum::fromViewProjection(*impl.cullingClipFromWorld);
     }
     GBufferPassParams gbufferParams;
     gbufferParams.background = {view.background.r, view.background.g, view.background.b, 1.0f};
@@ -244,6 +256,18 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.exposurePass->reset();
     }
 
+    // The lines of the debug drawing, hidden by the depth of the scene, in an image that "Tonemap" lays over
+    // the final one. Without lines there is neither the pass nor its image.
+    if (debugDraw != nullptr)
+    {
+        debugDraw->beginFrame(view.deltaSeconds);
+        if (settings.isPassEnabled(DebugDrawPass::kName))
+        {
+            tonemapParams.overlay = impl.debugDrawPass->addPass(graph, gbuffer.depth, result.imageSize,
+                                                                frameConstants, debugDraw->lines());
+        }
+    }
+
     impl.tonemapPass->addPass(graph, result.image, output.texture, tonemapParams);
     if (impl.capturePass)
     {
@@ -276,6 +300,12 @@ f64 Renderer::cullingMilliseconds() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->cullingMilliseconds;
+}
+
+std::optional<math::Mat4> Renderer::cullingClipFromWorld() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->cullingClipFromWorld;
 }
 
 u32 Renderer::lightCount() const

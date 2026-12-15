@@ -4,8 +4,10 @@
 // cube emits its own color, so that without lights and without ambient light, with an exposure of 1 and no
 // tonemapping curve, it shows that color, as the frame built by hand from the passes does; the light the pass
 // "Lighting" adds, the ambient occlusion, the exposure and the curves are checked on top of it. The constants
-// of the frame are read on the GPU by tests/shaders/frame_test.slang. The renderer's pipelines are rebuilt
-// when their shader files change (F5), in a folder of the test.
+// of the frame are read on the GPU by tests/shaders/frame_test.slang. The lines of the debug drawing are
+// drawn over the frame, hidden by the cube. The renderer's pipelines are rebuilt when their shader files
+// change (F5), in a folder of the test.
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -30,6 +32,8 @@
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 #include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/DebugDraw.h"
+#include "kay/render/DebugDrawPass.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/FrameGeometry.h"
@@ -65,6 +69,9 @@ using kay::usize;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::render::AmbientOcclusionPass;
+using kay::render::DebugColor;
+using kay::render::DebugDraw;
+using kay::render::DebugDrawPass;
 using kay::render::ExposureMode;
 using kay::render::ExposureReading;
 using kay::render::FrameConstantsBuffer;
@@ -155,6 +162,7 @@ struct RendererFixture
     std::optional<Renderer> renderer;
     RenderView view;
     RenderSettings settings;
+    DebugDraw* debugDraw = nullptr; // given to addFrame
 
     explicit RendererFixture(bool capture = false)
     {
@@ -221,7 +229,7 @@ struct RendererFixture
     const GraphTexture output =
         graph.importTexture(fixture.output, TextureState::ColorAttachment, "test: output");
     const std::optional<FrameResult> frame = fixture.renderer->addFrame(
-        graph, {output, {kSize, kSize}}, fixture.view, *fixture.assets, fixture.settings);
+        graph, {output, {kSize, kSize}}, fixture.view, *fixture.assets, fixture.settings, fixture.debugDraw);
     REQUIRE(frame.has_value());
     Pixels pixels = execute(device, graph, pool, fixture.output);
     if (result != nullptr)
@@ -481,10 +489,11 @@ TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the ima
 TEST_CASE("render::Renderer: the standard frame of a cube")
 {
     RendererFixture fixture;
-    REQUIRE(fixture.settings.passes.size() == 3);
+    REQUIRE(fixture.settings.passes.size() == 4);
     CHECK(fixture.settings.passes[0].name == GBufferPass::kName);
     CHECK(fixture.settings.passes[1].name == AmbientOcclusionPass::kName);
     CHECK(fixture.settings.passes[2].name == LightingPass::kName);
+    CHECK(fixture.settings.passes[3].name == DebugDrawPass::kName);
 
     FrameResult result;
     std::vector<std::byte> image;
@@ -601,6 +610,106 @@ TEST_CASE(
     checkPixel(pixels, kSize / 2, kSize / 2, kCubeBytes);
     CHECK(fixture.renderer->lightCount() == 1);
     CHECK(fixture.renderer->shadedLightCount() == 0);
+    checkNoMessages(*fixture.device);
+}
+
+// The pixel of the output where the camera of `view` sees `point`, as fractions: rows from the top.
+[[nodiscard]] std::array<f32, 2> pixelOf(const RenderView& view, const Vec3& point)
+{
+    const kay::math::Vec4 clip = view.camera.projection * view.camera.view * kay::math::Vec4(point, 1.0f);
+    return {(0.5f + 0.5f * clip.x / clip.w) * static_cast<f32>(kSize),
+            (0.5f - 0.5f * clip.y / clip.w) * static_cast<f32>(kSize)};
+}
+
+// Whether a pixel of column `x`, within 2 rows of `y`, has the bytes of `color` (within 2: llvmpipe decodes
+// sRGB with an approximation).
+[[nodiscard]] bool columnHas(const Pixels& pixels, f32 x, f32 y, DebugColor color)
+{
+    const auto column = static_cast<u32>(x);
+    const auto first = static_cast<u32>(std::max(0.0f, y - 2.0f));
+    const auto last = static_cast<u32>(std::min(static_cast<f32>(kSize - 1), y + 2.0f));
+    for (u32 row = first; row <= last; ++row)
+    {
+        const std::array<u8, 3> bytes = pixelAt(pixels, column, row);
+        if (std::abs(int{bytes[0]} - int{color.red}) <= 2 &&
+            std::abs(int{bytes[1]} - int{color.green}) <= 2 && std::abs(int{bytes[2]} - int{color.blue}) <= 2)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+TEST_CASE("render::Renderer: the lines of the debug drawing lie over the frame, behind the scene")
+{
+    RendererFixture fixture;
+    DebugDraw debugDraw;
+    fixture.debugDraw = &debugDraw;
+    // The direction from the camera to the middle of the cube, and the one to the right of the image.
+    const Vec3 camera = fixture.view.camera.position;
+    const Vec3 right = glm::normalize(glm::cross(-camera, Vec3(0.0f, 1.0f, 0.0f)));
+    constexpr DebugColor kFront{200, 100, 50};
+    constexpr DebugColor kBack{40, 220, 90};
+    // One line between the camera and the cube, a short one; one behind the cube, which crosses the image.
+    const Vec3 front = camera * 0.7f;
+    const Vec3 back = camera * -0.6f;
+    debugDraw.line(front - right * 0.2f, front + right * 0.2f, kFront);
+    debugDraw.line(back - right * 4.0f, back + right * 4.0f, kBack);
+    std::vector<std::string> passes;
+    const Pixels pixels = drawFrame(fixture, nullptr, nullptr, &passes);
+
+    // Both lines cross the middle of the image, along a row.
+    const std::array<f32, 2> middle = pixelOf(fixture.view, front);
+    CHECK(std::abs(middle[0] - kSize / 2.0f) < 0.5f);
+    CHECK(std::abs(pixelOf(fixture.view, back)[1] - middle[1]) < 0.5f);
+    // The front line covers the cube, in its own color, which neither the exposure nor the curve changes.
+    CHECK(columnHas(pixels, middle[0], middle[1], kFront));
+    // The back line is hidden by the cube, and seen over the background at the sides.
+    CHECK_FALSE(columnHas(pixels, middle[0] + 6.0f, middle[1], kBack));
+    checkPixel(pixels, kSize / 2 + 6, kSize / 2, kCubeBytes);
+    CHECK(columnHas(pixels, 1.0f, middle[1], kBack));
+    CHECK(columnHas(pixels, kSize - 2.0f, middle[1], kBack));
+    // The pass draws before "Tonemap", which lays the lines over the image.
+    const auto debugPass = std::find(passes.begin(), passes.end(), DebugDrawPass::kName);
+    REQUIRE(debugPass != passes.end());
+    REQUIRE(debugPass + 1 != passes.end());
+    CHECK(*(debugPass + 1) == TonemapPass::kName);
+
+    // A line on the top of the cube is not hidden by the surface it lies on.
+    debugDraw.line(Vec3(-0.5f, 0.5f, 0.0f), Vec3(0.5f, 0.5f, 0.0f), kFront);
+    const Pixels onTop = drawFrame(fixture);
+    const std::array<f32, 2> top = pixelOf(fixture.view, Vec3(0.0f, 0.5f, 0.0f));
+    CHECK(columnHas(onTop, top[0], top[1], kFront));
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: the pass DebugDraw is in the frame only with lines, and can be turned off")
+{
+    RendererFixture fixture;
+    std::vector<std::string> passes;
+    const auto hasPass = [&passes]
+    {
+        return std::ranges::find(passes, DebugDrawPass::kName) != passes.end();
+    };
+    const Pixels without = drawFrame(fixture, nullptr, nullptr, &passes);
+    CHECK_FALSE(hasPass());
+
+    DebugDraw debugDraw;
+    fixture.debugDraw = &debugDraw;
+    CHECK(drawFrame(fixture, nullptr, nullptr, &passes) == without);
+    CHECK_FALSE(hasPass());
+
+    debugDraw.line(Vec3(-1.0f, 0.0f, 0.0f), Vec3(1.0f, 0.0f, 0.0f), DebugColor{255, 0, 255});
+    CHECK(drawFrame(fixture, nullptr, nullptr, &passes) != without);
+    CHECK(hasPass());
+    // A line of one frame is gone in the next.
+    CHECK(drawFrame(fixture, nullptr, nullptr, &passes) == without);
+    CHECK_FALSE(hasPass());
+
+    debugDraw.line(Vec3(-1.0f, 0.0f, 0.0f), Vec3(1.0f, 0.0f, 0.0f), DebugColor{255, 0, 255});
+    fixture.settings.setPassEnabled(DebugDrawPass::kName, false);
+    CHECK(drawFrame(fixture, nullptr, nullptr, &passes) == without);
+    CHECK_FALSE(hasPass());
     checkNoMessages(*fixture.device);
 }
 
@@ -849,7 +958,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
     for (const char* name : {"gbuffer.spv", "ambient_occlusion.spv", "lighting.spv", "gbuffer_view.spv",
-                             "exposure.spv", "tonemap.spv"})
+                             "exposure.spv", "tonemap.spv", "debug_draw.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -865,9 +974,9 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     REQUIRE(renderer.has_value());
 
     // The six pipelines of "GBuffer", the two of the ambient occlusion, the two of "Exposure" and those of
-    // "Lighting", "GBufferView" and "Tonemap": none has changed.
+    // "Lighting", "GBufferView", "Tonemap" and "DebugDraw": none has changed.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 13);
+    CHECK(result.checked == 14);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -875,7 +984,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 13);
+    CHECK(result.checked == 14);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

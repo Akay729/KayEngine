@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 15 dicembre 2026 (M6.1 chiusa; la prossima è M6.2).
+Ultimo aggiornamento: 15 dicembre 2026 (M6.2 chiusa; la prossima è M6.3).
 
 ## Come si usa
 
@@ -60,7 +60,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M5.4 Esposizione e tonemapping | fatto |
 | | M5.5 Griglia di sfere e luci della stanza | fatto |
 | M6 | M6.1 Volumi e frustum culling | fatto |
-| | M6.2 Disegno di debug | da fare |
+| | M6.2 Disegno di debug | fatto |
 | | M6.3 Ombra della luce spot | da fare |
 | | M6.4 Jitter e velocity buffer | da fare |
 | | M6.5 TAA | da fare |
@@ -2556,7 +2556,7 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 ### M6.2 · Disegno di debug
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Linee, box, sfere, frustum, frecce e coni disegnati sopra l'immagine 3D, nascosti dalla geometria che sta davanti. Si chiamano da qualunque punto del programma e restano per un frame o per qualche secondo.
 
@@ -2586,9 +2586,9 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Lavoro**
 
-- [ ] `render`: `DebugDraw` e il pass, shader `shaders/debug_draw.slang`.
-- [ ] Il pass "Tonemap" sovrappone l'immagine del disegno di debug.
-- [ ] Sandbox: sezione "Debug" del pannello.
+- [x] `render`: `DebugDraw` e il pass, shader `shaders/debug_draw.slang`.
+- [x] Il pass "Tonemap" sovrappone l'immagine del disegno di debug.
+- [x] Sandbox: sezione "Debug" del pannello.
 
 **Test**
 
@@ -2615,7 +2615,45 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Note di lavoro**
 
-—
+Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - `render::DebugDraw` (`kay/render/DebugDraw.h`): `line`, `box` (anche portato da una matrice), `sphere`, `cone`, `arrow`, `frustum`, `label`, `clear`. La durata è in secondi, 0 vale un frame; il tempo lo dà `RenderView::deltaSeconds` attraverso `beginFrame`, che `Renderer::addFrame` chiama. Al massimo 262.144 linee e 4096 etichette, con un avviso ogni volta che il limite si raggiunge.
+  - `render::DebugDrawPass`: le linee vanno in un buffer del frame e si disegnano come `LineList` in un'immagine `Rgba8Srgb` pulita a nero trasparente, con la profondità del G-buffer in sola lettura. `TonemapParams::overlay` la sovrappone dopo la curva e il dithering. Il pass "DebugDraw" si spegne dal pannello.
+  - `Renderer::addFrame` prende un `DebugDraw*` facoltativo; `Renderer::cullingClipFromWorld()` dà la matrice del frustum del culling, per disegnarlo.
+  - Le linee sono avvicinate alla camera dello 0,2% della distanza (`kTowardCamera` in `debug_draw.slang`): senza, una linea appoggiata a una superficie ne resta nascosta a metà.
+  - Nella sandbox, `sandbox/src/DebugShapes.h`: la sezione "Debug" del pannello e l'opzione `--debug-draw`.
+- **Cambiato rispetto al piano:**
+  - **le etichette stanno nella lista di disegno dello sfondo** di ImGui, non in quella in primo piano: così le finestre dell'interfaccia le coprono, invece di esserne coperte;
+  - **i box sono quelli delle parti, non delle istanze**, cioè quelli che il culling confronta, verdi se la parte si disegna e rossi se il culling la lascia fuori;
+  - le luci hanno anche una piccola sfera dove stanno e il loro nome, e prendono il colore della loro luce.
+- **Fuori dal piano:**
+  - `FrameUploadBuffer` (privato di `render`): il buffer `Upload` che cresce, uno per frame in volo. Lo usano il pass "DebugDraw", `FrameGeometry` e `ImGuiRenderer`, che prima avevano ognuno la stessa copia del codice;
+  - `kNoTexture` passa da `common/gbuffer.slang` a `common/bindless.slang`, perché ora serve anche a `tonemap.slang`;
+  - nella sandbox, `renderLight` (`SceneView.h`), che porta una luce della scena nella `RenderView`, ora usato anche dalle forme delle luci.
+- **Misure sulla RTX 4060:** stanza di prova, `release`, senza vsync e senza pannello, 1200 frame, mediana di due prove, con `--debug-draw boxes,lights` (circa 2300 linee):
+
+  | | 1280×720 | 2560×1440 |
+  | --- | --- | --- |
+  | "DebugDraw", GPU | 0,006–0,007 ms | 0,009–0,011 ms |
+  | "Tonemap", in più | 0,002 ms | 0,011–0,014 ms |
+  | CPU del frame, in più | 0,08–0,10 ms | 0,08–0,11 ms |
+
+  - La CPU in più è quasi tutta delle forme che la sandbox calcola a ogni frame. Memoria video: 3,9 MiB in più a 1280×720, solo con delle linee.
+  - **Sulla Radeon 610M non è ancora misurato.**
+- **Test:** 13 casi nuovi.
+  - `tests/render/DebugDrawTests.cpp`, 8 casi senza GPU: le linee di ogni forma, gli spigoli del box portato da una matrice, le misure di sfera e cono, gli angoli del frustum, la durata, il limite, più thread insieme, le etichette disegnate da ImGui.
+  - `RendererTests.cpp`, 2 casi sulla GPU: una linea davanti al cubo lo copre con il suo colore esatto, una dietro è nascosta dove c'è il cubo e si vede sullo sfondo, una appoggiata alla faccia del cubo si vede; il pass c'è solo con delle linee, e spento il frame è identico byte per byte a quello senza.
+  - `tests/sandbox/DebugShapesTests.cpp`, 3 casi: la lista di `--debug-draw`, le forme e i nomi delle luci, i colori dei box secondo il frustum.
+- **Verifica:**
+  - build `debug`, `profile` e `release` senza warning;
+  - `ctest` verde in ogni preset, con finestre `offscreen` e su llvmpipe; in `debug` anche con finestre Wayland, in una sessione virtuale di KWin (con `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`: "Problemi noti" in ARCHITECTURE.md §9), e con ASan e UBSan;
+  - sandbox `debug` senza messaggi di validation sulla RTX 4060, in una sessione virtuale: la stanza con `--debug-draw all` e con `boxes,lights`, il cubo con `--debug-draw all`; su llvmpipe senza display, il cubo con `--debug-draw all`;
+  - `--debug-draw` con una parola sconosciuta esce con codice 2;
+  - nelle catture i box delle parti sono verdi e spariscono dietro i mobili, si vedono il cono della spot e i segni delle lampade, e il cubo ha gli spigoli del suo box.
+- **Resta da fare a mano:** la sezione "Debug" del pannello con il mouse, e il frustum fermato visto da fuori ("Freeze its view" e poi "Frustum of the culling").
+
+254 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M6.3 · Ombra della luce spot
 

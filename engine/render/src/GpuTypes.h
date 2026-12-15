@@ -2,7 +2,8 @@
 // Private to render: the C++ mirrors of what the shaders read from buffers and push constants, in the scalar
 // layout: shaders/common/exposure.slang, shaders/common/frame.slang, shaders/common/gbuffer.slang,
 // shaders/common/tonemap.slang, shaders/gbuffer.slang, shaders/gbuffer_view.slang,
-// shaders/ambient_occlusion.slang, shaders/lighting.slang, shaders/exposure.slang and shaders/tonemap.slang.
+// shaders/ambient_occlusion.slang, shaders/lighting.slang, shaders/exposure.slang, shaders/tonemap.slang and
+// shaders/debug_draw.slang.
 // Change both sides together: the asserts below catch a size or an offset that moved on this side only.
 #pragma once
 
@@ -41,8 +42,8 @@ static_assert(offsetof(FrameConstants, clipFromWorld) == 128 &&
 // emitted light and the reflected one added to it stay finite.
 inline constexpr f32 kMaxHdr = 32752.0f;
 
-// common/gbuffer.slang: a material slot without a texture, or a pass without one of its textures, and the
-// bits of GpuMaterial::flags.
+// common/bindless.slang: a material slot without a texture, or a pass without one of its textures; and the
+// bits of GpuMaterial::flags, in common/gbuffer.slang.
 inline constexpr u32 kNoTexture = 0xFFFF'FFFFu;
 inline constexpr u32 kMaterialAlphaMask = 1;
 inline constexpr u32 kMaterialDoubleSided = 2;
@@ -236,19 +237,41 @@ inline constexpr u32 kTonemapperPbrNeutral = 0;
 inline constexpr u32 kTonemapperAces = 1;
 inline constexpr u32 kTonemapperNone = 2;
 
-// PushConstants in tonemap.slang: 24 bytes.
+// PushConstants in tonemap.slang: 28 bytes, and 4 more that the alignment of the u64 adds here.
 struct TonemapPushConstants
 {
     u64 automaticExposure = 0; // Device::bufferAddress of a GpuExposureState, never 0
     u32 sourceTexture = 0;     // Device::textureIndex of the image to show
     f32 exposure = 1.0f;       // multiplied by the one of automaticExposure
     u32 tonemapper = kTonemapperNone;
-    u32 dithering = 0; // 1: on
+    u32 dithering = 0;               // 1: on
+    u32 overlayTexture = kNoTexture; // of the image of the debug drawing, laid over the result
+    u32 unused = 0;                  // the padding, written so that no byte pushed is left undefined
 };
-static_assert(sizeof(TonemapPushConstants) == 24, "must match PushConstants in shaders/tonemap.slang");
+static_assert(sizeof(TonemapPushConstants) == 32, "must match PushConstants in shaders/tonemap.slang");
 static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, tonemapper) == 16 &&
-                  offsetof(TonemapPushConstants, dithering) == 20,
+                  offsetof(TonemapPushConstants, dithering) == 20 &&
+                  offsetof(TonemapPushConstants, overlayTexture) == 24,
               "must match PushConstants in shaders/tonemap.slang");
+
+// DebugLine in debug_draw.slang: 28 bytes, one line of a DebugDraw.
+struct GpuDebugLine
+{
+    math::Vec3 from{0.0f}; // world space, meters
+    math::Vec3 to{0.0f};
+    u32 color = 0; // sRGB: red in the lowest byte, then green and blue
+};
+static_assert(sizeof(GpuDebugLine) == 28, "must match DebugLine in shaders/debug_draw.slang");
+static_assert(offsetof(GpuDebugLine, to) == 12 && offsetof(GpuDebugLine, color) == 24,
+              "must match DebugLine in shaders/debug_draw.slang");
+
+// PushConstants in debug_draw.slang: 16 bytes.
+struct DebugDrawPushConstants
+{
+    u64 frame = 0; // Device::bufferAddress of this frame's FrameConstants
+    u64 lines = 0; // of this frame's GpuDebugLine array
+};
+static_assert(sizeof(DebugDrawPushConstants) == 16, "must match PushConstants in shaders/debug_draw.slang");
 
 } // namespace kay::render

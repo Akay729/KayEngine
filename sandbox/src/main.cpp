@@ -41,6 +41,7 @@
 
 #include <imgui.h>
 
+#include "DebugShapes.h"
 #include "SceneLights.h"
 #include "SceneSetup.h"
 #include "SceneView.h"
@@ -56,6 +57,7 @@
 #include "kay/platform/Process.h"
 #include "kay/platform/Window.h"
 #include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/DebugDraw.h"
 #include "kay/render/DebugPanel.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
@@ -128,7 +130,8 @@ constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
     "                   [--no-interface] [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL]\n"
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--no-culling]\n"
-    "                   [--camera X,Y,Z[,YAW,PITCH]] [--window WIDTHxHEIGHT] [--capture FILE] [--help]\n"
+    "                   [--camera X,Y,Z[,YAW,PITCH]] [--debug-draw LIST] [--window WIDTHxHEIGHT]\n"
+    "                   [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -176,6 +179,10 @@ constexpr const char* kUsage =
     "0,0,\n"
     "                  the default, along -Z; a positive yaw turns left, a positive pitch looks up. The\n"
     "                  sandbox logs the camera in this form when it exits, and the debug panel shows it\n"
+    "  --debug-draw LIST\n"
+    "                  draw these shapes over the image, names separated by commas: boxes (of the parts\n"
+    "                  of the meshes: green drawn, red left out by the culling), culling (the frustum of\n"
+    "                  the culling, while it is frozen), lights, or all; the debug panel changes them too\n"
     "  --window WIDTHxHEIGHT\n"
     "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
@@ -249,8 +256,9 @@ struct Options
     Tonemapper tonemapper = RenderSettings{}.tonemapper;
     bool frustumCulling = true; // --no-culling
     std::optional<CameraStart> camera;
-    u32 circleLights = 0;   // --lights: 0 for none
-    u32 windowWidth = 1280; // --window, in window coordinates
+    kay::sandbox::DebugShapes debugShapes; // --debug-draw
+    u32 circleLights = 0;                  // --lights: 0 for none
+    u32 windowWidth = 1280;                // --window, in window coordinates
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
     bool showHelp = false;
@@ -336,6 +344,22 @@ struct Options
         if (argument == "--no-culling")
         {
             options.frustumCulling = false;
+            continue;
+        }
+        if (argument == "--debug-draw")
+        {
+            const std::optional<kay::sandbox::DebugShapes> shapes =
+                i + 1 < argc ? kay::sandbox::parseDebugShapes(argv[i + 1]) : std::nullopt;
+            if (!shapes)
+            {
+                std::fputs(
+                    "kay-sandbox: --debug-draw needs a list of boxes, culling, lights or all, separated "
+                    "by commas\n",
+                    stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.debugShapes = *shapes;
             continue;
         }
         if (argument == "--camera")
@@ -1045,6 +1069,9 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     const std::string sceneLabel = std::format("Scene: {}", setup->name);
     setup.reset();
     kay::render::RenderView renderView;
+    // The shapes drawn over the image, chosen in the section "Debug" of the panel.
+    kay::render::DebugDraw debugDraw;
+    kay::sandbox::DebugShapes debugShapes = options.debugShapes;
     bool looking = false; // right mouse button held: relative mouse mode, the mouse turns the camera
 
     Input input;
@@ -1147,6 +1174,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                                 renderer->culledCount(), renderer->cullingMilliseconds());
                     ImGui::Text("Lights %u, shaded %u", renderer->lightCount(), renderer->shadedLightCount());
                     shaderReloader.drawPanelSection();
+                    kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
                 ImGui::End();
                 sceneWindow.draw(scene);
@@ -1174,14 +1202,30 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             graph.clear();
             const GraphTexture backbuffer = graph.importTexture(
                 device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
-            const std::optional<kay::render::FrameResult> frame =
-                renderer->addFrame(graph, {backbuffer, outputSize}, renderView, gpuAssets, settings);
+            // The shapes of the debug drawing, for this frame only. The culling compares the parts with the
+            // frustum of this camera, or with the one frozen in an earlier frame.
+            kay::sandbox::DebugShapesFrame debugFrame;
+            debugFrame.view = &renderView;
+            debugFrame.assets = &gpuAssets;
+            debugFrame.scene = &scene;
+            debugFrame.frozen = settings.freezeCulling && renderer->cullingClipFromWorld().has_value();
+            if (settings.frustumCulling)
+            {
+                debugFrame.cullingClipFromWorld = debugFrame.frozen
+                                                      ? *renderer->cullingClipFromWorld()
+                                                      : renderView.camera.projection * renderView.camera.view;
+            }
+            kay::sandbox::addDebugShapes(debugDraw, debugShapes, debugFrame);
+            const std::optional<kay::render::FrameResult> frame = renderer->addFrame(
+                graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw);
             if (!frame)
             {
                 return 1; // the Renderer has already logged why
             }
             if (interfaceShown)
             {
+                // The names of the lights, behind the windows.
+                kay::render::drawDebugLabels(debugDraw.labels(), renderView.camera);
                 imgui->addPass(graph, backbuffer);
             }
             CommandList commands = device->commandList();

@@ -1,11 +1,11 @@
 # render
 
-> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Da M4.3 `GpuAssets` porta sulla GPU mesh, materiali e immagini delle scene glTF, e il pass "GBuffer" (`GBufferPass`) disegna la `RenderView` nel G-buffer con i materiali PBR. Da M4.4 il pass di debug "GBufferView" (`GBufferViewPass`) mostra al posto dell'immagine uno dei target del G-buffer, scelto nel pannello. Da M5.1 il frame standard lo costruisce il `Renderer`, non più la sandbox: possiede i pass e li aggiunge al grafo a partire da una `RenderView`; i pass leggono la camera dalle costanti del frame (`FrameConstantsBuffer`). Da M5.2 il pass "Lighting" (`LightingPass`) somma all'immagine la luce di fino a 32 luci della `RenderView` e di una luce ambiente uniforme, con la BRDF di glTF. Da M5.3 i pass "AmbientOcclusion" e "AmbientOcclusionFilter" (`AmbientOcclusionPass`) calcolano a ogni frame, dalla profondità e dalle normali, quanta luce ambiente arriva a ogni punto (GTAO). Da M5.4 il pass "Tonemap" (`TonemapPass`) porta l'immagine sull'uscita con l'esposizione, la curva di tonemapping e il dithering; l'esposizione viene dalla camera, da un valore fissato o dal pass "Exposure" (`ExposurePass`), che la misura sull'immagine e la adatta nel tempo. Da M5.5 una griglia di sfere con rugosità e metallo variabili controlla tutto il percorso, dalla mesh a `hdr`, contro la BRDF calcolata sulla CPU. Da M6.1 un frame disegna solo le parti delle mesh che la camera può vedere: le elenca `FrameGeometry` e le sceglie il frustum culling. Mancano le ombre e l'antialiasing (M6).
+> **Stato: parziale.** C'è il render graph (M3.2): i pass dichiarano quali texture leggono e scrivono, il grafo registra le barriere tra un pass e l'altro, dà le texture temporanee e misura il tempo della GPU e della CPU di ogni pass. C'è Dear ImGui (M3.3), disegnata da un pass del grafo con un renderer nostro sopra `rhi`. Ci sono le impostazioni del renderer (`RenderSettings`) e il pannello di debug che le cambia e mostra i tempi di ogni pass (M3.4), con il limite agli fps (M3.5). Da M4.2 c'è la `RenderView`, ciò che il programma copia dalla sua scena a ogni frame: camera, istanze e luci. Da M4.3 `GpuAssets` porta sulla GPU mesh, materiali e immagini delle scene glTF, e il pass "GBuffer" (`GBufferPass`) disegna la `RenderView` nel G-buffer con i materiali PBR. Da M4.4 il pass di debug "GBufferView" (`GBufferViewPass`) mostra al posto dell'immagine uno dei target del G-buffer, scelto nel pannello. Da M5.1 il frame standard lo costruisce il `Renderer`, non più la sandbox: possiede i pass e li aggiunge al grafo a partire da una `RenderView`; i pass leggono la camera dalle costanti del frame (`FrameConstantsBuffer`). Da M5.2 il pass "Lighting" (`LightingPass`) somma all'immagine la luce di fino a 32 luci della `RenderView` e di una luce ambiente uniforme, con la BRDF di glTF. Da M5.3 i pass "AmbientOcclusion" e "AmbientOcclusionFilter" (`AmbientOcclusionPass`) calcolano a ogni frame, dalla profondità e dalle normali, quanta luce ambiente arriva a ogni punto (GTAO). Da M5.4 il pass "Tonemap" (`TonemapPass`) porta l'immagine sull'uscita con l'esposizione, la curva di tonemapping e il dithering; l'esposizione viene dalla camera, da un valore fissato o dal pass "Exposure" (`ExposurePass`), che la misura sull'immagine e la adatta nel tempo. Da M5.5 una griglia di sfere con rugosità e metallo variabili controlla tutto il percorso, dalla mesh a `hdr`, contro la BRDF calcolata sulla CPU. Da M6.1 un frame disegna solo le parti delle mesh che la camera può vedere: le elenca `FrameGeometry` e le sceglie il frustum culling. Da M6.2 il disegno di debug (`DebugDraw`) mostra sopra l'immagine linee, box, sfere, coni, frecce, frustum ed etichette, chiamati da qualunque punto del programma. Mancano le ombre e l'antialiasing (M6).
 
 | | |
 | --- | --- |
 | Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::assets`, `kay::math`, `kay::core` e Dear ImGui) |
-| Header | `#include "kay/render/Renderer.h"`, `#include "kay/render/FrameConstantsBuffer.h"`, `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/FrameGeometry.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/AmbientOcclusionPass.h"`, `#include "kay/render/LightingPass.h"`, `#include "kay/render/ExposurePass.h"`, `#include "kay/render/TonemapPass.h"`, `#include "kay/render/GBufferViewPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
+| Header | `#include "kay/render/Renderer.h"`, `#include "kay/render/FrameConstantsBuffer.h"`, `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/FrameGeometry.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/AmbientOcclusionPass.h"`, `#include "kay/render/LightingPass.h"`, `#include "kay/render/ExposurePass.h"`, `#include "kay/render/TonemapPass.h"`, `#include "kay/render/GBufferViewPass.h"`, `#include "kay/render/DebugDraw.h"`, `#include "kay/render/DebugDrawPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
 | Namespace | `kay::render` |
 | Dipende da | `core`, `math` (le matrici della `RenderView`), `platform` (l'input per ImGui), `rhi`, `assets` (mesh, materiali, immagini e tipi delle luci) |
 
@@ -29,7 +29,8 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Esposizione** (`ExposurePass`): con l'esposizione automatica il pass "Exposure" misura la luminanza dell'immagine e ne ricava quanta luce far passare, adattandosi nel tempo come fa l'occhio. In alternativa l'esposizione è quella della camera (apertura, tempo e ISO) o un valore fissato.
 - **Tonemapping** (`TonemapPass`): il pass "Tonemap" porta l'immagine sull'uscita: la moltiplica per l'esposizione, comprime le luci con la curva scelta (Khronos PBR Neutral, ACES o nessuna) e aggiunge un rumore invisibile contro le bande nelle sfumature scure.
 - **Vista del G-buffer** (`GBufferViewPass`): il pass "GBufferView" disegna uno dei target (albedo, occlusione della mappa, normale, rugosità, metallo, profondità) o l'occlusione ambientale in un'immagine che il programma mostra al posto di quella finale, per controllare a occhio cosa hanno scritto i pass prima di "Lighting".
-- **Frame standard** (`Renderer`): possiede i pass del frame e a ogni frame li aggiunge al grafo, a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Oggi sono "GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter", "Lighting", "Exposure" con l'esposizione automatica, "GBufferView" quando una vista è scelta, e "Tonemap"; il programma aggiunge i suoi, come ImGui.
+- **Disegno di debug** (`DebugDraw`, `DebugDrawPass`): linee di un pixel sopra l'immagine, nascoste da ciò che sta davanti, per vedere box, raggi, coni e frustum; le etichette di testo le disegna ImGui.
+- **Frame standard** (`Renderer`): possiede i pass del frame e a ogni frame li aggiunge al grafo, a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Oggi sono "GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter", "Lighting", "Exposure" con l'esposizione automatica, "GBufferView" quando una vista è scelta, "DebugDraw" quando ci sono linee da disegnare, e "Tonemap"; il programma aggiunge i suoi, come ImGui.
 - **Costanti del frame** (`FrameConstantsBuffer`): la camera (vista, proiezione, le loro inverse, posizione e piano vicino), la dimensione dell'immagine 3D e il numero del frame, scritte una volta per frame in un buffer che i pass leggono tramite il suo indirizzo.
 
 ## Render graph
@@ -393,7 +394,7 @@ device->endFrame();
 
 Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [Pass della v0.1](#pass-della-v01) qui sotto): possiede i pass e le loro pipeline, e a ogni frame li aggiunge al grafo a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Il programma tiene la finestra, l'input, la scena, l'interfaccia e la cattura: riempie la `RenderView`, importa nel grafo l'immagine in cui il frame finisce, chiama `addFrame`, aggiunge i suoi pass, come ImGui, ed esegue il grafo.
 
-- `create` legge dalla cartella `shaderFolder` gli SPIR-V dei pass (`gbuffer.spv`, `ambient_occlusion.spv`, `lighting.spv`, `exposure.spv`, `gbuffer_view.spv` e `tonemap.spv`) e crea pipeline e buffer. Le pipeline ricordano i loro file, così F5 (`Device::reloadShaders`) le ricostruisce quando cambiano. Se manca uno shader, o una pipeline o un buffer non si crea, restituisce `nullopt` e il motivo è nel log.
+- `create` legge dalla cartella `shaderFolder` gli SPIR-V dei pass (`gbuffer.spv`, `ambient_occlusion.spv`, `lighting.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv` e `debug_draw.spv`) e crea pipeline e buffer. Le pipeline ricordano i loro file, così F5 (`Device::reloadShaders`) le ricostruisce quando cambiano. Se manca uno shader, o una pipeline o un buffer non si crea, restituisce `nullopt` e il motivo è nel log.
 - `outputFormat` è il formato dell'immagine in cui il frame finisce: quello della swapchain, o quello di un'immagine di prova nei test.
 - `extraUsage` si aggiunge agli usi del G-buffer e dell'immagine della vista, per esempio `CopySource` per rileggere `hdr`: lo usano i test.
 - `capture` aggiunge un ultimo pass, "Capture", che disegna l'immagine finale una seconda volta in una texture che si può rileggere (`FrameResult::capture`, in `kCaptureFormat`, sRGB a 8 bit, grande come l'uscita), perché l'immagine della swapchain non si può. È così che la sandbox fa `--capture`.
@@ -403,9 +404,11 @@ Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [P
   3. "Lighting" somma a `hdr` la luce delle luci della `RenderView` e della luce ambiente `RenderSettings::ambientLuminance`, scurita dalle due occlusioni ([L'illuminazione](#lilluminazione)). Gira anche quando una vista del G-buffer è scelta, così il suo costo resta nel pannello. Spento dal pannello, non c'è.
   4. "Exposure", solo con `ExposureMode::Automatic`, misura `hdr` e adatta l'esposizione ([L'esposizione e il tonemapping](#lesposizione-e-il-tonemapping)).
   5. "GBufferView", solo se `RenderSettings::gbufferView` sceglie una vista ([La vista del G-buffer](#la-vista-del-g-buffer)); allora "Exposure" non c'è.
-  6. "Tonemap" porta `hdr` sull'uscita, con l'esposizione, la curva e il dithering delle impostazioni, oppure l'immagine della vista così com'è. Se l'immagine è più piccola la stira, con un filtro bilineare.
+  6. "DebugDraw", solo se il programma passa a `addFrame` un `DebugDraw` con delle linee ([Il disegno di debug](#il-disegno-di-debug)). Spento dal pannello, non c'è.
+  7. "Tonemap" porta `hdr` sull'uscita, con l'esposizione, la curva e il dithering delle impostazioni, oppure l'immagine della vista così com'è. Se l'immagine è più piccola la stira, con un filtro bilineare. Sopra mette le linee di "DebugDraw", se ci sono.
 - `FrameResult` dice quale immagine "Tonemap" porta sull'uscita (`image`, una texture del grafo nel formato di `hdr`, con i colori lineari: luminanze in cd/m², o i valori della vista), quanto è grande (`imageSize`) e, se la si è chiesta, la cattura (`capture`). Dopo `execute`, `graph.texture(frame->capture)` la dà.
 - `exposure()` dà l'EV100 dell'ultimo frame, senza la compensazione. Con l'esposizione automatica lo decide la GPU, quindi è quello di `rhi::kFramesInFlight` frame prima, e nei primi frame è `nullopt`; lo è anche con una vista del G-buffer.
+- `cullingClipFromWorld()` dà la vista e la proiezione della camera con il cui frustum l'ultimo frame ha confrontato le parti: quella della `RenderView`, o quella fermata da `freezeCulling`. Serve a disegnarlo con `DebugDraw::frustum`.
 - `drawCount()` dice quante parti di mesh ha disegnato il pass "GBuffer" nell'ultimo frame, una chiamata di disegno ciascuna, e `culledCount()` quante ne ha lasciate fuori perché la camera non le vede; `cullingMilliseconds()` è il tempo della CPU speso a sceglierle. `skippedInstances()` conta le istanze la cui mesh non è in `GpuAssets`. `lightCount()` dice quante luci aveva la sua `RenderView` e `shadedLightCount()` quante ne ha usate "Lighting": al massimo 32, nessuna se il pass è spento. La sandbox le mostra nel pannello.
 - `addFrame` scrive subito i dati del frame, cioè le costanti del frame, le istanze e le luci, in buffer che ruotano sui `rhi::kFramesInFlight` frame. Va quindi chiamato una volta per frame, tra `beginFrame` e l'esecuzione del grafo. La `RenderView` e le `GpuAssets` devono vivere finché il grafo non è eseguito.
 - Se un buffer del frame non si crea, `addFrame` restituisce `nullopt` e il motivo è nel log: il grafo resta incompleto e non va eseguito.
@@ -860,6 +863,57 @@ if (settings.gbufferView != kay::render::GBufferView::Final)
 - `extraUsage` aggiunge usi all'immagine, per esempio `CopySource` per rileggerla.
 - Il pass esiste solo mentre una vista è scelta, quindi non ha un interruttore: sulla Radeon 610M costa 0,25–0,56 ms a 1280×720.
 
+## Il disegno di debug
+
+```cpp
+#include "kay/render/DebugDraw.h"
+
+kay::render::DebugDraw debugDraw; // del programma, accanto al Renderer
+
+// Da qualunque punto del programma, anche da un altro thread, prima di addFrame.
+debugDraw.box(instanceWorld, mesh.bounds, kay::render::kDebugGreen);           // per questo frame
+debugDraw.arrow(point, point + normal * 0.3f, kay::render::kDebugRed, 2.0f);   // per due secondi
+debugDraw.label(light.position, "Lamp_01", kay::render::kDebugYellow);
+
+// A ogni frame: il Renderer prende le forme, disegna le linee e scarta quelle scadute.
+renderer->addFrame(graph, output, renderView, gpuAssets, settings, &debugDraw);
+kay::render::drawDebugLabels(debugDraw.labels(), renderView.camera); // dentro il frame di ImGui
+imgui->addPass(graph, backbuffer);
+```
+
+- **Le forme** sono fatte di linee di un pixel, perché Vulkan non garantisce linee più larghe: `line`, `box` (anche portato da una matrice, come il box di una mesh dove l'istanza la mette), `sphere` (tre cerchi), `cone` (il cono di una spot), `arrow`, `frustum` (ciò che vede una camera, fino a una distanza, perché il piano lontano è all'infinito) e `label`, un testo accanto a un punto.
+- **La durata:** con `seconds` a 0, il default, una forma c'è nel frame successivo e basta; per tenerla a schermo la si aggiunge a ogni frame. Con un valore più grande resta quei secondi, contati dal primo frame che la disegna con `RenderView::deltaSeconds`: serve per ciò che succede in un istante, come una collisione.
+- **I colori** (`DebugColor`) sono quelli dello schermo, sRGB: né l'esposizione né la curva li cambiano. Ce ne sono sei già pronti (`kDebugWhite`, `kDebugRed`, `kDebugGreen`, `kDebugBlue`, `kDebugYellow`, `kDebugCyan`).
+- **Thread:** un mutex protegge le forme aggiunte, e le linee di una forma restano insieme. Il `Renderer` le legge da un solo thread.
+- **Limiti:** al massimo 262.144 linee (`kMaxLines`) e 4096 etichette (`kMaxLabels`). Oltre, quelle nuove si perdono, con un avviso nel log ogni volta che il limite si raggiunge.
+- `clear()` toglie tutto, anche ciò che deve ancora durare.
+
+### Il pass "DebugDraw"
+
+`DebugDrawPass` copia le linee del frame in un buffer e le disegna in un'immagine sua, `Rgba8Srgb` grande come l'immagine 3D, pulita a nero trasparente. Usa la profondità del G-buffer senza scriverla: ciò che sta dietro una superficie non si vede. Le linee sono avvicinate alla camera dello 0,2% della loro distanza, 2 cm a 10 m, così gli spigoli di un box appoggiato a un muro non spariscono a metà. "Tonemap" poi sovrappone l'immagine a quella finale, dopo la curva e il dithering (`TonemapParams::overlay`): i colori restano quelli chiesti, anche sopra una vista del G-buffer e nella cattura.
+
+- Il pass e la sua immagine esistono solo nei frame con delle linee: senza, il frame è identico byte per byte.
+- L'interruttore "DebugDraw" del pannello lo spegne; le forme continuano ad arrivare e a scadere.
+- Con la risoluzione ridotta le linee si stirano con l'immagine, e si allargano.
+
+### Le etichette
+
+`drawDebugLabels(labels, camera)` disegna i testi con ImGui, sei pixel a destra del loro punto, nella lista di disegno dello sfondo: le finestre di ImGui li coprono, le linee della scena no. Un punto dietro la camera, più vicino del suo piano vicino o molto fuori dall'immagine non ha etichetta. Va chiamata nel frame di ImGui, dopo `addFrame`, che porta le etichette al frame, e prima di `ImGuiRenderer::addPass`; senza l'interfaccia non si vedono.
+
+### Costo del disegno di debug
+
+Misurato il 15 dicembre 2026 sulla RTX 4060, con la sandbox `release` e la stanza di prova, senza vsync e senza pannello, mediana su 1200 frame, con `--debug-draw boxes,lights`: i box delle 140 parti e le sei luci, circa 2300 linee.
+
+| | 1280×720 | 2560×1440 |
+| --- | --- | --- |
+| "DebugDraw", GPU | 0,006–0,007 ms | 0,009–0,011 ms |
+| "Tonemap", in più per l'immagine sovrapposta | 0,002 ms | 0,011–0,014 ms |
+| CPU del frame, in più | 0,08–0,10 ms | 0,08–0,11 ms |
+
+- Quasi tutto il tempo della CPU va nella sandbox, che a ogni frame calcola le forme: i cerchi delle sfere con seni e coseni, e i box. Il pass registra i suoi comandi in 0,006 ms.
+- L'immagine del pass aggiunge 3,9 MiB di memoria video a 1280×720, solo nei frame con delle linee.
+- Senza linee non c'è nulla da pagare: né il pass, né l'immagine, né la lettura in "Tonemap".
+
 ## RenderView
 
 ```cpp
@@ -919,7 +973,7 @@ view.deltaSeconds = secondi; // dal frame precedente: l'esposizione automatica s
 | 6 | Esposizione e tonemapping | swapchain |
 | 7 | Interfaccia di debug (ImGui) | swapchain |
 
-Oggi esistono il pass 2, "GBuffer" (M4.3, con il frustum culling da M6.1), il pass 3, "AmbientOcclusion" e "AmbientOcclusionFilter" (M5.3), il pass 4, "Lighting" (M5.2), il pass 6, "Exposure" e "Tonemap" (M5.4), e il pass 7, "ImGui" (M3.3). Il pass di debug "GBufferView" (M4.4), quando una vista è scelta, sta tra il 4 e il 6 e dà a "Tonemap" la sua immagine al posto di `hdr`. Da M5.1 i pass dall'1 al 6 li aggiunge il [`Renderer`](#il-frame-standard), man mano che arrivano; il 7 lo aggiunge il programma. Il piano di M6 aggiunge anche "DebugDraw", solo per lo sviluppo. Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: il `Renderer` lo dichiara in `RenderSettings` (`declarePasses`) e chiede `isPassEnabled` prima di aggiungerlo.
+Oggi esistono il pass 2, "GBuffer" (M4.3, con il frustum culling da M6.1), il pass 3, "AmbientOcclusion" e "AmbientOcclusionFilter" (M5.3), il pass 4, "Lighting" (M5.2), il pass 6, "Exposure" e "Tonemap" (M5.4), e il pass 7, "ImGui" (M3.3). Il pass di debug "GBufferView" (M4.4), quando una vista è scelta, sta tra il 4 e il 6 e dà a "Tonemap" la sua immagine al posto di `hdr`; "DebugDraw" (M6.2), solo per lo sviluppo, sta subito prima di "Tonemap". Da M5.1 i pass dall'1 al 6 li aggiunge il [`Renderer`](#il-frame-standard), man mano che arrivano; il 7 lo aggiunge il programma. Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: il `Renderer` lo dichiara in `RenderSettings` (`declarePasses`) e chiede `isPassEnabled` prima di aggiungerlo.
 
 ## Cosa manca
 
@@ -957,7 +1011,7 @@ Cosa si potrebbe rendere più veloce, con le misure e le soluzioni possibili, è
 | M3 | Render graph (M3.2), tempi GPU (M3.1, in `rhi`), ImGui (M3.3), pannello di debug e impostazioni (M3.4), limite agli fps (M3.5), ricompilazione degli shader con F5 (M3.6, in `rhi` e nella sandbox) | fatto |
 | M4 | `RenderView` (M4.2), mesh e materiali sulla GPU e G-buffer (M4.3), ispezione dei target (M4.4) | fatto |
 | M5 | `Renderer` e costanti del frame (M5.1), illuminazione con la BRDF di glTF (M5.2), occlusione ambientale (GTAO, M5.3), esposizione e tonemapping (M5.4), griglia di sfere e luci della stanza (M5.5) | fatto |
-| M6 | Frustum culling (M6.1, fatto), disegno di debug (M6.2), ombra spot (M6.3), antialiasing (TAA in M6.5, MSAA in M6.6) | Da un clone pulito si compila e si esplora la stanza: v0.1 |
+| M6 | Frustum culling (M6.1, fatto), disegno di debug (M6.2, fatto), ombra spot (M6.3), antialiasing (TAA in M6.5, MSAA in M6.6) | Da un clone pulito si compila e si esplora la stanza: v0.1 |
 | v0.2 | Luci clustered, portali e celle | |
 | v0.3 | Livelli (M12), lightmap (M14) e sonde (M15), calcolate da [bake](bake.md); streaming delle texture (M15.3) | |
 | v0.4 | FXAA, SMAA, SSAA e risoluzione dinamica (M16), upscaler e preset (M17), test di prestazioni e a immagini (M19) | La stanza gira a 60 fps a 1440p su una RTX 4060 |

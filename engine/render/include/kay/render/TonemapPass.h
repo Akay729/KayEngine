@@ -39,12 +39,16 @@ struct TonemapParams
     Tonemapper tonemapper = Tonemapper::None;
     // Noise of half a step of 8 bits (RenderSettings::dithering).
     bool dithering = false;
+    // The image of the pass "DebugDraw" (DebugDrawPass::addPass), laid over the result as it is, after the
+    // curve and the dithering, and stretched like `source`. Invalid for none.
+    GraphTexture overlay;
 };
 
 // The pass "Tonemap": brings an image with linear colors of any brightness, such as hdr, onto the output of
 // the frame. It multiplies the image by the exposure, applies the tonemapping curve, which brings the colors
 // between 0 and 1, and dithers the result; an output larger than the image gets it stretched, with a bilinear
-// filter. A full-screen triangle, shaders/tonemap.slang. Created after the Device and destroyed before it.
+// filter. Over the result it lays the lines of the debug drawing, if any. A full-screen triangle,
+// shaders/tonemap.slang. Created after the Device and destroyed before it.
 class TonemapPass
 {
 public:

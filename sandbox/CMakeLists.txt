@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 add_executable(kay-sandbox
     src/main.cpp
+    src/DebugShapes.cpp
+    src/DebugShapes.h
     src/SceneLights.cpp
     src/SceneLights.h
     src/SceneSetup.cpp

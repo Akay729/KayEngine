@@ -107,14 +107,22 @@ void TonemapPass::addPass(RenderGraph& graph, GraphTexture source, GraphTexture 
     constants.tonemapper = gpuTonemapper(params.tonemapper);
     constants.dithering = params.dithering ? 1 : 0;
     // Every pixel of the output is written: its old contents are not needed.
-    graph.addPass(name)
-        .read(source)
-        .colorAttachment(output, rhi::LoadOp::DontCare)
+    PassBuilder pass = graph.addPass(name);
+    pass.read(source);
+    if (params.overlay.isValid())
+    {
+        pass.read(params.overlay);
+    }
+    pass.colorAttachment(output, rhi::LoadOp::DontCare)
         .execute(
-            [device = m_device, &graph, source, constants,
+            [device = m_device, &graph, source, overlay = params.overlay, constants,
              pipeline = m_pipeline](rhi::CommandList& commands) mutable
             {
                 constants.sourceTexture = device->textureIndex(graph.texture(source));
+                if (overlay.isValid())
+                {
+                    constants.overlayTexture = device->textureIndex(graph.texture(overlay));
+                }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);
                 commands.draw(3);

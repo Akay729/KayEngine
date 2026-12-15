@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cfloat>
 #include <cstddef>
 #include <cstring>
@@ -21,6 +20,7 @@
 
 #include <imgui.h>
 
+#include "FrameUploadBuffer.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
@@ -256,14 +256,8 @@ struct ImGuiRenderer::Impl
     std::array<bool, platform::kMouseButtonCount> buttonsIgnored{};
     std::string text; // the frame's text, NUL-terminated for ImGui
 
-    // The buffers of the frames in flight, used in turn, and their sizes.
-    struct FrameBuffer
-    {
-        rhi::BufferHandle buffer;
-        u64 size = 0;
-    };
-    std::array<FrameBuffer, rhi::kFramesInFlight> buffers{};
-    u32 nextBuffer = 0;
+    // The vertices and indices of the frames in flight.
+    std::optional<FrameUploadBuffer> geometryBuffer;
 
     // What the pass of the current frame draws.
     std::vector<DrawCommand> drawCommands;
@@ -292,10 +286,7 @@ ImGuiRenderer::Impl::~Impl()
             texture->SetStatus(ImTextureStatus_Destroyed);
         }
     }
-    for (const FrameBuffer& frame : buffers)
-    {
-        device->destroyBuffer(frame.buffer);
-    }
+    geometryBuffer.reset();
     device->destroyPipeline(pipeline);
     ImGui::DestroyContext(context);
 }
@@ -436,27 +427,14 @@ bool ImGuiRenderer::Impl::writeGeometry(const ImDrawData& data)
     const u64 indexBytes = static_cast<u64>(data.TotalIdxCount) * sizeof(ImDrawIdx);
     // Each frame in flight has its buffer: beginFrame has waited for the GPU to finish the frame that used
     // this one before, kFramesInFlight frames ago.
-    FrameBuffer& frame = buffers[nextBuffer];
-    nextBuffer = (nextBuffer + 1) % rhi::kFramesInFlight;
-    if (frame.size < vertexBytes + indexBytes)
+    const rhi::BufferHandle buffer = geometryBuffer->take(vertexBytes + indexBytes);
+    if (!buffer)
     {
-        device->destroyBuffer(frame.buffer);
-        frame = FrameBuffer{};
-        rhi::BufferDesc desc;
-        desc.size = std::max(kMinBufferSize, std::bit_ceil(vertexBytes + indexBytes));
-        desc.memory = rhi::MemoryType::Upload;
-        desc.indexData = true;
-        desc.debugName = "ImGui vertices and indices";
-        frame.buffer = device->createBuffer(desc);
-        if (!frame.buffer)
-        {
-            return false; // createBuffer has logged why
-        }
-        frame.size = desc.size;
+        return false; // the device has logged why
     }
 
     // The vertices of every list, then their indices: 20 bytes per vertex keep the indices 2-byte aligned.
-    const std::span<std::byte> memory = device->mappedMemory(frame.buffer);
+    const std::span<std::byte> memory = device->mappedMemory(buffer);
     usize vertexOffset = 0;
     auto indexOffset = static_cast<usize>(vertexBytes);
     for (const ImDrawList* list : data.CmdLists)
@@ -468,8 +446,8 @@ bool ImGuiRenderer::Impl::writeGeometry(const ImDrawData& data)
         vertexOffset += listVertexBytes;
         indexOffset += listIndexBytes;
     }
-    passBuffer = frame.buffer;
-    passVertexAddress = device->bufferAddress(frame.buffer);
+    passBuffer = buffer;
+    passVertexAddress = device->bufferAddress(buffer);
     passIndexOffset = vertexBytes;
     return true;
 }
@@ -559,6 +537,11 @@ std::optional<ImGuiRenderer> ImGuiRenderer::create(rhi::Device& device, const Im
 
     auto impl = std::make_unique<Impl>();
     impl->device = &device;
+    rhi::BufferDesc geometryDesc;
+    geometryDesc.size = kMinBufferSize;
+    geometryDesc.indexData = true;
+    geometryDesc.debugName = "ImGui vertices and indices";
+    impl->geometryBuffer.emplace(device, geometryDesc);
     rhi::GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.shader = desc.shader;
     pipelineDesc.shaderPath = desc.shaderPath;

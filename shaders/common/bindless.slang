@@ -21,6 +21,9 @@ public SamplerState gSamplers[];
 [[vk::image_format("rgba16f")]]
 public RWTexture2D<float4> gStorageTexturesRgba16f[];
 
+// A texture index that names no texture: a material slot without one, or a texture a pass does without.
+public static const uint kNoTexture = 0xFFFFFFFF;
+
 // Indices of the fixed samplers in gSamplers (kSampler* in Bindless.h).
 public static const uint kSamplerLinearRepeat = 0;  // trilinear, anisotropic, repeated: surfaces
 public static const uint kSamplerLinearClamp = 1;   // trilinear, clamped to the edge: full-screen passes

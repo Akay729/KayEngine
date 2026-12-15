@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 #include "kay/platform/Window.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/GpuAssets.h"
@@ -17,6 +18,8 @@
 
 namespace kay::render
 {
+
+class DebugDraw;
 
 struct RendererDesc
 {
@@ -71,8 +74,9 @@ struct FrameResult
 // the ambient light; "Exposure" measures hdr, when the settings ask for the automatic exposure; "Tonemap"
 // brings hdr onto the output with the exposure and the tonemapping curve, stretching it when it is smaller.
 // When the settings ask for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it
-// and takes the place of "Exposure": "Tonemap" then shows that image as it is. M6 adds the shadows and the
-// antialiasing.
+// and takes the place of "Exposure": "Tonemap" then shows that image as it is. When the program gives a
+// DebugDraw with lines, "DebugDraw" draws them before "Tonemap", which lays them over the final image. M6
+// adds the shadows and the antialiasing.
 class Renderer
 {
 public:
@@ -90,19 +94,22 @@ public:
     // Declares in `settings` the passes that can be turned off (RenderSettings::declarePass), so that the
     // debug panel lists them: "GBuffer", which then only clears the G-buffer; "AmbientOcclusion", without
     // which its filter does not run either and only the occlusion of the materials' maps counts; "Lighting",
-    // without which hdr holds the emitted light alone.
+    // without which hdr holds the emitted light alone; "DebugDraw", without which the lines of the debug
+    // drawing are not drawn.
     void declarePasses(RenderSettings& settings) const;
 
     // Adds the passes of the frame to `graph`, ending in `output`, and returns the image the frame shows.
     // `view` is drawn with the meshes and materials of `assets`, at the resolution, with the passes and the
     // view of the G-buffer that `settings` ask for. The frame's data (the constants of the frame, the
     // instances) goes into buffers of this frame now, so call it once per frame, between Device::beginFrame
-    // and the execution of the graph; `view` and `assets` must live until the graph has executed. nullopt
-    // (logged) when a buffer of the frame cannot be created: then the graph is incomplete and must not be
-    // executed.
+    // and the execution of the graph; `view` and `assets` must live until the graph has executed. With
+    // `debugDraw` the frame takes in its shapes (DebugDraw::beginFrame, with RenderView::deltaSeconds) and
+    // draws its lines; its labels are for drawDebugLabels. nullopt (logged) when a buffer of the frame cannot
+    // be created: then the graph is incomplete and must not be executed.
     [[nodiscard]] std::optional<FrameResult> addFrame(RenderGraph& graph, const FrameOutput& output,
                                                       const RenderView& view, const GpuAssets& assets,
-                                                      const RenderSettings& settings);
+                                                      const RenderSettings& settings,
+                                                      DebugDraw* debugDraw = nullptr);
 
     // About the last addFrame: the draw calls of the pass "GBuffer", one for each part of a mesh; the parts
     // it left out because the camera does not see them (RenderSettings::frustumCulling); the instances of the
@@ -113,6 +120,10 @@ public:
     // The CPU time of the last addFrame that went into choosing what to draw, in milliseconds: the data of
     // the instances, the boxes of their parts and the culling.
     [[nodiscard]] f64 cullingMilliseconds() const;
+    // The view and projection of the camera whose frustum the last addFrame compared the parts with: the
+    // camera of the view, or the one RenderSettings::freezeCulling holds, to draw it with DebugDraw::frustum.
+    // nullopt before the first frame.
+    [[nodiscard]] std::optional<math::Mat4> cullingClipFromWorld() const;
     // About the last addFrame: the lights of the view, and those the pass "Lighting" used: at most
     // LightingPass::kMaxLights, none when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;

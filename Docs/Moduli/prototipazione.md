@@ -22,10 +22,11 @@ Nessuno strato dedicato, ma alcuni pezzi si usano già:
 - `Stopwatch` per il tempo trascorso, il log e `HandlePool` per gli oggetti ([core](core.md));
 - la camera libera di `scene` e il suo movimento ([scene](scene.md));
 - Dear ImGui e il pannello di debug, per mostrare e cambiare valori mentre il programma gira ([render](render.md#imgui));
+- il disegno di debug, da M6.2: linee, box, sfere, coni, frecce, frustum ed etichette, per un frame o per qualche secondo ([render](render.md#il-disegno-di-debug));
 - la ricarica degli shader con F5 ([sandbox](sandbox.md#ricompilare-gli-shader-f5)), che si ottiene con `rhi::Device::reloadShaders` e `platform::Process`.
 
 ## Da decidere
 
-- Se farlo, e in quale release. Le basi utili ci sono già: la camera di M2, l'interfaccia di debug e la ricarica degli shader di M3. Il piano in [TODO.md](../../TODO.md) aggiunge due pezzi di questo strato: il disegno di debug (M6.2) e il modulo `game`, con il passo fisso e l'input ad azioni (M10).
+- Se farlo, e in quale release. Le basi utili ci sono già: la camera di M2, l'interfaccia di debug e la ricarica degli shader di M3. Il disegno di debug c'è da M6.2; il piano in [TODO.md](../../TODO.md) aggiunge il modulo `game`, con il passo fisso e l'input ad azioni (M10).
 - Il suo posto nella tabella dei moduli: starebbe sopra `render` e `scene`, come la sandbox.
 - Il linguaggio della logica di gioco: solo C++, C++ ricaricato a programma avviato, oppure un linguaggio di scripting. Le ultime due strade aggiungono dipendenze o complessità.

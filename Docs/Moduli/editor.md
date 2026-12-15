@@ -22,7 +22,7 @@ Nessun editor, ma dentro il programma ci sono già strumenti che un editor potr�
 - da M3, il pannello di debug con Dear ImGui ([render](render.md#impostazioni-e-pannello-di-debug)), con i tempi di ogni pass e le impostazioni che cambiano mentre il programma gira;
 - da M3.6, la ricompilazione degli shader senza riavviare: `rhi::Device::reloadShaders` ricostruisce le pipeline cambiate, e `platform::Process` lancia un programma esterno, come la build, senza fermare i frame (F5 nella [sandbox](sandbox.md#ricompilare-gli-shader-f5)).
 
-Da M4.4 il pannello mostra a schermo ogni target del G-buffer. Il piano aggiunge il disegno di debug (M6.2) e la console con le variabili dell'engine (M7.5).
+Da M4.4 il pannello mostra a schermo ogni target del G-buffer, e da M6.2 c'è il disegno di debug. Il piano aggiunge la console con le variabili dell'engine (M7.5).
 
 ## Da decidere
 

@@ -16,9 +16,6 @@ module gbuffer;
 // far beyond, and an infinite pixel would spread to its neighbors when the image is stretched.
 public static const float kMaxHdr = 32752.0;
 
-// A material slot without a texture.
-public static const uint kNoTexture = 0xFFFFFFFF;
-
 // Bits of Material::flags.
 public static const uint kMaterialAlphaMask = 1;   // fragments whose alpha is below alphaCutoff are discarded
 public static const uint kMaterialDoubleSided = 2; // back faces are drawn too, with the normal turned to them

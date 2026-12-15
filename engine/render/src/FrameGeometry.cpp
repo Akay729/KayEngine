@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -11,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "FrameUploadBuffer.h"
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
@@ -29,6 +29,14 @@ static_assert(kCullModes.size() * 2 == kPartVariantCount);
 // The buffer of a frame starts with room for this many instances, and doubles when needed.
 constexpr u64 kMinInstanceBufferSize = 64 * sizeof(GpuInstance);
 
+[[nodiscard]] rhi::BufferDesc instanceBufferDesc()
+{
+    rhi::BufferDesc desc;
+    desc.size = kMinInstanceBufferSize;
+    desc.debugName = "Instances";
+    return desc;
+}
+
 } // namespace
 
 PartVariant PartVariant::fromIndex(u32 index)
@@ -45,53 +53,15 @@ u32 PartVariant::index() const
 
 struct FrameGeometry::Impl
 {
-    struct FrameBuffer
-    {
-        rhi::BufferHandle buffer;
-        u64 size = 0;
-    };
+    explicit Impl(rhi::Device& owner) : device(&owner), instanceBuffer(owner, instanceBufferDesc()) {}
 
     rhi::Device* device = nullptr;
-    // Each frame in flight has its buffer of instances.
-    std::array<FrameBuffer, rhi::kFramesInFlight> buffers{};
-    u32 nextBuffer = 0;
+    FrameUploadBuffer instanceBuffer;
     // About the last update.
     std::vector<FramePart> parts;
     u64 instanceData = 0;
     u32 skipped = 0;
     std::vector<FramePart> inViewOrder; // update's working memory
-
-    void destroy()
-    {
-        for (FrameBuffer& frame : buffers)
-        {
-            device->destroyBuffer(frame.buffer);
-            frame = FrameBuffer{};
-        }
-    }
-
-    // This frame's buffer, with room for `bytes`; nullptr (logged) when it cannot be created.
-    [[nodiscard]] const FrameBuffer* takeBuffer(u64 bytes)
-    {
-        FrameBuffer& frame = buffers[nextBuffer];
-        nextBuffer = (nextBuffer + 1) % rhi::kFramesInFlight;
-        if (frame.size < bytes)
-        {
-            device->destroyBuffer(frame.buffer);
-            frame = FrameBuffer{};
-            rhi::BufferDesc desc;
-            desc.size = std::max(kMinInstanceBufferSize, std::bit_ceil(bytes));
-            desc.memory = rhi::MemoryType::Upload;
-            desc.debugName = "Instances";
-            frame.buffer = device->createBuffer(desc);
-            if (!frame.buffer)
-            {
-                return nullptr; // createBuffer has logged why
-            }
-            frame.size = desc.size;
-        }
-        return &frame;
-    }
 
     // Copies inViewOrder into parts, those of each variant next to each other.
     void groupByVariant()
@@ -112,33 +82,13 @@ struct FrameGeometry::Impl
     }
 };
 
-FrameGeometry::FrameGeometry(rhi::Device& device) : m_impl(std::make_unique<Impl>())
-{
-    m_impl->device = &device;
-}
+FrameGeometry::FrameGeometry(rhi::Device& device) : m_impl(std::make_unique<Impl>(device)) {}
 
-FrameGeometry::~FrameGeometry()
-{
-    if (m_impl != nullptr)
-    {
-        m_impl->destroy();
-    }
-}
+FrameGeometry::~FrameGeometry() = default;
 
 FrameGeometry::FrameGeometry(FrameGeometry&& other) noexcept = default;
 
-FrameGeometry& FrameGeometry::operator=(FrameGeometry&& other) noexcept
-{
-    if (this != &other)
-    {
-        if (m_impl != nullptr)
-        {
-            m_impl->destroy();
-        }
-        m_impl = std::move(other.m_impl);
-    }
-    return *this;
-}
+FrameGeometry& FrameGeometry::operator=(FrameGeometry&& other) noexcept = default;
 
 bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
 {
@@ -152,13 +102,13 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
     {
         return true;
     }
-    const Impl::FrameBuffer* const frame = impl.takeBuffer(view.instances.size() * sizeof(GpuInstance));
-    if (frame == nullptr)
+    const rhi::BufferHandle buffer = impl.instanceBuffer.take(view.instances.size() * sizeof(GpuInstance));
+    if (!buffer)
     {
-        return false;
+        return false; // the device has logged why
     }
-    const std::span<std::byte> memory = impl.device->mappedMemory(frame->buffer);
-    impl.instanceData = impl.device->bufferAddress(frame->buffer);
+    const std::span<std::byte> memory = impl.device->mappedMemory(buffer);
+    impl.instanceData = impl.device->bufferAddress(buffer);
 
     for (usize i = 0; i < view.instances.size(); ++i)
     {

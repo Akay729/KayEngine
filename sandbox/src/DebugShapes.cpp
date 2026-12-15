@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+#include "DebugShapes.h"
+
+#include <algorithm>
+#include <optional>
+#include <string_view>
+
+#include <imgui.h>
+
+#include "SceneView.h"
+#include "kay/assets/Image.h"
+#include "kay/math/Bounds.h"
+
+namespace kay::sandbox
+{
+namespace
+{
+
+// The small sphere where a point or spot light is, in meters.
+constexpr f32 kLightMarkerRadius = 0.05f;
+
+// The color of a light, brought to its brightest and encoded for the screen: a warm lamp stays warm.
+[[nodiscard]] render::DebugColor lightColor(const math::Vec3& color)
+{
+    const f32 brightest = std::max({color.r, color.g, color.b});
+    const math::Vec3 hue = brightest > 0.0f ? color / brightest : math::Vec3(1.0f);
+    const auto byte = [](f32 linear)
+    {
+        return static_cast<u8>(std::clamp(assets::linearToSrgb(linear), 0.0f, 1.0f) * 255.0f + 0.5f);
+    };
+    return render::DebugColor{byte(hue.r), byte(hue.g), byte(hue.b)};
+}
+
+} // namespace
+
+std::optional<DebugShapes> parseDebugShapes(std::string_view list)
+{
+    DebugShapes shapes;
+    while (true)
+    {
+        const usize comma = list.find(',');
+        const std::string_view name = list.substr(0, comma);
+        if (name == "boxes")
+        {
+            shapes.boxes = true;
+        }
+        else if (name == "culling")
+        {
+            shapes.culling = true;
+        }
+        else if (name == "lights")
+        {
+            shapes.lights = true;
+        }
+        else if (name == "all")
+        {
+            shapes = DebugShapes{true, true, true};
+        }
+        else
+        {
+            return std::nullopt; // an empty name too
+        }
+        if (comma == std::string_view::npos)
+        {
+            return shapes;
+        }
+        list.remove_prefix(comma + 1);
+    }
+}
+
+void addPartBoxes(render::DebugDraw& draw, const render::RenderView& view, const render::GpuAssets& assets,
+                  const std::optional<math::Mat4>& cullingClipFromWorld)
+{
+    std::optional<math::Frustum> frustum;
+    if (cullingClipFromWorld)
+    {
+        frustum = math::Frustum::fromViewProjection(*cullingClipFromWorld);
+    }
+    for (const render::RenderInstance& instance : view.instances)
+    {
+        if (instance.mesh >= assets.meshCount())
+        {
+            continue; // the Renderer skips it too
+        }
+        for (const render::GpuMeshPart& part : assets.mesh(instance.mesh).parts)
+        {
+            const math::Aabb bounds = math::transform(instance.world, part.bounds);
+            const bool drawn = !frustum || frustum->intersects(bounds);
+            draw.box(bounds, drawn ? render::kDebugGreen : render::kDebugRed); // nothing for an empty box
+        }
+    }
+}
+
+void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
+{
+    scene.forEachLight(
+        [&draw](scene::LightHandle, const assets::Light& source, const math::Mat4& world)
+        {
+            const render::RenderLight light = renderLight(source, world);
+            const render::DebugColor color = lightColor(light.color);
+            const f32 length = light.range > 0.0f ? light.range : kLightShapeLength;
+            switch (light.type)
+            {
+                case assets::LightType::Directional:
+                    draw.arrow(light.position, light.position + light.direction * kLightShapeLength, color);
+                    break;
+                case assets::LightType::Point:
+                    draw.sphere({light.position, kLightMarkerRadius}, color);
+                    if (light.range > 0.0f)
+                    {
+                        draw.sphere({light.position, light.range}, color);
+                    }
+                    break;
+                case assets::LightType::Spot:
+                    draw.sphere({light.position, kLightMarkerRadius}, color);
+                    draw.cone(light.position, light.direction, light.outerConeAngle, length, color);
+                    break;
+            }
+            draw.label(light.position, source.name, color);
+        });
+}
+
+void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const DebugShapesFrame& frame)
+{
+    if (shapes.boxes && frame.view != nullptr && frame.assets != nullptr)
+    {
+        addPartBoxes(draw, *frame.view, *frame.assets, frame.cullingClipFromWorld);
+    }
+    // While the camera's own frustum is in use it is the edge of the image: there is nothing to see.
+    if (shapes.culling && frame.frozen && frame.cullingClipFromWorld)
+    {
+        draw.frustum(*frame.cullingClipFromWorld, kCullingFrustumLength, render::kDebugCyan);
+    }
+    if (shapes.lights && frame.scene != nullptr)
+    {
+        addLightShapes(draw, *frame.scene);
+    }
+}
+
+void drawDebugShapesSection(DebugShapes& shapes)
+{
+    if (!ImGui::CollapsingHeader("Debug"))
+    {
+        return;
+    }
+    ImGui::Checkbox("Boxes of the parts", &shapes.boxes);
+    ImGui::SetItemTooltip("Green: drawn. Red: left out by the frustum culling.");
+    ImGui::Checkbox("Frustum of the culling", &shapes.culling);
+    ImGui::SetItemTooltip("Drawn while \"Freeze its view\" holds it: move the camera away to see it.");
+    ImGui::Checkbox("Lights", &shapes.lights);
+}
+
+} // namespace kay::sandbox
