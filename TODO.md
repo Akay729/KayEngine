@@ -54,7 +54,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M4.3 Mesh e materiali sulla GPU, G-buffer | fatto |
 | | M4.4 Ispezione dei target e stanza di prova | fatto |
 | M5 | M5.1 Frame standard in render e costanti del frame | fatto |
-| | M5.2 Pass di illuminazione e BRDF | da fare |
+| | M5.2 Pass di illuminazione e BRDF | fatto |
 | | M5.3 Occlusione ambientale (GTAO) | da fare |
 | | M5.4 Esposizione e tonemapping | da fare |
 | | M5.5 Griglia di sfere e luci della stanza | da fare |
@@ -1875,7 +1875,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`.
 
 ### M5.2 · Pass di illuminazione e BRDF
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Il pass "Lighting" somma a `hdr` la luce diretta di fino a 32 luci della `RenderView` (puntiformi, spot e direzionali) e una luce ambiente costante. Usa la BRDF metallic-roughness della specifica glTF. Il pass "GBuffer" scrive in `hdr` solo la luce emessa.
 
@@ -1919,14 +1919,14 @@ Fatta il 15 dicembre 2026, sul branch `m5`.
 
 **Lavoro**
 
-- [ ] Shader: `shaders/common/brdf.slang` (BRDF e attenuazioni) e `shaders/lighting.slang` (il pass).
-- [ ] `rhi`: `BlendMode::Additive`.
-- [ ] `render`:
+- [x] Shader: `shaders/common/brdf.slang` (BRDF e attenuazioni) e `shaders/lighting.slang` (il pass).
+- [x] `rhi`: `BlendMode::Additive`.
+- [x] `render`:
   - `GpuLight` e il pass "Lighting", dentro il `Renderer`;
   - `RenderSettings::ambientLuminance`;
   - l'interruttore e le statistiche.
-- [ ] `gbuffer.slang`: `hdr` riceve solo la luce emessa.
-- [ ] Pannello: numero delle luci e luce ambiente.
+- [x] `gbuffer.slang`: `hdr` riceve solo la luce emessa.
+- [x] Pannello: numero delle luci e luce ambiente.
 
 **Test**
 
@@ -1958,7 +1958,68 @@ Fatta il 15 dicembre 2026, sul branch `m5`.
 
 **Note di lavoro**
 
-—
+Fatta il 15 dicembre 2026, sul branch `m5`.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - `render::LightingPass` (`kay/render/LightingPass.h`): `create(device, LightingPassDesc{shader, shaderPath})`, `addPass(graph, targets, frameConstants, lights, LightingParams{ambientLuminance})` e `lightCount()`; `kName` è "Lighting", `kMaxLights` 32. Il `Renderer` lo aggiunge dopo "GBuffer" quando l'interruttore è acceso, anche mentre una vista del G-buffer è scelta, così il costo resta nel pannello. `Renderer::lightCount()` e `shadedLightCount()` danno le luci della vista e quelle usate. Le due righe del pannello sulle luci le aggiunge la sandbox, come la posizione della camera, perché `DebugPanel` non conosce il `Renderer`.
+  - `GpuLight`, 52 byte in layout scalar (posizione, 1/range², direzione, `spotScale`, colore × intensità, `spotOffset`, tipo), in un buffer `Upload` di 32 luci per frame in volo. Le push constant del pass misurano 40 byte. `GBufferPassParams::ambient` non c'è più; le push constant di "GBuffer" restano di 48 byte, con il campo libero scritto esplicitamente.
+  - Attenuazioni come in `KHR_lights_punctual`. I due fattori della rampa degli spot li calcola la CPU, con la differenza dei coseni non sotto 0,001; la distanza non scende sotto 1 cm.
+  - `shaders/common/brdf.slang`: `brdfMaterial`, `brdfView` (i termini della vista, una volta per pixel), `evaluateBrdf`, i termini separati (`fresnelSchlick`, `distributionGgx`, `smithGgxTerm`, `visibilitySmithGgxCorrelated`), `distanceAttenuation`, `spotAttenuation`, `ambientSpecularAlbedo` e `ambientRadiance`. La D di GGX riceve 1 − (n·h)² calcolato come |n × h|², che resta preciso vicino al picco dei materiali lisci; n·v non scende sotto 1e-4.
+  - **Luce ambiente, cambiata rispetto al piano:** il piano diceva "colore diffuso × luminanza × occlusione". La diffusione è invece pesata per la luce che il riflesso (la DFG di Karis, `f0 × A + B`) non prende, come nella BRDF: così un materiale bianco rimanda esattamente la luminanza dell'ambiente, e il test del forno bianco torna esatto. L'occlusione della mappa scurisce sia la diffusione sia il riflesso; M5.3 darà al riflesso l'occlusione speculare.
+  - `RenderSettings::ambientLuminance` vale 0,25 cd/m² di default, da 0 a `kMaxAmbientLuminance` (10000), con il cursore "Ambient" su una scala logaritmica. Finché manca l'esposizione (M5.4) `hdr` arriva allo schermo così com'è, con 1 bianco: il default dà una stanza leggibile. Va rivisto con M5.4, che ha ora una voce per questo nel suo Lavoro.
+  - `rhi::BlendMode::Additive` somma uno più uno, il colore e l'alpha. Il pass esce con alpha 0, quindi l'alpha di `hdr` non cambia.
+  - **Sandbox.** La luce di riserva è una direzionale di 2,5 lux (`addFallbackLight` in `sandbox/src/SceneView.h`), inclinata in modo che le tre facce del cubo abbiano luminosità diverse; il log dice quando c'è. **Fuori dal piano:** `--lights N` (da 1 a 64 luci puntiformi su un cerchio di 0,5 m attorno alla camera, 20 candele in tutto) e `--window LARGHEZZAxALTEZZA`. Servono a misurare il pass con 1, 8 e 32 luci e alla risoluzione della macchina di riferimento.
+- **Test:** 15 casi nuovi.
+  - `tests/render/BrdfTests.cpp`, 4 casi:
+    - la riflettanza direzionale integrata (campionamento per importanza di GGX su una griglia 128 × 128, del coseno per la diffusione), per un metallo bianco e un dielettrico bianco, sei rugosità e cinque angoli, con la forma chiusa 1 − ln 2 del metallo più ruvido a incidenza normale;
+    - la reciprocità;
+    - il Fresnel a incidenza normale e il forno bianco della luce ambiente;
+    - la GPU contro il riferimento in C++ (`tests/render/BrdfReference.h`, in double) su 1536 casi, con `tests/shaders/brdf_test.slang`, entro 1e-4 relativo più 1e-7.
+  - **Cambiato rispetto al piano:** "la riflettanza direzionale non supera 1" vale per ciascun lobo, non per la somma. Integrando la BRDF di glTF, un dielettrico bianco a incidenza radente rimanda fino a circa 1,14 volte la luce che riceve: il peso (1 − F) della diffusione usa il Fresnel di h, non l'energia che il riflesso toglie davvero. È una proprietà del modello della specifica, scritta nel test e nella scheda shader.
+  - `tests/render/LightingTests.cpp`, 7 casi. Un pass del test (`tests/shaders/gbuffer_fill_test.slang`) riempie il G-buffer con un muro a 2 m, poi gira "Lighting", e `hdr` si confronta con il riferimento entro 1e-3 relativo più 5e-4:
+    - luce direzionale;
+    - puntiforme a 0,5 e a 1 m, con il rapporto 4 entro 3e-3;
+    - nessun contributo oltre il `range`;
+    - spot nelle tre zone;
+    - 33 luci;
+    - luce ambiente, con il forno bianco e un metallo;
+    - nessun contributo dove la profondità è 0.
+  - L'interruttore spento si prova in `RendererTests.cpp`, perché sta nel `Renderer`: acceso, il cubo riceve la luce riflessa; spento, resta la luce emessa. Lo stesso file prova F5 con le 9 pipeline del `Renderer`.
+  - `tests/rhi/DrawTests.cpp`: la fusione additiva somma i colori e supera 1 su un target `Rgba16Float`.
+  - `tests/sandbox/SceneViewTests.cpp`: la luce di riserva e il cerchio di luci.
+  - **llvmpipe:** decodifica le texture sRGB con un'approssimazione, fino a circa lo 0,2% lontano dalla curva esatta, e tre casi fallivano. I test leggono quindi l'albedo già decodificato dalla GPU, con un compute pass (`tests/shaders/texel_read_test.slang`), invece di decodificarlo sulla CPU. La nota è in ARCHITECTURE.md §9.
+  - **Precisione del riferimento:** i vettori dei casi, arrotondati a float, non sono lunghi esattamente 1. Usati così, la reciprocità non teneva a 1e-12, e l'1 − (n·h)² del riferimento perdeva precisione vicino al picco dei materiali lisci (fino al 7% su 24 dei 1536 casi). Il riferimento li normalizza in double.
+- **Mutazioni:** otto, tutte scoperte dai test:
+  - occlusione tolta dalla luce ambiente;
+  - rampa dello spot non elevata al quadrato;
+  - finestra del `range` tolta;
+  - Fresnel con l'esponente 4;
+  - y non capovolta nella ricostruzione della posizione;
+  - `spotOffset` calcolato dal cono interno;
+  - visibilità dimezzata;
+  - limite delle luci portato a 33.
+- **Misure sulla RTX 4060:** stanza di prova, `release`, Wayland senza vsync e senza pannello, 1200 frame. Mediana del pass "Lighting":
+
+  | Luci | 2560×1366 | 1280×720 |
+  | --- | --- | --- |
+  | Luce di riserva (1 direzionale) | 0,155 ms | 0,040 ms |
+  | 1 puntiforme | 0,170 ms | 0,045 ms |
+  | 8 puntiformi | 0,608 ms | 0,164 ms |
+  | 32 puntiformi | 2,205 ms | 0,574 ms |
+
+  - KWin non concede più di 2560×1366 a una finestra sul monitor 2560×1440, per il pannello di Plasma: il 95% dei pixel. Riportati a 1440p, i costi sono circa 0,16, 0,18, 0,64 e 2,32 ms.
+  - Con 32 luci il pass prende 2,3 dei 16,6 ms del budget a 60 fps. Va bene per la v0.1; le luci clustered (M9.3) lo ridurranno. `BrdfView`, che calcola una volta i termini della vista, ha tolto circa il 4% con 32 luci (da 2,29 a 2,20 ms, due prove per versione).
+  - Nella stessa prova "GBuffer" costa circa 0,61 ms e "Output" 0,051 ms a 2560×1366; a 1280×720 "GBuffer" costa 0,33 ms.
+  - **Sulla Radeon 610M il pass non è ancora misurato**, ed è in ARCHITECTURE.md §9 tra le cose da verificare. Il comando: `./build/release/bin/kay-sandbox --scene shapespark-example-room.glb --no-vsync --no-interface --frames 1200`, una volta senza altre opzioni (luce di riserva) e una con `--lights N` per N = 1, 8, 32.
+- **Verifica:**
+  - build `debug`, `profile` e `release` senza warning;
+  - `ctest --preset debug` verde con finestre `offscreen`, con finestre Wayland e su llvmpipe, e l'intera suite verde con ASan e UBSan;
+  - sandbox `debug` senza messaggi di validation sulla RTX 4060 con Wayland: il cubo, la stanza, la stanza con 33 luci (con l'avviso), con la vista delle normali e con 8 luci al 50%;
+  - sandbox `debug` senza messaggi anche su llvmpipe senza display: il cubo e la stanza con 4 luci;
+  - le catture mostrano il cubo con le tre facce illuminate in modo diverso e la stanza illuminata dalla luce di riserva.
+- **Documenti:** in ARCHITECTURE.md §4 l'unità delle luci diceva "lumen e candele". Dal codice di M4.1 le luci sono in candele e lux, come in `KHR_lights_punctual`, e il testo è stato corretto.
+
+173 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M5.3 · Occlusione ambientale (GTAO)
 
@@ -2094,6 +2155,7 @@ Il pass "Lighting" le combina e le applica alla sola luce ambiente.
 - [ ] Camera: la camera fisica in `scene::Camera`, `RenderCamera::ev100` e la copia in `SceneView.cpp`.
 - [ ] Impostazioni: esposizione e tonemapper in `RenderSettings`. Il pannello mostra modo, EV, compensazione, curva ed EV misurato.
 - [ ] Sandbox: `--exposure auto|EV`, perché le catture siano ripetibili.
+- [ ] Rivedere, con l'esposizione, i valori che M5.2 ha scelto per uno schermo che mostra `hdr` così com'è: `RenderSettings::ambientLuminance` (0,25 cd/m²) e la luce di riserva della sandbox (2,5 lux, `kFallbackLightIlluminance`).
 
 **Test**
 

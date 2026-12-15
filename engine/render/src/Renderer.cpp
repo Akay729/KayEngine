@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "kay/render/Renderer.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
+#include "kay/render/LightingPass.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
 
@@ -35,10 +37,14 @@ struct Renderer::Impl
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
     std::optional<FrameConstantsBuffer> frameConstants;
     std::optional<GBufferPass> gbufferPass;
+    std::optional<LightingPass> lightingPass;
     std::optional<GBufferViewPass> gbufferViewPass;
     // shaders/fullscreen.slang: a full-screen triangle that copies the image onto the output.
     rhi::PipelineHandle outputPipeline;
     u32 frameNumber = 0;
+    // About the last addFrame: the lights of the view, and those the pass "Lighting" used.
+    u32 lightCount = 0;
+    u32 shadedLightCount = 0;
 
     ~Impl()
     {
@@ -59,12 +65,14 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     KAY_ASSERT_MSG(desc.outputFormat != rhi::Format::Undefined && !rhi::isDepthFormat(desc.outputFormat),
                    "RendererDesc::outputFormat must be a color format");
     const std::filesystem::path gbufferPath = desc.shaderFolder / "gbuffer.spv";
+    const std::filesystem::path lightingPath = desc.shaderFolder / "lighting.spv";
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
     const std::filesystem::path outputPath = desc.shaderFolder / "fullscreen.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
+    const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
     const std::optional<std::vector<std::byte>> outputShader = readBinaryFile(outputPath);
-    if (!gbufferShader || !gbufferViewShader || !outputShader)
+    if (!gbufferShader || !lightingShader || !gbufferViewShader || !outputShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -78,6 +86,10 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     gbufferDesc.shader = *gbufferShader;
     gbufferDesc.shaderPath = gbufferPath;
     impl->gbufferPass = GBufferPass::create(device, gbufferDesc);
+    LightingPassDesc lightingDesc;
+    lightingDesc.shader = *lightingShader;
+    lightingDesc.shaderPath = lightingPath;
+    impl->lightingPass = LightingPass::create(device, lightingDesc);
     GBufferViewPassDesc gbufferViewDesc;
     gbufferViewDesc.shader = *gbufferViewShader;
     gbufferViewDesc.shaderPath = gbufferViewPath;
@@ -89,7 +101,8 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     outputDesc.cullMode = rhi::CullMode::None;
     outputDesc.debugName = kOutputPassName;
     impl->outputPipeline = device.createGraphicsPipeline(outputDesc);
-    if (!impl->frameConstants || !impl->gbufferPass || !impl->gbufferViewPass || !impl->outputPipeline)
+    if (!impl->frameConstants || !impl->gbufferPass || !impl->lightingPass || !impl->gbufferViewPass ||
+        !impl->outputPipeline)
     {
         return std::nullopt; // the device has logged why
     }
@@ -107,6 +120,7 @@ Renderer& Renderer::operator=(Renderer&& other) noexcept = default;
 void Renderer::declarePasses(RenderSettings& settings) const
 {
     settings.declarePass(GBufferPass::kName);
+    settings.declarePass(LightingPass::kName);
 }
 
 std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOutput& output,
@@ -122,8 +136,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
 
     // The G-buffer is made of temporary textures of the graph: the pool that executes it keeps them between
     // frames and replaces them when the size changes. Turned off from the panel, the pass "GBuffer" only
-    // clears them: "Output" still reads hdr. Until the lights of M5, hdr holds the albedo lit by the constant
-    // ambient light alone.
+    // clears them: "Output" still reads hdr, which then holds the background.
     const GBufferTargets gbuffer = createGBufferTargets(graph, result.imageSize, impl.extraUsage);
     GBufferPassParams gbufferParams;
     gbufferParams.background = {view.background.r, view.background.g, view.background.b, 1.0f};
@@ -131,6 +144,19 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     if (!impl.gbufferPass->addPass(graph, gbuffer, frameConstants, view, assets, gbufferParams))
     {
         return std::nullopt; // the pass has logged why
+    }
+
+    // The pass "GBuffer" leaves in hdr the emitted light; "Lighting" adds the light of the lights and of the
+    // ambient. Turned off, hdr keeps the emitted light alone.
+    impl.lightCount = static_cast<u32>(view.lights.size());
+    impl.shadedLightCount = 0;
+    if (settings.isPassEnabled(LightingPass::kName))
+    {
+        LightingParams lightingParams;
+        lightingParams.ambientLuminance =
+            std::clamp(settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance);
+        impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
+        impl.shadedLightCount = impl.lightingPass->lightCount();
     }
 
     // The image the frame shows: hdr, or a target of the G-buffer as the pass "GBufferView" draws it.
@@ -171,6 +197,18 @@ u32 Renderer::skippedInstances() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->gbufferPass->skippedInstances();
+}
+
+u32 Renderer::lightCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->lightCount;
+}
+
+u32 Renderer::shadedLightCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->shadedLightCount;
 }
 
 } // namespace kay::render

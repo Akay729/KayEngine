@@ -62,6 +62,11 @@ enum class BlendMode : u8
     //   color = new * newAlpha + old * (1 - newAlpha)
     //   alpha = newAlpha + oldAlpha * (1 - newAlpha)
     Alpha,
+    // The new color is added to the old one, alpha too, as light adds up (the lighting pass sums onto hdr):
+    //   color = new + old
+    //   alpha = newAlpha + oldAlpha
+    // UNORM targets keep the sum at 1 at most; float targets keep it whole.
+    Additive,
 };
 
 struct GraphicsPipelineDesc

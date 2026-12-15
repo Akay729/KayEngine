@@ -1,6 +1,6 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha e limita i disegni a un rettangolo (scissor), come chiede ImGui. Il vsync, l'anisotropia e il limite agli fps si cambiano mentre il programma gira, e le pipeline si ricostruiscono quando il loro file SPIR-V cambia (`reloadShaders`, per F5).
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha, come chiede ImGui, o li somma, come il pass di illuminazione, e limita i disegni a un rettangolo (scissor). Il vsync, l'anisotropia e il limite agli fps si cambiano mentre il programma gira, e le pipeline si ricostruiscono quando il loro file SPIR-V cambia (`reloadShaders`, per F5).
 
 | | |
 | --- | --- |
@@ -27,7 +27,7 @@
 - **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
 - **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer. Una pipeline che ricorda il suo file si ricostruisce, sotto lo stesso handle, quando il file cambia.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
-- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha).
+- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo).
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
@@ -286,12 +286,13 @@ if (!pipeline)
 | `cullMode` | `Back` | Triangoli scartati: `None`, `Back`, `Front`. Sono davanti quelli in senso antiorario sullo schermo, come in glTF |
 | `depthTest`, `depthWrite` | `false` | Test e scrittura della profondità; vogliono un `depthFormat` |
 | `depthCompare` | `GreaterOrEqual` | Con la Z invertita la superficie più vicina ha la profondità maggiore |
-| `blend` | `Opaque` | `Opaque`: il colore nuovo sostituisce quello del target. `Alpha`: lo fonde con l'alpha "dritta" (non premoltiplicata), come la vuole ImGui; vale per tutti i target di colore |
+| `blend` | `Opaque` | `Opaque`: il colore nuovo sostituisce quello del target. `Alpha`: lo fonde con l'alpha "dritta" (non premoltiplicata), come la vuole ImGui. `Additive`: lo somma, come il pass "Lighting" di [render](render.md#lilluminazione) fa con la luce di ogni superficie. Vale per tutti i target di colore |
 | `debugName` | vuoto | Nome per RenderDoc e per i messaggi |
 
 - Non c'è vertex input: gli shader leggono i vertici da un buffer, tramite l'indirizzo passato nelle push constant (vedi [shader](shader.md)). Gli indici invece passano dall'index buffer, per il disegno indicizzato.
 - Tutte le pipeline usano lo stesso layout: il set globale e 128 byte di push constant.
 - Con `BlendMode::Alpha` il colore diventa `nuovo × alpha + vecchio × (1 − alpha)` e l'alpha `alpha + alphaVecchio × (1 − alpha)`. La fusione avviene sui valori lineari: su un target sRGB, come la swapchain, la GPU converte il colore del target in lineare, fonde e riconverte. Per questo le trasparenze vengono un po' diverse da quelle dei programmi che fondono direttamente i valori sRGB.
+- Con `BlendMode::Additive` colore e alpha diventano `nuovo + vecchio`. Su un target `Rgba16Float` la somma supera 1, e un test lo controlla (`tests/rhi/DrawTests.cpp`); su un target `Unorm` si ferma a 1. Chi non vuole cambiare l'alpha del target scrive alpha 0.
 - `createComputePipeline` riceve una `ComputePipelineDesc`: `shader`, `shaderPath`, `entryPoint` (di default `"csMain"`) e `debugName`.
 - Prima di passare lo SPIR-V al driver, `rhi` controlla che sia un modulo SPIR-V e che contenga gli entry point, dello stadio giusto. Se qualcosa non va, o se la descrizione è incoerente (per esempio un formato di profondità tra quelli di colore), scrive il motivo nel log e restituisce un handle non valido.
 - `destroyPipeline(pipeline)` funziona come `destroyBuffer`: l'handle scade subito, la pipeline se ne va quando la GPU ha finito i frame che possono usarla.
@@ -518,7 +519,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Tempi della GPU in `submitImmediate` | Se servono | Oggi lì i timer non registrano nulla |
-| Altri modi di fusione | M5.2 (additivo), M9.4 (alpha premoltiplicata) | Oggi ci sono solo `Opaque` e `Alpha`; mancano per esempio l'additivo, per particelle e luci, e l'alpha premoltiplicata, e un modo diverso per ogni target |
+| Altri modi di fusione | M9.4 (alpha premoltiplicata) | Oggi ci sono `Opaque`, `Alpha` e `Additive` (M5.2); mancano l'alpha premoltiplicata, per i trasparenti e le particelle, e un modo diverso per ogni target |
 | Campioni multipli (MSAA) | M6.6 | Oggi texture e pipeline hanno sempre un campione (`VK_SAMPLE_COUNT_1_BIT` in `DeviceTexture.cpp` e `DevicePipeline.cpp`). Servono il numero dei campioni nelle descrizioni, il resolve nel rendering dinamico, i limiti del device e l'alpha to coverage |
 | Caricamento asincrono | M8.5 | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
 | Stati più fini | Quando un pass li chiede | Oggi `ShaderRead` e `Storage` valgono per tutti gli stadi degli shader, e la profondità si può solo testare e scrivere; mancano per esempio la lettura solo nel fragment shader e la profondità in sola lettura |

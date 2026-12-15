@@ -54,10 +54,11 @@ struct FrameResult
 // interface and the capture: it fills the RenderView, imports its output into the graph, calls addFrame,
 // adds its own passes (ImGui) and executes the graph. Created after the Device and destroyed before it.
 //
-// The frame today: "GBuffer" draws the view into the G-buffer, at the resolution of the settings;
+// The frame today: "GBuffer" draws the view into the G-buffer, at the resolution of the settings, with the
+// emitted light in hdr; "Lighting" adds to hdr the light of the view's lights and of the ambient light;
 // "GBufferView" draws a target of the G-buffer when the settings ask for one; "Output" copies hdr, or that
-// image, onto the output, stretching it when it is smaller. M5 and M6 add the lighting, the ambient
-// occlusion, the exposure, the tonemapping, the shadows and the antialiasing.
+// image, onto the output, stretching it when it is smaller. M5 and M6 add the ambient occlusion, the
+// exposure, the tonemapping, the shadows and the antialiasing.
 class Renderer
 {
 public:
@@ -73,7 +74,8 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     // Declares in `settings` the passes that can be turned off (RenderSettings::declarePass), so that the
-    // debug panel lists them: today "GBuffer", which then only clears the G-buffer.
+    // debug panel lists them: "GBuffer", which then only clears the G-buffer, and "Lighting", without which
+    // hdr holds the emitted light alone.
     void declarePasses(RenderSettings& settings) const;
 
     // Adds the passes of the frame to `graph`, ending in `output`, and returns the image the frame shows.
@@ -91,6 +93,10 @@ public:
     // their mesh is not in the GpuAssets.
     [[nodiscard]] u32 drawCount() const;
     [[nodiscard]] u32 skippedInstances() const;
+    // About the last addFrame: the lights of the view, and those the pass "Lighting" used: at most
+    // LightingPass::kMaxLights, none when the pass is turned off.
+    [[nodiscard]] u32 lightCount() const;
+    [[nodiscard]] u32 shadedLightCount() const;
 
 private:
     struct Impl;

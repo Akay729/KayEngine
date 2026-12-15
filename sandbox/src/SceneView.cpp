@@ -1,11 +1,58 @@
 // SPDX-License-Identifier: MIT
 #include "SceneView.h"
 
+#include <cmath>
+
 #include "kay/assets/SceneAsset.h"
 #include "kay/math/Math.h"
 
 namespace kay::sandbox
 {
+
+math::Vec3 fallbackLightDirection()
+{
+    return glm::normalize(math::Vec3(-0.3f, -1.0f, -0.5f));
+}
+
+bool addFallbackLight(scene::Scene& scene)
+{
+    if (scene.lightCount() > 0)
+    {
+        return false;
+    }
+    // A light shines along its node's -Z axis: the inverse of a view matrix turns a camera's -Z, the
+    // direction it looks along, into the world direction it was built with.
+    scene::NodeDesc desc;
+    desc.name = "Fallback light";
+    desc.localTransform =
+        glm::inverse(glm::lookAt(math::Vec3(0.0f), fallbackLightDirection(), math::Vec3(0.0f, 1.0f, 0.0f)));
+    const scene::NodeHandle node = scene.createNode(desc);
+    assets::Light light;
+    light.name = desc.name;
+    light.type = assets::LightType::Directional;
+    light.intensity = kFallbackLightIlluminance;
+    static_cast<void>(scene.createLight(node, light));
+    return true;
+}
+
+void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count)
+{
+    for (u32 i = 0; i < count; ++i)
+    {
+        const f32 angle = 2.0f * math::kPi * static_cast<f32>(i) / static_cast<f32>(count);
+        scene::NodeDesc desc;
+        desc.name = "Circle light";
+        desc.localTransform =
+            glm::translate(math::Mat4(1.0f),
+                           center + kLightCircleRadius * math::Vec3(std::cos(angle), 0.0f, std::sin(angle)));
+        const scene::NodeHandle node = scene.createNode(desc);
+        assets::Light light;
+        light.name = desc.name;
+        light.type = assets::LightType::Point;
+        light.intensity = kLightCircleIntensity / static_cast<f32>(count);
+        static_cast<void>(scene.createLight(node, light));
+    }
+}
 
 void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view)
 {

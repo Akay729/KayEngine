@@ -27,9 +27,8 @@ struct Instance
 // Bit of PushConstants::flags: the instance's transform mirrors the mesh (negative determinant).
 static const uint kInstanceMirrored = 1;
 
-// Scalar layout, 48 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
-// material at 36, ambient at 40, flags at 44. Mirrored by GBufferPushConstants in
-// engine/render/src/GpuTypes.h.
+// Scalar layout, 44 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
+// material at 36, flags at 40. Mirrored by GBufferPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // this frame's constants: the camera
@@ -38,7 +37,6 @@ struct PushConstants
     Material* materials;   // GpuAssets' material table
     uint instance;         // into instances
     uint material;         // into materials
-    float ambient;         // constant ambient light, multiplied by albedo and occlusion into hdr
     uint flags;            // kInstanceMirrored
 };
 
@@ -136,7 +134,8 @@ GBufferOutput shade(VertexOutput input, bool isFrontFace, bool masked)
     output.albedo = float4(baseColor.rgb, occlusion);
     output.normal = octahedralEncode(normal);
     output.material = float4(roughness, metallic, 0.0, 0.0);
-    output.hdr = float4(emissive + pushConstants.ambient * baseColor.rgb * occlusion, 1.0);
+    // The emitted light: the pass "Lighting" adds the light the surface reflects.
+    output.hdr = float4(emissive, 1.0);
     return output;
 }
 

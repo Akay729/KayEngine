@@ -28,6 +28,7 @@
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 
@@ -502,6 +503,68 @@ TEST_CASE("rhi::CommandList: alpha blending mixes a translucent color with the o
     }
     CAPTURE(pixelAt(*pixels, 0, 0));
     CAPTURE(pixelAt(*pixels, kTargetSize - 1, 0));
+    CHECK(wrong == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: additive blending sums colors, beyond 1 on a float target")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle target =
+        createTexture(*device, Format::Rgba16Float, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: float color target");
+    const PipelineHandle opaque =
+        createRectPipeline(*device, shader, Format::Rgba16Float, CullMode::Back, false);
+    const PipelineHandle added =
+        createRectPipeline(*device, shader, Format::Rgba16Float, CullMode::Back, false, BlendMode::Additive);
+    REQUIRE(target.isValid());
+    REQUIRE(opaque.isValid());
+    REQUIRE(added.isValid());
+
+    // An opaque color everywhere, then another one added twice over the left half.
+    RectConstants below;
+    below.color = {0.2f, 0.4f, 0.6f, 1.0f};
+    RectConstants above;
+    above.color = {0.5f, 0.25f, 0.75f, 0.5f};
+    above.rect = {-1.0f, -1.0f, 0.0f, 1.0f};
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(target, TextureState::ColorAttachment);
+            beginRendering(commands, target);
+            commands.bindPipeline(opaque);
+            drawRect(commands, below);
+            commands.bindPipeline(added);
+            drawRect(commands, above);
+            drawRect(commands, above);
+            commands.endRendering();
+        }));
+
+    // Left: below + 2 * above = (1.2, 0.9, 2.1, 2), alpha included. Right: below alone. Half floats hold
+    // these values within a thousandth.
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+    REQUIRE(pixels.has_value());
+    REQUIRE(pixels->size() == usize{kTargetSize} * kTargetSize * 4 * sizeof(u16));
+    constexpr std::array<f32, 4> kSum = {1.2f, 0.9f, 2.1f, 2.0f};
+    u32 wrong = 0;
+    for (u32 y = 0; y < kTargetSize; ++y)
+    {
+        for (u32 x = 0; x < kTargetSize; ++x)
+        {
+            std::array<u16, 4> halves{};
+            std::memcpy(halves.data(), pixels->data() + (usize{y} * kTargetSize + x) * sizeof(halves),
+                        sizeof(halves));
+            const std::array<f32, 4>& expected = x < kTargetSize / 2 ? kSum : below.color;
+            for (usize channel = 0; channel < 4; ++channel)
+            {
+                const f32 value = kay::math::halfToFloat(halves[channel]);
+                wrong += std::abs(value - expected[channel]) <= 0.002f ? 0u : 1u;
+            }
+        }
+    }
     CHECK(wrong == 0u);
     checkNoMessages(*device);
 }

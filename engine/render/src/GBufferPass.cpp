@@ -247,7 +247,6 @@ bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     constants.frame = frameConstants;
     constants.instances = device.bufferAddress(frame.buffer);
     constants.materials = device.bufferAddress(assets.materialBuffer());
-    constants.ambient = params.ambient;
     pass.execute(
         [&impl, &assets, constants](rhi::CommandList& commands) mutable
         {

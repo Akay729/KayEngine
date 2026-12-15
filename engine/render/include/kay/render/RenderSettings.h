@@ -30,7 +30,7 @@ enum class FrameRateLimit : u8
 // draws it. Each value is a word, also on the command line (gbufferViewFromString).
 enum class GBufferView : u8
 {
-    Final,     // the frame's image: until the lights of M5, the hdr target
+    Final,     // the frame's image: the hdr target, lit by the pass "Lighting"
     Albedo,    // base color
     Occlusion, // ambient occlusion, gray
     Normal,    // world-space normal: x, y and z from -1 to 1 as red, green and blue from 0 to 1
@@ -69,6 +69,8 @@ struct RenderSettings
     // Range of depthViewRange, in meters.
     static constexpr f32 kMinDepthViewRange = 1.0f;
     static constexpr f32 kMaxDepthViewRange = 1000.0f;
+    // Largest ambientLuminance, in cd/m²: a bright overcast sky.
+    static constexpr f32 kMaxAmbientLuminance = 10000.0f;
 
     bool vsync = true;  // rhi::Device::setVsync
     u32 anisotropy = 8; // rhi::Device::setAnisotropy: 1 turns it off, the GPU's limit caps it
@@ -88,6 +90,11 @@ struct RenderSettings
     // Distance shown white by GBufferView::Depth, in meters, between kMinDepthViewRange and
     // kMaxDepthViewRange.
     f32 depthViewRange = 20.0f;
+    // Luminance of the uniform ambient light that the pass "Lighting" adds, in cd/m², the same from every
+    // direction, between 0 and kMaxAmbientLuminance: a stand-in for the light that bounces around a room,
+    // until the lightmaps and the probes of v0.3. Until the exposure of M5.4, hdr reaches the screen as it
+    // is, 1 being white: the default suits that.
+    f32 ambientLuminance = 0.25f;
 
     // Adds a pass that can be turned off, switched on. A name already declared keeps its state.
     void declarePass(std::string_view name);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The standard frame of render::Renderer and the constants of the frame. The frame draws a cube, seen from a
 // corner, into a 64x64 sRGB image of the test, in place of the backbuffer; the tests read the image back. The
+// cube emits its own color, so that without lights and without ambient light it shows that color, as the
+// frame built by hand from the passes does; the light the pass "Lighting" adds is checked on top of it. The
 // constants of the frame are read on the GPU by tests/shaders/frame_test.slang. The renderer's pipelines are
 // rebuilt when their shader files change (F5), in a folder of the test.
 #include <array>
@@ -26,6 +28,7 @@
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/LightingPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -59,6 +62,7 @@ using kay::render::GBufferPass;
 using kay::render::GBufferView;
 using kay::render::GpuAssets;
 using kay::render::GraphTexture;
+using kay::render::LightingPass;
 using kay::render::Renderer;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
@@ -90,7 +94,7 @@ using Pixels = std::vector<std::byte>; // the output, RGBA8 sRGB, row by row
     return Device::create(desc);
 }
 
-// The cube of assets::makeCube, one meter wide, with a material of one color.
+// The cube of assets::makeCube, one meter wide, with a material of one color, which it also emits.
 [[nodiscard]] kay::assets::SceneAsset cubeAsset()
 {
     const kay::assets::Mesh cube = kay::assets::makeCube(1.0f);
@@ -107,6 +111,7 @@ using Pixels = std::vector<std::byte>; // the output, RGBA8 sRGB, row by row
     material.baseColorFactor = kCubeColor;
     material.metallicFactor = 0.0f;
     material.roughnessFactor = kCubeRoughness;
+    material.emissiveFactor = {kCubeColor[0], kCubeColor[1], kCubeColor[2]};
     return asset;
 }
 
@@ -157,6 +162,8 @@ struct RendererFixture
         renderer = Renderer::create(*device, desc);
         REQUIRE(renderer.has_value());
         renderer->declarePasses(settings);
+        // No lights in the view and no ambient light: the cube shows the color it emits.
+        settings.ambientLuminance = 0.0f;
     }
 };
 
@@ -213,6 +220,7 @@ struct OutputConstants
 
 // The same frame built by hand from the passes, as the sandbox built it before the Renderer: the G-buffer
 // pass draws the view, and a full-screen triangle of shaders/fullscreen.slang copies hdr onto the output.
+// Without lights and ambient light, the pass "Lighting" of the Renderer adds nothing to it.
 [[nodiscard]] Pixels drawByHand(RendererFixture& fixture)
 {
     Device& device = *fixture.device;
@@ -425,8 +433,9 @@ TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the ima
 TEST_CASE("render::Renderer: the standard frame of a cube")
 {
     RendererFixture fixture;
-    REQUIRE(fixture.settings.passes.size() == 1);
+    REQUIRE(fixture.settings.passes.size() == 2);
     CHECK(fixture.settings.passes[0].name == GBufferPass::kName);
+    CHECK(fixture.settings.passes[1].name == LightingPass::kName);
 
     FrameResult result;
     std::vector<std::byte> image;
@@ -435,7 +444,7 @@ TEST_CASE("render::Renderer: the standard frame of a cube")
     CHECK(fixture.renderer->skippedInstances() == 0);
     CHECK(result.imageSize.width == kSize);
     CHECK(result.imageSize.height == kSize);
-    // The cube in the middle, lit by the ambient light alone until M5.2, and the background in the corners.
+    // The cube in the middle, with the color it emits, and the background in the corners.
     checkPixel(pixels, kSize / 2, kSize / 2, kCubeBytes);
     checkPixel(pixels, 0, 0, kBackgroundBytes);
     checkPixel(pixels, kSize - 1, kSize - 1, kBackgroundBytes);
@@ -480,11 +489,71 @@ TEST_CASE("render::Renderer: the standard frame of a cube")
     checkNoMessages(*fixture.device);
 }
 
+TEST_CASE(
+    "render::Renderer: the pass Lighting adds the reflected light, and turned off leaves the emitted one")
+{
+    RendererFixture fixture;
+    const auto middle = [](const std::vector<std::byte>& image)
+    {
+        std::array<kay::u16, 4> halves{};
+        std::memcpy(halves.data(), image.data() + (usize{kSize / 2} * kSize + kSize / 2) * 8, 8);
+        std::array<f32, 3> color{};
+        for (usize channel = 0; channel < 3; ++channel)
+        {
+            color[channel] = kay::math::halfToFloat(halves[channel]);
+        }
+        return color;
+    };
+
+    // The ambient light adds to the emitted color of the cube.
+    fixture.settings.ambientLuminance = 0.5f;
+    std::vector<std::byte> image;
+    static_cast<void>(drawFrame(fixture, nullptr, &image));
+    const std::array<f32, 3> ambient = middle(image);
+    for (usize channel = 0; channel < 3; ++channel)
+    {
+        CAPTURE(channel);
+        CHECK(ambient[channel] > kCubeColor[channel] + 0.05f);
+    }
+    CHECK(fixture.renderer->lightCount() == 0);
+    CHECK(fixture.renderer->shadedLightCount() == 0);
+
+    // A light from behind the camera adds more.
+    kay::render::RenderLight light;
+    light.type = kay::assets::LightType::Directional;
+    light.direction = glm::normalize(-fixture.view.camera.position);
+    light.intensity = 2.0f;
+    fixture.view.lights.push_back(light);
+    static_cast<void>(drawFrame(fixture, nullptr, &image));
+    const std::array<f32, 3> lit = middle(image);
+    for (usize channel = 0; channel < 3; ++channel)
+    {
+        CAPTURE(channel);
+        CHECK(lit[channel] > ambient[channel] + 0.05f);
+    }
+    CHECK(fixture.renderer->lightCount() == 1);
+    CHECK(fixture.renderer->shadedLightCount() == 1);
+
+    // Turned off, hdr holds the emitted light alone, and no light is shaded.
+    fixture.settings.setPassEnabled(LightingPass::kName, false);
+    const Pixels pixels = drawFrame(fixture, nullptr, &image);
+    const std::array<f32, 3> emitted = middle(image);
+    for (usize channel = 0; channel < 3; ++channel)
+    {
+        CAPTURE(channel);
+        CHECK(emitted[channel] == doctest::Approx(kCubeColor[channel]).epsilon(0.002));
+    }
+    checkPixel(pixels, kSize / 2, kSize / 2, kCubeBytes);
+    CHECK(fixture.renderer->lightCount() == 1);
+    CHECK(fixture.renderer->shadedLightCount() == 0);
+    checkNoMessages(*fixture.device);
+}
+
 TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 rebuilds them")
 {
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
-    for (const char* name : {"gbuffer.spv", "gbuffer_view.spv", "fullscreen.spv"})
+    for (const char* name : {"gbuffer.spv", "lighting.spv", "gbuffer_view.spv", "fullscreen.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -499,9 +568,9 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     std::optional<Renderer> renderer = Renderer::create(*device, desc);
     REQUIRE(renderer.has_value());
 
-    // The six pipelines of "GBuffer", the one of "GBufferView" and the one of "Output": none has changed.
+    // The six pipelines of "GBuffer" and those of "Lighting", "GBufferView" and "Output": none has changed.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 8);
+    CHECK(result.checked == 9);
     CHECK(result.reloaded == 0);
     // The shader of "Output" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -509,7 +578,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 8);
+    CHECK(result.checked == 9);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

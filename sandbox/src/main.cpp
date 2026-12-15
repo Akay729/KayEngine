@@ -4,14 +4,15 @@
 // and images go to the GPU (render::GpuAssets), and a scene::Scene places them and holds the camera. Every
 // frame what render draws is copied out of the scene into a render::RenderView (SceneView.h), and
 // render::Renderer adds the standard frame to the render graph, ending in the backbuffer: the pass "GBuffer"
-// draws the RenderView into the G-buffer, at the resolution of the settings; the pass "Output" copies its hdr
-// target onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView". The sandbox
-// adds the pass "ImGui", which draws the debug panel over it. Until the lights of M5, hdr holds the albedo
-// lit by a constant ambient light. A free camera explores the scene with mouse and keyboard, when ImGui does
-// not want them. The panel shows the frame rate and the CPU and GPU times of the frame and of each pass, and
-// changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the pass "GBuffer"); the
-// title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines
-// without restarting.
+// draws the RenderView into the G-buffer, at the resolution of the settings; the pass "Lighting" adds to its
+// hdr target the light of the scene's lights and of a uniform ambient light; the pass "Output" copies hdr
+// onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView". The sandbox adds the
+// pass "ImGui", which draws the debug panel over it. A scene without lights gets a directional light from
+// above (SceneView.h). A free camera explores the scene with mouse and keyboard, when ImGui does not want
+// them. The panel shows the frame rate and the CPU and GPU times of the frame and of each pass, the lights,
+// and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the ambient light, the
+// passes "GBuffer" and "Lighting"); the title shows the frame rate and the times of the frame. F5 rebuilds
+// the shaders and reloads the pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -109,7 +110,8 @@ using kay::scene::FlyCameraInput;
 
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE] [--frames N] [--no-vsync] [--fps-limit N|display] [--no-interface]\n"
-    "                   [--resolution PERCENT] [--view NAME] [--capture FILE] [--help]\n"
+    "                   [--resolution PERCENT] [--view NAME] [--lights N] [--window WIDTHxHEIGHT]\n"
+    "                   [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name "
     "of\n"
@@ -130,6 +132,12 @@ constexpr const char* kUsage =
     "                  100); the debug panel changes it too\n"
     "  --view NAME     show a target of the G-buffer instead of the final image: final (default), albedo,\n"
     "                  occlusion, normal, roughness, metallic or depth; the debug panel changes it too\n"
+    "  --lights N      add N point lights (1 to 64) around the point where the camera starts, which light\n"
+    "                  everything it sees there: to measure the pass Lighting with as many lights. Without\n"
+    "                  them, a scene with no lights gets a directional light from above\n"
+    "  --window WIDTHxHEIGHT\n"
+    "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
+    "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
     "  --capture FILE  at exit, write the 3D image of the last frame, without the interface, to FILE as a\n"
     "                  binary PPM, in sRGB as the screen shows it\n"
     "  --help          show this help and exit\n"
@@ -138,10 +146,10 @@ constexpr const char* kUsage =
     "Shift\n"
     "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
     "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
-    "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image and the view of the\n"
-    "G-buffer, and turns the pass \"GBuffer\" off. F5 rebuilds the shaders with the build folder the "
-    "sandbox\n"
-    "comes from and reloads the pipelines whose SPIR-V has changed; the panel shows the compiler's errors.\n";
+    "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of the\n"
+    "G-buffer and the ambient light, and turns the passes \"GBuffer\" and \"Lighting\" off. F5 rebuilds the\n"
+    "shaders with the build folder the sandbox comes from and reloads the pipelines whose SPIR-V has\n"
+    "changed; the panel shows the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -159,6 +167,11 @@ constexpr f32 kMaxCameraStep = 0.1f;
 
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
+// Largest value of --lights: twice what the pass "Lighting" uses, to see the lights it leaves out.
+constexpr u64 kMaxCircleLights = 64;
+// Range of each side of --window, in window coordinates.
+constexpr u64 kMinWindowSide = 320;
+constexpr u64 kMaxWindowSide = 7680;
 // Height of the panel's box with the output of a failed shader build, in pixels.
 constexpr f32 kShaderErrorsHeight = 200.0f;
 static_assert(static_cast<f32>(kMinResolutionPercent) == RenderSettings::kMinResolutionScale * 100.0f);
@@ -173,6 +186,9 @@ struct Options
     u32 customFrameRate = 60; // for FrameRateLimit::Custom
     std::string scene;        // --scene: empty for the cube
     GBufferView view = GBufferView::Final;
+    u32 circleLights = 0;   // --lights: 0 for none
+    u32 windowWidth = 1280; // --window, in window coordinates
+    u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
     bool showHelp = false;
 };
@@ -255,6 +271,53 @@ struct Options
                 return std::nullopt;
             }
             options.resolutionPercent = *percent;
+            continue;
+        }
+        if (argument == "--lights")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --lights needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::optional<u64> count = parseCount(argv[i]);
+            if (!count || *count < 1 || *count > kMaxCircleLights)
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid number of lights '%s': give a number from 1 to %u\n",
+                             argv[i], static_cast<unsigned>(kMaxCircleLights));
+                return std::nullopt;
+            }
+            options.circleLights = static_cast<u32>(*count);
+            continue;
+        }
+        if (argument == "--window")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --window needs a size\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::string_view size = argv[i];
+            const usize separator = size.find('x');
+            const std::optional<u64> width =
+                separator == std::string_view::npos ? std::nullopt : parseCount(size.substr(0, separator));
+            const std::optional<u64> height =
+                separator == std::string_view::npos ? std::nullopt : parseCount(size.substr(separator + 1));
+            if (!width || !height || *width < kMinWindowSide || *width > kMaxWindowSide ||
+                *height < kMinWindowSide || *height > kMaxWindowSide)
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid window size '%s': give WIDTHxHEIGHT, each side from %u to "
+                             "%u\n",
+                             argv[i], static_cast<unsigned>(kMinWindowSide),
+                             static_cast<unsigned>(kMaxWindowSide));
+                return std::nullopt;
+            }
+            options.windowWidth = static_cast<u32>(*width);
+            options.windowHeight = static_cast<u32>(*height);
             continue;
         }
         if (argument == "--scene" || argument == "--capture")
@@ -706,8 +769,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
 
     WindowDesc windowDesc;
     windowDesc.title = "KayEngine Sandbox";
-    windowDesc.width = 1280;
-    windowDesc.height = 720;
+    windowDesc.width = options.windowWidth;
+    windowDesc.height = options.windowHeight;
     std::optional<Window> window = Window::create(*platform, windowDesc);
     if (!window)
     {
@@ -820,6 +883,20 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z,
             camera.position.x, camera.position.y, camera.position.z);
     }
+    // The lights of --lights, where the camera starts; without them, until the room's lights (M5.5), a scene
+    // without lights gets one from above.
+    if (options.circleLights > 0)
+    {
+        kay::sandbox::addLightCircle(scene, camera.position, options.circleLights);
+        kay::logInfo("{} point lights of {:.3g} cd around the camera's starting point (--lights)",
+                     options.circleLights,
+                     kay::sandbox::kLightCircleIntensity / static_cast<f32>(options.circleLights));
+    }
+    if (kay::sandbox::addFallbackLight(scene))
+    {
+        kay::logInfo("The scene has no lights: a directional light of {} lux shines from above",
+                     kay::sandbox::kFallbackLightIlluminance);
+    }
     // The GPU and the scene have their copies: the CPU one is not needed any more.
     const std::string sceneLabel =
         options.scene.empty()
@@ -922,6 +999,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                     ImGui::TextUnformatted(sceneLabel.c_str());
                     ImGui::Text("Camera %.1f %.1f %.1f", static_cast<f64>(camera.position.x),
                                 static_cast<f64>(camera.position.y), static_cast<f64>(camera.position.z));
+                    // Of the previous frame: the lights of the scene, and those the pass "Lighting" used.
+                    ImGui::Text("Lights %u, shaded %u", renderer->lightCount(), renderer->shadedLightCount());
                     shaderReloader.drawPanelSection();
                 }
                 ImGui::End();

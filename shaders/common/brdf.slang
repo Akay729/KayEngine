@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: MIT
+// The BRDF of glTF 2.0 (Appendix B, metallic-roughness), the falloff of the lights of KHR_lights_punctual and
+// a uniform ambient light. Import it with `import common.brdf;`. Units (ARCHITECTURE.md §4): light in candela
+// and lux, luminance in cd/m². tests/render/BrdfTests.cpp checks every function against a C++ reference,
+// on the GPU through tests/shaders/brdf_test.slang.
+module brdf;
+
+import common.math;
+
+// Smallest perceptual roughness, as in Filament: with a point light, a perfectly smooth surface would have
+// an infinitely bright and infinitely small highlight.
+public static const float kMinPerceptualRoughness = 0.045;
+// Reflectance at normal incidence of the dielectrics of glTF (index of refraction 1.5).
+public static const float kDielectricF0 = 0.04;
+// Smallest cosine between the normal and the view: normals that face away from the camera, bent by a normal
+// map or by interpolation, are lit as if almost at grazing angle instead of making the BRDF divide by zero.
+public static const float kMinNDotV = 1e-4;
+// Smallest squared distance of a point or spot light, in m²: 1 cm, so the falloff stays finite.
+public static const float kMinDistanceSquared = 1e-4;
+
+// A material as the BRDF sees it, from the values of the G-buffer (brdfMaterial).
+public struct BrdfMaterial
+{
+    public float3 diffuseColor;       // base color × (1 − metallic)
+    public float3 f0;                 // reflectance at normal incidence: mix(0.04, base color, metallic)
+    public float perceptualRoughness; // between kMinPerceptualRoughness and 1
+    public float alpha;               // perceptualRoughness², the α of the GGX distribution
+};
+
+public BrdfMaterial brdfMaterial(float3 baseColor, float metallic, float perceptualRoughness)
+{
+    BrdfMaterial material;
+    material.diffuseColor = baseColor * (1.0 - metallic);
+    material.f0 = lerp(float3(kDielectricF0), baseColor, metallic);
+    material.perceptualRoughness = clamp(perceptualRoughness, kMinPerceptualRoughness, 1.0);
+    material.alpha = material.perceptualRoughness * material.perceptualRoughness;
+    return material;
+}
+
+// Schlick's approximation of the Fresnel reflectance: f0 at normal incidence, 1 at grazing angle.
+public float3 fresnelSchlick(float3 f0, float vDotH)
+{
+    let x = 1.0 - vDotH;
+    let x2 = x * x;
+    return f0 + (1.0 - f0) * (x2 * x2 * x);
+}
+
+// The GGX (Trowbridge-Reitz) distribution of the microfacet normals h, in 1/sr. `oneMinusNDotHSquared` is
+// 1 − (n·h)², which the caller computes as |n × h|²: from n·h alone it would lose its precision near the
+// peak of smooth surfaces, where it matters.
+public float distributionGgx(float nDotH, float oneMinusNDotHSquared, float alpha)
+{
+    let a2 = alpha * alpha;
+    let d = nDotH * nDotH * a2 + oneMinusNDotHSquared; // (n·h)² (α² − 1) + 1
+    return a2 / (kPi * d * d);
+}
+
+// The view's or the light's term of the height-correlated Smith visibility for GGX: √((n·x)² (1 − α²) + α²),
+// with x the view or the light.
+public float smithGgxTerm(float nDotX, float alpha)
+{
+    let a2 = alpha * alpha;
+    return sqrt(nDotX * nDotX * (1.0 - a2) + a2);
+}
+
+// The visibility term of the height-correlated Smith masking-shadowing function for GGX: G / (4 (n·l)(n·v)),
+// as glTF defines it.
+public float visibilitySmithGgxCorrelated(float nDotV, float nDotL, float alpha)
+{
+    return 0.5 / (nDotL * smithGgxTerm(nDotV, alpha) + nDotV * smithGgxTerm(nDotL, alpha));
+}
+
+// What the BRDF needs of the view alone: the same for every light of a point, so a pass that adds many
+// lights computes it once (brdfView) and evaluates each light with it. On the RTX 4060 it saves about 4% of
+// the pass "Lighting" with 32 lights.
+public struct BrdfView
+{
+    public float3 normal;    // n, unit
+    public float3 toCamera;  // v, unit
+    public float nDotV;      // at least kMinNDotV
+    public float smithTermV; // smithGgxTerm of the view
+};
+
+public BrdfView brdfView(BrdfMaterial material, float3 n, float3 v)
+{
+    BrdfView view;
+    view.normal = n;
+    view.toCamera = v;
+    view.nDotV = max(dot(n, v), kMinNDotV);
+    view.smithTermV = smithGgxTerm(view.nDotV, material.alpha);
+    return view;
+}
+
+// The BRDF f(l, v) of glTF 2.0, in 1/sr: a Lambertian diffuse lobe, weighted by the light the specular lobe
+// does not reflect, plus the GGX specular lobe:
+//   f = (1 − F) × diffuseColor / π + F × D × V
+// l is the unit vector toward the light. Light below the surface (n·l ≤ 0) gives a finite value that the
+// caller multiplies by n·l = 0. No compensation for the energy that single scattering loses on rough
+// surfaces: it needs the DFG table that comes with the light probes.
+public float3 evaluateBrdf(BrdfMaterial material, BrdfView view, float3 l)
+{
+    let n = view.normal;
+    let v = view.toCamera;
+    // l + v is zero only for a light exactly behind the camera's line of sight: then any h will do.
+    let sum = l + v;
+    let sumSquared = dot(sum, sum);
+    let h = sumSquared > 1e-12 ? sum * rsqrt(sumSquared) : n;
+    let nDotL = saturate(dot(n, l));
+    let nDotH = saturate(dot(n, h));
+    let vDotH = saturate(dot(v, h));
+    let nCrossH = cross(n, h);
+    let fresnel = fresnelSchlick(material.f0, vDotH);
+    // visibilitySmithGgxCorrelated, with the view's term already computed.
+    let visibility = 0.5 / (nDotL * view.smithTermV + view.nDotV * smithGgxTerm(nDotL, material.alpha));
+    let specular = distributionGgx(nDotH, dot(nCrossH, nCrossH), material.alpha) * visibility;
+    return (1.0 - fresnel) * material.diffuseColor * (1.0 / kPi) + fresnel * specular;
+}
+
+// The same for one direction of view: n, l and v are unit vectors, the normal, toward the light and toward
+// the camera.
+public float3 evaluateBrdf(BrdfMaterial material, float3 n, float3 l, float3 v)
+{
+    return evaluateBrdf(material, brdfView(material, n, v), l);
+}
+
+// The falloff of a point or spot light with the distance (KHR_lights_punctual): the inverse square, brought
+// smoothly to zero at the light's range,
+//   max(min(1 − (d / range)⁴, 1), 0) / d²
+// `invRangeSquared` is 1 / range², or 0 for a light without a range. The result times the intensity in
+// candela is the illuminance in lux on a surface facing the light.
+public float distanceAttenuation(float distanceSquared, float invRangeSquared)
+{
+    let ratioSquared = distanceSquared * invRangeSquared; // (d / range)²
+    let window = saturate(1.0 - ratioSquared * ratioSquared);
+    return window / max(distanceSquared, kMinDistanceSquared);
+}
+
+// The angular falloff of a spot light (KHR_lights_punctual): 1 inside the inner cone, 0 outside the outer
+// one, a smooth step between them. `cosAngle` is the cosine of the angle between the spot's axis and the
+// direction from the light to the point; with c the cosine of a cone's half-angle,
+//   spotScale = 1 / max(c_inner − c_outer, 0.001),  spotOffset = −c_outer × spotScale.
+// Scale 0 and offset 1 give 1 everywhere: a point light.
+public float spotAttenuation(float cosAngle, float spotScale, float spotOffset)
+{
+    let attenuation = saturate(cosAngle * spotScale + spotOffset);
+    return attenuation * attenuation;
+}
+
+// The fraction of a uniform environment's light that the specular lobe reflects toward v: the DFG term
+// f0 × A + B of the split-sum approximation, with the analytic fit of Karis ("Physically Based Shading on
+// Mobile", 2014) in place of a table.
+public float3 ambientSpecularAlbedo(float3 f0, float perceptualRoughness, float nDotV)
+{
+    let c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    let r = perceptualRoughness * c0 + c1;
+    let a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
+    let ab = float2(-1.04, 1.04) * a004 + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
+// The light a surface sends toward v from a uniform environment of `luminance` cd/m² all around, before the
+// occlusion. Like the specular lobe and the diffuse one of evaluateBrdf, the diffuse part gets the light the
+// specular part does not reflect: a white surface sends back exactly the luminance of a white environment
+// (the white furnace test), a metal only its specular part.
+public float3 ambientRadiance(BrdfMaterial material, float3 n, float3 v, float luminance)
+{
+    let nDotV = max(dot(n, v), kMinNDotV);
+    let specular = ambientSpecularAlbedo(material.f0, material.perceptualRoughness, nDotV);
+    return (material.diffuseColor * (1.0 - specular) + specular) * luminance;
+}

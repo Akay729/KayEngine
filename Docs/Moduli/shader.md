@@ -1,6 +1,6 @@
 # Shader
 
-> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `gbuffer.slang` disegna le mesh con i loro materiali PBR nel G-buffer, con la camera presa dalle costanti del frame (`common/frame.slang`), `gbuffer_view.slang` ne mostra un target al posto dell'immagine, `fullscreen.slang` copia l'immagine sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui. Con la sandbox aperta, F5 li ricompila e le pipeline passano allo SPIR-V nuovo senza riavviare.
+> **Stato: in uso.** Gli shader Slang diventano SPIR-V durante la build e vengono validati; le pipeline di [rhi](rhi.md) li usano. `gbuffer.slang` disegna le mesh con i loro materiali PBR nel G-buffer, con la camera presa dalle costanti del frame (`common/frame.slang`), `lighting.slang` somma all'immagine la luce delle luci e dell'ambiente, con la BRDF di glTF di `common/brdf.slang`, `gbuffer_view.slang` mostra un target del G-buffer al posto dell'immagine, `fullscreen.slang` copia l'immagine sulla finestra, `imgui.slang` l'interfaccia di Dear ImGui. Con la sandbox aperta, F5 li ricompila e le pipeline passano allo SPIR-V nuovo senza riavviare.
 
 | | |
 | --- | --- |
@@ -20,17 +20,19 @@ Gli shader si scrivono in [Slang](https://shader-slang.org), un linguaggio vicin
 - Valida il risultato con `spirv-val` (Vulkan 1.3, scalar block layout), se è installato.
 - Nei preset tratta gli avvisi del compilatore come errori.
 - Ottimizza secondo il preset: `-O0` con i simboli di debug in `debug`, `-O2` con i simboli in `profile`, `-O2` senza simboli in `release`.
-- Un test controlla che `fullscreen.spv` sia SPIR-V 1.6 con gli entry point attesi; un altro lo usa per copiare una texture su un'immagine e controlla che arrivi pixel per pixel e dritta. I test della vista del G-buffer riempiono i target con valori noti e controllano ogni vista di `gbuffer_view.spv` contro quei valori. I test di disegno usano shader propri, in `tests/shaders/`: li compila il target `kay-test-shaders`, con le stesse regole, e i test li trovano con la macro `KAY_TEST_SHADER_DIR`.
+- Un test controlla che `fullscreen.spv` sia SPIR-V 1.6 con gli entry point attesi; un altro lo usa per copiare una texture su un'immagine e controlla che arrivi pixel per pixel e dritta. I test della vista del G-buffer riempiono i target con valori noti e controllano ogni vista di `gbuffer_view.spv` contro quei valori. I test della BRDF fanno calcolare alla GPU ogni funzione di `common/brdf.slang` su 1536 casi (`tests/shaders/brdf_test.slang`) e la confrontano con un riferimento in C++ a doppia precisione (`tests/render/BrdfReference.h`); quelli dell'illuminazione riempiono il G-buffer con valori noti (`tests/shaders/gbuffer_fill_test.slang`) e confrontano `hdr` con lo stesso riferimento. I test di disegno usano shader propri, in `tests/shaders/`: li compila il target `kay-test-shaders`, con le stesse regole, e i test li trovano con la macro `KAY_TEST_SHADER_DIR`.
 
 | File | Contenuto |
 | --- | --- |
 | `fullscreen.slang` | Triangolo a schermo intero (`vsMain`, da disegnare con 3 vertici senza vertex buffer) e `psMain`, che copia una texture sul target: l'indice della texture arriva nelle push constant (`uint sourceTexture`, 4 byte), il campionamento è bilineare con `kSamplerLinearClamp`, quindi un'immagine più piccola del target viene stirata. Le uv sono capovolte in verticale per il viewport con l'altezza negativa: la riga 0 della texture finisce in alto. Lo usa il pass "Output" del `Renderer` ([render](render.md#il-frame-standard)); in M5.4 diventerà il pass di tonemapping |
 | `gbuffer.slang` | Il pass del G-buffer ([render](render.md#il-g-buffer)): legge le costanti del frame, vertici, istanze e materiali tramite i loro indirizzi, campiona le texture del materiale dal set globale e scrive i quattro target di colore del G-buffer. Applica la normal map con lo spazio tangente dei vertici (`tangent.w` è l'orientamento, 0 se la mesh non ha tangenti), gira la normale delle facce dietro dei materiali a doppia faccia e inverte l'orientamento per le istanze specchiate. Ha due fragment shader: `psMain` per i materiali opachi e `psMainMasked`, che scarta i frammenti sotto la soglia dell'alpha |
 | `gbuffer_view.slang` | La vista del G-buffer ([render](render.md#la-vista-del-g-buffer)): un triangolo a schermo intero, come `fullscreen.slang`, e `psMain`, che legge con `Load` il texel dei target sotto il pixel, senza campionare, e mostra albedo, occlusione, normale (da [−1, 1] a [0, 1]), roughness, metallic o distanza. Le push constant (32 byte) portano l'indirizzo delle costanti del frame, da cui prende il piano vicino della camera, gli indici dei quattro target, la vista e la distanza che diventa bianca. I valori passano da `srgbToLinear` prima di uscire, perché l'uscita sRGB li ricodifica: una roughness di 0,5 arriva sullo schermo come grigio medio (128). Dove il G-buffer non ha disegnato niente (profondità 0) le viste sono nere, tranne la distanza, che è bianca |
+| `lighting.slang` | Il pass di illuminazione ([render](render.md#lilluminazione)): un triangolo a schermo intero, come `fullscreen.slang`, e `psMain`, che legge con `Load` i texel del G-buffer sotto il pixel, ricostruisce la posizione dalla profondità con `worldFromClip` e restituisce la luce riflessa verso la camera, che la fusione additiva somma a `hdr`. La luce di un campione la calcola `shadeSample`, a parte, pronta per l'MSAA. Le luci (`Light`, 52 byte, specchio di `GpuLight` in `engine/render/src/GpuTypes.h`) arrivano tramite il loro indirizzo; le push constant (40 byte) portano anche le costanti del frame, il numero delle luci, gli indici dei quattro target e la luminanza della luce ambiente. Dove la profondità è 0 scarta il pixel. Esce con alpha 0, così l'alpha di `hdr` non cambia |
 | `imgui.slang` | Le liste di Dear ImGui, per il renderer di [render](render.md#imgui). Legge i vertici di ImGui (`ImDrawVert`: posizione, uv e colore in 20 byte) tramite il loro indirizzo, porta la posizione da coordinate della finestra a quelle di clip con una scala e una traslazione, converte il colore da sRGB a lineare e lo moltiplica per la texture, campionata con `kSamplerLinearClamp` |
 | `common/frame.slang` | Le costanti del frame ([render](render.md#le-costanti-del-frame)): la struttura `FrameConstants` (412 byte, specchio di `FrameConstants` in `engine/render/src/GpuTypes.h`) con vista, proiezione, le loro inverse, posizione e piano vicino della camera, dimensione dell'immagine 3D e numero del frame. Vedi [Costanti del frame](#costanti-del-frame) |
 | `common/math.slang` | `kPi`, `srgbToLinear` e `linearToSrgb`, con la curva sRGB esatta, la stessa che usa la GPU |
-| `common/gbuffer.slang` | Il G-buffer visto dagli shader: la struttura `Material` della tabella dei materiali (72 byte, specchio di `GpuMaterial` in `engine/render/src/GpuTypes.h`), `kNoTexture`, i bit dei materiali, e `octahedralEncode` e `octahedralDecode` per le normali. Lo importa anche `gbuffer_view.slang`, il primo pass che legge il G-buffer |
+| `common/gbuffer.slang` | Il G-buffer visto dagli shader: la struttura `Material` della tabella dei materiali (72 byte, specchio di `GpuMaterial` in `engine/render/src/GpuTypes.h`), `kNoTexture`, i bit dei materiali, e `octahedralEncode` e `octahedralDecode` per le normali. Lo importano anche i pass che leggono il G-buffer, `gbuffer_view.slang` e `lighting.slang` |
+| `common/brdf.slang` | La BRDF di glTF 2.0 (appendice B), le attenuazioni delle luci di `KHR_lights_punctual` e la luce ambiente uniforme. Vedi [Illuminazione](#illuminazione) |
 | `common/bindless.slang` | Il descriptor set globale: `gTextures[]`, `gSamplers[]`, `gStorageTexturesRgba16f[]`, gli indici dei sampler fissi (`kSamplerLinearRepeat`, ...) e `sampleTexture`. È lo specchio di `kay/rhi/Bindless.h` |
 
 ## Come si usa
@@ -157,6 +159,37 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
 - Le matrici si chiamano con lo spazio di arrivo prima di quello di partenza: `clipFromWorld` porta un punto dal mondo allo spazio di clip, `worldFromClip` fa il contrario.
 - Il piano vicino (`nearPlane`) riporta la profondità a distanza: con la Z invertita e il piano lontano all'infinito, una profondità `d` è a `nearPlane / d` dalla camera.
 - Un test (`tests/render/RendererTests.cpp`, con lo shader `tests/shaders/frame_test.slang`) legge ogni campo sulla GPU e lo confronta con ciò che la CPU ha scritto: se il layout C++ e quello di Slang divergono, fallisce.
+
+### Illuminazione
+
+`common/brdf.slang` raccoglie la fisica della luce, separata dal pass che la usa, così un altro pass (le luci clustered di M9.3, i trasparenti di M9.4) la riusa uguale. Le unità sono quelle di ARCHITECTURE.md §4: candele e lux per le luci, cd/m² per la luminanza.
+
+```slang
+import common.brdf;
+
+// Il materiale dai valori del G-buffer: colore di base lineare, metallo, rugosità percettiva.
+let material = brdfMaterial(baseColor, metallic, roughness);
+// Ciò che non dipende dalla luce, una volta per pixel: n e v lunghi 1.
+let view = brdfView(material, n, v);
+// Per ogni luce, con l il versore verso la luce e la luce in candele (o lux per una direzionale):
+let nDotL = dot(n, l);
+if (nDotL > 0.0)
+{
+    let attenuation = distanceAttenuation(distanceSquared, invRangeSquared) *
+                      spotAttenuation(cosAngle, spotScale, spotOffset);
+    radiance += evaluateBrdf(material, view, l) * intensity * (attenuation * nDotL);
+}
+// La luce ambiente uniforme, prima dell'occlusione:
+radiance += ambientRadiance(material, n, v, ambientLuminance) * occlusion;
+```
+
+- `brdfMaterial` fa il lavoro della specifica glTF: colore diffuso = colore di base × (1 − metallo), f0 = mix(0,04, colore di base, metallo), α = rugosità², con la rugosità percettiva non sotto `kMinPerceptualRoughness` (0,045).
+- `evaluateBrdf(material, view, l)` dà la BRDF in 1/sr: `(1 − F) × colore diffuso / π + F × D × V`, con D di GGX, V di Smith ad altezze correlate e F di Schlick. Per una sola direzione esiste anche `evaluateBrdf(material, n, l, v)`.
+- `distributionGgx` riceve 1 − (n·h)² già calcolato come |n × h|²: ricavato da n·h perderebbe precisione proprio vicino al picco dei materiali lisci.
+- Le funzioni dei singoli termini (`fresnelSchlick`, `distributionGgx`, `smithGgxTerm`, `visibilitySmithGgxCorrelated`) sono pubbliche: i test le controllano una per una. `evaluateBrdf` ripete la visibilità in linea, con il termine della vista già calcolato da `brdfView`; il test le confronta entrambe con il riferimento.
+- `spotAttenuation` vuole i due fattori della rampa calcolati sulla CPU dai coni: `spotScale = 1 / max(cos interno − cos esterno, 0,001)`, `spotOffset = −cos esterno × spotScale`. Con 0 e 1 vale sempre 1: una luce puntiforme.
+- `ambientRadiance` usa l'approssimazione analitica della DFG di Karis (`ambientSpecularAlbedo`) e pesa la diffusione per la luce che il riflesso non prende: un materiale bianco non metallico rimanda esattamente la luminanza dell'ambiente.
+- La somma dei due lobi di glTF non conserva del tutto l'energia: ogni lobo da solo non rimanda più luce di quella che riceve, ma insieme, su un dielettrico bianco a incidenza radente, arrivano a circa 1,14. È una proprietà del modello della specifica, non un errore: `tests/render/BrdfTests.cpp` controlla i due lobi separatamente.
 
 ### Convenzioni
 

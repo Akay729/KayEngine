@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Private to render: the C++ mirrors of what the shaders read from buffers and push constants, in the scalar
 // layout: shaders/common/frame.slang, shaders/common/gbuffer.slang, shaders/gbuffer.slang,
-// shaders/gbuffer_view.slang and shaders/fullscreen.slang. Change both sides together: the asserts below
-// catch a size or an offset that moved on this side only.
+// shaders/gbuffer_view.slang, shaders/lighting.slang and shaders/fullscreen.slang. Change both sides
+// together: the asserts below catch a size or an offset that moved on this side only.
 #pragma once
 
 #include <array>
@@ -74,7 +74,7 @@ struct GpuInstance
 };
 static_assert(sizeof(GpuInstance) == 100, "must match Instance in shaders/gbuffer.slang");
 
-// PushConstants in gbuffer.slang: 48 bytes.
+// PushConstants in gbuffer.slang: 44 bytes, and 4 more that the alignment of the u64 adds here.
 struct GBufferPushConstants
 {
     u64 frame = 0;     // Device::bufferAddress of this frame's FrameConstants
@@ -83,13 +83,13 @@ struct GBufferPushConstants
     u64 materials = 0; // of GpuAssets' GpuMaterial table
     u32 instance = 0;
     u32 material = 0;
-    f32 ambient = 0.0f;
-    u32 flags = 0; // kInstanceMirrored
+    u32 flags = 0;  // kInstanceMirrored
+    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
 };
 static_assert(sizeof(GBufferPushConstants) == 48, "must match PushConstants in shaders/gbuffer.slang");
 static_assert(offsetof(GBufferPushConstants, instances) == 8 &&
                   offsetof(GBufferPushConstants, instance) == 32 &&
-                  offsetof(GBufferPushConstants, flags) == 44,
+                  offsetof(GBufferPushConstants, flags) == 40,
               "must match PushConstants in shaders/gbuffer.slang");
 
 // PushConstants in gbuffer_view.slang: 32 bytes.
@@ -108,6 +108,45 @@ static_assert(sizeof(GBufferViewPushConstants) == 32,
 static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, view) == 24,
               "must match PushConstants in shaders/gbuffer_view.slang");
+
+// lighting.slang: the values of Light::type (kLight*), those of assets::LightType.
+inline constexpr u32 kLightDirectional = 0;
+inline constexpr u32 kLightPoint = 1;
+inline constexpr u32 kLightSpot = 2;
+
+// Light in lighting.slang: 52 bytes, one RenderLight as the pass reads it (LightingPass fills it).
+struct GpuLight
+{
+    math::Vec3 position{0.0f};  // meters; point and spot lights
+    f32 invRangeSquared = 0.0f; // 1 / range², 0 for a light without a range
+    math::Vec3 direction{0.0f}; // unit vector the light shines along; spot and directional lights
+    f32 spotScale = 0.0f;       // spotAttenuation in common/brdf.slang: 0 for the other lights
+    math::Vec3 intensity{0.0f}; // linear color × intensity: candela, lux for a directional light
+    f32 spotOffset = 1.0f;      // 1 for the other lights
+    u32 type = kLightPoint;     // kLight*
+};
+static_assert(sizeof(GpuLight) == 52, "must match Light in shaders/lighting.slang");
+static_assert(offsetof(GpuLight, direction) == 16 && offsetof(GpuLight, intensity) == 32 &&
+                  offsetof(GpuLight, spotOffset) == 44 && offsetof(GpuLight, type) == 48,
+              "must match Light in shaders/lighting.slang");
+
+// PushConstants in lighting.slang: 40 bytes.
+struct LightingPushConstants
+{
+    u64 frame = 0;      // Device::bufferAddress of this frame's FrameConstants
+    u64 lights = 0;     // of this frame's GpuLight array
+    u32 lightCount = 0; // at most LightingPass::kMaxLights
+    u32 albedo = 0;     // Device::textureIndex of each target of the G-buffer
+    u32 normal = 0;
+    u32 material = 0;
+    u32 depth = 0;
+    f32 ambientLuminance = 0.0f; // cd/m²
+};
+static_assert(sizeof(LightingPushConstants) == 40, "must match PushConstants in shaders/lighting.slang");
+static_assert(offsetof(LightingPushConstants, lightCount) == 16 &&
+                  offsetof(LightingPushConstants, depth) == 32 &&
+                  offsetof(LightingPushConstants, ambientLuminance) == 36,
+              "must match PushConstants in shaders/lighting.slang");
 
 // PushConstants in fullscreen.slang, the pass "Output": 4 bytes.
 struct OutputPushConstants

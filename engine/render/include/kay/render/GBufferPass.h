@@ -25,7 +25,7 @@ inline constexpr rhi::Format kGBufferAlbedoFormat = rhi::Format::Rgba8Srgb; // b
 inline constexpr rhi::Format kGBufferNormalFormat = rhi::Format::Rg16Snorm; // world-space normal, octahedral
 inline constexpr rhi::Format kGBufferMaterialFormat =
     rhi::Format::Rgba8Unorm;                                               // roughness, metallic, model, free
-inline constexpr rhi::Format kGBufferHdrFormat = rhi::Format::Rgba16Float; // emitted and ambient light
+inline constexpr rhi::Format kGBufferHdrFormat = rhi::Format::Rgba16Float; // emitted light, then all light
 inline constexpr rhi::Format kGBufferDepthFormat = rhi::Format::D32Float;  // reversed Z
 
 // The textures of the G-buffer in a RenderGraph.
@@ -55,10 +55,8 @@ struct GBufferPassDesc
 // What a frame of the pass needs besides the view.
 struct GBufferPassParams
 {
-    // Constant ambient light: hdr gets albedo times occlusion times this, plus the emitted light. Lightmaps
-    // will take its place.
-    f32 ambient = 1.0f;
-    // Where nothing is drawn: hdr is cleared to this linear color.
+    // Where nothing is drawn: hdr is cleared to this linear color. Where something is, hdr gets the light the
+    // surface emits, to which the pass "Lighting" adds the light it reflects (LightingPass).
     std::array<f32, 4> background = {0.0f, 0.0f, 0.0f, 1.0f};
     // False: the pass only clears its targets (RenderSettings turns it off this way).
     bool drawInstances = true;

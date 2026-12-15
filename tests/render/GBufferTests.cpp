@@ -325,7 +325,6 @@ TEST_CASE("render::GBufferPass: a square fills the G-buffer with its material")
     REQUIRE(mesh.has_value());
 
     GBufferPassParams params;
-    params.ambient = 0.5f;
     params.background = kBackground;
     const GBufferPixel pixel = drawMiddlePixel(fixture, viewOf(*mesh), params);
     CHECK(fixture.pass->drawCount() == 1);
@@ -336,10 +335,10 @@ TEST_CASE("render::GBufferPass: a square fills the G-buffer with its material")
     checkNormal(pixel.normal, 0.0f, 0.0f);
     // Roughness, metallic, shading model 0.
     checkBytes(pixel.material, {191, 64, 0, 0});
-    // Emitted light (factor times strength) plus albedo times the ambient light.
-    CHECK(pixel.hdr[0] == doctest::Approx(0.2f + 0.5f * 0.5f).epsilon(0.002));
-    CHECK(pixel.hdr[1] == doctest::Approx(0.4f + 0.5f * 0.25f).epsilon(0.002));
-    CHECK(pixel.hdr[2] == doctest::Approx(0.6f + 0.5f * 1.0f).epsilon(0.002));
+    // The emitted light alone, factor times strength: the pass "Lighting" adds the reflected light.
+    CHECK(pixel.hdr[0] == doctest::Approx(0.2f).epsilon(0.002));
+    CHECK(pixel.hdr[1] == doctest::Approx(0.4f).epsilon(0.002));
+    CHECK(pixel.hdr[2] == doctest::Approx(0.6f).epsilon(0.002));
     CHECK(pixel.hdr[3] == doctest::Approx(1.0f));
     CHECK(pixel.depth == doctest::Approx(0.5f));
 

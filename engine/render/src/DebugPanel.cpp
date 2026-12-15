@@ -326,6 +326,10 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
                            RenderSettings::kMaxDepthViewRange, "%.1f m",
                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
     }
+
+    // The uniform ambient light of the pass "Lighting", from none to a bright sky.
+    ImGui::SliderFloat("Ambient", &settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance,
+                       "%.3g cd/m2", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 }
 
 void DebugPanel::drawMemory()

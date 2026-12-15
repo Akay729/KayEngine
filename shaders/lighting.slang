@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+// The lighting pass (render::LightingPass): a full-screen triangle that adds to hdr the light the surfaces of
+// the G-buffer send toward the camera, from up to 32 lights and from a uniform ambient light, with the BRDF
+// of common/brdf.slang. Additive blending sums it onto the emitted light that the G-buffer pass wrote. Where
+// nothing was drawn (depth 0, the far plane at infinity) it adds nothing.
+
+import common.bindless;
+import common.brdf;
+import common.frame;
+import common.gbuffer;
+
+// Values of Light::type.
+static const uint kLightDirectional = 0;
+static const uint kLightPoint = 1;
+static const uint kLightSpot = 2;
+
+// Scalar layout, 52 bytes. Mirrored by GpuLight in engine/render/src/GpuTypes.h, which fills it from a
+// render::RenderLight.
+struct Light
+{
+    float3 position;       // 0: world space, meters; point and spot lights
+    float invRangeSquared; // 12: 1 / range², 0 for a light without a range
+    float3 direction;      // 16: unit vector the light shines along; spot and directional lights
+    float spotScale;       // 28: spotAttenuation's; 0 for the other lights
+    float3 intensity;      // 32: linear color × intensity: candela, lux for a directional light
+    float spotOffset;      // 44: spotAttenuation's; 1 for the other lights
+    uint type;             // 48: kLight*
+};
+
+// Scalar layout, 40 bytes: frame at 0, lights at 8, lightCount at 16, albedo at 20, normal at 24, material
+// at 28, depth at 32, ambientLuminance at 36. Mirrored by LightingPushConstants in
+// engine/render/src/GpuTypes.h.
+struct PushConstants
+{
+    FrameConstants* frame;  // the constants of the frame that drew the G-buffer: camera and image size
+    Light* lights;          // this frame's lights
+    uint lightCount;        // at most render::LightingPass::kMaxLights
+    uint albedo;            // Device::textureIndex of each target of the G-buffer
+    uint normal;
+    uint material;
+    uint depth;
+    float ambientLuminance; // cd/m², the same in every direction
+};
+
+[[vk::push_constant]]
+PushConstants pushConstants;
+
+// Draw 3 vertices with no vertex buffer and culling disabled: one triangle that covers the viewport (the
+// same as shaders/fullscreen.slang). psMain reads the targets by pixel.
+[shader("vertex")]
+float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
+{
+    let corner = float2(float((vertexId << 1) & 2), float(vertexId & 2));
+    return float4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// One sample of the G-buffer, read and decoded: everything the light of a point depends on.
+struct GBufferSample
+{
+    float3 position;    // world space, meters
+    float3 normal;      // world space, unit
+    float3 baseColor;   // linear
+    float occlusion;    // of the material's map: it darkens the ambient light only
+    float roughness;    // perceptual
+    float metallic;
+};
+
+// The light of one light that a sample sends toward the camera, seen as `view`.
+float3 directRadiance(BrdfMaterial material, BrdfView view, Light light, GBufferSample sample)
+{
+    float3 toLight;
+    float attenuation = 1.0;
+    if (light.type == kLightDirectional)
+    {
+        toLight = -light.direction;
+    }
+    else
+    {
+        let offset = light.position - sample.position;
+        let distanceSquared = dot(offset, offset);
+        toLight = distanceSquared > 0.0 ? offset * rsqrt(distanceSquared) : sample.normal;
+        attenuation = distanceAttenuation(distanceSquared, light.invRangeSquared) *
+                      spotAttenuation(dot(light.direction, -toLight), light.spotScale, light.spotOffset);
+    }
+    let nDotL = dot(sample.normal, toLight);
+    if (nDotL <= 0.0 || attenuation <= 0.0)
+    {
+        return float3(0.0); // behind the surface, beyond the range or outside the cone
+    }
+    return evaluateBrdf(material, view, toLight) * light.intensity * (attenuation * nDotL);
+}
+
+// The light a sample sends toward the camera, from the lights and from the ambient light: what the pass adds
+// to hdr. Apart from the reading of the targets, so that with MSAA (M6.6) the pass can call it for every
+// sample of the pixels on the edges.
+float3 shadeSample(GBufferSample sample, float3 cameraPosition)
+{
+    let material = brdfMaterial(sample.baseColor, sample.metallic, sample.roughness);
+    let toCamera = normalize(cameraPosition - sample.position);
+    // What the BRDF needs of the view, once for all the lights.
+    let view = brdfView(material, sample.normal, toCamera);
+    var radiance =
+        ambientRadiance(material, sample.normal, toCamera, pushConstants.ambientLuminance) * sample.occlusion;
+    for (uint i = 0; i < pushConstants.lightCount; ++i)
+    {
+        radiance += directRadiance(material, view, pushConstants.lights[i], sample);
+    }
+    return radiance;
+}
+
+// The world-space point of the pixel whose center is `pixel` (SV_Position) at reversed-Z depth `depth`: the
+// inverse of the camera's view and projection applied to the clip-space point. The viewport is flipped, so
+// row 0 is the top of the image, +1 in normalized device coordinates.
+float3 worldPosition(float2 pixel, float depth)
+{
+    let frame = pushConstants.frame;
+    let uv = pixel / float2(frame->sceneSize);
+    let clip = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let world = mul(frame->worldFromClip, clip);
+    return world.xyz / world.w;
+}
+
+// The fragment's pixel is the texel of the G-buffer: hdr has the same size.
+[shader("fragment")]
+float4 psMain(float4 position : SV_Position) : SV_Target0
+{
+    let texel = int3(int2(position.xy), 0);
+    let depth = gTextures[pushConstants.depth].Load(texel).r;
+    if (depth == 0.0)
+    {
+        discard; // nothing drawn here: hdr keeps the background
+    }
+    let albedo = gTextures[pushConstants.albedo].Load(texel);
+    let material = gTextures[pushConstants.material].Load(texel);
+    GBufferSample sample;
+    sample.position = worldPosition(position.xy, depth);
+    sample.normal = octahedralDecode(gTextures[pushConstants.normal].Load(texel).xy);
+    sample.baseColor = albedo.rgb;
+    sample.occlusion = albedo.a;
+    sample.roughness = material.r;
+    sample.metallic = material.g;
+    // Alpha 0: additive blending leaves hdr's alpha as it is.
+    return float4(shadeSample(sample, pushConstants.frame->cameraPosition), 0.0);
+}
