@@ -160,3 +160,48 @@ TEST_CASE("render::AmbientOcclusionQuality: every quality once, by its name in a
     CHECK_FALSE(ambientOcclusionQualityFromString("medium-half").has_value());
     CHECK((RenderSettings{}.ambientOcclusion.quality == AmbientOcclusionQuality::Medium));
 }
+
+TEST_CASE("render::Tonemapper: every curve once, by its name in any case")
+{
+    using kay::render::Tonemapper;
+    using kay::render::tonemapperFromString;
+    for (usize index = 0; index < kay::render::kTonemappers.size(); ++index)
+    {
+        const Tonemapper tonemapper = kay::render::kTonemappers[index];
+        const std::string name(kay::render::toString(tonemapper));
+        CAPTURE(name);
+        CHECK(static_cast<usize>(tonemapper) == index);
+        const std::optional<Tonemapper> parsed = tonemapperFromString(name);
+        REQUIRE(parsed.has_value());
+        CHECK((*parsed == tonemapper));
+    }
+    CHECK(kay::render::kTonemappers.size() == 3);
+    CHECK((tonemapperFromString("pbr-neutral") == Tonemapper::PbrNeutral));
+    CHECK((tonemapperFromString("aces") == Tonemapper::Aces));
+    CHECK_FALSE(tonemapperFromString("").has_value());
+    CHECK_FALSE(tonemapperFromString("neutral").has_value());
+    CHECK((RenderSettings{}.tonemapper == Tonemapper::PbrNeutral));
+}
+
+TEST_CASE("render::ExposureSettings: the modes have names and the defaults lie within the ranges")
+{
+    using kay::render::ExposureMode;
+    using kay::render::ExposureSettings;
+    std::string names;
+    for (usize index = 0; index < kay::render::kExposureModes.size(); ++index)
+    {
+        CHECK(static_cast<usize>(kay::render::kExposureModes[index]) == index);
+        names += kay::render::toString(kay::render::kExposureModes[index]);
+        names += ' ';
+    }
+    CHECK(names == "Automatic Camera Manual ");
+
+    const ExposureSettings settings;
+    CHECK((settings.mode == ExposureMode::Automatic));
+    CHECK(settings.minEv100 >= ExposureSettings::kMinEv100);
+    CHECK(settings.minEv100 < settings.ev100);
+    CHECK(settings.ev100 < settings.maxEv100);
+    CHECK(settings.maxEv100 <= ExposureSettings::kMaxEv100);
+    CHECK(settings.lowPercentile < settings.highPercentile);
+    CHECK(settings.speedToDark < settings.speedToLight);
+}

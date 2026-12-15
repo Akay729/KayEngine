@@ -20,8 +20,8 @@ namespace kay::rhi
 namespace
 {
 
-// Image barriers recorded by one vkCmdPipelineBarrier2 call at most; CommandList::barriers splits longer
-// lists.
+// Barriers recorded by one vkCmdPipelineBarrier2 call at most; CommandList::barriers and bufferBarriers split
+// longer lists.
 constexpr usize kBarrierBatchSize = 16;
 
 // The work that used a texture last, in the layout it left the texture in: a barrier out of that layout waits
@@ -228,6 +228,54 @@ std::optional<TextureState> CommandList::textureState(TextureHandle texture) con
             return TextureState::Storage;
         default:
             return std::nullopt;
+    }
+}
+
+void CommandList::bufferBarriers(std::span<const BufferHandle> buffers)
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    KAY_ASSERT_MSG(!impl.recording.insideRendering,
+                   "bufferBarriers inside a rendering: call them before beginRendering");
+    std::array<VkBufferMemoryBarrier2, kBarrierBatchSize> batch{};
+    for (usize first = 0; first < buffers.size(); first += kBarrierBatchSize)
+    {
+        const std::span<const BufferHandle> part =
+            buffers.subspan(first, std::min(kBarrierBatchSize, buffers.size() - first));
+        for (usize i = 0; i < part.size(); ++i)
+        {
+            const BufferRecord* record = impl.buffers.get(part[i]);
+            KAY_ASSERT_MSG(record != nullptr, "bufferBarriers: invalid or stale buffer handle");
+            VkBufferMemoryBarrier2& barrier = batch[i];
+            barrier = VkBufferMemoryBarrier2{};
+            barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+            // Buffers are reached through their address, from any stage: rhi does not know which ones did.
+            barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            barrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            barrier.dstAccessMask =
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            if (record->indexData)
+            {
+                barrier.dstAccessMask |= VK_ACCESS_2_INDEX_READ_BIT;
+            }
+            if (record->memory == MemoryType::Readback)
+            {
+                // Waiting for the frame on the CPU does not make its writes visible there: this does.
+                barrier.dstStageMask |= VK_PIPELINE_STAGE_2_HOST_BIT;
+                barrier.dstAccessMask |= VK_ACCESS_2_HOST_READ_BIT;
+            }
+            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.buffer = record->buffer;
+            barrier.offset = 0;
+            barrier.size = VK_WHOLE_SIZE;
+        }
+        VkDependencyInfo dependency{};
+        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dependency.bufferMemoryBarrierCount = static_cast<u32>(part.size());
+        dependency.pBufferMemoryBarriers = batch.data();
+        vkCmdPipelineBarrier2(commands, &dependency);
     }
 }
 

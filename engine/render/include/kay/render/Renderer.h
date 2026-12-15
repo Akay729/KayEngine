@@ -7,6 +7,7 @@
 
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
+#include "kay/render/ExposurePass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
@@ -28,7 +29,13 @@ struct RendererDesc
     // Added to the usages of the G-buffer and of the image of the G-buffer view, for example CopySource to
     // read the frame's image back (FrameResult::image).
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
+    // Draws the final image a second time into FrameResult::capture, which can be read back, as the
+    // backbuffer cannot: the pass "Capture", one more in the frame.
+    bool capture = false;
 };
+
+// The format of FrameResult::capture: the colors in sRGB, as a screen shows them.
+inline constexpr rhi::Format kCaptureFormat = rhi::Format::Rgba8Srgb;
 
 // The texture the frame ends in, imported into the graph in state ColorAttachment: the backbuffer, or a test
 // image. Its format is RendererDesc::outputFormat.
@@ -41,12 +48,16 @@ struct FrameOutput
 // What Renderer::addFrame added to the graph.
 struct FrameResult
 {
-    // The image the pass "Output" copies onto the output: hdr, or the image of the G-buffer view
-    // (RenderSettings::gbufferView), both in kGBufferHdrFormat with linear colors. A texture of the graph:
-    // RenderGraph::texture gives it after execute, for example to capture it.
+    // The image the pass "Tonemap" brings onto the output: hdr, with the luminances of the scene in cd/m²,
+    // or the image of the G-buffer view (RenderSettings::gbufferView), both in kGBufferHdrFormat with linear
+    // colors. A texture of the graph: RenderGraph::texture gives it after execute, for example to read it
+    // back.
     GraphTexture image;
     // The size of the 3D image and of the G-buffer: RenderSettings::sceneExtent of the output.
     platform::Extent2D imageSize;
+    // With RendererDesc::capture, the final image as the pass "Tonemap" draws it onto the output: as large as
+    // the output, in kCaptureFormat, and it can be read back. Invalid without.
+    GraphTexture capture;
 };
 
 // Builds the standard frame (ARCHITECTURE.md §5) out of a RenderView: it owns the passes and their pipelines
@@ -57,9 +68,10 @@ struct FrameResult
 // The frame today: "GBuffer" draws the view into the G-buffer, at the resolution of the settings, with the
 // emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter" compute how much of the ambient light
 // reaches each pixel; "Lighting" adds to hdr the light of the view's lights and of the ambient light;
-// "GBufferView" draws a target of the G-buffer, or the ambient occlusion, when the settings ask for one;
-// "Output" copies hdr, or that image, onto the output, stretching it when it is smaller. M5 and M6 add the
-// exposure, the tonemapping, the shadows and the antialiasing.
+// "Exposure" measures hdr, when the settings ask for the automatic exposure; "Tonemap" brings hdr onto the
+// output with the exposure and the tonemapping curve, stretching it when it is smaller. When the settings ask
+// for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it and takes the place of
+// "Exposure": "Tonemap" then shows that image as it is. M6 adds the shadows and the antialiasing.
 class Renderer
 {
 public:
@@ -99,6 +111,11 @@ public:
     // LightingPass::kMaxLights, none when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;
     [[nodiscard]] u32 shadedLightCount() const;
+    // The exposure value of the last addFrame, without the compensation of the settings: the one of the
+    // camera or of the settings, with a pixelCount of 0. With ExposureMode::Automatic the GPU works it out:
+    // this is what it did rhi::kFramesInFlight frames before, and nullopt in the first frames. nullopt also
+    // for a view of the G-buffer, which is shown without an exposure, and before the first frame.
+    [[nodiscard]] std::optional<ExposureReading> exposure() const;
 
 private:
     struct Impl;

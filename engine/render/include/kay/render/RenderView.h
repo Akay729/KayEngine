@@ -18,6 +18,8 @@ struct RenderCamera
     math::Vec3 position{0.0f};   // in world space, meters
     // The near plane of `projection`, in meters: a depth d is at the distance nearPlane / d from the camera.
     f32 nearPlane = 0.1f;
+    // The exposure value of the camera, EV100, for ExposureMode::Camera: a room in the evening by default.
+    f32 ev100 = 6.0f;
 };
 
 // A mesh to draw, placed in the world.
@@ -52,8 +54,11 @@ struct RenderView
     RenderCamera camera;
     std::vector<RenderInstance> instances;
     std::vector<RenderLight> lights;
-    // Linear color of the image where nothing is drawn.
+    // Linear color of the image where nothing is drawn: a luminance, in cd/m², as all the light of the frame.
     math::Vec3 background{0.0f};
+    // The time since the frame before this one, in seconds: the automatic exposure adapts by it. 0 stops the
+    // adaptation.
+    f32 deltaSeconds = 0.0f;
 
     void clear()
     {
@@ -61,6 +66,7 @@ struct RenderView
         instances.clear();
         lights.clear();
         background = math::Vec3(0.0f);
+        deltaSeconds = 0.0f;
     }
 };
 

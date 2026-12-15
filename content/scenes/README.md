@@ -27,7 +27,7 @@ Un soggiorno con balcone, esportato da Blender 3.2. L'interno misura circa 8 × 
 | Contenuto | |
 | --- | --- |
 | Geometria | 65 nodi, 64 mesh, 138 primitive a triangoli: 860 000 vertici e 1,15 milioni di triangoli |
-| Materiali | 74 PBR metallic-roughness, tutti double-sided: 65 opachi e 9 con alpha `BLEND` (quadri, cornici, passe-partout, due lampade e un legno); uno emissivo, le sfere del lampadario |
+| Materiali | 74 PBR metallic-roughness, tutti double-sided: 65 opachi e 9 con alpha `BLEND` (quadri, cornici, passe-partout, due lampade e un legno); uno emissivo, i globi della lampada da tavolo |
 | Immagini | 31 incluse nel file (26 JPEG, 5 PNG), da 512 a 2048 pixel per lato |
 | Mancano | normal map, mappe metallic-roughness e di occlusione, luci e camere |
 | Estensioni | solo `KHR_materials_clearcoat`, usata e non richiesta |

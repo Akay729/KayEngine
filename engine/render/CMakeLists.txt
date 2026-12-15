@@ -6,6 +6,7 @@ target_sources(kay-render
     PRIVATE
         src/AmbientOcclusionPass.cpp
         src/DebugPanel.cpp
+        src/ExposurePass.cpp
         src/FrameConstantsBuffer.cpp
         src/GBufferPass.cpp
         src/GBufferViewPass.cpp
@@ -18,12 +19,14 @@ target_sources(kay-render
         src/RenderSettings.cpp
         src/TexturePool.cpp
         src/TimingAverages.cpp
+        src/TonemapPass.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
             include/kay/render/AmbientOcclusionPass.h
             include/kay/render/DebugPanel.h
+            include/kay/render/ExposurePass.h
             include/kay/render/FrameConstantsBuffer.h
             include/kay/render/GBufferPass.h
             include/kay/render/GBufferViewPass.h
@@ -35,7 +38,8 @@ target_sources(kay-render
             include/kay/render/RenderSettings.h
             include/kay/render/RenderView.h
             include/kay/render/TexturePool.h
-            include/kay/render/TimingAverages.h)
+            include/kay/render/TimingAverages.h
+            include/kay/render/TonemapPass.h)
 
 # render does not know scene (ARCHITECTURE.md §3): every frame the program copies what render needs out of the
 # scene into a RenderView, made of math's matrices and assets' light types. It draws through rhi only, never

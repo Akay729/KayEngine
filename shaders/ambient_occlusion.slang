@@ -48,7 +48,7 @@ static const uint kPatternSize = 3;
 static const float kDepthTolerance = 0.02;
 
 // Draw 3 vertices with no vertex buffer and culling disabled: one triangle that covers the viewport (the same
-// as shaders/fullscreen.slang).
+// as shaders/tonemap.slang).
 [shader("vertex")]
 float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
 {

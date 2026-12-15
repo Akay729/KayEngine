@@ -83,9 +83,10 @@ enum class IndexType : u8
 // Barriers are explicit: a texture must be moved into the right state before it is drawn into, read or
 // written, and again after it has been written and before it is used once more. The render graph
 // (kay/render/RenderGraph.h) computes them from what each pass declares. The swapchain image is already in
-// the ColorAttachment state when beginFrame returns. Misuse is a programming error (assert): drawing outside
-// a rendering, without a pipeline, with targets the pipeline was not made for, or into a texture in the wrong
-// state.
+// the ColorAttachment state when beginFrame returns. A buffer that shaders write needs them too
+// (bufferBarriers), recorded by whoever writes it: the graph knows textures only. Misuse is a programming
+// error (assert): drawing outside a rendering, without a pipeline, with targets the pipeline was not made
+// for, or into a texture in the wrong state.
 class CommandList
 {
 public:
@@ -100,6 +101,14 @@ public:
     // The state the commands recorded so far leave the texture in; nullopt while its contents are undefined
     // (nothing has moved it into a state yet).
     [[nodiscard]] std::optional<TextureState> textureState(TextureHandle texture) const;
+
+    // Records one barrier for each buffer, all in one command, for buffers that shaders write. Buffers have
+    // no state to move into: after the barrier the work recorded before, in this frame and in the earlier
+    // ones, has finished with them, and what shaders wrote is visible to shaders, to the index buffer
+    // bindings of a buffer with indexData, and, in Readback memory, to the CPU once the GPU has finished the
+    // commands. It belongs between a dispatch or a draw that writes a buffer and whatever reads or writes it
+    // again, and between a read and a write that follows it. Outside renderings only.
+    void bufferBarriers(std::span<const BufferHandle> buffers);
 
     // Starts drawing into the targets, which must be in the ColorAttachment or DepthAttachment state, have
     // one mip level and the same size. The viewport and the scissor cover the whole targets; the viewport has

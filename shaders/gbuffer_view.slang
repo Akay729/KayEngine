@@ -37,7 +37,7 @@ struct PushConstants
 PushConstants pushConstants;
 
 // Draw 3 vertices with no vertex buffer and culling disabled: one triangle that covers the viewport (the
-// same as shaders/fullscreen.slang). psMain reads the targets by pixel, so it needs no texture coordinates.
+// same as shaders/tonemap.slang). psMain reads the targets by pixel, so it needs no texture coordinates.
 [shader("vertex")]
 float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
 {

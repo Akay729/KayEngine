@@ -90,6 +90,41 @@ std::optional<AmbientOcclusionQuality> ambientOcclusionQualityFromString(std::st
     return fromString(kAmbientOcclusionQualities, name);
 }
 
+std::string_view toString(ExposureMode mode)
+{
+    switch (mode)
+    {
+        case ExposureMode::Automatic:
+            return "Automatic";
+        case ExposureMode::Camera:
+            return "Camera";
+        case ExposureMode::Manual:
+            return "Manual";
+    }
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
+std::string_view toString(Tonemapper tonemapper)
+{
+    switch (tonemapper)
+    {
+        case Tonemapper::PbrNeutral:
+            return "PBR Neutral";
+        case Tonemapper::Aces:
+            return "ACES";
+        case Tonemapper::None:
+            return "None";
+    }
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
+std::optional<Tonemapper> tonemapperFromString(std::string_view name)
+{
+    return fromString(kTonemappers, name);
+}
+
 void RenderSettings::declarePass(std::string_view name)
 {
     const bool declared = std::any_of(passes.begin(), passes.end(),

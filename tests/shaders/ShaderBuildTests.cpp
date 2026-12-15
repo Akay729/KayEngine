@@ -83,9 +83,9 @@ bool hasEntryPoint(const std::vector<EntryPoint>& entryPoints, kay::u32 executio
 
 } // namespace
 
-TEST_CASE("Shaders: fullscreen.spv is SPIR-V 1.6 with the vsMain and psMain entry points")
+TEST_CASE("Shaders: tonemap.spv is SPIR-V 1.6 with the vsMain and psMain entry points")
 {
-    const std::optional<std::vector<std::byte>> bytes = kay::readBinaryFile(KAY_SHADER_DIR "/fullscreen.spv");
+    const std::optional<std::vector<std::byte>> bytes = kay::readBinaryFile(KAY_SHADER_DIR "/tonemap.spv");
     REQUIRE(bytes.has_value());
     REQUIRE(bytes->size() >= kHeaderWordCount * sizeof(kay::u32));
     REQUIRE(bytes->size() % sizeof(kay::u32) == 0u);

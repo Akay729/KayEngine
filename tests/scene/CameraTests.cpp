@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The free-flying camera: directions from yaw and pitch, movement and the pitch limit.
+// The free-flying camera: directions from yaw and pitch, movement and the pitch limit; its exposure value.
 #include <cmath>
 
 #include <doctest/doctest.h>
@@ -69,6 +69,31 @@ TEST_CASE("scene::Camera: the view matrix puts what the camera sees on -Z")
     const Vec4 clip = camera.projectionMatrix(16.0f / 9.0f) * seen;
     CHECK(clip.z / clip.w > 0.0f);
     CHECK(clip.z / clip.w < 1.0f);
+}
+
+TEST_CASE("scene::Camera: aperture, shutter time and ISO give the exposure value")
+{
+    Camera camera;
+    camera.iso = 100.0f;
+    // The definition of EV 0: f/1 for a second.
+    camera.aperture = 1.0f;
+    camera.shutterTime = 1.0f;
+    CHECK(camera.ev100() == doctest::Approx(0.0f));
+    // The "sunny 16" rule of photographers: in full sun, f/16 and the inverse of the ISO, EV 15.
+    camera.aperture = 16.0f;
+    camera.shutterTime = 1.0f / 125.0f;
+    CHECK(camera.ev100() == doctest::Approx(14.97f).epsilon(0.001));
+    // Each of these halves the light that the image records, or doubles it: one EV.
+    const f32 sunny = camera.ev100();
+    camera.shutterTime *= 0.5f;
+    CHECK(camera.ev100() == doctest::Approx(sunny + 1.0f));
+    camera.iso *= 2.0f;
+    CHECK(camera.ev100() == doctest::Approx(sunny));
+    camera.aperture *= std::sqrt(0.5f);
+    CHECK(camera.ev100() == doctest::Approx(sunny - 1.0f));
+
+    // The defaults are for a room lit by its lamps.
+    CHECK(Camera{}.ev100() == doctest::Approx(5.878f).epsilon(0.001));
 }
 
 TEST_CASE("scene::applyFlyInput: moving forward follows the view direction")

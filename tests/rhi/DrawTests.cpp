@@ -2,8 +2,8 @@
 // Drawing and compute: pipelines, command lists, transitions, the frame's command list, the pipeline cache
 // and the anisotropy of the surface sampler. Most tests draw without a window into small textures and read
 // the pixels back. They need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shaders are
-// tests/shaders/draw_test.slang, sampling_test.slang and mesh_test.slang, and the engine's
-// fullscreen.slang.
+// tests/shaders/buffer_test.slang, draw_test.slang, fullscreen_test.slang, sampling_test.slang and
+// mesh_test.slang.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -32,9 +32,6 @@
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 
-#ifndef KAY_SHADER_DIR
-#    error "KAY_SHADER_DIR must name the compiled engine shaders (defined in tests/CMakeLists.txt)"
-#endif
 #ifndef KAY_TEST_SHADER_DIR
 #    error "KAY_TEST_SHADER_DIR must name the compiled test shaders (defined in tests/CMakeLists.txt)"
 #endif
@@ -104,12 +101,21 @@ struct SamplingConstants
 };
 static_assert(sizeof(SamplingConstants) == 8);
 
-// Mirror of the push constants of shaders/fullscreen.slang: 4 bytes.
+// Mirror of the push constants of tests/shaders/fullscreen_test.slang: 4 bytes.
 struct FullscreenConstants
 {
     u32 sourceTexture = 0;
 };
 static_assert(sizeof(FullscreenConstants) == 4);
+
+// Mirror of the push constants of tests/shaders/buffer_test.slang: 20 bytes, and 4 of padding here.
+struct StepConstants
+{
+    u64 source = 0; // Device::bufferAddress
+    u64 destination = 0;
+    u32 count = 0;
+    u32 padding = 0;
+};
 
 struct Rgba8
 {
@@ -746,6 +752,73 @@ TEST_CASE("rhi::CommandList: a compute shader fills a storage texture through th
     checkNoMessages(*device);
 }
 
+TEST_CASE("rhi::CommandList: a draw uses the indices that a compute shader wrote")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> drawShader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    const std::vector<std::byte> bufferShader = readShader(KAY_TEST_SHADER_DIR, "buffer_test.spv");
+    REQUIRE_FALSE(drawShader.empty());
+    REQUIRE_FALSE(bufferShader.empty());
+    const TextureHandle target =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: color target");
+    const PipelineHandle rectPipeline =
+        createRectPipeline(*device, drawShader, Format::Rgba8Unorm, CullMode::Back, false);
+    ComputePipelineDesc computeDesc;
+    computeDesc.shader = bufferShader;
+    computeDesc.entryPoint = "csStep";
+    computeDesc.debugName = "test: step";
+    const PipelineHandle stepPipeline = device->createComputePipeline(computeDesc);
+    // The six vertices of the rectangle, from a buffer of zeros: index i is 3 × 0 + i.
+    constexpr u32 kIndexCount = 6;
+    BufferDesc bufferDesc;
+    bufferDesc.size = kIndexCount * sizeof(u32);
+    bufferDesc.debugName = "test: zeros";
+    const BufferHandle zeros = device->createBuffer(bufferDesc);
+    bufferDesc.indexData = true;
+    bufferDesc.debugName = "test: written indices";
+    const BufferHandle indices = device->createBuffer(bufferDesc);
+    REQUIRE(target.isValid());
+    REQUIRE(rectPipeline.isValid());
+    REQUIRE(stepPipeline.isValid());
+    REQUIRE(zeros.isValid());
+    REQUIRE(indices.isValid());
+    const std::array<std::byte, kIndexCount * sizeof(u32)> noBytes{};
+    REQUIRE(device->uploadBuffer(zeros, 0, noBytes));
+    REQUIRE(device->uploadBuffer(indices, 0, noBytes)); // without the dispatch the triangles are empty
+
+    StepConstants step;
+    step.source = device->bufferAddress(zeros);
+    step.destination = device->bufferAddress(indices);
+    step.count = kIndexCount;
+    RectConstants rect;
+    rect.color = {1.0f, 0.2f, 0.6f, 1.0f};
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.bindPipeline(stepPipeline);
+            commands.pushConstants(step);
+            commands.dispatch(1);
+            commands.bufferBarriers(std::array{indices});
+            commands.transition(target, TextureState::ColorAttachment);
+            beginRendering(commands, target);
+            commands.bindPipeline(rectPipeline);
+            commands.bindIndexBuffer(indices, kay::rhi::IndexType::U32);
+            commands.pushConstants(rect);
+            commands.drawIndexed(kIndexCount);
+            commands.endRendering();
+        }));
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(target, 0);
+    REQUIRE(pixels.has_value());
+    std::string firstWrong;
+    const u32 wrong =
+        countWrongPixels(*pixels, [](u32, u32) { return Rgba8{255, 51, 153, 255}; }, firstWrong);
+    CAPTURE(firstWrong);
+    CHECK(wrong == 0u);
+    checkNoMessages(*device);
+}
+
 TEST_CASE("rhi::CommandList: the cube of mesh_test.slang covers the center of the image but not the corners")
 {
     std::optional<Device> device = createTestDevice();
@@ -838,11 +911,11 @@ TEST_CASE("rhi::CommandList: the cube of mesh_test.slang covers the center of th
     checkNoMessages(*device);
 }
 
-TEST_CASE("rhi::CommandList: fullscreen.slang copies a texture onto the target, the right way up")
+TEST_CASE("rhi::CommandList: a full-screen triangle copies a texture onto the target, the right way up")
 {
     std::optional<Device> device = createTestDevice();
     REQUIRE(device.has_value());
-    const std::vector<std::byte> shader = readShader(KAY_SHADER_DIR, "fullscreen.spv");
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "fullscreen_test.spv");
     REQUIRE_FALSE(shader.empty());
     const TextureHandle target =
         createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
@@ -851,7 +924,7 @@ TEST_CASE("rhi::CommandList: fullscreen.slang copies a texture onto the target, 
     pipelineDesc.shader = shader;
     pipelineDesc.colorFormats = {Format::Rgba8Unorm};
     pipelineDesc.cullMode = CullMode::None;
-    pipelineDesc.debugName = "test: output";
+    pipelineDesc.debugName = "test: full screen";
     const PipelineHandle pipeline = device->createGraphicsPipeline(pipelineDesc);
     REQUIRE(target.isValid());
     REQUIRE(pipeline.isValid());

@@ -353,6 +353,22 @@ TEST_CASE("render::GBufferPass: a square fills the G-buffer with its material")
         checkEmpty(drawMiddlePixel(fixture, viewOf(*mesh + 1), params));
         CHECK(fixture.pass->skippedInstances() == 1);
     }
+    SUBCASE("the emitted light and the background stop at half of the largest half float")
+    {
+        // The other half is for the reflected light, which the pass "Lighting" adds: the sum is never
+        // infinite.
+        params.emissiveScale = 1e6f;
+        params.background = {1e6f, 32752.0f, 0.5f, 1.0f};
+        const GBufferPixel bright = drawMiddlePixel(fixture, viewOf(*mesh), params);
+        params.drawInstances = false;
+        const GBufferPixel background = drawMiddlePixel(fixture, viewOf(*mesh), params);
+        for (usize channel = 0; channel < 3; ++channel)
+        {
+            CAPTURE(channel);
+            CHECK(bright.hdr[channel] == 32752.0f);
+        }
+        CHECK((background.hdr == std::array<f32, 4>{32752.0f, 32752.0f, 0.5f, 1.0f}));
+    }
     checkNoMessages(*fixture.device);
 }
 

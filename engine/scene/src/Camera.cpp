@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "kay/core/Assert.h"
+
 namespace kay::scene
 {
 
@@ -49,6 +51,13 @@ math::Mat4 Camera::viewMatrix() const
 math::Mat4 Camera::projectionMatrix(f32 aspect) const
 {
     return math::perspectiveReverseZ(verticalFov, aspect, nearPlane);
+}
+
+f32 Camera::ev100() const
+{
+    KAY_ASSERT_MSG(aperture > 0.0f && shutterTime > 0.0f && iso > 0.0f,
+                   "Camera: aperture, shutter time and ISO must be above 0");
+    return std::log2(aperture * aperture / shutterTime * (100.0f / iso));
 }
 
 void applyFlyInput(Camera& camera, const FlyCameraInput& input, f32 deltaSeconds)

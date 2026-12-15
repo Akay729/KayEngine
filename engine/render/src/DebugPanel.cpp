@@ -91,7 +91,8 @@ bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph
     return true;
 }
 
-void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings)
+void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings,
+                      const std::optional<ExposureReading>& exposure)
 {
     ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_FirstUseEver);
     // Begin returns false while the window is collapsed; End goes with it either way.
@@ -100,6 +101,7 @@ void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings)
         drawFrameFigures();
         drawPasses(settings);
         drawSettings(device, settings);
+        drawExposure(settings, exposure);
         drawMemory();
         drawGpu(device);
         ImGui::Separator();
@@ -329,9 +331,12 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
     }
 
-    // The uniform ambient light of the pass "Lighting", from none to a bright sky.
+    // The uniform ambient light of the pass "Lighting", from none to a bright sky, and the factor of the
+    // light the materials emit.
     ImGui::SliderFloat("Ambient", &settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance,
                        "%.3g cd/m2", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Emissive", &settings.emissiveScale, 0.0f, RenderSettings::kMaxEmissiveScale, "x %.3g",
+                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 
     // The ambient occlusion; its switch is in the table of the passes. The bounces also count for the
     // occlusion of the materials' maps, so they stay available without it.
@@ -362,6 +367,87 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     ImGui::Checkbox("Half resolution", &occlusion.halfResolution);
     ImGui::EndDisabled();
     ImGui::Checkbox("Multiple bounces", &occlusion.multipleBounces);
+}
+
+void DebugPanel::drawExposure(RenderSettings& settings, const std::optional<ExposureReading>& exposure)
+{
+    if (!ImGui::CollapsingHeader("Exposure", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        return;
+    }
+    ExposureSettings& values = settings.exposure;
+    if (ImGui::BeginCombo("Mode", toString(values.mode).data()))
+    {
+        for (const ExposureMode mode : kExposureModes)
+        {
+            const bool selected = mode == values.mode;
+            if (ImGui::Selectable(toString(mode).data(), selected))
+            {
+                values.mode = mode;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    // What the frame used, some frames ago for Automatic; nothing for a view of the G-buffer.
+    if (!exposure)
+    {
+        ImGui::TextDisabled("EV100 -");
+    }
+    else if (exposure->pixelCount > 0)
+    {
+        text("EV100 {:.2f}, the image asks for {:.2f}", exposure->ev100, exposure->meteredEv100);
+    }
+    else
+    {
+        text("EV100 {:.2f}", exposure->ev100);
+    }
+    ImGui::SliderFloat("Compensation", &values.compensation, -ExposureSettings::kMaxCompensation,
+                       ExposureSettings::kMaxCompensation, "%+.1f EV", ImGuiSliderFlags_AlwaysClamp);
+    if (values.mode == ExposureMode::Manual)
+    {
+        ImGui::SliderFloat("EV100", &values.ev100, ExposureSettings::kMinEv100, ExposureSettings::kMaxEv100,
+                           "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    }
+    else if (values.mode == ExposureMode::Automatic)
+    {
+        ImGui::DragFloatRange2("EV100 limits", &values.minEv100, &values.maxEv100, 0.05f,
+                               ExposureSettings::kMinEv100, ExposureSettings::kMaxEv100, "min %.1f",
+                               "max %.1f", ImGuiSliderFlags_AlwaysClamp);
+        // The percentiles as percents of the pixels.
+        f32 low = values.lowPercentile * 100.0f;
+        f32 high = values.highPercentile * 100.0f;
+        if (ImGui::DragFloatRange2("Pixels counted", &low, &high, 0.2f, 0.0f, 100.0f, "from %.0f%%",
+                                   "to %.0f%%", ImGuiSliderFlags_AlwaysClamp))
+        {
+            values.lowPercentile = low / 100.0f;
+            values.highPercentile = high / 100.0f;
+        }
+        ImGui::SliderFloat("Speed to light", &values.speedToLight, 0.0f, ExposureSettings::kMaxSpeed,
+                           "%.1f /s", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Speed to dark", &values.speedToDark, 0.0f, ExposureSettings::kMaxSpeed, "%.1f /s",
+                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    }
+    if (ImGui::BeginCombo("Tonemapper", toString(settings.tonemapper).data()))
+    {
+        for (const Tonemapper tonemapper : kTonemappers)
+        {
+            const bool selected = tonemapper == settings.tonemapper;
+            if (ImGui::Selectable(toString(tonemapper).data(), selected))
+            {
+                settings.tonemapper = tonemapper;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::Checkbox("Dithering", &settings.dithering);
 }
 
 void DebugPanel::drawMemory()

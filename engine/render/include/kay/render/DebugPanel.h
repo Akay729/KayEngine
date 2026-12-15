@@ -2,11 +2,13 @@
 #pragma once
 
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/render/ExposurePass.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/TimingAverages.h"
 #include "kay/rhi/Device.h"
@@ -19,8 +21,8 @@ class RenderGraph;
 // The engine's debug panel, an ImGui window. It shows the frame rate on screen and the one the machine could
 // reach; the CPU and GPU time of the frame and of each pass; the video memory; and the GPU and its driver.
 // Its controls change a RenderSettings: vsync, the frame-rate limit, anisotropy, the resolution of the 3D
-// image, what the frame shows (its image or a target of the G-buffer), the ambient light, and the passes that
-// can be turned off.
+// image, what the frame shows (its image or a target of the G-buffer), the exposure and the tonemapping, the
+// emitted and the ambient light with its occlusion, and the passes that can be turned off.
 // The figures are averages over one second. Every iteration of the frame loop:
 //
 //     applyDeviceSettings(device, settings);
@@ -28,7 +30,7 @@ class RenderGraph;
 //     if (drawing)
 //     {
 //         imgui.beginFrame(input, frameInput);
-//         panel.draw(device, settings);
+//         panel.draw(device, settings, renderer.exposure());
 //         // build the graph with the settings, add imgui.addPass, execute it, endFrame
 //     }
 //     if (panel.update(device, drawing ? &graph : nullptr))
@@ -50,12 +52,15 @@ public:
     [[nodiscard]] const FrameFigures& figures() const { return m_figures; }
     // Draws the panel, after ImGuiRenderer::beginFrame and before addPass. Its controls write `settings`:
     // the code that builds the frame reads them, and applyDeviceSettings passes vsync and anisotropy on.
-    void draw(const rhi::Device& device, RenderSettings& settings);
+    // `exposure` is the exposure value in use, shown next to its settings: Renderer::exposure.
+    void draw(const rhi::Device& device, RenderSettings& settings,
+              const std::optional<ExposureReading>& exposure = std::nullopt);
 
 private:
     void drawFrameFigures();
     void drawPasses(RenderSettings& settings);
     void drawSettings(const rhi::Device& device, RenderSettings& settings);
+    void drawExposure(RenderSettings& settings, const std::optional<ExposureReading>& exposure);
     void drawMemory();
     void drawGpu(const rhi::Device& device);
     // One line of text, formatted into m_text.

@@ -12,15 +12,15 @@
 namespace kay::sandbox
 {
 
-// Fills `view` from `scene`: the camera, for a target whose width / height is `aspect`; every mesh instance;
-// every light, with its position and direction in world space. World transforms are those of the last
-// Scene::updateTransforms. The view is cleared first, and its lists keep their memory from frame to frame.
+// Fills `view` from `scene`: the camera, for a target whose width / height is `aspect`, with its exposure
+// value; every mesh instance; every light, with its position and direction in world space. World transforms
+// are those of the last Scene::updateTransforms. The view is cleared first, and its lists keep their memory
+// from frame to frame. The background and the time since the previous frame are the program's.
 void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view);
 
 // The light the sandbox gives a scene that has none, so that it is not lit by the ambient light alone: a
-// white directional light from above. Until the exposure of M5.4 the image reaches the screen as it is, 1
-// being white, and its illuminance, in lux, suits that.
-inline constexpr f32 kFallbackLightIlluminance = 2.5f;
+// white directional light from above, with the illuminance of a room with its lamps on, in lux.
+inline constexpr f32 kFallbackLightIlluminance = 200.0f;
 // The unit vector it shines along: down, slanted toward -X and -Z, so that it lights the faces of the cube
 // the sandbox starts looking at (+X, +Y, +Z) by different amounts.
 [[nodiscard]] math::Vec3 fallbackLightDirection();
@@ -32,9 +32,9 @@ bool addFallbackLight(scene::Scene& scene);
 
 // The lights of the sandbox's --lights, to measure the pass "Lighting" with a given number of lights: white
 // point lights without a range, on a horizontal circle of kLightCircleRadius meters, kLightCircleIntensity
-// candela in all.
+// candela in all, whatever their number: about 24 bulbs of 800 lumen.
 inline constexpr f32 kLightCircleRadius = 0.5f;
-inline constexpr f32 kLightCircleIntensity = 20.0f;
+inline constexpr f32 kLightCircleIntensity = 1500.0f;
 
 // Adds `count` lights of the circle around `center`, each on a root node of its own: with the center where
 // the camera starts, they light everything the camera sees there, the most work for the pass "Lighting".

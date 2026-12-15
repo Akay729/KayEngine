@@ -1,6 +1,6 @@
 # scene
 
-> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2. Mancano l'esposizione della camera (M5) e portali e celle (v0.2).
+> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2; da M5.4 la camera ha apertura, tempo e ISO, da cui viene la sua esposizione. Mancano portali e celle (v0.2).
 
 | | |
 | --- | --- |
@@ -16,7 +16,7 @@ Descrive il mondo del gioco:
 - **Nodi:** trasformazioni in una gerarchia, ognuna rispetto al nodo da cui il nodo dipende.
 - **Istanze:** una mesh collocata da un nodo. I materiali stanno nelle parti della mesh ([assets](assets.md)), non nell'istanza.
 - **Luci:** direzionali, puntiformi e spot collocate da un nodo, con l'intensità in unità fisiche: candele, e lux per quelle direzionali.
-- **Camera:** la posizione e la direzione; l'esposizione in EV100 arriva con il PBR (M5).
+- **Camera:** la posizione, la direzione e l'esposizione, come in una macchina fotografica: apertura, tempo e ISO.
 
 A ogni frame il programma copia da `scene` ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci), e la passa a [render](render.md), che non conosce `scene`. Così il renderer si può provare da solo, e in futuro potrà girare su un altro thread.
 
@@ -25,7 +25,7 @@ A ogni frame il programma copia da `scene` ciò che serve in una struttura sempl
 ## Cosa fa già
 
 - **`Scene`:** nodi con la trasformazione locale e quella nel mondo, aggiornata solo dove qualcosa è cambiato; istanze di mesh e luci collocate dai nodi; la camera della scena. Distruggere un nodo distrugge tutto ciò che ne dipende. `addAsset` aggiunge i nodi, le istanze e le luci di una `SceneAsset`: dalla stanza di prova di M4.4, 65 nodi e 64 istanze, che la sandbox carica con `--scene` ([sandbox](sandbox.md#la-stanza-di-prova)).
-- **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita.
+- **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita. Da apertura, tempo e ISO dà l'esposizione in EV100.
 - **Movimento libero:** `applyFlyInput` gira e sposta la camera a partire da un `FlyCameraInput`, cioè da ciò che il giocatore chiede in un frame.
 
 ## Come si usa
@@ -100,10 +100,29 @@ const kay::math::Mat4 clipFromWorld = camera.projectionMatrix(aspect) * camera.v
 | `pitch` | 0 | Inclinazione in radianti: positivo guarda in alto. Resta entro ±89° (`kMaxPitch`) |
 | `verticalFov` | 60° | Campo visivo verticale, in radianti |
 | `nearPlane` | 0,1 m | Distanza del piano vicino; il piano lontano è all'infinito |
+| `aperture` | 2,8 | L'apertura, come numero f: f/2,8. Un numero doppio fa passare un quarto della luce |
+| `shutterTime` | 1/60 s | Il tempo di posa, in secondi |
+| `iso` | 800 | La sensibilità del sensore |
 
 - `forward()` è la direzione in cui guarda la camera, `right()` quella alla sua destra: sempre orizzontale, perché la camera non ruota su sé stessa.
 - `lookAt(punto)` calcola yaw e pitch per guardare il punto.
 - `viewMatrix()` porta dal mondo allo spazio della camera; `projectionMatrix(aspect)` vuole il rapporto larghezza/altezza del target, per esempio quello di `Device::backbufferSize()`. Le convenzioni delle matrici sono in [math](math.md).
+
+#### L'esposizione della camera
+
+`ev100()` dà l'esposizione di apertura, tempo e ISO nell'unità dei fotografi, l'EV a ISO 100: log2(N² / t × 100 / S). Un EV in più dimezza la luminosità dell'immagine.
+
+```cpp
+camera.aperture = 4.0f;            // f/4
+camera.shutterTime = 1.0f / 30.0f; // un trentesimo di secondo
+camera.iso = 1600.0f;
+const kay::f32 ev100 = camera.ev100(); // 4,9
+```
+
+- I default danno 5,9, quanto serve in una stanza di sera con le lampade accese; f/16, 1/125 s e ISO 100 danno 15, una giornata di sole.
+- Conta solo con l'esposizione della camera (`render::ExposureMode::Camera`, [render](render.md#lesposizione)): il programma copia `ev100()` in `RenderView::camera.ev100`. Con quella automatica, il default, la camera non c'entra.
+- I tre valori cambiano solo la luminosità: l'apertura non sfoca ciò che è fuori fuoco, né il tempo ciò che si muove. Devono essere maggiori di 0.
+- La compensazione non è qui: è una sola, nelle impostazioni di `render`, e vale in ogni modo.
 
 ### Il movimento libero
 
@@ -135,5 +154,4 @@ kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame prece
 | Spostare un nodo sotto un altro genitore | Quando serve | Oggi il genitore si sceglie alla creazione; per cambiarlo si ricrea il nodo |
 | Traslazione, rotazione e scala separate | Con l'editor | Oggi la trasformazione locale è una matrice, come nei nodi glTF che la danno così |
 | Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`) |
-| Esposizione della camera (EV100) | M5.4 | Con il tonemapping |
 | Portali e celle | M9 | Le stanze che non si vedono vengono scartate prima del rendering |

@@ -50,7 +50,7 @@ struct PushConstants
 PushConstants pushConstants;
 
 // Draw 3 vertices with no vertex buffer and culling disabled: one triangle that covers the viewport (the
-// same as shaders/fullscreen.slang). psMain reads the targets by pixel.
+// same as shaders/tonemap.slang). psMain reads the targets by pixel.
 [shader("vertex")]
 float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
 {
@@ -150,6 +150,7 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
     }
     sample.roughness = material.r;
     sample.metallic = material.g;
+    let radiance = min(shadeSample(sample, pushConstants.frame->cameraPosition), kMaxHdr);
     // Alpha 0: additive blending leaves hdr's alpha as it is.
-    return float4(shadeSample(sample, pushConstants.frame->cameraPosition), 0.0);
+    return float4(radiance, 0.0);
 }

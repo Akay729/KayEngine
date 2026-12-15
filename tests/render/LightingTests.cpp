@@ -708,3 +708,34 @@ TEST_CASE("render::LightingPass: nothing is added where nothing was drawn")
     CHECK(countUnlit(lightWall(fixture, wall, lights, 1.0f)) == kSize * kSize);
     checkNoMessages(*fixture.device);
 }
+
+TEST_CASE("render::LightingPass: the brightest reflections stay within what hdr holds")
+{
+    LightingFixture fixture;
+    // A polished metal and a light of 1000 lux that it reflects into the camera from the point of one pixel:
+    // the highlight there is millions of cd/m², beyond the largest half float, 65504.
+    constexpr u32 kX = 12;
+    constexpr u32 kY = 19;
+    Wall mirror;
+    mirror.metallic = 255;
+    mirror.roughness = 0;
+    RenderLight light = sunLight(1000.0f);
+    light.direction = Vec3(glm::reflect(glm::normalize(kCameraPosition - wallPoint(kX, kY)), kWallNormal));
+    light.color = Vec3(1.0f);
+    const std::array lights = {light};
+    const LitWall lit = lightWall(fixture, mirror, lights, 20.0f);
+    CHECK(expectedAt(lit.stored, kX, kY, lights, 20.0).x > 1e6);
+    f32 highest = 0.0f;
+    u32 notFinite = 0;
+    for (const std::array<f32, 4>& pixel : lit.hdr)
+    {
+        for (const f32 channel : pixel)
+        {
+            notFinite += std::isfinite(channel) ? 0u : 1u;
+            highest = std::max(highest, channel);
+        }
+    }
+    CHECK(notFinite == 0u);
+    CHECK(highest == 32752.0f); // half of the largest, so that the emitted light fits too
+    checkNoMessages(*fixture.device);
+}

@@ -6,7 +6,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M5 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 15 dicembre 2026 (M5.1, M5.2 e M5.3 fatte).
+Ultimo aggiornamento: 15 dicembre 2026 (M5.1, M5.2, M5.3 e M5.4 fatte).
 
 ## Come si usa
 
@@ -56,7 +56,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M5 | M5.1 Frame standard in render e costanti del frame | fatto |
 | | M5.2 Pass di illuminazione e BRDF | fatto |
 | | M5.3 Occlusione ambientale (GTAO) | fatto |
-| | M5.4 Esposizione e tonemapping | da fare |
+| | M5.4 Esposizione e tonemapping | fatto |
 | | M5.5 Griglia di sfere e luci della stanza | da fare |
 | M6 | M6.1 Volumi e frustum culling | da fare |
 | | M6.2 Disegno di debug | da fare |
@@ -136,6 +136,18 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M37 | Servizi di piattaforma e distribuzione (2) | proposta |
 | M38 | Localizzazione dei contenuti e accessibilità completa (2) | proposta |
 | M39 | Verifica su tutte le piattaforme e v1.0 (2) | proposta |
+
+## Promemoria: ottimizzazioni rimandate
+
+Le ottimizzazioni possibili di tutto l'engine, con misure, stime e fonti, sono in `Docs/ottimizzazioni.md`, che sta solo in locale. Si annotano lì e si applicano quando lo si decide, una alla volta, misurando prima e dopo. Qui resta ciò che non si deve perdere tra una macchina e l'altra.
+
+- **Occlusione ambientale (M5.3), da ottimizzare** (richiesta del progetto, 15 dicembre 2026). Sulla Radeon 610M, a 1280×720 e a qualità Media, i due pass costano 4,4 ms: la stanza passa da 141 a 82 fps. Metà del costo del primo pass sta nei campioni, il 38% nella preparazione del pixel e delle fette. Le strade, nell'ordine consigliato:
+  1. Alta a mezza risoluzione come default delle GPU deboli: 2,9 ms invece di 4,4, già misurato, e più vicina a Ultra.
+  2. Stessi campioni, meno conti: ciò che è uguale per tutti i pixel calcolato sulla CPU, una tabella delle direzioni al posto di `cos` e `sin`, una variante dello shader per ogni qualità.
+  3. Mezza risoluzione più economica: campioni letti da una profondità ridotta, filtro a mezza risoluzione e salita a quella piena dentro "Lighting".
+  4. Con la TAA (M6.5): uno schema che cambia a ogni frame e una sola fetta per pixel.
+  5. Conti a 16 bit, facoltativi; poi il calcolo solo nei riquadri che ne hanno bisogno: dalla vista iniziale il 60% non ha occlusione.
+- **"GBuffer"** è il pass più caro della 610M, circa 6 ms, quasi tutti di geometria. Oltre al frustum culling (M6.1) mancano dal piano i livelli di dettaglio delle mesh (LOD): la stanza ha più triangoli che pixel. Proposta: deciderlo con M8.2, dove arriva meshoptimizer.
 
 ## Regole che valgono per ogni sotto-tappa
 
@@ -1778,7 +1790,7 @@ Il lavoro di M5 si fa sul branch `m5`, come per M2–M4:
   - Sta nel repository, perché è nostro: `.gitignore` gli fa un'eccezione.
   - Alternative scartate: luci create nel codice della sandbox, che non si riusano per altre scene; la stanza modificata in Blender, che però non è nostra e si scarica dalla fonte.
 - **Il tonemapper.**
-  - *Deciso:* Khronos PBR Neutral di default. Lascia invariati i colori fino a circa 0,8 e comprime solo le luci forti, quindi le sfere mostrano il colore del materiale.
+  - *Deciso:* Khronos PBR Neutral di default. Conserva i colori fino a circa 0,8, tolto un termine uguale per i tre canali, di 0,04 al massimo, e comprime solo le luci forti: le sfere mostrano il colore del materiale.
   - ACES (l'approssimazione di Hill) per confronto.
   - "Nessuno" (un taglio a 1) per il debug.
 
@@ -2185,14 +2197,14 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
 
 ### M5.4 · Esposizione e tonemapping
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Il pass "Output" diventa "Tonemap": moltiplica `hdr` per l'esposizione, applica la curva di tonemapping e scrive la swapchain. L'esposizione si può fissare a mano, in EV100 oppure con apertura, tempo e ISO della camera, o calcolare in automatico dall'istogramma della luminanza.
 
 **Leggi prima:**
 
 - M5.1 e M5.2;
-- `shaders/fullscreen.slang`, oggi usato dal pass "Output";
+- `shaders/fullscreen.slang`, allora usato dal pass "Output";
 - `engine/scene/include/kay/scene/Camera.h`;
 - `RenderView.h` (`RenderCamera`) e `RenderSettings.h`;
 - la scheda [render](Docs/Moduli/render.md), riga "Le viste del G-buffer e il tonemapping" di "Cosa manca".
@@ -2221,13 +2233,13 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
 
 **Lavoro**
 
-- [ ] Shader:
+- [x] Shader:
   - `shaders/tonemap.slang` prende il posto della copia di `fullscreen.slang`: esposizione, curve, dithering, scala della risoluzione;
   - `shaders/exposure.slang`: istogramma e media.
-- [ ] Camera: la camera fisica in `scene::Camera`, `RenderCamera::ev100` e la copia in `SceneView.cpp`.
-- [ ] Impostazioni: esposizione e tonemapper in `RenderSettings`. Il pannello mostra modo, EV, compensazione, curva ed EV misurato.
-- [ ] Sandbox: `--exposure auto|EV`, perché le catture siano ripetibili.
-- [ ] Rivedere, con l'esposizione, i valori che M5.2 ha scelto per uno schermo che mostra `hdr` così com'è: `RenderSettings::ambientLuminance` (0,25 cd/m²) e la luce di riserva della sandbox (2,5 lux, `kFallbackLightIlluminance`).
+- [x] Camera: la camera fisica in `scene::Camera`, `RenderCamera::ev100` e la copia in `SceneView.cpp`.
+- [x] Impostazioni: esposizione e tonemapper in `RenderSettings`. Il pannello mostra modo, EV, compensazione, curva ed EV misurato.
+- [x] Sandbox: `--exposure auto|EV`, perché le catture siano ripetibili.
+- [x] Rivedere, con l'esposizione, i valori che M5.2 ha scelto per uno schermo che mostra `hdr` così com'è: `RenderSettings::ambientLuminance` (0,25 cd/m²) e la luce di riserva della sandbox (2,5 lux, `kFallbackLightIlluminance`).
 
 **Test**
 
@@ -2259,7 +2271,57 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
 
 **Note di lavoro**
 
-—
+Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - `render::TonemapPass` (`kay/render/TonemapPass.h`): `create(device, TonemapPassDesc{shader, shaderPath, outputFormat})` e `addPass(graph, source, output, TonemapParams, name)`. I parametri di default mostrano un'immagine com'è: così passano le viste del G-buffer.
+  - `render::ExposurePass` (`kay/render/ExposurePass.h`): `addPass(graph, hdr, size, ExposureSettings, deltaSeconds)` restituisce l'indirizzo dell'esposizione sulla GPU, da dare a `TonemapParams::automaticExposure`; `reset()`; `reading()`, la copia per la CPU di `rhi::kFramesInFlight` frame prima.
+  - `RenderSettings`: `exposure` (`ExposureSettings`), `tonemapper`, `dithering`, `emissiveScale`. `ExposureMode` ha tre valori, non due: `Automatic`, `Camera` (l'EV100 della camera fisica) e `Manual`.
+  - `Renderer::exposure()` dà l'EV100 in uso al pannello e alla sandbox. "Exposure" non ha una casella nella tabella dei pass: si spegne cambiando modo.
+  - Tutta la luce in `hdr` è ora in cd/m², sfondo compreso. I pass non vi scrivono più di 32752 (`kMaxHdr`): prima il riflesso di una luce forte su un metallo liscio diventava infinito.
+  - Il dithering è fermo nel tempo, e un colore già esatto su 8 bit non cambia.
+- **Cambiato rispetto al piano:**
+  - **la compensazione non è nella camera.** Ce n'è una sola, in `ExposureSettings`, e vale in ogni modo: con due non si saprebbe quale agisce;
+  - **la media va al 18% del bianco**, non al 10% dell'esposimetro di una macchina fotografica (K = 12,5), che lasciava scura la stanza dalle pareti chiare: da EV 7,28 a 6,49 nella vista iniziale. È una costante, `kMiddleGray`: per correggere c'è la compensazione;
+  - **l'istogramma conta un pixel ogni quattro**: stesso EV100, un terzo del costo (misure più sotto);
+  - **l'unità dell'emissivo la fissa glTF**, al contrario di quanto diceva il piano: la specifica 2.0 dice "una luminanza di una candela per metro quadro". `emissiveScale` vale 1 di default; la sandbox usa 100 con `--scene`, perché il globo della lampada vale 1 e accanto a luci vere sembrerebbe spento;
+  - `shaders/fullscreen.slang` non serve più all'engine ed è diventato uno shader dei test, `tests/shaders/fullscreen_test.slang`;
+  - in `rhi`, fuori dal piano, `CommandList::bufferBarriers`: il render graph conosce solo le texture, e questo è il primo pass che scrive buffer.
+- **Valori rivisti:** luce ambiente da 0,25 a 20 cd/m², luce di riserva da 2,5 a 200 lux, `--lights` da 20 a 1500 candele in tutto. Con l'esposizione della camera (f/2,8, 1/60 s, ISO 800: EV 5,9) la stanza è esposta bene.
+- **Sandbox:** `--exposure auto|camera|EV`, automatica con `--scene`, della camera per il cubo, il cui sfondo scuro ingannerebbe la misura. `--tonemapper`. `--capture` scrive l'immagine finale, grande come la finestra, da un pass "Capture" che c'è solo con quell'opzione. All'uscita il log dice l'EV100 dell'ultimo frame.
+- **Trappole trovate:**
+  - llvmpipe legge tramite un puntatore anche dietro un `if (puntatore != nullptr)`, e il programma muore con un SIGSEGV. `TonemapPass` ha quindi un piccolo buffer con un'esposizione di 1, per quando quella automatica non c'è;
+  - la sync validation non segue gli accessi per indirizzo: una barriera dimenticata non darebbe messaggi;
+  - la 610M arrotonda la codifica sRGB in modo approssimato: la media dei pixel con il dithering è fuori di 0,085 passi.
+- **L'adattamento nella stanza**, provato con una passeggiata della camera scritta apposta e poi tolta: 3 secondi fermi davanti alla vista più chiara (EV 7,17), 4 di cammino fino alla più buia (5,55), sosta e ritorno, 1183 frame. Da fermi il valore chiesto non cambia di un millesimo; in cammino quello in uso si muove al massimo di 0,065 EV per frame, e inverte direzione solo dove cambia ciò che si inquadra. Senza ombre la stanza ha poco contrasto: la prova va rifatta con le lampade di M5.5.
+- **Test:** 23 casi nuovi, 210 in tutto.
+  - `tests/render/TonemapTests.cpp`, 7 casi: le tre curve e le formule dell'esposizione calcolate dalla GPU su 2197 colori contro il riferimento in C++ (`TonemapReference.h`); PBR Neutral sotto l'inizio della compressione; ogni curva cresce; il pass scrive il valore atteso, con un errore massimo di un livello; immagine stirata; dithering.
+  - `tests/render/ExposureTests.cpp`, 7 casi: immagini uniformi da 0,002 a 20000 cd/m²; ritardo della copia per la CPU; velocità, uguali a ogni frame rate; percentili; limiti, con pixel neri, infiniti e non numerici; l'esposizione usata nello stesso frame.
+  - `RendererTests.cpp`: i tre modi e la compensazione, l'esposizione automatica nel frame, la cattura uguale all'uscita, il fattore dell'emissivo, le viste che non cambiano.
+  - Casi più piccoli per le barriere dei buffer, la camera, le impostazioni, il pannello, i limiti di `hdr`.
+- **Mutazioni:** 40 difetti messi uno alla volta negli shader e nel codice. I test ne scoprivano 37; mancavano i pixel non numerici contati come i più chiari, le luminanze oltre la classe più alta dell'istogramma e la luce emessa senza limite. Ora c'è un controllo per ognuno, e tutti e 40 vengono scoperti.
+- **Misure sulla Radeon 610M:** stanza di prova, `release`, finestra Wayland 1280×720 senza vsync e senza pannello, 1200 frame, mediana.
+
+  | Esposizione e curva | "Lighting" | "Exposure" | "Tonemap" | fps |
+  | --- | --- | --- | --- | --- |
+  | automatica, PBR Neutral (default) | 1,22 ms | 0,19 ms | 0,25 ms | 74–79 |
+  | della camera, PBR Neutral | 1,22 ms | – | 0,25 ms | 75–79 |
+  | automatica, ACES | 1,20 ms | 0,19 ms | 0,35 ms | 73 |
+  | automatica, nessuna curva | 1,21 ms | 0,19 ms | 0,22 ms | 73 |
+  | automatica, immagine 3D al 50% | 0,38 ms | 0,10 ms | 0,24 ms | 143 |
+
+  - Il pass "Output", che "Tonemap" sostituisce, costava 0,18 ms: l'esposizione automatica e la curva aggiungono quindi 0,26 ms al frame. La differenza tra esposizione automatica e della camera si perde nella variazione degli fps da una prova all'altra.
+  - Contare tutti i pixel costava da 0,52 a 0,56 ms; farlo senza la memoria del gruppo, con le atomiche dirette sul buffer, 1,8; un blocco 8 × 8 ogni quattro costa poco meno della griglia scelta, 0,17, ma salta interi dettagli.
+  - La memoria video resta 210,6 MiB. La CPU registra i due pass in 0,010 ms.
+  - **Sulla RTX 4060 i due pass non sono ancora misurati.**
+- **Verifica**, sulla Radeon 610M:
+  - build `debug`, `profile`, `release` e con ASan e UBSan senza warning;
+  - suite verde in tutte e quattro, ogni volta anche su llvmpipe; in `debug` anche con finestre Wayland;
+  - sandbox `debug` su Wayland senza messaggi di validation: il cubo, con e senza pannello; la stanza con i tre modi dell'esposizione e le tre curve, al 50% e al 25%, con 64 luci, con le sette viste e con `--capture`. I valori mancanti o sbagliati di `--exposure` e `--tonemapper` escono con 2 e l'elenco dei valori;
+  - la sezione nuova del pannello guardata in un'immagine disegnata da un test temporaneo, nei tre modi. I comandi con il mouse vanno ancora provati da una persona;
+  - **non provata su X11** (come M5.3) né sulla RTX 4060.
+
+210 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M5.5 · Griglia di sfere e luci della stanza (chiude M5)
 

@@ -5,8 +5,9 @@ kay_add_shaders(kay-shaders
     OUTPUT_DIR "${KAY_SHADER_OUTPUT_DIR}"
     SOURCES
         ambient_occlusion.slang
-        fullscreen.slang
+        exposure.slang
         gbuffer.slang
         gbuffer_view.slang
         imgui.slang
-        lighting.slang)
+        lighting.slang
+        tonemap.slang)

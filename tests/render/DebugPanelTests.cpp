@@ -37,6 +37,8 @@ using kay::u8;
 using kay::usize;
 using kay::platform::Input;
 using kay::render::DebugPanel;
+using kay::render::ExposureMode;
+using kay::render::ExposureReading;
 using kay::render::FrameFigures;
 using kay::render::GraphTexture;
 using kay::render::ImGuiFrameDesc;
@@ -105,16 +107,27 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     settings.resolutionScale = 0.5f;
     settings.frameRateLimit = kay::render::FrameRateLimit::Custom;
     settings.customFrameRate = 72;
+    settings.exposure.minEv100 = -1.5f;
+    settings.exposure.maxEv100 = 12.5f;
+    settings.exposure.lowPercentile = 0.35f;
+    settings.exposure.highPercentile = 0.85f;
+    settings.tonemapper = kay::render::Tonemapper::Aces;
     settings.declarePass("Cube");
     DebugPanel panel;
     Input input;
     std::optional<std::vector<std::byte>> pixels;
-    // An auto-resizing window shows from its second frame, once ImGui knows its size.
+    // An auto-resizing window shows from its second frame, once ImGui knows its size. One frame for each mode
+    // of the exposure, each with its own controls; with and without an exposure in use.
     for (u32 frame = 0; frame < 3; ++frame)
     {
         CAPTURE(frame);
+        settings.exposure.mode = kay::render::kExposureModes[frame];
+        const std::optional<ExposureReading> exposure =
+            frame == 0   ? std::optional(ExposureReading{5.5f, 6.0f, 100})
+            : frame == 1 ? std::optional(ExposureReading{5.9f, 5.9f, 0})
+                         : std::nullopt;
         imgui->beginFrame(input, ImGuiFrameDesc{{kSize, kSize}, {kSize, kSize}, 1.0f / 60.0f, true});
-        panel.draw(*device, settings);
+        panel.draw(*device, settings, exposure);
         // A program's own lines go into the panel's window.
         if (ImGui::Begin(DebugPanel::kWindowName))
         {
@@ -152,6 +165,15 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     CHECK(settings.resolutionScale == 0.5f);
     CHECK(settings.frameRateLimit == kay::render::FrameRateLimit::Custom);
     CHECK(settings.customFrameRate == 72u);
+    CHECK((settings.exposure.mode == ExposureMode::Manual));
+    CHECK(settings.exposure.minEv100 == -1.5f);
+    CHECK(settings.exposure.maxEv100 == 12.5f);
+    CHECK(settings.exposure.lowPercentile == 0.35f);
+    CHECK(settings.exposure.highPercentile == 0.85f);
+    CHECK(settings.exposure.compensation == 0.0f);
+    CHECK((settings.tonemapper == kay::render::Tonemapper::Aces));
+    CHECK(settings.dithering);
+    CHECK(settings.emissiveScale == 1.0f);
     CHECK(settings.isPassEnabled("Cube"));
     CHECK(panel.figures().timedFrames == 0u);
     checkNoMessages(*device);

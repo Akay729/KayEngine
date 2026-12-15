@@ -173,11 +173,16 @@ bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     impl.draws.clear();
     impl.skipped = 0;
 
+    std::array<f32, 4> background = params.background;
+    for (f32& channel : background)
+    {
+        channel = std::min(channel, kMaxHdr);
+    }
     PassBuilder pass = graph.addPass(kName);
     pass.colorAttachment(targets.albedo, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .colorAttachment(targets.normal, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .colorAttachment(targets.material, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
-        .colorAttachment(targets.hdr, rhi::LoadOp::Clear, params.background)
+        .colorAttachment(targets.hdr, rhi::LoadOp::Clear, background)
         .depthAttachment(targets.depth, rhi::LoadOp::Clear);
     if (!params.drawInstances || view.instances.empty())
     {
@@ -247,6 +252,7 @@ bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     constants.frame = frameConstants;
     constants.instances = device.bufferAddress(frame.buffer);
     constants.materials = device.bufferAddress(assets.materialBuffer());
+    constants.emissiveScale = params.emissiveScale;
     pass.execute(
         [&impl, &assets, constants](rhi::CommandList& commands) mutable
         {

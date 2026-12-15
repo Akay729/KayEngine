@@ -30,7 +30,7 @@ void csFill(uint3 id : SV_DispatchThreadID)
     }
 }
 
-// One triangle over the whole target (as in shaders/fullscreen.slang): draw 3 vertices.
+// One triangle over the whole target (as in shaders/tonemap.slang): draw 3 vertices.
 [shader("vertex")]
 float4 vsFullscreen(uint vertexId : SV_VertexID) : SV_Position
 {

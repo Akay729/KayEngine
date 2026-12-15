@@ -7,14 +7,15 @@
 // draws the RenderView into the G-buffer, at the resolution of the settings; the passes "AmbientOcclusion"
 // and "AmbientOcclusionFilter" compute from it how much of the ambient light reaches each pixel; the pass
 // "Lighting" adds to its hdr target the light of the scene's lights and of a uniform ambient light; the pass
-// "Output" copies hdr onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView".
+// "Exposure" measures how bright hdr is, and the pass "Tonemap" brings it onto the backbuffer, or, to inspect
+// the G-buffer, the image of the pass "GBufferView".
 // The sandbox adds the pass "ImGui", which draws the debug panel over it. A scene without lights gets a
 // directional light from above (SceneView.h). A free camera explores the scene with mouse and keyboard, when
 // ImGui does not want them. The panel shows the frame rate and the CPU and GPU times of the frame and of each
 // pass, the lights, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the
-// ambient light and its occlusion, the passes "GBuffer", "AmbientOcclusion" and "Lighting"); the title shows
-// the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without
-// restarting.
+// exposure and the tonemapping, the emitted and the ambient light with its occlusion, the passes "GBuffer",
+// "AmbientOcclusion" and "Lighting"); the title shows the frame rate and the times of the frame. F5 rebuilds
+// the shaders and reloads the pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -79,10 +80,8 @@ namespace
 
 using kay::f32;
 using kay::f64;
-using kay::u16;
 using kay::u32;
 using kay::u64;
-using kay::u8;
 using kay::usize;
 using kay::math::Vec3;
 using kay::platform::Extent2D;
@@ -98,6 +97,9 @@ using kay::render::AmbientOcclusionPass;
 using kay::render::AmbientOcclusionQuality;
 using kay::render::AmbientOcclusionSettings;
 using kay::render::DebugPanel;
+using kay::render::ExposureMode;
+using kay::render::ExposureReading;
+using kay::render::ExposureSettings;
 using kay::render::FrameFigures;
 using kay::render::FrameRateLimit;
 using kay::render::GBufferView;
@@ -108,6 +110,7 @@ using kay::render::Renderer;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
 using kay::render::TexturePool;
+using kay::render::Tonemapper;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
@@ -117,7 +120,8 @@ using kay::scene::FlyCameraInput;
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE] [--frames N] [--no-vsync] [--fps-limit N|display] [--no-interface]\n"
     "                   [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL] [--lights N]\n"
-    "                   [--window WIDTHxHEIGHT] [--capture FILE] [--help]\n"
+    "                   [--exposure auto|camera|EV] [--tonemapper NAME] [--window WIDTHxHEIGHT]\n"
+    "                   [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name "
     "of\n"
@@ -146,11 +150,20 @@ constexpr const char* kUsage =
     "  --lights N      add N point lights (1 to 64) around the point where the camera starts, which light\n"
     "                  everything it sees there: to measure the pass Lighting with as many lights. Without\n"
     "                  them, a scene with no lights gets a directional light from above\n"
+    "  --exposure auto|camera|EV\n"
+    "                  how bright the image is: auto measures it and adapts over time, as the eye does\n"
+    "                  (default with --scene); camera follows the aperture, the shutter time and the ISO of\n"
+    "                  the camera, f/2.8, 1/60 s and ISO 800 (default for the cube); a number from -8 to\n"
+    "                  17.5 is a fixed exposure value at ISO 100: 6 for a room in the evening, 15 for a\n"
+    "                  sunny day. The debug panel changes it too\n"
+    "  --tonemapper NAME\n"
+    "                  the curve that brings the bright colors within those of the screen: pbr-neutral\n"
+    "                  (default), aces or none; the debug panel changes it too\n"
     "  --window WIDTHxHEIGHT\n"
     "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
-    "  --capture FILE  at exit, write the 3D image of the last frame, without the interface, to FILE as a\n"
-    "                  binary PPM, in sRGB as the screen shows it\n"
+    "  --capture FILE  at exit, write the last frame as the window shows it, without the interface, to FILE\n"
+    "                  as a binary PPM\n"
     "  --help          show this help and exit\n"
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up, "
@@ -158,9 +171,12 @@ constexpr const char* kUsage =
     "to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and the\n"
     "keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The debug\n"
     "panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of the\n"
-    "G-buffer, the ambient light and its occlusion, and turns the passes \"GBuffer\", \"AmbientOcclusion\"\n"
-    "and \"Lighting\" off. F5 rebuilds the shaders with the build folder the sandbox comes from and reloads\n"
-    "the pipelines whose SPIR-V has changed; the panel shows the compiler's errors.\n";
+    "G-buffer, the exposure and the tonemapping, the emitted and the ambient light with its occlusion, and\n"
+    "turns the passes \"GBuffer\", \"AmbientOcclusion\" and \"Lighting\" off. F5 rebuilds the shaders with "
+    "the\n"
+    "build folder the sandbox comes from and reloads the pipelines whose SPIR-V has changed; the panel "
+    "shows\n"
+    "the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -183,6 +199,9 @@ constexpr u64 kMaxCircleLights = 64;
 // Range of each side of --window, in window coordinates.
 constexpr u64 kMinWindowSide = 320;
 constexpr u64 kMaxWindowSide = 7680;
+// RenderSettings::emissiveScale for the scenes of --scene: the glTF files that programs without an exposure
+// write give their lamps an emissive color of 1, the white of the screen. 100 cd/m² is that of a screen.
+constexpr f32 kSceneEmissiveScale = 100.0f;
 // Height of the panel's box with the output of a failed shader build, in pixels.
 constexpr f32 kShaderErrorsHeight = 200.0f;
 static_assert(static_cast<f32>(kMinResolutionPercent) == RenderSettings::kMinResolutionScale * 100.0f);
@@ -200,6 +219,10 @@ struct Options
     bool ambientOcclusion = true; // --ambient-occlusion: false for "off"
     AmbientOcclusionQuality ambientOcclusionQuality = AmbientOcclusionSettings{}.quality;
     bool ambientOcclusionHalf = false;
+    // --exposure: without it, Automatic for a scene and Camera for the cube.
+    std::optional<ExposureMode> exposureMode;
+    f32 ev100 = ExposureSettings{}.ev100; // for ExposureMode::Manual
+    Tonemapper tonemapper = RenderSettings{}.tonemapper;
     u32 circleLights = 0;   // --lights: 0 for none
     u32 windowWidth = 1280; // --window, in window coordinates
     u32 windowHeight = 720;
@@ -214,6 +237,19 @@ struct Options
     const char* const last = text.data() + text.size();
     const auto [parsedEnd, errorCode] = std::from_chars(text.data(), last, value);
     if (errorCode != std::errc{} || parsedEnd != last)
+    {
+        return std::nullopt;
+    }
+    return value;
+}
+
+// Parses a decimal number, such as 6, -2 or 5.5; the whole text must be the number. Infinity and NaN are not.
+[[nodiscard]] std::optional<f32> parseNumber(std::string_view text)
+{
+    f32 value = 0.0f;
+    const char* const last = text.data() + text.size();
+    const auto [parsedEnd, errorCode] = std::from_chars(text.data(), last, value, std::chars_format::fixed);
+    if (errorCode != std::errc{} || parsedEnd != last || !std::isfinite(value))
     {
         return std::nullopt;
     }
@@ -408,6 +444,56 @@ struct Options
             options.ambientOcclusionHalf = half;
             continue;
         }
+        if (argument == "--exposure")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --exposure needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            if (std::string_view(argv[i]) == "auto")
+            {
+                options.exposureMode = ExposureMode::Automatic;
+                continue;
+            }
+            if (std::string_view(argv[i]) == "camera")
+            {
+                options.exposureMode = ExposureMode::Camera;
+                continue;
+            }
+            const std::optional<f32> ev100 = parseNumber(argv[i]);
+            if (!ev100 || *ev100 < ExposureSettings::kMinEv100 || *ev100 > ExposureSettings::kMaxEv100)
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid exposure '%s': give auto, camera or an exposure value "
+                             "from %g to %g\n",
+                             argv[i], static_cast<f64>(ExposureSettings::kMinEv100),
+                             static_cast<f64>(ExposureSettings::kMaxEv100));
+                return std::nullopt;
+            }
+            options.exposureMode = ExposureMode::Manual;
+            options.ev100 = *ev100;
+            continue;
+        }
+        if (argument == "--tonemapper")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --tonemapper needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::optional<Tonemapper> tonemapper = kay::render::tonemapperFromString(argv[i]);
+            if (!tonemapper)
+            {
+                std::fprintf(stderr, "kay-sandbox: invalid tonemapper '%s': give pbr-neutral, aces or none\n",
+                             argv[i]);
+                return std::nullopt;
+            }
+            options.tonemapper = *tonemapper;
+            continue;
+        }
         if (argument == "--frames")
         {
             if (i + 1 >= argc)
@@ -525,31 +611,14 @@ struct Options
     return asset;
 }
 
-// The sRGB encoding of a linear value on 8 bits, as the GPU writes an *_SRGB target (IEC 61966-2-1); values
-// outside [0, 1], NaN included, are clamped.
-[[nodiscard]] u8 toSrgbByte(f32 linear)
-{
-    if (!(linear > 0.0f))
-    {
-        return 0;
-    }
-    if (linear >= 1.0f)
-    {
-        return 255;
-    }
-    const f32 encoded =
-        linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
-    return static_cast<u8>(std::lround(encoded * 255.0f));
-}
-
-// --capture: writes `texture`, an image of `size` pixels in the format of hdr (linear colors), to `path` as a
-// binary PPM, each color encoded in sRGB as the sRGB backbuffer shows it; alpha is dropped. False (logged)
-// when it cannot be read or written.
+// --capture: writes `texture`, an image of `size` pixels in render::kCaptureFormat, to `path` as a binary
+// PPM; alpha is dropped. False (logged) when it cannot be read or written.
 [[nodiscard]] bool writeCapture(Device& device, kay::rhi::TextureHandle texture, Extent2D size,
                                 const std::filesystem::path& path)
 {
-    static_assert(kay::render::kGBufferHdrFormat == kay::rhi::Format::Rgba16Float);
-    constexpr usize kSourceBytesPerPixel = 8; // four halves
+    // The bytes are those of the screen already, in the order of a PPM.
+    static_assert(kay::render::kCaptureFormat == kay::rhi::Format::Rgba8Srgb);
+    constexpr usize kSourceBytesPerPixel = 4;
     const std::optional<std::vector<std::byte>> pixels = device.readTexture(texture, 0);
     if (!pixels)
     {
@@ -567,20 +636,14 @@ struct Options
     std::memcpy(file.data(), header.data(), header.size());
     for (usize pixel = 0; pixel < pixelCount; ++pixel)
     {
-        std::array<u16, 4> halves{};
-        std::memcpy(halves.data(), pixels->data() + pixel * kSourceBytesPerPixel, kSourceBytesPerPixel);
-        for (usize channel = 0; channel < 3; ++channel)
-        {
-            file[header.size() + pixel * 3 + channel] =
-                std::byte{toSrgbByte(kay::math::halfToFloat(halves[channel]))};
-        }
+        std::memcpy(file.data() + header.size() + pixel * 3, pixels->data() + pixel * kSourceBytesPerPixel,
+                    3);
     }
     if (!kay::writeBinaryFile(path, file))
     {
         return false; // writeBinaryFile has logged why
     }
-    kay::logInfo("Captured the 3D image of the last frame ({}x{}) into {}", size.width, size.height,
-                 kay::toUtf8String(path));
+    kay::logInfo("Captured the last frame ({}x{}) into {}", size.width, size.height, kay::toUtf8String(path));
     return true;
 }
 
@@ -834,6 +897,12 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     settings.customFrameRate = options.customFrameRate;
     settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
     settings.gbufferView = options.view;
+    // The cube covers a small part of the image, and its dark background would set the automatic exposure.
+    settings.exposure.mode =
+        options.exposureMode.value_or(options.scene.empty() ? ExposureMode::Camera : ExposureMode::Automatic);
+    settings.exposure.ev100 = options.ev100;
+    settings.tonemapper = options.tonemapper;
+    settings.emissiveScale = options.scene.empty() ? 1.0f : kSceneEmissiveScale;
 
     // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
     DeviceDesc deviceDesc;
@@ -864,15 +933,13 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                      uploadStopwatch.elapsedMilliseconds(), gpuAssets.meshCount(), gpuAssets.materialCount(),
                      gpuAssets.textureCount());
     }
-    // With --capture, the image each frame shows can be read back; the one of the last frame is written at
-    // exit.
+    // With --capture, every frame is drawn a second time into an image that can be read back; the one of the
+    // last frame is written at exit.
     const bool capturing = !options.capturePath.empty();
-    const kay::rhi::TextureUsage captureUsage =
-        capturing ? kay::rhi::TextureUsage::CopySource : kay::rhi::TextureUsage::None;
     kay::render::RendererDesc rendererDesc;
     rendererDesc.shaderFolder = shaderFolder;
     rendererDesc.outputFormat = device->backbufferFormat();
-    rendererDesc.extraUsage = captureUsage;
+    rendererDesc.capture = capturing;
     std::optional<Renderer> renderer = Renderer::create(*device, rendererDesc);
     if (!firstMesh || !renderer)
     {
@@ -960,7 +1027,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
 
     Input input;
     kay::Stopwatch clock;
-    kay::Stopwatch imguiStopwatch; // time since the previous ImGui frame
+    kay::Stopwatch imguiStopwatch;    // time since the previous ImGui frame
+    kay::Stopwatch exposureStopwatch; // time since the previous drawn frame, for RenderView::deltaSeconds
     kay::Stopwatch frameStopwatch;
     // frameStopwatch measures the interval since the previous drawn frame, with no skipped frame in between.
     bool frameIntervalValid = false;
@@ -1045,7 +1113,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                 imgui->beginFrame(input, {window->size(), window->pixelSize(),
                                           static_cast<f32>(imguiStopwatch.elapsedSeconds()), !looking});
                 imguiStopwatch.reset();
-                panel.draw(*device, settings);
+                panel.draw(*device, settings, renderer->exposure());
                 if (ImGui::Begin(DebugPanel::kWindowName))
                 {
                     ImGui::TextUnformatted(sceneLabel.c_str());
@@ -1064,13 +1132,15 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
             scene.updateTransforms();
             kay::sandbox::fillRenderView(scene, aspect, renderView);
+            renderView.deltaSeconds = static_cast<f32>(exposureStopwatch.elapsedSeconds());
+            exposureStopwatch.reset();
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
-            // check that keyboard input reaches the loop. Linear values: the sRGB swapchain encodes them.
+            // check that keyboard input reaches the loop. In cd/m², like all the light of the frame.
             const auto phase = static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
             const f32 brightness = keyboardFree && input.isKeyDown(Key::Space) ? 3.0f : 1.0f;
-            renderView.background = Vec3(brightness * (0.02f + 0.015f * (1.0f + std::sin(phase))),
-                                         brightness * (0.02f + 0.015f * (1.0f + std::sin(phase + 2.1f))),
-                                         brightness * (0.04f + 0.015f * (1.0f + std::sin(phase + 4.2f))));
+            renderView.background = Vec3(brightness * (1.5f + 1.1f * (1.0f + std::sin(phase))),
+                                         brightness * (1.5f + 1.1f * (1.0f + std::sin(phase + 2.1f))),
+                                         brightness * (3.0f + 1.1f * (1.0f + std::sin(phase + 4.2f))));
 
             // The Renderer adds the frame's passes, ending in the backbuffer; the graph times each pass and
             // labels it for RenderDoc.
@@ -1096,8 +1166,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             if (capturing)
             {
                 // The pool keeps the texture after the last frame, until it is destroyed.
-                capturedTexture = graph.texture(frame->image);
-                capturedSize = frame->imageSize;
+                capturedTexture = graph.texture(frame->capture);
+                capturedSize = outputSize;
             }
             // Text arrives only while an ImGui text field wants it: elsewhere the keys are the camera's.
             window->setTextInput(interfaceShown && imgui->wantsTextInput());
@@ -1154,6 +1224,11 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
     logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->frameRateLimit(),
                        device->gpuTimersSupported());
+    if (const std::optional<ExposureReading> exposure = renderer->exposure())
+    {
+        kay::logInfo("Exposure: {}, EV100 {:.2f} at exit", kay::render::toString(settings.exposure.mode),
+                     exposure->ev100);
+    }
     device->waitIdle();
     // --capture: the image of the last frame, which the texture pool still holds.
     bool captureFailed = false;

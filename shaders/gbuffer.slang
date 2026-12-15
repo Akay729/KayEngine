@@ -27,8 +27,9 @@ struct Instance
 // Bit of PushConstants::flags: the instance's transform mirrors the mesh (negative determinant).
 static const uint kInstanceMirrored = 1;
 
-// Scalar layout, 44 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
-// material at 36, flags at 40. Mirrored by GBufferPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 48 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
+// material at 36, flags at 40, emissiveScale at 44. Mirrored by GBufferPushConstants in
+// engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // this frame's constants: the camera
@@ -38,6 +39,7 @@ struct PushConstants
     uint instance;         // into instances
     uint material;         // into materials
     uint flags;            // kInstanceMirrored
+    float emissiveScale;   // multiplies the light the materials emit; at 1 an emissive of 1 is 1 cd/m²
 };
 
 [[vk::push_constant]]
@@ -135,7 +137,7 @@ GBufferOutput shade(VertexOutput input, bool isFrontFace, bool masked)
     output.normal = octahedralEncode(normal);
     output.material = float4(roughness, metallic, 0.0, 0.0);
     // The emitted light: the pass "Lighting" adds the light the surface reflects.
-    output.hdr = float4(emissive, 1.0);
+    output.hdr = float4(min(emissive * pushConstants.emissiveScale, kMaxHdr), 1.0);
     return output;
 }
 

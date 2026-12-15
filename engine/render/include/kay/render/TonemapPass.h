@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string_view>
+
+#include "kay/core/Types.h"
+#include "kay/render/RenderGraph.h"
+#include "kay/render/RenderSettings.h"
+#include "kay/rhi/Buffer.h"
+#include "kay/rhi/Device.h"
+#include "kay/rhi/Pipeline.h"
+#include "kay/rhi/Texture.h"
+
+namespace kay::render
+{
+
+struct TonemapPassDesc
+{
+    // SPIR-V of shaders/tonemap.slang (bin/shaders/tonemap.spv). Copied: it can be freed afterwards.
+    std::span<const std::byte> shader;
+    // The file `shader` came from, so that Device::reloadShaders rebuilds the pipeline when it changes (F5).
+    std::filesystem::path shaderPath;
+    // The format of the images the pass draws into: an *_SRGB one, which encodes the linear colors on write.
+    rhi::Format outputFormat = rhi::Format::Undefined;
+};
+
+// What one frame of the pass does. The defaults show an image as it is, up to 1.
+struct TonemapParams
+{
+    // Multiplies the image before the curve: exposureFromEv100 of an exposure value, or 1 with the one below.
+    f32 exposure = 1.0f;
+    // The address that ExposurePass::addPass returned for this frame: the exposure the GPU worked out
+    // multiplies the image too. 0 for none.
+    u64 automaticExposure = 0;
+    Tonemapper tonemapper = Tonemapper::None;
+    // Noise of half a step of 8 bits (RenderSettings::dithering).
+    bool dithering = false;
+};
+
+// The pass "Tonemap": brings an image with linear colors of any brightness, such as hdr, onto the output of
+// the frame. It multiplies the image by the exposure, applies the tonemapping curve, which brings the colors
+// between 0 and 1, and dithers the result; an output larger than the image gets it stretched, with a bilinear
+// filter. A full-screen triangle, shaders/tonemap.slang. Created after the Device and destroyed before it.
+class TonemapPass
+{
+public:
+    // The pass's name in the graph, in the debug panel and in the statistics.
+    static constexpr std::string_view kName = "Tonemap";
+
+    // Creates the pipeline and a small buffer; nullopt (logged) when they cannot be created.
+    [[nodiscard]] static std::optional<TonemapPass> create(rhi::Device& device, const TonemapPassDesc& desc);
+    // Destroys them; the device lets them go once the GPU has finished with them.
+    ~TonemapPass();
+    TonemapPass(TonemapPass&& other) noexcept;
+    TonemapPass& operator=(TonemapPass&& other) noexcept;
+    TonemapPass(const TonemapPass&) = delete;
+    TonemapPass& operator=(const TonemapPass&) = delete;
+
+    // Adds to `graph` the pass that draws `source` over the whole of `output`, whose format is
+    // TonemapPassDesc::outputFormat. `name` is for a second use of the pass in the same frame. `graph` must
+    // live until it has executed.
+    void addPass(RenderGraph& graph, GraphTexture source, GraphTexture output, const TonemapParams& params,
+                 std::string_view name = kName) const;
+
+private:
+    TonemapPass(rhi::Device& device, rhi::PipelineHandle pipeline, rhi::BufferHandle unitExposure);
+    void destroy();
+
+    rhi::Device* m_device = nullptr;
+    rhi::PipelineHandle m_pipeline;
+    // An exposure of 1, which the shader reads when there is no automatic one.
+    rhi::BufferHandle m_unitExposure;
+};
+
+} // namespace kay::render

@@ -62,6 +62,7 @@ void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& v
     view.camera.projection = camera.projectionMatrix(aspect);
     view.camera.position = camera.position;
     view.camera.nearPlane = camera.nearPlane;
+    view.camera.ev100 = camera.ev100();
 
     scene.forEachMeshInstance([&view](scene::MeshInstanceHandle, u32 mesh, const math::Mat4& world)
                               { view.instances.push_back(render::RenderInstance{mesh, world}); });

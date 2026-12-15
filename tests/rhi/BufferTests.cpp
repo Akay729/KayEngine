@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
-// Buffers: creation, uploads through the staging buffer, readback, GPU addresses, deferred destruction and
-// the video memory budget. These tests need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough.
+// Buffers: creation, uploads through the staging buffer, readback, GPU addresses, barriers between the
+// shaders that write them and whoever reads them, deferred destruction and the video memory budget. These
+// tests need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough.
 //
 // Handles, memory types and bytes are never compared inside CHECK: doctest would try to print them. The tests
 // compare bits(), sizes and the result of std::ranges::equal instead.
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstring>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <vector>
@@ -14,9 +18,16 @@
 
 #include "PresentFixture.h"
 #include "ScopedLogLevel.h"
+#include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/rhi/Buffer.h"
+#include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
+#include "kay/rhi/Pipeline.h"
+
+#ifndef KAY_TEST_SHADER_DIR
+#    error "KAY_TEST_SHADER_DIR must name the compiled test shaders (defined in tests/CMakeLists.txt)"
+#endif
 
 namespace
 {
@@ -26,10 +37,13 @@ using kay::u64;
 using kay::usize;
 using kay::rhi::BufferDesc;
 using kay::rhi::BufferHandle;
+using kay::rhi::CommandList;
+using kay::rhi::ComputePipelineDesc;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
 using kay::rhi::MemoryStats;
 using kay::rhi::MemoryType;
+using kay::rhi::PipelineHandle;
 using kay::tests::ExpectedErrors;
 using kay::tests::PresentFixture;
 
@@ -64,6 +78,15 @@ constexpr u64 kMiB = 1024ull * 1024;
     desc.debugName = name;
     return device.createBuffer(desc);
 }
+
+// Mirror of the push constants of tests/shaders/buffer_test.slang: 20 bytes, and 4 of padding here.
+struct StepConstants
+{
+    u64 source = 0; // Device::bufferAddress
+    u64 destination = 0;
+    u32 count = 0;
+    u32 padding = 0;
+};
 
 void checkNoMessages(const Device& device)
 {
@@ -187,6 +210,80 @@ TEST_CASE("rhi::Device: every buffer has its own GPU address")
     CHECK(firstAddress != thirdAddress);
     CHECK(secondAddress != thirdAddress);
 
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: after bufferBarriers a dispatch reads what the one before wrote")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::optional<std::vector<std::byte>> shader =
+        kay::readBinaryFile(std::filesystem::path(KAY_TEST_SHADER_DIR) / "buffer_test.spv");
+    REQUIRE(shader.has_value());
+    ComputePipelineDesc pipelineDesc;
+    pipelineDesc.shader = *shader;
+    pipelineDesc.entryPoint = "csStep";
+    pipelineDesc.debugName = "test: step";
+    const PipelineHandle pipeline = device->createComputePipeline(pipelineDesc);
+    REQUIRE(pipeline.isValid());
+
+    // A chain through more buffers than one Vulkan command takes: each step reads the buffer that the step
+    // before has written, and the last one is in memory the CPU reads.
+    constexpr u32 kCount = 4096;
+    constexpr usize kBuffers = 20;
+    constexpr u64 kSize = kCount * sizeof(u32);
+    std::array<BufferHandle, kBuffers> buffers{};
+    for (usize i = 0; i < kBuffers; ++i)
+    {
+        const bool last = i + 1 == kBuffers;
+        buffers[i] = createBuffer(*device, kSize, last ? MemoryType::Readback : MemoryType::GpuOnly,
+                                  last ? "test: chain, end" : "test: chain");
+        REQUIRE(buffers[i].isValid());
+    }
+    REQUIRE(device->uploadBuffer(buffers[0], 0, std::vector<std::byte>(kSize)));
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.bindPipeline(pipeline);
+            const auto step = [&](BufferHandle source, BufferHandle destination)
+            {
+                StepConstants constants;
+                constants.source = device->bufferAddress(source);
+                constants.destination = device->bufferAddress(destination);
+                constants.count = kCount;
+                commands.pushConstants(constants);
+                commands.dispatch(kCount / 64);
+                // Every buffer, not only the one written: the list is longer than one command takes.
+                commands.bufferBarriers(buffers);
+            };
+            step(buffers[0], buffers[0]); // in place
+            for (usize i = 0; i + 1 < kBuffers; ++i)
+            {
+                step(buffers[i], buffers[i + 1]);
+            }
+        }));
+
+    const std::span<const std::byte> memory = device->mappedMemory(buffers.back());
+    REQUIRE(memory.size() == kSize);
+    u32 wrong = 0;
+    for (u32 i = 0; i < kCount; ++i)
+    {
+        u32 expected = 0;
+        for (usize step = 0; step < kBuffers; ++step)
+        {
+            expected = 3 * expected + i;
+        }
+        u32 actual = 0;
+        std::memcpy(&actual, memory.data() + usize{i} * sizeof(u32), sizeof(u32));
+        wrong += actual == expected ? 0u : 1u;
+    }
+    CHECK(wrong == 0u);
+
+    device->destroyPipeline(pipeline);
+    for (const BufferHandle buffer : buffers)
+    {
+        device->destroyBuffer(buffer);
+    }
     checkNoMessages(*device);
 }
 

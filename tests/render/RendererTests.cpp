@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // The standard frame of render::Renderer and the constants of the frame. The frame draws a cube, seen from a
 // corner, into a 64x64 sRGB image of the test, in place of the backbuffer; the tests read the image back. The
-// cube emits its own color, so that without lights and without ambient light it shows that color, as the
-// frame built by hand from the passes does; the light the pass "Lighting" adds and the ambient occlusion are
-// checked on top of it. The constants of the frame are read on the GPU by tests/shaders/frame_test.slang. The
-// renderer's pipelines are rebuilt when their shader files change (F5), in a folder of the test.
+// cube emits its own color, so that without lights and without ambient light, with an exposure of 1 and no
+// tonemapping curve, it shows that color, as the frame built by hand from the passes does; the light the pass
+// "Lighting" adds, the ambient occlusion, the exposure and the curves are checked on top of it. The constants
+// of the frame are read on the GPU by tests/shaders/frame_test.slang. The renderer's pipelines are rebuilt
+// when their shader files change (F5), in a folder of the test.
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -21,12 +23,14 @@
 
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
+#include "TonemapReference.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 #include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
@@ -36,6 +40,7 @@
 #include "kay/render/RenderView.h"
 #include "kay/render/Renderer.h"
 #include "kay/render/TexturePool.h"
+#include "kay/render/TonemapPass.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -59,6 +64,8 @@ using kay::usize;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::render::AmbientOcclusionPass;
+using kay::render::ExposureMode;
+using kay::render::ExposureReading;
 using kay::render::FrameConstantsBuffer;
 using kay::render::FrameResult;
 using kay::render::GBufferPass;
@@ -71,6 +78,8 @@ using kay::render::RenderGraph;
 using kay::render::RenderSettings;
 using kay::render::RenderView;
 using kay::render::TexturePool;
+using kay::render::TonemapPass;
+using kay::render::Tonemapper;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::Format;
@@ -87,6 +96,8 @@ constexpr std::array<u8, 3> kBackgroundBytes = {137, 188, 225};
 constexpr std::array<f32, 4> kCubeColor = {0.5f, 0.25f, 1.0f, 1.0f};
 constexpr std::array<u8, 3> kCubeBytes = {188, 137, 255};
 constexpr f32 kCubeRoughness = 0.8f;
+// The exposure value at which the image takes the luminances as they are: 1 / (1.2 × 2^EV) is 1.
+constexpr f32 kNeutralEv100 = -0.26303441f;
 
 using Pixels = std::vector<std::byte>; // the output, RGBA8 sRGB, row by row
 
@@ -132,7 +143,8 @@ using Pixels = std::vector<std::byte>; // the output, RGBA8 sRGB, row by row
     return view;
 }
 
-// The device, the cube on it, the output image and the renderer, destroyed in the reverse order.
+// The device, the cube on it, the output image and the renderer, destroyed in the reverse order. `capture` is
+// RendererDesc::capture.
 struct RendererFixture
 {
     std::optional<Device> device;
@@ -142,7 +154,7 @@ struct RendererFixture
     RenderView view;
     RenderSettings settings;
 
-    RendererFixture()
+    explicit RendererFixture(bool capture = false)
     {
         device = createTestDevice();
         REQUIRE(device.has_value());
@@ -162,11 +174,17 @@ struct RendererFixture
         desc.shaderFolder = KAY_SHADER_DIR;
         desc.outputFormat = kOutputFormat;
         desc.extraUsage = TextureUsage::CopySource;
+        desc.capture = capture;
         renderer = Renderer::create(*device, desc);
         REQUIRE(renderer.has_value());
         renderer->declarePasses(settings);
-        // No lights in the view and no ambient light: the cube shows the color it emits.
+        // No lights in the view and no ambient light, and colors that go from hdr to the output as they are:
+        // the cube shows the color it emits.
         settings.ambientLuminance = 0.0f;
+        settings.exposure.mode = ExposureMode::Manual;
+        settings.exposure.ev100 = kNeutralEv100;
+        settings.tonemapper = Tonemapper::None;
+        settings.dithering = false;
     }
 };
 
@@ -189,10 +207,11 @@ struct RendererFixture
 }
 
 // The frame of the renderer, with the settings of the fixture. `result` gets what addFrame returned, `image`
-// the pixels of FrameResult::image, RGBA16F, and `passes` the names of the passes, when they are given.
+// the pixels of FrameResult::image, RGBA16F, `passes` the names of the passes and `capture` the pixels of
+// FrameResult::capture, when they are given.
 [[nodiscard]] Pixels drawFrame(RendererFixture& fixture, FrameResult* result = nullptr,
                                std::vector<std::byte>* image = nullptr,
-                               std::vector<std::string>* passes = nullptr)
+                               std::vector<std::string>* passes = nullptr, Pixels* capture = nullptr)
 {
     Device& device = *fixture.device;
     TexturePool pool(device);
@@ -213,6 +232,13 @@ struct RendererFixture
         REQUIRE(bytes.has_value());
         *image = std::move(*bytes);
     }
+    if (capture != nullptr)
+    {
+        REQUIRE(frame->capture.isValid());
+        std::optional<Pixels> bytes = device.readTexture(graph.texture(frame->capture), 0);
+        REQUIRE(bytes.has_value());
+        *capture = std::move(*bytes);
+    }
     if (passes != nullptr)
     {
         passes->clear();
@@ -224,15 +250,22 @@ struct RendererFixture
     return pixels;
 }
 
-// Mirror of the push constants of shaders/fullscreen.slang: 4 bytes.
-struct OutputConstants
+// The color of the middle pixel of FrameResult::image, as drawFrame read it.
+[[nodiscard]] std::array<f32, 4> middleOf(const std::vector<std::byte>& image)
 {
-    u32 sourceTexture = 0;
-};
+    REQUIRE(image.size() == usize{kSize} * kSize * 8);
+    std::array<kay::u16, 4> halves{};
+    std::memcpy(halves.data(), image.data() + (usize{kSize / 2} * kSize + kSize / 2) * 8, 8);
+    std::array<f32, 4> color{};
+    for (usize channel = 0; channel < 4; ++channel)
+    {
+        color[channel] = kay::math::halfToFloat(halves[channel]);
+    }
+    return color;
+}
 
-// The same frame built by hand from the passes, without ambient occlusion: the G-buffer pass draws the view,
-// the pass "Lighting" adds the ambient light of the fixture's settings, and a full-screen triangle of
-// shaders/fullscreen.slang copies hdr onto the output.
+// The same frame built by hand from the passes, without ambient occlusion: the pass "GBuffer" draws the view,
+// "Lighting" adds the ambient light of the fixture's settings, and "Tonemap" copies hdr onto the output.
 [[nodiscard]] Pixels drawByHand(RendererFixture& fixture)
 {
     Device& device = *fixture.device;
@@ -240,12 +273,12 @@ struct OutputConstants
     REQUIRE(frameConstants.has_value());
     const std::optional<std::vector<std::byte>> gbufferShader =
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "gbuffer.spv");
-    const std::optional<std::vector<std::byte>> outputShader =
-        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "fullscreen.spv");
+    const std::optional<std::vector<std::byte>> tonemapShader =
+        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "tonemap.spv");
     const std::optional<std::vector<std::byte>> lightingShader =
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "lighting.spv");
     REQUIRE(gbufferShader.has_value());
-    REQUIRE(outputShader.has_value());
+    REQUIRE(tonemapShader.has_value());
     REQUIRE(lightingShader.has_value());
     kay::render::GBufferPassDesc gbufferDesc;
     gbufferDesc.shader = *gbufferShader;
@@ -255,13 +288,11 @@ struct OutputConstants
     lightingDesc.shader = *lightingShader;
     std::optional<LightingPass> lightingPass = LightingPass::create(device, lightingDesc);
     REQUIRE(lightingPass.has_value());
-    kay::rhi::GraphicsPipelineDesc outputDesc;
-    outputDesc.shader = *outputShader;
-    outputDesc.colorFormats = {kOutputFormat};
-    outputDesc.cullMode = kay::rhi::CullMode::None;
-    outputDesc.debugName = "test: output by hand";
-    const PipelineHandle outputPipeline = device.createGraphicsPipeline(outputDesc);
-    REQUIRE(outputPipeline.isValid());
+    kay::render::TonemapPassDesc tonemapDesc;
+    tonemapDesc.shader = *tonemapShader;
+    tonemapDesc.outputFormat = kOutputFormat;
+    const std::optional<TonemapPass> tonemapPass = TonemapPass::create(device, tonemapDesc);
+    REQUIRE(tonemapPass.has_value());
 
     TexturePool pool(device);
     RenderGraph graph;
@@ -275,19 +306,10 @@ struct OutputConstants
     kay::render::LightingParams lightingParams;
     lightingParams.ambientLuminance = fixture.settings.ambientLuminance;
     lightingPass->addPass(graph, gbuffer, constants, fixture.view.lights, lightingParams);
-    graph.addPass("Output")
-        .read(gbuffer.hdr)
-        .colorAttachment(output, kay::rhi::LoadOp::DontCare)
-        .execute(
-            [&](CommandList& commands)
-            {
-                commands.bindPipeline(outputPipeline);
-                commands.pushConstants(OutputConstants{device.textureIndex(graph.texture(gbuffer.hdr))});
-                commands.draw(3);
-            });
-    Pixels pixels = execute(device, graph, pool, fixture.output);
-    device.destroyPipeline(outputPipeline);
-    return pixels;
+    kay::render::TonemapParams tonemapParams;
+    tonemapParams.exposure = kay::render::exposureFromEv100(kNeutralEv100);
+    tonemapPass->addPass(graph, gbuffer.hdr, output, tonemapParams);
+    return execute(device, graph, pool, fixture.output);
 }
 
 // The RGB bytes of pixel (x, y).
@@ -472,14 +494,14 @@ TEST_CASE("render::Renderer: the standard frame of a cube")
     checkPixel(pixels, 0, 0, kBackgroundBytes);
     checkPixel(pixels, kSize - 1, kSize - 1, kBackgroundBytes);
     // The frame's image, hdr, can be read back (RendererDesc::extraUsage): the linear color of the cube.
-    REQUIRE(image.size() == usize{kSize} * kSize * 8);
-    std::array<kay::u16, 4> middle{};
-    std::memcpy(middle.data(), image.data() + (usize{kSize / 2} * kSize + kSize / 2) * 8, 8);
+    const std::array<f32, 4> middle = middleOf(image);
     for (usize channel = 0; channel < 4; ++channel)
     {
         CAPTURE(channel);
-        CHECK(kay::math::halfToFloat(middle[channel]) == doctest::Approx(kCubeColor[channel]).epsilon(0.002));
+        CHECK(middle[channel] == doctest::Approx(kCubeColor[channel]).epsilon(0.002));
     }
+    // The image of the capture is there only when the program asks for it.
+    CHECK_FALSE(result.capture.isValid());
 
     SUBCASE("the same pixels as the frame built by hand from the passes")
     {
@@ -493,11 +515,28 @@ TEST_CASE("render::Renderer: the standard frame of a cube")
     }
     SUBCASE("a view of the G-buffer shows its target, black where nothing was drawn")
     {
-        // The roughness, 0.8, as the gray the screen shows.
+        // The roughness, 0.8, as the gray the screen shows: neither the exposure nor the curve nor the
+        // dithering touch it.
         fixture.settings.gbufferView = GBufferView::Roughness;
-        const Pixels view = drawFrame(fixture);
+        fixture.settings.exposure.mode = ExposureMode::Automatic;
+        fixture.settings.exposure.compensation = 2.0f;
+        fixture.settings.tonemapper = Tonemapper::Aces;
+        fixture.settings.dithering = true;
+        std::vector<std::string> passes;
+        const Pixels view = drawFrame(fixture, nullptr, nullptr, &passes);
         checkPixel(view, kSize / 2, kSize / 2, {204, 204, 204});
         checkPixel(view, 0, 0, {0, 0, 0});
+        CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+                                                  "Lighting", "GBufferView", "Tonemap"}));
+        CHECK_FALSE(fixture.renderer->exposure().has_value());
+    }
+    SUBCASE("the light the materials emit is scaled by the settings")
+    {
+        fixture.settings.emissiveScale = 0.5f;
+        checkPixel(drawFrame(fixture, nullptr, &image), kSize / 2, kSize / 2, {137, 99, 188});
+        CHECK(middleOf(image)[2] == doctest::Approx(0.5f * kCubeColor[2]).epsilon(0.002));
+        // The background is not a material.
+        checkPixel(drawFrame(fixture), 0, 0, kBackgroundBytes);
     }
     SUBCASE("at half resolution the image is stretched over the whole output")
     {
@@ -516,23 +555,11 @@ TEST_CASE(
     "render::Renderer: the pass Lighting adds the reflected light, and turned off leaves the emitted one")
 {
     RendererFixture fixture;
-    const auto middle = [](const std::vector<std::byte>& image)
-    {
-        std::array<kay::u16, 4> halves{};
-        std::memcpy(halves.data(), image.data() + (usize{kSize / 2} * kSize + kSize / 2) * 8, 8);
-        std::array<f32, 3> color{};
-        for (usize channel = 0; channel < 3; ++channel)
-        {
-            color[channel] = kay::math::halfToFloat(halves[channel]);
-        }
-        return color;
-    };
-
     // The ambient light adds to the emitted color of the cube.
     fixture.settings.ambientLuminance = 0.5f;
     std::vector<std::byte> image;
     static_cast<void>(drawFrame(fixture, nullptr, &image));
-    const std::array<f32, 3> ambient = middle(image);
+    const std::array<f32, 4> ambient = middleOf(image);
     for (usize channel = 0; channel < 3; ++channel)
     {
         CAPTURE(channel);
@@ -548,7 +575,7 @@ TEST_CASE(
     light.intensity = 2.0f;
     fixture.view.lights.push_back(light);
     static_cast<void>(drawFrame(fixture, nullptr, &image));
-    const std::array<f32, 3> lit = middle(image);
+    const std::array<f32, 4> lit = middleOf(image);
     for (usize channel = 0; channel < 3; ++channel)
     {
         CAPTURE(channel);
@@ -560,7 +587,7 @@ TEST_CASE(
     // Turned off, hdr holds the emitted light alone, and no light is shaded.
     fixture.settings.setPassEnabled(LightingPass::kName, false);
     const Pixels pixels = drawFrame(fixture, nullptr, &image);
-    const std::array<f32, 3> emitted = middle(image);
+    const std::array<f32, 4> emitted = middleOf(image);
     for (usize channel = 0; channel < 3; ++channel)
     {
         CAPTURE(channel);
@@ -602,7 +629,7 @@ TEST_CASE("render::Renderer: the ambient occlusion dims the ambient light where 
     std::vector<std::string> passes;
     const Pixels occluded = drawFrame(fixture, nullptr, &image, &passes);
     CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
-                                              "Lighting", "Output"}));
+                                              "Lighting", "Tonemap"}));
     const f32 cornerOccluded = red(image, corner, fixture.view);
     const f32 openOccluded = red(image, open, fixture.view);
 
@@ -616,7 +643,7 @@ TEST_CASE("render::Renderer: the ambient occlusion dims the ambient light where 
     // Turned off, neither of its passes runs, and the frame is the one without it, pixel by pixel.
     fixture.settings.setPassEnabled(AmbientOcclusionPass::kName, false);
     const Pixels whole = drawFrame(fixture, nullptr, &image, &passes);
-    CHECK((passes == std::vector<std::string>{"GBuffer", "Lighting", "Output"}));
+    CHECK((passes == std::vector<std::string>{"GBuffer", "Lighting", "Tonemap"}));
     CHECK(drawByHand(fixture) == whole);
     CHECK(whole != occluded);
     CHECK(cornerOccluded < red(image, corner, fixture.view) - 0.03f);
@@ -624,12 +651,143 @@ TEST_CASE("render::Renderer: the ambient occlusion dims the ambient light where 
     checkNoMessages(*fixture.device);
 }
 
+// The bytes of the output for the linear color `color`, which the exposure multiplies and the curve changes.
+[[nodiscard]] std::array<u8, 3> finalBytes(const std::array<f32, 4>& color, double exposure,
+                                           Tonemapper tonemapper)
+{
+    namespace tonemap = kay::tests::tonemap;
+    const tonemap::DVec3 exposed =
+        exposure * tonemap::DVec3(static_cast<double>(color[0]), static_cast<double>(color[1]),
+                                  static_cast<double>(color[2]));
+    const tonemap::DVec3 mapped = tonemapper == Tonemapper::PbrNeutral ? tonemap::pbrNeutral(exposed)
+                                  : tonemapper == Tonemapper::Aces     ? tonemap::aces(exposed)
+                                                                       : tonemap::none(exposed);
+    std::array<u8, 3> bytes{};
+    for (glm::length_t channel = 0; channel < 3; ++channel)
+    {
+        bytes[static_cast<usize>(channel)] =
+            static_cast<u8>(std::lround(tonemap::srgbSteps(mapped[channel])));
+    }
+    return bytes;
+}
+
+TEST_CASE("render::Renderer: the exposure of the camera and of the settings, with the compensation")
+{
+    RendererFixture fixture;
+    std::vector<std::string> passes;
+    const auto middle = [&fixture, &passes](double exposure)
+    {
+        checkPixel(drawFrame(fixture, nullptr, nullptr, &passes), kSize / 2, kSize / 2,
+                   finalBytes(kCubeColor, exposure, fixture.settings.tonemapper));
+        // Neither mode measures the image.
+        CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+                                                  "Lighting", "Tonemap"}));
+    };
+    // One EV less than the neutral one doubles the image, one more halves it.
+    fixture.settings.exposure.ev100 = kNeutralEv100 + 1.0f;
+    middle(0.5);
+    REQUIRE(fixture.renderer->exposure().has_value());
+    CHECK((*fixture.renderer->exposure() == ExposureReading{kNeutralEv100 + 1.0f, kNeutralEv100 + 1.0f, 0}));
+    // The compensation goes the other way: 2 EV are four times as bright.
+    fixture.settings.exposure.compensation = -1.0f;
+    middle(0.25);
+    fixture.settings.exposure.compensation = 2.0f;
+    middle(2.0);
+    CHECK(fixture.renderer->exposure()->ev100 == kNeutralEv100 + 1.0f); // without it
+
+    // The camera's, with every curve.
+    fixture.settings.exposure = {};
+    fixture.settings.exposure.mode = ExposureMode::Camera;
+    fixture.view.camera.ev100 = kNeutralEv100 - 1.0f;
+    for (const Tonemapper tonemapper : kay::render::kTonemappers)
+    {
+        fixture.settings.tonemapper = tonemapper;
+        middle(2.0);
+    }
+    CHECK(fixture.renderer->exposure()->ev100 == kNeutralEv100 - 1.0f);
+    // A value out of range is brought back into it: no light reaches the image at the largest one.
+    fixture.view.camera.ev100 = 1000.0f;
+    checkPixel(drawFrame(fixture), kSize / 2, kSize / 2, {0, 0, 0});
+    CHECK(fixture.renderer->exposure()->ev100 == kay::render::ExposureSettings::kMaxEv100);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: the automatic exposure measures the frame and follows it")
+{
+    RendererFixture fixture;
+    fixture.settings.exposure = {};
+    fixture.settings.exposure.mode = ExposureMode::Automatic;
+    fixture.settings.exposure.minEv100 = kay::render::ExposureSettings::kMinEv100;
+    // The background alone, gray.
+    fixture.settings.setPassEnabled(GBufferPass::kName, false);
+    fixture.view.background = Vec3(50.0f);
+    std::vector<std::string> passes;
+    const Pixels first = drawFrame(fixture, nullptr, nullptr, &passes);
+    CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+                                              "Lighting", "Exposure", "Tonemap"}));
+    // The first frame is already exposed: the middle gray, within the width of a class of the histogram.
+    constexpr double kMiddleGray = 0.18;
+    const std::array<u8, 3> gray = finalBytes({1.0f, 1.0f, 1.0f, 1.0f}, kMiddleGray, Tonemapper::None);
+    CHECK(std::abs(int{pixelAt(first, 5, 5)[0]} - int{gray[0]}) <= 3);
+    // Its figures come some frames later.
+    CHECK_FALSE(fixture.renderer->exposure().has_value());
+    for (u32 frame = 0; frame < kay::rhi::kFramesInFlight; ++frame)
+    {
+        static_cast<void>(drawFrame(fixture));
+    }
+    const std::optional<ExposureReading> start = fixture.renderer->exposure();
+    REQUIRE(start.has_value());
+    CHECK(std::abs(start->ev100 - kay::render::ev100FromLuminance(50.0f)) <= 0.052f);
+    CHECK(start->pixelCount == kSize * kSize / 4); // one pixel in four
+
+    // A background 16 times as bright: without time the exposure stays, and the image gets brighter; a
+    // second later it has followed most of the way, and the image is again close to the gray.
+    fixture.view.background = Vec3(800.0f);
+    const u8 still = pixelAt(drawFrame(fixture), 5, 5)[0];
+    CHECK(still == 255);
+    fixture.view.deltaSeconds = 1.0f;
+    const u8 followed = pixelAt(drawFrame(fixture), 5, 5)[0];
+    const double left = 4.0 * std::exp(-3.0); // EV: speedToLight is 3 per second
+    const std::array<u8, 3> expected =
+        finalBytes({1.0f, 1.0f, 1.0f, 1.0f}, std::exp2(left) * kMiddleGray, Tonemapper::None);
+    CHECK(std::abs(int{followed} - int{expected[0]}) <= 4);
+
+    // A frame without the pass, here the view of a target, and the exposure starts over: at once, without
+    // time.
+    fixture.view.deltaSeconds = 0.0f;
+    fixture.view.background = Vec3(3.0f);
+    fixture.settings.gbufferView = GBufferView::Depth;
+    static_cast<void>(drawFrame(fixture));
+    fixture.settings.gbufferView = GBufferView::Final;
+    CHECK(std::abs(int{pixelAt(drawFrame(fixture), 5, 5)[0]} - int{gray[0]}) <= 3);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: the capture holds the same pixels as the output")
+{
+    RendererFixture fixture(true);
+    // The settings of a program: the exposure of the GPU, a curve and the dithering.
+    fixture.settings.exposure = {};
+    fixture.settings.tonemapper = Tonemapper::PbrNeutral;
+    fixture.settings.dithering = true;
+    fixture.settings.resolutionScale = 0.5f;
+    FrameResult result;
+    std::vector<std::string> passes;
+    Pixels capture;
+    const Pixels pixels = drawFrame(fixture, &result, nullptr, &passes, &capture);
+    CHECK(passes.back() == "Capture");
+    CHECK(passes[passes.size() - 2] == "Tonemap");
+    CHECK(capture.size() == pixels.size()); // as large as the output, whatever the resolution
+    CHECK(capture == pixels);
+    checkNoMessages(*fixture.device);
+}
+
 TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 rebuilds them")
 {
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
-    for (const char* name :
-         {"gbuffer.spv", "ambient_occlusion.spv", "lighting.spv", "gbuffer_view.spv", "fullscreen.spv"})
+    for (const char* name : {"gbuffer.spv", "ambient_occlusion.spv", "lighting.spv", "gbuffer_view.spv",
+                             "exposure.spv", "tonemap.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -644,18 +802,18 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     std::optional<Renderer> renderer = Renderer::create(*device, desc);
     REQUIRE(renderer.has_value());
 
-    // The six pipelines of "GBuffer", the two of the ambient occlusion and those of "Lighting", "GBufferView"
-    // and "Output": none has changed.
+    // The six pipelines of "GBuffer", the two of the ambient occlusion, the two of "Exposure" and those of
+    // "Lighting", "GBufferView" and "Tonemap": none has changed.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 11);
+    CHECK(result.checked == 13);
     CHECK(result.reloaded == 0);
-    // The shader of "Output" changes into another one with the same entry points: the view's.
+    // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
-    std::filesystem::copy_file(scratch.path() / "gbuffer_view.spv", scratch.path() / "fullscreen.spv",
+    std::filesystem::copy_file(scratch.path() / "gbuffer_view.spv", scratch.path() / "tonemap.spv",
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 11);
+    CHECK(result.checked == 13);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

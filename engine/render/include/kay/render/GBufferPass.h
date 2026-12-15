@@ -58,6 +58,8 @@ struct GBufferPassParams
     // Where nothing is drawn: hdr is cleared to this linear color. Where something is, hdr gets the light the
     // surface emits, to which the pass "Lighting" adds the light it reflects (LightingPass).
     std::array<f32, 4> background = {0.0f, 0.0f, 0.0f, 1.0f};
+    // Multiplies the light that the materials emit (RenderSettings::emissiveScale).
+    f32 emissiveScale = 1.0f;
     // False: the pass only clears its targets (RenderSettings turns it off this way).
     bool drawInstances = true;
 };

@@ -97,6 +97,73 @@ struct AmbientOcclusionSettings
     bool multipleBounces = true;
 };
 
+// Where the exposure of the frame comes from: how much of the light of the scene the image takes in. It is an
+// exposure value, EV100, the unit of photographers at ISO 100: a higher one is for a brighter scene, and one
+// more halves the brightness of the image.
+enum class ExposureMode : u8
+{
+    Automatic, // measured on the frame, as a light meter does, and adapted over time (ExposurePass)
+    Camera,    // RenderCamera::ev100: the aperture, the shutter time and the ISO of the program's camera
+    Manual,    // ExposureSettings::ev100
+};
+
+// Every ExposureMode, in the order of the enum: for menus and for parsing.
+inline constexpr std::array kExposureModes = {ExposureMode::Automatic, ExposureMode::Camera,
+                                              ExposureMode::Manual};
+
+// "Automatic", "Camera", "Manual".
+[[nodiscard]] std::string_view toString(ExposureMode mode);
+
+// The exposure of the frame. Values outside their ranges are brought back into them.
+struct ExposureSettings
+{
+    // Range of every exposure value, in EV100, and of what Automatic can measure: an average luminance from
+    // 0.0008 cd/m², a room lit by the moon, to 40 000, snow in the sun.
+    static constexpr f32 kMinEv100 = -8.0f;
+    static constexpr f32 kMaxEv100 = 17.5f;
+    // Largest compensation, in EV, up or down.
+    static constexpr f32 kMaxCompensation = 8.0f;
+    // Largest speed of the adaptation, in 1/s.
+    static constexpr f32 kMaxSpeed = 20.0f;
+
+    ExposureMode mode = ExposureMode::Automatic;
+    // For Manual. 6 is a room in the evening, with the lamps on.
+    f32 ev100 = 6.0f;
+    // Added to the brightness of the image in every mode, in EV: 1 doubles it.
+    f32 compensation = 0.0f;
+
+    // The others are for Automatic. The exposure value stays between these two: below the first, what is dark
+    // stays dark.
+    f32 minEv100 = 0.0f;
+    f32 maxEv100 = 16.0f;
+    // The average leaves out this part of the pixels, from the darkest (0.1 is a tenth of them), and those
+    // beyond the second, the brightest: a lamp in the image does not darken the rest.
+    f32 lowPercentile = 0.1f;
+    f32 highPercentile = 0.9f;
+    // How fast the exposure follows the scene: a speed v covers the fraction 1 - exp(-v t) of the way in t
+    // seconds. Toward a brighter scene it is faster than toward a darker one, as for the eye.
+    f32 speedToLight = 3.0f;
+    f32 speedToDark = 1.0f;
+};
+
+// How the pass "Tonemap" brings the exposed colors, which have no upper limit, to the ones the screen can
+// show.
+enum class Tonemapper : u8
+{
+    PbrNeutral, // Khronos PBR Neutral: the materials keep their colors, only the highlights are compressed
+    Aces,       // ACES, in the approximation of Stephen Hill: the look of film, with more contrast
+    None,       // no curve: everything above white is cut
+};
+
+// Every Tonemapper, in the order of the enum: for menus and for parsing.
+inline constexpr std::array kTonemappers = {Tonemapper::PbrNeutral, Tonemapper::Aces, Tonemapper::None};
+
+// "PBR Neutral", "ACES", "None".
+[[nodiscard]] std::string_view toString(Tonemapper tonemapper);
+// The tonemapper whose toString is `name`, ignoring case and with a hyphen in place of a space, as on a
+// command line ("pbr-neutral"); nullopt for any other text.
+[[nodiscard]] std::optional<Tonemapper> tonemapperFromString(std::string_view name);
+
 // A pass that can be turned off (RenderSettings::declarePass).
 struct PassSwitch
 {
@@ -119,6 +186,8 @@ struct RenderSettings
     static constexpr f32 kMaxDepthViewRange = 1000.0f;
     // Largest ambientLuminance, in cd/m²: a bright overcast sky.
     static constexpr f32 kMaxAmbientLuminance = 10000.0f;
+    // Largest emissiveScale.
+    static constexpr f32 kMaxEmissiveScale = 10000.0f;
 
     bool vsync = true;  // rhi::Device::setVsync
     u32 anisotropy = 8; // rhi::Device::setAnisotropy: 1 turns it off, the GPU's limit caps it
@@ -140,10 +209,19 @@ struct RenderSettings
     f32 depthViewRange = 20.0f;
     // Luminance of the uniform ambient light that the pass "Lighting" adds, in cd/m², the same from every
     // direction, between 0 and kMaxAmbientLuminance: a stand-in for the light that bounces around a room,
-    // until the lightmaps and the probes of v0.3. Until the exposure of M5.4, hdr reaches the screen as it
-    // is, 1 being white: the default suits that.
-    f32 ambientLuminance = 0.25f;
+    // until the lightmaps and the probes of v0.3. The default is that of a white wall of a room in the
+    // evening.
+    f32 ambientLuminance = 20.0f;
     AmbientOcclusionSettings ambientOcclusion;
+    // Multiplies the light that the materials emit, between 0 and kMaxEmissiveScale. At 1, the default, an
+    // emissive color of 1 is 1 cd/m², the unit of glTF. Many files are made for programs without an exposure,
+    // where 1 is the white of the screen: next to lamps in candela their lights look off, and need more.
+    f32 emissiveScale = 1.0f;
+    ExposureSettings exposure;
+    Tonemapper tonemapper = Tonemapper::PbrNeutral;
+    // Adds to the final image a noise of half a step of its 8 bits, too weak to be seen, that turns the bands
+    // of dark gradients into a grain.
+    bool dithering = true;
 
     // Adds a pass that can be turned off, switched on. A name already declared keeps its state.
     void declarePass(std::string_view name);

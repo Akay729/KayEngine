@@ -11,6 +11,11 @@
 //   depth       D32_SFLOAT     reversed Z
 module gbuffer;
 
+// The largest value a pass writes into hdr: half of the largest half-precision float, 65504, so that the
+// emitted light and the reflected one added to it stay finite. The reflection of a lamp on polished metal goes
+// far beyond, and an infinite pixel would spread to its neighbors when the image is stretched.
+public static const float kMaxHdr = 32752.0;
+
 // A material slot without a texture.
 public static const uint kNoTexture = 0xFFFFFFFF;
 

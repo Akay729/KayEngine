@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -15,20 +16,20 @@
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/LightingPass.h"
-#include "kay/rhi/CommandList.h"
-#include "kay/rhi/Pipeline.h"
+#include "kay/render/TonemapPass.h"
 
 namespace kay::render
 {
 namespace
 {
 
-// The pass that copies the frame's image onto the output.
-constexpr std::string_view kOutputPassName = "Output";
+// The second use of TonemapPass, which draws FrameResult::capture.
+constexpr std::string_view kCapturePassName = "Capture";
 
 } // namespace
 
@@ -41,25 +42,14 @@ struct Renderer::Impl
     std::optional<AmbientOcclusionPass> ambientOcclusionPass;
     std::optional<LightingPass> lightingPass;
     std::optional<GBufferViewPass> gbufferViewPass;
-    // shaders/fullscreen.slang: a full-screen triangle that copies the image onto the output.
-    rhi::PipelineHandle outputPipeline;
+    std::optional<ExposurePass> exposurePass;
+    std::optional<TonemapPass> tonemapPass;
+    std::optional<TonemapPass> capturePass; // with RendererDesc::capture: the same for kCaptureFormat
     u32 frameNumber = 0;
-    // About the last addFrame: the lights of the view, and those the pass "Lighting" used.
+    // About the last addFrame: the lights of the view, those the pass "Lighting" used, and the exposure.
     u32 lightCount = 0;
     u32 shadedLightCount = 0;
-
-    ~Impl()
-    {
-        if (outputPipeline)
-        {
-            device->destroyPipeline(outputPipeline);
-        }
-    }
-    Impl() = default;
-    Impl(const Impl&) = delete;
-    Impl& operator=(const Impl&) = delete;
-    Impl(Impl&&) = delete;
-    Impl& operator=(Impl&&) = delete;
+    std::optional<ExposureReading> exposure;
 };
 
 std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc& desc)
@@ -70,13 +60,16 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path ambientOcclusionPath = desc.shaderFolder / "ambient_occlusion.spv";
     const std::filesystem::path lightingPath = desc.shaderFolder / "lighting.spv";
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
-    const std::filesystem::path outputPath = desc.shaderFolder / "fullscreen.spv";
+    const std::filesystem::path exposurePath = desc.shaderFolder / "exposure.spv";
+    const std::filesystem::path tonemapPath = desc.shaderFolder / "tonemap.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
-    const std::optional<std::vector<std::byte>> outputShader = readBinaryFile(outputPath);
-    if (!gbufferShader || !ambientOcclusionShader || !lightingShader || !gbufferViewShader || !outputShader)
+    const std::optional<std::vector<std::byte>> exposureShader = readBinaryFile(exposurePath);
+    const std::optional<std::vector<std::byte>> tonemapShader = readBinaryFile(tonemapPath);
+    if (!gbufferShader || !ambientOcclusionShader || !lightingShader || !gbufferViewShader ||
+        !exposureShader || !tonemapShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -102,15 +95,23 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     gbufferViewDesc.shader = *gbufferViewShader;
     gbufferViewDesc.shaderPath = gbufferViewPath;
     impl->gbufferViewPass = GBufferViewPass::create(device, gbufferViewDesc);
-    rhi::GraphicsPipelineDesc outputDesc;
-    outputDesc.shader = *outputShader;
-    outputDesc.shaderPath = outputPath;
-    outputDesc.colorFormats = {desc.outputFormat};
-    outputDesc.cullMode = rhi::CullMode::None;
-    outputDesc.debugName = kOutputPassName;
-    impl->outputPipeline = device.createGraphicsPipeline(outputDesc);
+    ExposurePassDesc exposureDesc;
+    exposureDesc.shader = *exposureShader;
+    exposureDesc.shaderPath = exposurePath;
+    impl->exposurePass = ExposurePass::create(device, exposureDesc);
+    TonemapPassDesc tonemapDesc;
+    tonemapDesc.shader = *tonemapShader;
+    tonemapDesc.shaderPath = tonemapPath;
+    tonemapDesc.outputFormat = desc.outputFormat;
+    impl->tonemapPass = TonemapPass::create(device, tonemapDesc);
+    if (desc.capture)
+    {
+        tonemapDesc.outputFormat = kCaptureFormat;
+        impl->capturePass = TonemapPass::create(device, tonemapDesc);
+    }
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass || !impl->lightingPass ||
-        !impl->gbufferViewPass || !impl->outputPipeline)
+        !impl->gbufferViewPass || !impl->exposurePass || !impl->tonemapPass ||
+        (desc.capture && !impl->capturePass))
     {
         return std::nullopt; // the device has logged why
     }
@@ -145,10 +146,11 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
 
     // The G-buffer is made of temporary textures of the graph: the pool that executes it keeps them between
     // frames and replaces them when the size changes. Turned off from the panel, the pass "GBuffer" only
-    // clears them: "Output" still reads hdr, which then holds the background.
+    // clears them: "Tonemap" still reads hdr, which then holds the background.
     const GBufferTargets gbuffer = createGBufferTargets(graph, result.imageSize, impl.extraUsage);
     GBufferPassParams gbufferParams;
     gbufferParams.background = {view.background.r, view.background.g, view.background.b, 1.0f};
+    gbufferParams.emissiveScale = std::clamp(settings.emissiveScale, 0.0f, RenderSettings::kMaxEmissiveScale);
     gbufferParams.drawInstances = settings.isPassEnabled(GBufferPass::kName);
     if (!impl.gbufferPass->addPass(graph, gbuffer, frameConstants, view, assets, gbufferParams))
     {
@@ -179,8 +181,10 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.shadedLightCount = impl.lightingPass->lightCount();
     }
 
-    // The image the frame shows: hdr, or a target of the G-buffer or the ambient occlusion as the pass
-    // "GBufferView" draws them.
+    // The image the frame shows: hdr, exposed and tonemapped, or a target of the G-buffer or the ambient
+    // occlusion as the pass "GBufferView" draws them, which is already what the screen must show.
+    TonemapParams tonemapParams;
+    impl.exposure.reset();
     result.image = gbuffer.hdr;
     if (settings.gbufferView != GBufferView::Final)
     {
@@ -191,21 +195,42 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         viewParams.extraUsage = impl.extraUsage;
         result.image = impl.gbufferViewPass->addPass(graph, gbuffer, frameConstants, viewParams);
     }
+    else
+    {
+        tonemapParams.tonemapper = settings.tonemapper;
+        tonemapParams.dithering = settings.dithering;
+        const ExposureSettings& exposure = settings.exposure;
+        // The compensation, in every mode: one EV more doubles the image.
+        tonemapParams.exposure = std::exp2(std::clamp(
+            exposure.compensation, -ExposureSettings::kMaxCompensation, ExposureSettings::kMaxCompensation));
+        if (exposure.mode == ExposureMode::Automatic)
+        {
+            tonemapParams.automaticExposure =
+                impl.exposurePass->addPass(graph, gbuffer.hdr, result.imageSize, exposure, view.deltaSeconds);
+            impl.exposure = impl.exposurePass->reading();
+        }
+        else
+        {
+            const f32 ev100 =
+                std::clamp(exposure.mode == ExposureMode::Camera ? view.camera.ev100 : exposure.ev100,
+                           ExposureSettings::kMinEv100, ExposureSettings::kMaxEv100);
+            tonemapParams.exposure *= exposureFromEv100(ev100);
+            impl.exposure = ExposureReading{ev100, ev100, 0};
+        }
+    }
+    if (tonemapParams.automaticExposure == 0)
+    {
+        // The automatic exposure has missed this frame: when it comes back it starts over.
+        impl.exposurePass->reset();
+    }
 
-    // Every pixel of the output is written: its old contents are not needed.
-    graph.addPass(kOutputPassName)
-        .read(result.image)
-        .colorAttachment(output.texture, rhi::LoadOp::DontCare)
-        .execute(
-            [device = impl.device, &graph, image = result.image,
-             pipeline = impl.outputPipeline](rhi::CommandList& commands)
-            {
-                OutputPushConstants constants;
-                constants.sourceTexture = device->textureIndex(graph.texture(image));
-                commands.bindPipeline(pipeline);
-                commands.pushConstants(constants);
-                commands.draw(3);
-            });
+    impl.tonemapPass->addPass(graph, result.image, output.texture, tonemapParams);
+    if (impl.capturePass)
+    {
+        result.capture = graph.createTexture(TransientTextureDesc{
+            output.size.width, output.size.height, kCaptureFormat, rhi::TextureUsage::CopySource, "Capture"});
+        impl.capturePass->addPass(graph, result.image, result.capture, tonemapParams, kCapturePassName);
+    }
     return result;
 }
 
@@ -231,6 +256,12 @@ u32 Renderer::shadedLightCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->shadedLightCount;
+}
+
+std::optional<ExposureReading> Renderer::exposure() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->exposure;
 }
 
 } // namespace kay::render

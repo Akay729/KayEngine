@@ -27,7 +27,7 @@
 - **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
 - **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer. Una pipeline che ricorda il suo file si ricostruisce, sotto lo stesso handle, quando il file cambia.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
-- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo).
+- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture; `bufferBarriers` (M5.4) è quella dei buffer che gli shader scrivono. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo).
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
@@ -384,6 +384,21 @@ commands.barriers(barriers);
 - `textureState(texture)` dice lo stato in cui la lasciano i comandi registrati finora; `nullopt` finché il contenuto è indefinito, cioè prima della prima barriera. Il render graph lo usa per controllare lo stato dichiarato delle texture importate.
 - Un target appena creato va portato in `ColorAttachment` o `DepthAttachment` prima del primo `beginRendering`.
 - Dopo `uploadTexture` una texture è già in `ShaderRead`; `readTexture` la rimette nello stato in cui l'ha trovata.
+
+**I buffer** non hanno uno stato, e quelli che gli shader leggono soltanto non hanno bisogno di barriere. Ne serve una quando uno shader ne scrive uno e qualcuno dopo lo legge o lo riscrive:
+
+```cpp
+commands.bindPipeline(histogram); // un compute shader che scrive in `state`
+commands.pushConstants(constants);
+commands.dispatch(groupsX, groupsY);
+commands.bufferBarriers(std::array{state}); // il dispatch seguente vede ciò che il primo ha scritto
+commands.bindPipeline(adapt);
+commands.dispatch(1);
+```
+
+- Dopo `bufferBarriers` il lavoro registrato prima, anche nei frame precedenti, ha finito con quei buffer, e ciò che gli shader vi hanno scritto è visibile agli shader che seguono, a `bindIndexBuffer` per i buffer con `indexData`, e alla CPU per quelli `Readback` quando la GPU ha finito i comandi.
+- Si registra fuori da un rendering. Il render graph non la registra da solo, perché conosce solo le texture: lo fa il pass che scrive il buffer.
+- La sync validation non segue gli accessi che passano dall'indirizzo di un buffer: una barriera dimenticata non dà messaggi.
 
 ### Comandi senza finestra
 

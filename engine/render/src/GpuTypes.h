@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Private to render: the C++ mirrors of what the shaders read from buffers and push constants, in the scalar
-// layout: shaders/common/frame.slang, shaders/common/gbuffer.slang, shaders/gbuffer.slang,
-// shaders/gbuffer_view.slang, shaders/ambient_occlusion.slang, shaders/lighting.slang and
-// shaders/fullscreen.slang. Change both sides together: the asserts below catch a size or an offset that
-// moved on this side only.
+// layout: shaders/common/exposure.slang, shaders/common/frame.slang, shaders/common/gbuffer.slang,
+// shaders/common/tonemap.slang, shaders/gbuffer.slang, shaders/gbuffer_view.slang,
+// shaders/ambient_occlusion.slang, shaders/lighting.slang, shaders/exposure.slang and shaders/tonemap.slang.
+// Change both sides together: the asserts below catch a size or an offset that moved on this side only.
 #pragma once
 
 #include <array>
@@ -36,6 +36,10 @@ static_assert(offsetof(FrameConstants, clipFromWorld) == 128 &&
                   offsetof(FrameConstants, nearPlane) == 396 && offsetof(FrameConstants, sceneSize) == 400 &&
                   offsetof(FrameConstants, frameNumber) == 408,
               "must match FrameConstants in shaders/common/frame.slang");
+
+// common/gbuffer.slang: the largest value the passes write into hdr, half of the largest of its format: the
+// emitted light and the reflected one added to it stay finite.
+inline constexpr f32 kMaxHdr = 32752.0f;
 
 // common/gbuffer.slang: a material slot without a texture, or a pass without one of its textures, and the
 // bits of GpuMaterial::flags.
@@ -76,7 +80,7 @@ struct GpuInstance
 };
 static_assert(sizeof(GpuInstance) == 100, "must match Instance in shaders/gbuffer.slang");
 
-// PushConstants in gbuffer.slang: 44 bytes, and 4 more that the alignment of the u64 adds here.
+// PushConstants in gbuffer.slang: 48 bytes.
 struct GBufferPushConstants
 {
     u64 frame = 0;     // Device::bufferAddress of this frame's FrameConstants
@@ -85,13 +89,14 @@ struct GBufferPushConstants
     u64 materials = 0; // of GpuAssets' GpuMaterial table
     u32 instance = 0;
     u32 material = 0;
-    u32 flags = 0;  // kInstanceMirrored
-    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
+    u32 flags = 0;            // kInstanceMirrored
+    f32 emissiveScale = 1.0f; // RenderSettings::emissiveScale
 };
 static_assert(sizeof(GBufferPushConstants) == 48, "must match PushConstants in shaders/gbuffer.slang");
 static_assert(offsetof(GBufferPushConstants, instances) == 8 &&
                   offsetof(GBufferPushConstants, instance) == 32 &&
-                  offsetof(GBufferPushConstants, flags) == 40,
+                  offsetof(GBufferPushConstants, flags) == 40 &&
+                  offsetof(GBufferPushConstants, emissiveScale) == 44,
               "must match PushConstants in shaders/gbuffer.slang");
 
 // PushConstants in gbuffer_view.slang: 36 bytes, and 4 more that the alignment of the u64 adds here.
@@ -180,11 +185,70 @@ static_assert(offsetof(LightingPushConstants, lightCount) == 16 &&
                   offsetof(LightingPushConstants, multipleBounces) == 44,
               "must match PushConstants in shaders/lighting.slang");
 
-// PushConstants in fullscreen.slang, the pass "Output": 4 bytes.
-struct OutputPushConstants
+// exposure.slang: the side, in pixels, of the part of the image that one group of csHistogram covers (16
+// threads, one every 2 pixels), and the bins.
+inline constexpr u32 kExposureTileSize = 32;
+inline constexpr u32 kExposureBinCount = 256;
+
+// ExposureState in common/exposure.slang: 16 bytes.
+struct GpuExposureState
 {
-    u32 sourceTexture = 0; // Device::textureIndex of the image to copy
+    f32 ev100 = 0.0f;        // in use
+    f32 meteredEv100 = 0.0f; // the one the image asks for
+    f32 exposure = 1.0f;     // exposureFromEv100 of ev100
+    u32 pixelCount = 0;
 };
-static_assert(sizeof(OutputPushConstants) == 4, "must match PushConstants in shaders/fullscreen.slang");
+static_assert(sizeof(GpuExposureState) == 16, "must match ExposureState in shaders/common/exposure.slang");
+
+// Exposure in exposure.slang: 1040 bytes, what ExposurePass keeps on the GPU from frame to frame.
+struct GpuExposure
+{
+    std::array<u32, kExposureBinCount> histogram{};
+    GpuExposureState state;
+};
+static_assert(sizeof(GpuExposure) == 1040, "must match Exposure in shaders/exposure.slang");
+static_assert(offsetof(GpuExposure, state) == 1024, "must match Exposure in shaders/exposure.slang");
+
+// PushConstants in exposure.slang: 56 bytes, the same for its two shaders.
+struct ExposurePushConstants
+{
+    u64 exposure = 0;                 // Device::bufferAddress of the GpuExposure
+    u64 readback = 0;                 // of this frame's GpuExposureState for the CPU
+    u32 hdr = 0;                      // Device::textureIndex
+    std::array<u32, 2> size = {0, 0}; // of hdr, in pixels
+    f32 minEv100 = 0.0f;              // ExposureSettings, within their ranges
+    f32 maxEv100 = 0.0f;
+    f32 lowPercentile = 0.0f;
+    f32 highPercentile = 1.0f;
+    f32 toLight = 0.0f; // exp(-speed * time), toward a brighter scene and toward a darker one
+    f32 toDark = 0.0f;
+    u32 reset = 0; // 1: start from the exposure the image asks for
+};
+static_assert(sizeof(ExposurePushConstants) == 56, "must match PushConstants in shaders/exposure.slang");
+static_assert(offsetof(ExposurePushConstants, hdr) == 16 && offsetof(ExposurePushConstants, size) == 20 &&
+                  offsetof(ExposurePushConstants, minEv100) == 28 &&
+                  offsetof(ExposurePushConstants, toLight) == 44 &&
+                  offsetof(ExposurePushConstants, reset) == 52,
+              "must match PushConstants in shaders/exposure.slang");
+
+// common/tonemap.slang: the values of Tonemapper.
+inline constexpr u32 kTonemapperPbrNeutral = 0;
+inline constexpr u32 kTonemapperAces = 1;
+inline constexpr u32 kTonemapperNone = 2;
+
+// PushConstants in tonemap.slang: 24 bytes.
+struct TonemapPushConstants
+{
+    u64 automaticExposure = 0; // Device::bufferAddress of a GpuExposureState, never 0
+    u32 sourceTexture = 0;     // Device::textureIndex of the image to show
+    f32 exposure = 1.0f;       // multiplied by the one of automaticExposure
+    u32 tonemapper = kTonemapperNone;
+    u32 dithering = 0; // 1: on
+};
+static_assert(sizeof(TonemapPushConstants) == 24, "must match PushConstants in shaders/tonemap.slang");
+static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
+                  offsetof(TonemapPushConstants, tonemapper) == 16 &&
+                  offsetof(TonemapPushConstants, dithering) == 20,
+              "must match PushConstants in shaders/tonemap.slang");
 
 } // namespace kay::render
