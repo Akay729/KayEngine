@@ -10,10 +10,11 @@
 #include <string_view>
 
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 #include "kay/platform/Window.h"
+#include "kay/render/FrameGeometry.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderGraph.h"
-#include "kay/render/RenderView.h"
 #include "kay/rhi/Device.h"
 #include "kay/rhi/Texture.h"
 
@@ -52,7 +53,7 @@ struct GBufferPassDesc
     std::filesystem::path shaderPath;
 };
 
-// What a frame of the pass needs besides the view.
+// What a frame of the pass needs besides what it draws.
 struct GBufferPassParams
 {
     // Where nothing is drawn: hdr is cleared to this linear color. Where something is, hdr gets the light the
@@ -60,15 +61,16 @@ struct GBufferPassParams
     std::array<f32, 4> background = {0.0f, 0.0f, 0.0f, 1.0f};
     // Multiplies the light that the materials emit (RenderSettings::emissiveScale).
     f32 emissiveScale = 1.0f;
+    // The parts that cannot be seen through this frustum are not drawn (FrameGeometry::partsInside): the one
+    // of the camera in the frame constants. Without it, every part is.
+    std::optional<math::Frustum> frustum;
     // False: the pass only clears its targets (RenderSettings turns it off this way).
     bool drawInstances = true;
 };
 
-// The pass "GBuffer": draws the instances of a RenderView, with the meshes and materials of GpuAssets, into
-// the G-buffer. One draw for each part of each instance's mesh, without culling (frustum culling comes in
-// M6). Its pipelines come in six variants of shaders/gbuffer.slang: back faces culled, front faces culled
-// (for transforms that mirror the mesh) or none (double-sided materials), each opaque or with an alpha mask.
-// Created after the Device and destroyed before it.
+// The pass "GBuffer": draws the parts of a FrameGeometry that the camera can see, with the meshes and
+// materials of GpuAssets, into the G-buffer. One draw for each part, with the pipeline of its variant
+// (PartVariant), all from shaders/gbuffer.slang. Created after the Device and destroyed before it.
 class GBufferPass
 {
 public:
@@ -77,7 +79,7 @@ public:
 
     // Creates the pipelines; nullopt (logged) when they cannot be created.
     [[nodiscard]] static std::optional<GBufferPass> create(rhi::Device& device, const GBufferPassDesc& desc);
-    // Destroys the pipelines and the buffers; the device lets them go once the GPU has finished with them.
+    // Destroys the pipelines; the device lets them go once the GPU has finished with them.
     ~GBufferPass();
     GBufferPass(GBufferPass&& other) noexcept;
     GBufferPass& operator=(GBufferPass&& other) noexcept;
@@ -85,19 +87,16 @@ public:
     GBufferPass& operator=(const GBufferPass&) = delete;
 
     // Adds the pass to `graph`: it clears the targets (hdr to params.background, depth to the far plane) and
-    // draws every instance of `view` whose mesh `assets` has, seen by the camera of `frameConstants`: the
-    // address FrameConstantsBuffer::write returned for this frame. The data of the instances goes into a
-    // buffer of this frame now, so call it once per frame, before executing the graph (the buffers rotate
-    // over rhi::kFramesInFlight frames); `view` and `assets` must live until the graph has executed.
-    // Instances whose mesh is not in `assets` are skipped. Returns false (logged) when the buffer of the
-    // instances cannot be created; then the pass only clears.
-    bool addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
-                 const RenderView& view, const GpuAssets& assets, const GBufferPassParams& params);
+    // draws the parts of `geometry`, updated for this frame with the same `assets`, seen by the camera of
+    // `frameConstants`: the address FrameConstantsBuffer::write returned for this frame. `geometry` and
+    // `assets` must live, unchanged, until the graph has executed. Call it once per frame.
+    void addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
+                 const FrameGeometry& geometry, const GpuAssets& assets, const GBufferPassParams& params);
 
-    // About the last addPass: the draw calls recorded, and the instances skipped because their mesh is
-    // unknown.
+    // About the last addPass: the draw calls, and the parts left out because params.frustum does not see
+    // them. Both 0 when the pass only clears.
     [[nodiscard]] u32 drawCount() const;
-    [[nodiscard]] u32 skippedInstances() const;
+    [[nodiscard]] u32 culledCount() const;
 
 private:
     struct Impl;

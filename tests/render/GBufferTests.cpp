@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-// The G-buffer on the GPU: GpuAssets loads meshes, materials and images, and GBufferPass draws a RenderView
-// into the five targets, which the tests read back. Most scenes are a square from (-1, -1) to (1, 1) seen by
-// a camera whose view and projection are the identity: world coordinates are clip coordinates, so the square
-// fills the 16x16 targets at the depth of its z. The pass reads the camera from the constants of the frame
-// (FrameConstantsBuffer). The shader is shaders/gbuffer.slang.
+// The G-buffer on the GPU: GpuAssets loads meshes, materials and images, FrameGeometry lists what a
+// RenderView draws, and GBufferPass draws it into the five targets, which the tests read back. Most scenes
+// are a square from (-1, -1) to (1, 1) seen by a camera whose view and projection are the identity: world
+// coordinates are clip coordinates, so the square fills the 16x16 targets at the depth of its z. The pass
+// reads the camera from the constants of the frame (FrameConstantsBuffer). The shader is
+// shaders/gbuffer.slang.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -21,8 +22,10 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 #include "kay/render/FrameConstantsBuffer.h"
+#include "kay/render/FrameGeometry.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderGraph.h"
@@ -58,6 +61,7 @@ using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::math::Vec4;
 using kay::render::FrameConstantsBuffer;
+using kay::render::FrameGeometry;
 using kay::render::GBufferPass;
 using kay::render::GBufferPassParams;
 using kay::render::GBufferTargets;
@@ -81,12 +85,13 @@ constexpr std::array<f32, 4> kBackground = {0.25f, 0.5f, 0.75f, 1.0f};
     return Device::create(desc);
 }
 
-// The device, the assets on it, the constants of the frame and the pass, destroyed in the reverse order.
+// The device, the assets on it, what the frame needs and the pass, destroyed in the reverse order.
 struct GBufferFixture
 {
     std::optional<Device> device;
     std::optional<GpuAssets> assets;
     std::optional<FrameConstantsBuffer> frameConstants;
+    std::optional<FrameGeometry> geometry;
     std::optional<GBufferPass> pass;
 
     explicit GBufferFixture(std::optional<Device> created) : device(std::move(created))
@@ -95,6 +100,7 @@ struct GBufferFixture
         assets.emplace(*device);
         frameConstants = FrameConstantsBuffer::create(*device);
         REQUIRE(frameConstants.has_value());
+        geometry.emplace(*device);
         const std::optional<std::vector<std::byte>> shader =
             kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "gbuffer.spv");
         REQUIRE(shader.has_value());
@@ -141,6 +147,7 @@ struct SquareOptions
     part.indexCount = 6;
     part.material = 0;
     mesh.parts.push_back(part);
+    kay::assets::computeBounds(mesh);
     asset.materials.push_back(material);
     asset.images = std::move(images);
     return asset;
@@ -185,7 +192,8 @@ struct GBufferPixel
     const GBufferTargets targets =
         kay::render::createGBufferTargets(graph, {kSize, kSize}, TextureUsage::CopySource);
     const u64 frameConstants = fixture.frameConstants->write(view.camera, targets.size, 0);
-    REQUIRE(fixture.pass->addPass(graph, targets, frameConstants, view, *fixture.assets, params));
+    REQUIRE(fixture.geometry->update(view, *fixture.assets));
+    fixture.pass->addPass(graph, targets, frameConstants, *fixture.geometry, *fixture.assets, params);
     bool executed = false;
     REQUIRE(device.submitImmediate([&](CommandList& commands) { executed = graph.execute(pool, commands); }));
     REQUIRE(executed);
@@ -285,6 +293,11 @@ TEST_CASE("render::GpuAssets: the meshes, materials and images of scenes, number
         CHECK(panel.parts[0].material == 1);
         CHECK(panel.parts[1].firstIndex == 6);
         CHECK(panel.parts[1].material == 2);
+        // With the boxes of the asset.
+        CHECK((panel.bounds == scene->meshes[0].bounds));
+        CHECK((panel.parts[0].bounds == scene->meshes[0].parts[0].bounds));
+        CHECK((panel.parts[1].bounds == scene->meshes[0].parts[1].bounds));
+        CHECK_FALSE(panel.parts[1].bounds.isEmpty());
         CHECK(assets.materialInfo(1).alphaMode == AlphaMode::Mask);
         CHECK(assets.materialInfo(1).doubleSided);
         CHECK(assets.materialInfo(2).alphaMode == AlphaMode::Opaque);
@@ -328,7 +341,8 @@ TEST_CASE("render::GBufferPass: a square fills the G-buffer with its material")
     params.background = kBackground;
     const GBufferPixel pixel = drawMiddlePixel(fixture, viewOf(*mesh), params);
     CHECK(fixture.pass->drawCount() == 1);
-    CHECK(fixture.pass->skippedInstances() == 0);
+    CHECK(fixture.pass->culledCount() == 0);
+    CHECK(fixture.geometry->skippedInstances() == 0);
     // Albedo: the linear base color, encoded to sRGB by the target; occlusion 1 in alpha.
     checkBytes(pixel.albedo, {188, 137, 255, 255});
     // The normal faces the camera, +Z: the middle of the octahedron.
@@ -351,7 +365,8 @@ TEST_CASE("render::GBufferPass: a square fills the G-buffer with its material")
     SUBCASE("an instance of a mesh that is not on the GPU is skipped")
     {
         checkEmpty(drawMiddlePixel(fixture, viewOf(*mesh + 1), params));
-        CHECK(fixture.pass->skippedInstances() == 1);
+        CHECK(fixture.geometry->skippedInstances() == 1);
+        CHECK(fixture.pass->drawCount() == 0);
     }
     SUBCASE("the emitted light and the background stop at half of the largest half float")
     {
@@ -487,6 +502,48 @@ TEST_CASE("render::GBufferPass: back faces, double-sided materials and alpha mas
     checkNoMessages(*fixture.device);
 }
 
+TEST_CASE("render::GBufferPass: the parts that the frustum does not see are not drawn")
+{
+    GBufferFixture fixture(createTestDevice());
+    const std::optional<u32> mesh = fixture.assets->addAsset(squareAsset(Material{}));
+    REQUIRE(mesh.has_value());
+    // The camera of the identity sees x from -1 to 1: the square where it is, one that fills half of the
+    // image, and one beyond its right edge.
+    RenderView view = viewOf(*mesh);
+    view.instances.push_back(RenderInstance{*mesh, glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 0.0f))});
+    view.instances.push_back(RenderInstance{*mesh, glm::translate(Mat4(1.0f), Vec3(2.5f, 0.0f, 0.0f))});
+
+    GBufferPassParams params;
+    params.frustum = kay::math::Frustum::fromViewProjection(view.camera.projection * view.camera.view);
+    checkBytes(drawMiddlePixel(fixture, view, params).albedo, {255, 255, 255, 255});
+    CHECK(fixture.pass->drawCount() == 2);
+    CHECK(fixture.pass->culledCount() == 1);
+
+    SUBCASE("without a frustum they all are")
+    {
+        params.frustum.reset();
+        checkBytes(drawMiddlePixel(fixture, view, params).albedo, {255, 255, 255, 255});
+        CHECK(fixture.pass->drawCount() == 3);
+        CHECK(fixture.pass->culledCount() == 0);
+    }
+    SUBCASE("with nothing in view the pass only clears")
+    {
+        params.background = kBackground;
+        view.instances.erase(view.instances.begin(), view.instances.begin() + 2);
+        checkEmpty(drawMiddlePixel(fixture, view, params));
+        CHECK(fixture.pass->drawCount() == 0);
+        CHECK(fixture.pass->culledCount() == 1);
+    }
+    SUBCASE("turned off, the pass neither draws nor discards")
+    {
+        params.drawInstances = false;
+        static_cast<void>(drawMiddlePixel(fixture, view, params));
+        CHECK(fixture.pass->drawCount() == 0);
+        CHECK(fixture.pass->culledCount() == 0);
+    }
+    checkNoMessages(*fixture.device);
+}
+
 TEST_CASE("render::GBufferPass: in frames, with the instance buffer growing")
 {
     kay::tests::PresentFixture present;
@@ -494,8 +551,10 @@ TEST_CASE("render::GBufferPass: in frames, with the instance buffer growing")
     Device& device = *present.device;
     std::optional<GpuAssets> assets;
     std::optional<FrameConstantsBuffer> frameConstants;
+    std::optional<FrameGeometry> geometry;
     std::optional<GBufferPass> pass;
     assets.emplace(device);
+    geometry.emplace(device);
     frameConstants = FrameConstantsBuffer::create(device);
     REQUIRE(frameConstants.has_value());
     const std::optional<std::vector<std::byte>> shader =
@@ -524,7 +583,8 @@ TEST_CASE("render::GBufferPass: in frames, with the instance buffer growing")
         graph.clear();
         const GBufferTargets targets = kay::render::createGBufferTargets(graph, {kSize, kSize});
         const u64 constants = frameConstants->write(view.camera, targets.size, drawn);
-        REQUIRE(pass->addPass(graph, targets, constants, view, *assets, GBufferPassParams{}));
+        REQUIRE(geometry->update(view, *assets));
+        pass->addPass(graph, targets, constants, *geometry, *assets, GBufferPassParams{});
         CHECK(pass->drawCount() == view.instances.size());
         device.clearBackbuffer(0.0f, 0.0f, 0.0f);
         CommandList commands = device.commandList();

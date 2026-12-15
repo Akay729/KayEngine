@@ -112,6 +112,7 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     settings.exposure.lowPercentile = 0.35f;
     settings.exposure.highPercentile = 0.85f;
     settings.tonemapper = kay::render::Tonemapper::Aces;
+    settings.freezeCulling = true;
     settings.declarePass("Cube");
     DebugPanel panel;
     Input input;
@@ -173,6 +174,8 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     CHECK(settings.exposure.compensation == 0.0f);
     CHECK((settings.tonemapper == kay::render::Tonemapper::Aces));
     CHECK(settings.dithering);
+    CHECK(settings.frustumCulling);
+    CHECK(settings.freezeCulling);
     CHECK(settings.emissiveScale == 1.0f);
     CHECK(settings.isPassEnabled("Cube"));
     CHECK(panel.figures().timedFrames == 0u);

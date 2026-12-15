@@ -10,6 +10,7 @@
 #include "kay/assets/Image.h"
 #include "kay/assets/Mesh.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 
 namespace kay::assets
 {
@@ -23,6 +24,9 @@ struct MeshPart
     u32 firstIndex = 0;
     u32 indexCount = 0;      // a multiple of 3: triangles
     u32 material = kNoIndex; // into SceneAsset::materials; kNoIndex: glTF's default material
+    // Around the vertices the indices use, in the mesh's space (computeBounds). Empty when nobody has
+    // computed it: the part is then drawn even when the camera cannot see it.
+    math::Aabb bounds;
 };
 
 // A mesh: the vertices and indices of all its parts, one part after the other. The indices point straight
@@ -34,7 +38,12 @@ struct SceneMesh
     std::vector<MeshVertex> vertices;
     std::vector<u32> indices; // three per triangle
     std::vector<MeshPart> parts;
+    math::Aabb bounds; // around those of the parts
 };
+
+// Fills the bounds of the parts of `mesh`, and its own, from the positions of the vertices. loadGltf has done
+// it already: it is for the meshes a program makes, and for those whose vertices it changes.
+void computeBounds(SceneMesh& mesh);
 
 enum class AlphaMode : u8
 {
@@ -129,7 +138,7 @@ struct SceneAsset
 // of the file:
 // - meshes keep their triangles; other primitives (points, lines, strips) are skipped with a warning.
 //   Missing normals become flat normals; missing tangents stay zero, with a warning when a normal map
-//   needs them; missing uvs are zero;
+//   needs them; missing uvs are zero. The bounds are computed from the vertices, not read from the file;
 // - images are PNG or JPEG files, or PNG and JPEG data inside a .glb, decoded with mipmaps. One that cannot
 //   be loaded is logged as an error and leaves empty the texture slots that use it;
 // - the extensions read are KHR_lights_punctual, KHR_materials_emissive_strength and KHR_mesh_quantization.

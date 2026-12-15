@@ -65,13 +65,14 @@ struct FrameResult
 // interface and the capture: it fills the RenderView, imports its output into the graph, calls addFrame,
 // adds its own passes (ImGui) and executes the graph. Created after the Device and destroyed before it.
 //
-// The frame today: "GBuffer" draws the view into the G-buffer, at the resolution of the settings, with the
-// emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter" compute how much of the ambient light
-// reaches each pixel; "Lighting" adds to hdr the light of the view's lights and of the ambient light;
-// "Exposure" measures hdr, when the settings ask for the automatic exposure; "Tonemap" brings hdr onto the
-// output with the exposure and the tonemapping curve, stretching it when it is smaller. When the settings ask
-// for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it and takes the place of
-// "Exposure": "Tonemap" then shows that image as it is. M6 adds the shadows and the antialiasing.
+// The frame today: "GBuffer" draws what the camera sees of the view into the G-buffer, at the resolution of
+// the settings, with the emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter" compute how
+// much of the ambient light reaches each pixel; "Lighting" adds to hdr the light of the view's lights and of
+// the ambient light; "Exposure" measures hdr, when the settings ask for the automatic exposure; "Tonemap"
+// brings hdr onto the output with the exposure and the tonemapping curve, stretching it when it is smaller.
+// When the settings ask for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it
+// and takes the place of "Exposure": "Tonemap" then shows that image as it is. M6 adds the shadows and the
+// antialiasing.
 class Renderer
 {
 public:
@@ -103,10 +104,15 @@ public:
                                                       const RenderView& view, const GpuAssets& assets,
                                                       const RenderSettings& settings);
 
-    // About the last addFrame: the draw calls of the pass "GBuffer", and the instances it skipped because
-    // their mesh is not in the GpuAssets.
+    // About the last addFrame: the draw calls of the pass "GBuffer", one for each part of a mesh; the parts
+    // it left out because the camera does not see them (RenderSettings::frustumCulling); the instances of the
+    // view whose mesh is not in the GpuAssets.
     [[nodiscard]] u32 drawCount() const;
+    [[nodiscard]] u32 culledCount() const;
     [[nodiscard]] u32 skippedInstances() const;
+    // The CPU time of the last addFrame that went into choosing what to draw, in milliseconds: the data of
+    // the instances, the boxes of their parts and the culling.
+    [[nodiscard]] f64 cullingMilliseconds() const;
     // About the last addFrame: the lights of the view, and those the pass "Lighting" used: at most
     // LightingPass::kMaxLights, none when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;

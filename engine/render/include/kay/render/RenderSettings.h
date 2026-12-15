@@ -202,6 +202,12 @@ struct RenderSettings
     f32 resolutionScale = 1.0f;
     // The passes that can be turned off, in the order they were declared.
     std::vector<PassSwitch> passes;
+    // Leaves out the parts of the meshes that are all outside the camera's view. The image is the same
+    // without: turning it off measures what it saves.
+    bool frustumCulling = true;
+    // Stops the frustum of the culling where the camera is, while the camera goes on: from outside, one sees
+    // what is left of the scene.
+    bool freezeCulling = false;
     // What the frame shows: its image, a target of the G-buffer or the ambient occlusion.
     GBufferView gbufferView = GBufferView::Final;
     // Distance shown white by GBufferView::Depth, in meters, between kMinDepthViewRange and

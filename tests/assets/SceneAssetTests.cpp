@@ -20,6 +20,8 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
+#include "kay/math/Math.h"
 
 #ifndef KAY_TEST_DATA_DIR
 #    error "KAY_TEST_DATA_DIR must name the tests folder (defined in tests/CMakeLists.txt)"
@@ -39,6 +41,8 @@ using kay::assets::Material;
 using kay::assets::MeshVertex;
 using kay::assets::SceneAsset;
 using kay::assets::SceneMesh;
+using kay::math::Aabb;
+using kay::math::Vec3;
 using kay::tests::ExpectedErrors;
 using kay::tests::ScratchDirectory;
 
@@ -79,6 +83,12 @@ void checkVertex(const MeshVertex& vertex, const std::array<f32, 3>& position,
     checkValues(vertex.normal, normal);
     checkValues(vertex.uv, uv);
     checkValues(vertex.tangent, tangent);
+}
+
+void checkBounds(const Aabb& actual, const Vec3& min, const Vec3& max)
+{
+    CHECK(actual.min == min);
+    CHECK(actual.max == max);
 }
 
 void copyDataFile(std::string_view name, const std::filesystem::path& folder)
@@ -136,6 +146,10 @@ void checkTestScene(const SceneAsset& scene)
         CHECK(panel.parts[1].material == 1);
         REQUIRE(panel.vertices.size() == 7);
         CHECK(panel.indices == std::vector<u32>{0, 1, 2, 0, 2, 3, 4, 5, 6});
+        // Each part has the box of its own vertices, the mesh the one around both.
+        checkBounds(panel.parts[0].bounds, Vec3(-1.0f, -1.0f, 0.0f), Vec3(1.0f, 1.0f, 0.0f));
+        checkBounds(panel.parts[1].bounds, Vec3(0.0f), Vec3(2.0f, 2.0f, 0.0f));
+        checkBounds(panel.bounds, Vec3(-1.0f, -1.0f, 0.0f), Vec3(2.0f, 2.0f, 0.0f));
         // The quad, as written in the file.
         checkVertex(panel.vertices[0], {-1.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f},
                     {1.0f, 0.0f, 0.0f, 1.0f});
@@ -155,6 +169,8 @@ void checkTestScene(const SceneAsset& scene)
         REQUIRE(wedge.parts.size() == 1);
         CHECK(wedge.parts[0].indexCount == 3);
         CHECK(wedge.parts[0].material == 0);
+        checkBounds(wedge.parts[0].bounds, Vec3(0.0f, 0.0f, -1.0f), Vec3(1.0f, 0.0f, 0.0f));
+        checkBounds(wedge.bounds, Vec3(0.0f, 0.0f, -1.0f), Vec3(1.0f, 0.0f, 0.0f));
         CHECK(wedge.indices == std::vector<u32>{0, 1, 2});
         REQUIRE(wedge.vertices.size() == 3);
         checkVertex(wedge.vertices[1], {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f},
@@ -247,6 +263,44 @@ void checkTestScene(const SceneAsset& scene)
 }
 
 } // namespace
+
+TEST_CASE("assets::computeBounds: the vertices that the indices of each part use")
+{
+    SceneMesh mesh;
+    // The last vertex is far from the others, and no index names it.
+    for (const std::array<f32, 3>& position :
+         {std::array<f32, 3>{0.0f, 0.0f, 0.0f}, std::array<f32, 3>{1.0f, 0.0f, 0.0f},
+          std::array<f32, 3>{0.0f, 2.0f, 0.0f}, std::array<f32, 3>{0.0f, 0.0f, -3.0f},
+          std::array<f32, 3>{100.0f, 100.0f, 100.0f}})
+    {
+        MeshVertex vertex{};
+        vertex.position = position;
+        mesh.vertices.push_back(vertex);
+    }
+    mesh.indices = {0, 1, 2, 0, 2, 3};
+    kay::assets::MeshPart part;
+    CHECK(part.bounds.isEmpty());
+    part.indexCount = 3;
+    mesh.parts.push_back(part);
+    part.firstIndex = 3;
+    mesh.parts.push_back(part);
+    CHECK(mesh.bounds.isEmpty());
+
+    kay::assets::computeBounds(mesh);
+    checkBounds(mesh.parts[0].bounds, Vec3(0.0f), Vec3(1.0f, 2.0f, 0.0f));
+    checkBounds(mesh.parts[1].bounds, Vec3(0.0f, 0.0f, -3.0f), Vec3(0.0f, 2.0f, 0.0f));
+    checkBounds(mesh.bounds, Vec3(0.0f, 0.0f, -3.0f), Vec3(1.0f, 2.0f, 0.0f));
+
+    // Computed again, the boxes are the new ones, not grown from the old.
+    mesh.vertices[1].position = {0.5f, 0.0f, 0.0f};
+    mesh.parts.pop_back();
+    kay::assets::computeBounds(mesh);
+    checkBounds(mesh.bounds, Vec3(0.0f), Vec3(0.5f, 2.0f, 0.0f));
+
+    mesh.parts.clear();
+    kay::assets::computeBounds(mesh);
+    CHECK(mesh.bounds.isEmpty());
+}
 
 TEST_CASE("assets::loadGltf: a .gltf with its buffer and images in separate files")
 {

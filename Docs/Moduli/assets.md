@@ -1,13 +1,13 @@
 # assets
 
-> **Stato: parziale.** Carica le scene glTF 2.0 (da M4.1): mesh con tangenti, materiali PBR, immagini, nodi e luci. Salva le luci di una scena in un glTF di sole luci (M5.5). Carica le immagini PNG e JPEG e ne genera le mipmap; crea il cubo, la sfera e la griglia di sfere con cui si controllano i materiali. Manca il cooker, che arriva nella v0.2.
+> **Stato: parziale.** Carica le scene glTF 2.0 (da M4.1): mesh con tangenti, materiali PBR, immagini, nodi e luci. Calcola il box di ogni mesh e di ogni sua parte (M6.1). Salva le luci di una scena in un glTF di sole luci (M5.5). Carica le immagini PNG e JPEG e ne genera le mipmap; crea il cubo, la sfera e la griglia di sfere con cui si controllano i materiali. Manca il cooker, che arriva nella v0.2.
 
 | | |
 | --- | --- |
-| Target CMake | `kay::assets` (porta con sé `kay::core`) |
+| Target CMake | `kay::assets` (porta con sé `kay::core` e `kay::math`) |
 | Header | `#include "kay/assets/Image.h"`; `kay/assets/Mesh.h` per le mesh; `kay/assets/SceneAsset.h` per le scene glTF; `kay/assets/LightsFile.h` per salvare le luci; `kay/assets/SphereGrid.h` per la griglia di sfere |
 | Namespace | `kay::assets` |
-| Dipende da | `core` |
+| Dipende da | `core`, `math` (i box delle mesh, da M6.1) |
 | Librerie | stb_image 2.34 (commit `6b5799b`), cgltf 1.15 |
 
 ## A cosa serve
@@ -22,6 +22,7 @@ Trasforma i file dei contenuti in dati pronti in memoria, senza toccare la GPU: 
 - **Errori:** un file mancante o rovinato dà un errore nel log e `std::nullopt`, mai un crash.
 - **Scene glTF 2.0** (`loadGltf`), da file `.gltf` con i buffer e le immagini accanto o da file `.glb`: le mesh con posizioni, normali, tangenti, uv e indici a 32 bit; i materiali PBR metallic-roughness con fattori e texture; le immagini, nello spazio colore che il loro uso chiede; i nodi con le trasformazioni; le luci di `KHR_lights_punctual`. Il risultato è una `SceneAsset`, tutta in memoria della CPU.
 - **Il file delle luci** (`saveLights`): un glTF che contiene solo luci, con la loro posizione e direzione, da tenere accanto a una scena che non ne ha o le cui luci si vogliono cambiare senza esportarla di nuovo. Si rilegge con `loadGltf`.
+- **Box delle mesh** (M6.1): `loadGltf` e le mesh generate dal codice portano con sé il box di ogni mesh e di ogni sua parte, con cui `render` scarta ciò che la camera non vede.
 - **Mesh:** il formato dei vertici che gli shader leggono (`MeshVertex`, 48 byte, con la tangente), un cubo e una sfera generati dal codice (`makeCube`, `makeSphere`), per la sandbox e i test.
 - **La griglia di sfere** (`makeSphereGrid`): 7 × 7 sfere con rugosità e metallo che cambiano, e due luci, come se venissero da un file glTF. È la scena con cui si controllano a occhio i materiali, e il test dell'illuminazione la confronta con la BRDF calcolata sulla CPU.
 
@@ -121,8 +122,9 @@ Le parti di una `SceneAsset` si collegano con indici `u32`; `kNoIndex` vuol dire
 
 **Nodi** (`Node`): `name`, `parent` (un nodo precedente, o `kNoIndex` per le radici), `localTransform` e `worldTransform` (matrici 4×4 per colonne, rispetto al genitore e rispetto alla scena), `mesh` e `light` (gli indici di ciò che il nodo colloca, o `kNoIndex`). Una luce illumina lungo l'asse -Z del suo nodo.
 
-**Mesh** (`SceneMesh`): `name`, `vertices` (`MeshVertex`), `indices` (a 32 bit, tre per triangolo, riferiti direttamente a `vertices`) e `parts`. Una parte (`MeshPart`) è una primitiva del glTF: un intervallo di indici (`firstIndex`, `indexCount`) disegnato con un materiale (`material`, oppure `kNoIndex` per il materiale di default del glTF). Si disegna con `drawIndexed(part.indexCount, 1, part.firstIndex)`.
+**Mesh** (`SceneMesh`): `name`, `vertices` (`MeshVertex`), `indices` (a 32 bit, tre per triangolo, riferiti direttamente a `vertices`), `parts` e `bounds`. Una parte (`MeshPart`) è una primitiva del glTF: un intervallo di indici (`firstIndex`, `indexCount`) disegnato con un materiale (`material`, oppure `kNoIndex` per il materiale di default del glTF), con il suo box (`bounds`). Si disegna con `drawIndexed(part.indexCount, 1, part.firstIndex)`.
 
+- **I box** (`math::Aabb`, nello spazio della mesh) li calcola `computeBounds(mesh)` dai vertici che gli indici usano davvero: il `min` e il `max` scritti nel file non si leggono, perché possono essere sbagliati. `loadGltf` lo ha già chiamato. Chi costruisce una `SceneMesh` a mano, o ne sposta i vertici, lo chiama da sé: una parte con il box vuoto si disegna sempre, anche fuori dall'inquadratura, mentre un box vecchio la farebbe sparire.
 - Si tengono solo i triangoli: punti, linee e strisce si scartano, con un avviso.
 - Se mancano le normali, il caricatore calcola quelle piatte, come chiede glTF: ogni triangolo riceve tre vertici suoi, con la normale del suo piano.
 - Se mancano le tangenti, restano a zero (`tangent.w == 0`), e il log avvisa se un materiale della primitiva ha una normal map, che senza tangenti non si può usare. Le tangenti si esportano con la mesh: l'esportatore glTF di Blender ha l'opzione Tangents. Il caricatore non le calcola, perché il calcolo standard (MikkTSpace) sarebbe una dipendenza in più.
@@ -190,6 +192,7 @@ const kay::assets::Mesh cube = kay::assets::makeCube(1.0f); // lato di 1 m, cent
 
 const kay::assets::Mesh sphere = kay::assets::makeSphere(0.5f, 64, 32); // raggio, spicchi, fasce
 // sphere.vertices: (64 + 1) * (32 + 1) MeshVertex
+// cube.bounds, sphere.bounds: il box attorno ai vertici
 ```
 
 | Campo di `MeshVertex` | Byte | Contenuto |

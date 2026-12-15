@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "kay/core/Assert.h"
+#include "kay/math/Math.h"
 
 namespace kay::assets
 {
@@ -53,8 +54,6 @@ constexpr std::array<FaceCorner, 4> kFaceCorners = {{
 // Two counter-clockwise triangles over the corners above.
 constexpr std::array<u16, 6> kFaceIndices = {0, 1, 2, 0, 2, 3};
 
-constexpr f32 kPi = 3.14159265358979323846f;
-
 // A point of the unit circle.
 struct CirclePoint
 {
@@ -91,6 +90,8 @@ Mesh makeCube(f32 size)
             mesh.indices.push_back(static_cast<u16>(first + index));
         }
     }
+    mesh.bounds.expand(math::Vec3(-half));
+    mesh.bounds.expand(math::Vec3(half));
     return mesh;
 }
 
@@ -111,14 +112,14 @@ Mesh makeSphere(f32 radius, u32 slices, u32 stacks)
         {
             return CirclePoint{0.0f, stack == 0 ? 1.0f : -1.0f};
         }
-        const f32 angle = kPi * static_cast<f32>(stack) / static_cast<f32>(stacks);
+        const f32 angle = math::kPi * static_cast<f32>(stack) / static_cast<f32>(stacks);
         return CirclePoint{std::sin(angle), std::cos(angle)};
     };
     // The angle around Y, from +Z towards +X: the first and the last vertex of a band are the same point.
     const auto around = [slices](u32 slice)
     {
         const f32 turn = static_cast<f32>(slice % slices) / static_cast<f32>(slices) - 0.5f;
-        return CirclePoint{std::sin(2.0f * kPi * turn), std::cos(2.0f * kPi * turn)};
+        return CirclePoint{std::sin(2.0f * math::kPi * turn), std::cos(2.0f * math::kPi * turn)};
     };
     for (u32 stack = 0; stack <= stacks; ++stack)
     {
@@ -136,6 +137,7 @@ Mesh makeSphere(f32 radius, u32 slices, u32 stacks)
                          static_cast<f32>(stack) / static_cast<f32>(stacks)};
             // Horizontal, the way u grows, at the poles too; normal × tangent points up.
             vertex.tangent = {side.cosine, 0.0f, -side.sine, 1.0f};
+            mesh.bounds.expand(math::Vec3(vertex.position[0], vertex.position[1], vertex.position[2]));
             mesh.vertices.push_back(vertex);
         }
     }

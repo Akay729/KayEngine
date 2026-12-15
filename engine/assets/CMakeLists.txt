@@ -23,8 +23,8 @@ target_sources(kay-assets
             include/kay/assets/SceneAsset.h
             include/kay/assets/SphereGrid.h)
 
-# assets does not know the GPU (ARCHITECTURE.md §3): it depends on core only, so tools such as the future
-# cooker can use it on machines without a GPU.
+# assets does not know the GPU (ARCHITECTURE.md §3): it depends on core and math only, so tools such as the
+# future cooker can use it on machines without a GPU.
 target_link_libraries(kay-assets
-    PUBLIC kay::core
+    PUBLIC kay::core kay::math
     PRIVATE kay-stb kay-cgltf kay-engine-options)

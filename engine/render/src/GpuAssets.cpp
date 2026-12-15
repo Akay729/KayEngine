@@ -256,8 +256,10 @@ std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
                 gpuPart.firstIndex = part.firstIndex;
                 gpuPart.indexCount = part.indexCount;
                 gpuPart.material = part.material < asset.materials.size() ? firstMaterial + part.material : 0;
+                gpuPart.bounds = part.bounds;
                 mesh.parts.push_back(gpuPart);
             }
+            mesh.bounds = source.bounds;
         }
         meshes.push_back(std::move(mesh));
     }

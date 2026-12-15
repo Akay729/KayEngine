@@ -15,9 +15,12 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
+#include "kay/core/Time.h"
+#include "kay/math/Bounds.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
+#include "kay/render/FrameGeometry.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/LightingPass.h"
@@ -38,6 +41,7 @@ struct Renderer::Impl
     rhi::Device* device = nullptr;
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
     std::optional<FrameConstantsBuffer> frameConstants;
+    std::optional<FrameGeometry> geometry; // what the passes draw
     std::optional<GBufferPass> gbufferPass;
     std::optional<AmbientOcclusionPass> ambientOcclusionPass;
     std::optional<LightingPass> lightingPass;
@@ -46,6 +50,10 @@ struct Renderer::Impl
     std::optional<TonemapPass> tonemapPass;
     std::optional<TonemapPass> capturePass; // with RendererDesc::capture: the same for kCaptureFormat
     u32 frameNumber = 0;
+    // The frustum the parts are compared with: the camera's, or the one it had when
+    // RenderSettings::freezeCulling was turned on.
+    std::optional<math::Frustum> cullingFrustum;
+    f64 cullingMilliseconds = 0.0;
     // About the last addFrame: the lights of the view, those the pass "Lighting" used, and the exposure.
     u32 lightCount = 0;
     u32 shadedLightCount = 0;
@@ -79,6 +87,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     impl->device = &device;
     impl->extraUsage = desc.extraUsage;
     impl->frameConstants = FrameConstantsBuffer::create(device);
+    impl->geometry.emplace(device);
     GBufferPassDesc gbufferDesc;
     gbufferDesc.shader = *gbufferShader;
     gbufferDesc.shaderPath = gbufferPath;
@@ -148,14 +157,25 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // frames and replaces them when the size changes. Turned off from the panel, the pass "GBuffer" only
     // clears them: "Tonemap" still reads hdr, which then holds the background.
     const GBufferTargets gbuffer = createGBufferTargets(graph, result.imageSize, impl.extraUsage);
+    const Stopwatch cullingStopwatch;
+    if (!impl.geometry->update(view, assets))
+    {
+        return std::nullopt; // the geometry has logged why
+    }
+    if (!impl.cullingFrustum || !settings.freezeCulling)
+    {
+        impl.cullingFrustum = math::Frustum::fromViewProjection(view.camera.projection * view.camera.view);
+    }
     GBufferPassParams gbufferParams;
     gbufferParams.background = {view.background.r, view.background.g, view.background.b, 1.0f};
     gbufferParams.emissiveScale = std::clamp(settings.emissiveScale, 0.0f, RenderSettings::kMaxEmissiveScale);
     gbufferParams.drawInstances = settings.isPassEnabled(GBufferPass::kName);
-    if (!impl.gbufferPass->addPass(graph, gbuffer, frameConstants, view, assets, gbufferParams))
+    if (settings.frustumCulling)
     {
-        return std::nullopt; // the pass has logged why
+        gbufferParams.frustum = impl.cullingFrustum;
     }
+    impl.gbufferPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets, gbufferParams);
+    impl.cullingMilliseconds = cullingStopwatch.elapsedMilliseconds();
 
     // How much of the ambient light reaches each pixel. Turned off, both of its passes are: the texture stays
     // invalid, and only the occlusion of the materials' maps darkens the ambient light.
@@ -240,10 +260,22 @@ u32 Renderer::drawCount() const
     return m_impl->gbufferPass->drawCount();
 }
 
+u32 Renderer::culledCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->gbufferPass->culledCount();
+}
+
 u32 Renderer::skippedInstances() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return m_impl->gbufferPass->skippedInstances();
+    return m_impl->geometry->skippedInstances();
+}
+
+f64 Renderer::cullingMilliseconds() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->cullingMilliseconds;
 }
 
 u32 Renderer::lightCount() const

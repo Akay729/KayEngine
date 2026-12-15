@@ -1,11 +1,11 @@
 # math
 
-> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita, la matrice di vista e la matrice delle normali. Coperto da test.
+> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita, la matrice di vista e la matrice delle normali. Da M6.1 anche i volumi con cui si decide cosa la camera può vedere: box, sfere, piani e frustum. Coperto da test.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::math` (porta con sé `kay::core` e GLM) |
-| Header | `#include "kay/math/Math.h"` |
+| Header | `#include "kay/math/Math.h"`; `kay/math/Bounds.h` per i volumi |
 | Namespace | `kay::math` |
 | Dipende da | `core` |
 | Librerie | GLM 1.0.3, solo header |
@@ -20,7 +20,8 @@ Dà a tutti i moduli gli stessi tipi matematici, con le stesse convenzioni della
 - **Proiezione:** `perspectiveReverseZ(fovY, aspect, nearPlane)`, con la Z invertita e il piano lontano all'infinito.
 - **Vista:** `lookAt(eye, target, up)`, destrorsa.
 - **Normali:** `normalMatrix(transform)`, l'inversa trasposta della parte 3×3 di una trasformazione. Porta le normali attraverso la trasformazione e le tiene perpendicolari alla superficie anche con una scala non uniforme; i risultati vanno normalizzati. Una trasformazione che schiaccia lo spazio (determinante 0) non ha inversa: torna la sua parte 3×3. Il G-buffer la usa per ogni istanza.
-- **Matrici dai file:** `matrixFromColumns(valori)`, da 16 `f32` elencati colonna per colonna, come li scrive glTF e li tiene `assets::SceneAsset`, che non conosce questo modulo.
+- **Matrici dai file:** `matrixFromColumns(valori)`, da 16 `f32` elencati colonna per colonna, come li scrive glTF e li tengono i nodi di `assets::SceneAsset`.
+- **Volumi** (`Bounds.h`, M6.1): il box allineato agli assi (`Aabb`), la sfera, il piano e il `Frustum`, cioè lo spazio che una camera vede. Servono al [culling](render.md#cosa-si-disegna) e alla vista iniziale della sandbox.
 - **Angoli:** `radians` e `degrees` (anche in `constexpr`), e la costante `kPi`.
 - **Mezza precisione:** `halfToFloat(u16)`, il valore di un float a 16 bit IEEE 754 come lo tengono le texture `RGBA16_SFLOAT`, esatto, infiniti e NaN compresi. Serve a rileggere `hdr`: la usano la cattura della sandbox (`--capture`) e i test.
 - **Tutto GLM:** prodotti, normalizzazioni, trasformazioni, quaternioni si scrivono con le funzioni di GLM (`glm::dot`, `glm::normalize`, `glm::translate`, ...), che lavorano direttamente su questi tipi.
@@ -65,6 +66,41 @@ Le macro di GLM sono fissate sul target CMake `kay-glm`, quindi valgono uguali i
 
 Le estensioni sperimentali di GLM (`GLM_ENABLE_EXPERIMENTAL`, la cartella `gtx`) restano spente.
 
+## Volumi e frustum
+
+```cpp
+#include "kay/math/Bounds.h"
+
+using kay::math::Aabb;
+using kay::math::Frustum;
+
+Aabb box; // vuoto, finché non gli si aggiunge qualcosa
+for (const Vec3& point : points)
+{
+    box.expand(point);
+}
+const Aabb world = kay::math::transform(model, box); // il box nel mondo
+
+const Frustum frustum = Frustum::fromViewProjection(projection * view);
+if (frustum.intersects(world))
+{
+    // la camera può vederlo: si disegna
+}
+```
+
+| Tipo | Contenuto | Funzioni |
+| --- | --- | --- |
+| `Aabb` | `min` e `max`, in metri | `expand(punto)` e `merge(box)` lo allargano, `center()` e `size()`, `isEmpty()` |
+| `Sphere` | `center` e `radius` | |
+| `Plane` | `normal`, lunga 1, e `offset` | `distance(punto)`: metri dal piano, positivi dalla parte della normale |
+| `Frustum` | `planes`: sinistra, destra, sotto, sopra, vicino, con le normali verso l'interno | `fromViewProjection(proiezione * vista)`, `contains(punto)`, `intersects(box)`, `intersects(sfera)` |
+
+- **Un `Aabb` nasce vuoto:** il minimo sta sopra il massimo, e il primo punto aggiunto diventa entrambi. `center()` e `size()` hanno senso solo su un box non vuoto. Il box vuoto non è mai dentro un frustum.
+- **`transform(matrice, box)`** dà il più piccolo box allineato agli assi che contiene quello trasformato, con il metodo di Arvo (1990), cioè senza calcolare gli otto spigoli. Vale per le trasformazioni affini, non per le proiezioni. Se la trasformazione gira il box, il risultato è più grande di quello di partenza.
+- **I piani sono cinque, non sei:** con la Z invertita e il piano lontano all'infinito non c'è un limite in profondità.
+- **Il test non scarta mai ciò che si vede.** Può dire di sì a un volume appena fuori da uno spigolo del frustum, e allora si disegna qualcosa in più: nella stanza di prova succede in media a 1,6 parti su 42 ([ottimizzazioni](../ottimizzazioni.md#provate-e-scartate)). Con una trasformazione che non è fatta di numeri il box diventa vuoto, e chi disegna tratta un box vuoto come visibile.
+- I piani sono nello spazio da cui parte la matrice: con `proiezione * vista` nel mondo, con `proiezione * vista * modello` nello spazio dell'oggetto.
+
 ## Regole
 
 - GLM si usa solo attraverso `kay::math`: collega il target `kay::math` e includi `kay/math/Math.h`, così arrivano anche le macro.
@@ -76,5 +112,4 @@ Le estensioni sperimentali di GLM (`GLM_ENABLE_EXPERIMENTAL`, la cartella `gtx`)
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Tipi per le trasformazioni della scena (posizione, rotazione, scala) | Con l'editor (v0.3, M13) | `scene` usa matrici, come i nodi glTF che le danno così; i tipi separati servono a un editor |
-| Volumi e test di visibilità (frustum, sfere, AABB) | M6.1 | Per il frustum culling |
-| Versioni SIMD | Se il profiler lo chiede | GLM resta in C++ semplice; si sostituisce solo se serve (ARCHITECTURE.md §2) |
+| Versioni SIMD, anche del test del frustum | Se il profiler lo chiede | GLM resta in C++ semplice; si sostituisce solo se serve (ARCHITECTURE.md §2). Oggi il culling di 140 parti costa un centesimo di millisecondo |

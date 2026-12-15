@@ -22,10 +22,12 @@
 #include <vector>
 
 #include "Cgltf.h"
+#include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 
 namespace kay::assets
 {
@@ -647,6 +649,24 @@ void appendNodes(const cgltf_data& data, std::vector<Node>& nodes)
 
 } // namespace
 
+void computeBounds(SceneMesh& mesh)
+{
+    mesh.bounds = {};
+    for (MeshPart& part : mesh.parts)
+    {
+        KAY_ASSERT_MSG(usize{part.firstIndex} + part.indexCount <= mesh.indices.size(),
+                       "computeBounds: the part has indices past the end of the mesh's");
+        part.bounds = {};
+        for (const u32 index : std::span(mesh.indices).subspan(part.firstIndex, part.indexCount))
+        {
+            KAY_ASSERT_MSG(index < mesh.vertices.size(), "computeBounds: an index is past the last vertex");
+            const std::array<f32, 3>& position = mesh.vertices[index].position;
+            part.bounds.expand(math::Vec3(position[0], position[1], position[2]));
+        }
+        mesh.bounds.merge(part.bounds);
+    }
+}
+
 std::optional<SceneAsset> loadGltf(const std::filesystem::path& path)
 {
     const Stopwatch stopwatch;
@@ -701,6 +721,7 @@ std::optional<SceneAsset> loadGltf(const std::filesystem::path& path)
         {
             appendPrimitive(*data, source.primitives[primitive], primitive, asset.materials, mesh);
         }
+        computeBounds(mesh);
         triangles += mesh.indices.size() / 3;
         asset.meshes.push_back(std::move(mesh));
     }

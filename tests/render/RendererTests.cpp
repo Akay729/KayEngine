@@ -32,6 +32,7 @@
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
+#include "kay/render/FrameGeometry.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/LightingPass.h"
@@ -121,6 +122,7 @@ using Pixels = std::vector<std::byte>; // the output, RGBA8 sRGB, row by row
     part.indexCount = static_cast<u32>(mesh.indices.size());
     part.material = 0;
     mesh.parts.push_back(part);
+    kay::assets::computeBounds(mesh);
     kay::assets::Material& material = asset.materials.emplace_back();
     material.baseColorFactor = kCubeColor;
     material.metallicFactor = 0.0f;
@@ -302,7 +304,9 @@ struct RendererFixture
     const u64 constants = frameConstants->write(fixture.view.camera, gbuffer.size, 0);
     kay::render::GBufferPassParams params;
     params.background = {kBackground[0], kBackground[1], kBackground[2], 1.0f};
-    REQUIRE(gbufferPass->addPass(graph, gbuffer, constants, fixture.view, *fixture.assets, params));
+    kay::render::FrameGeometry geometry(device);
+    REQUIRE(geometry.update(fixture.view, *fixture.assets));
+    gbufferPass->addPass(graph, gbuffer, constants, geometry, *fixture.assets, params);
     kay::render::LightingParams lightingParams;
     lightingParams.ambientLuminance = fixture.settings.ambientLuminance;
     lightingPass->addPass(graph, gbuffer, constants, fixture.view.lights, lightingParams);
@@ -486,6 +490,7 @@ TEST_CASE("render::Renderer: the standard frame of a cube")
     std::vector<std::byte> image;
     const Pixels pixels = drawFrame(fixture, &result, &image);
     CHECK(fixture.renderer->drawCount() == 1);
+    CHECK(fixture.renderer->culledCount() == 0);
     CHECK(fixture.renderer->skippedInstances() == 0);
     CHECK(result.imageSize.width == kSize);
     CHECK(result.imageSize.height == kSize);
@@ -596,6 +601,63 @@ TEST_CASE(
     checkPixel(pixels, kSize / 2, kSize / 2, kCubeBytes);
     CHECK(fixture.renderer->lightCount() == 1);
     CHECK(fixture.renderer->shadedLightCount() == 0);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: what the camera does not see is not drawn")
+{
+    RendererFixture fixture;
+    // Two more cubes: one far behind the camera, one beside the first, cut by the left edge of the image.
+    const u32 cube = fixture.view.instances.front().mesh;
+    const auto add = [&fixture, cube](const Vec3& position)
+    {
+        fixture.view.instances.push_back(
+            kay::render::RenderInstance{cube, glm::translate(Mat4(1.0f), position)});
+    };
+    add(3.0f * fixture.view.camera.position);
+    add(Vec3(-1.6f, 0.0f, 1.0f));
+    const Pixels culled = drawFrame(fixture);
+    CHECK(fixture.renderer->drawCount() == 2);
+    CHECK(fixture.renderer->culledCount() == 1);
+    CHECK(fixture.renderer->cullingMilliseconds() > 0.0);
+
+    // Turned off, every part is drawn, and the image is the same.
+    fixture.settings.frustumCulling = false;
+    CHECK(drawFrame(fixture) == culled);
+    CHECK(fixture.renderer->drawCount() == 3);
+    CHECK(fixture.renderer->culledCount() == 0);
+    fixture.settings.frustumCulling = true;
+
+    // Frozen, the culling keeps the view of the last frame while the camera turns around: the cube behind it,
+    // which the camera now has in front, is still left out.
+    const Mat4 before = fixture.view.camera.view;
+    const Vec3& eye = fixture.view.camera.position;
+    const Mat4 turned = kay::math::lookAt(eye, 2.0f * eye, Vec3(0.0f, 1.0f, 0.0f));
+    static_cast<void>(drawFrame(fixture));
+    fixture.settings.freezeCulling = true;
+    fixture.view.camera.view = turned;
+    const Pixels frozen = drawFrame(fixture);
+    CHECK(fixture.renderer->drawCount() == 2);
+    CHECK(fixture.renderer->culledCount() == 1);
+    CHECK(countPixels(frozen, kBackgroundBytes) == kSize * kSize);
+    // Back to the camera, the other two are the ones left out.
+    fixture.settings.freezeCulling = false;
+    const Pixels behind = drawFrame(fixture);
+    CHECK(fixture.renderer->drawCount() == 1);
+    CHECK(fixture.renderer->culledCount() == 2);
+    checkPixel(behind, kSize / 2, kSize / 2, kCubeBytes);
+
+    // Frozen from the first frame, it starts from the camera of that frame.
+    fixture.settings.freezeCulling = true;
+    fixture.view.camera.view = before;
+    kay::render::RendererDesc desc;
+    desc.shaderFolder = KAY_SHADER_DIR;
+    desc.outputFormat = kOutputFormat;
+    desc.extraUsage = TextureUsage::CopySource;
+    fixture.renderer = Renderer::create(*fixture.device, desc);
+    REQUIRE(fixture.renderer.has_value());
+    CHECK(drawFrame(fixture) == culled);
+    CHECK(fixture.renderer->culledCount() == 1);
     checkNoMessages(*fixture.device);
 }
 

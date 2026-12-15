@@ -331,6 +331,13 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
     }
 
+    // What the pass "GBuffer" leaves out because the camera does not see it.
+    ImGui::Checkbox("Frustum culling", &settings.frustumCulling);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!settings.frustumCulling);
+    ImGui::Checkbox("Freeze its view", &settings.freezeCulling);
+    ImGui::EndDisabled();
+
     // The uniform ambient light of the pass "Lighting", from none to a bright sky, and the factor of the
     // light the materials emit.
     ImGui::SliderFloat("Ambient", &settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance,

@@ -8,6 +8,7 @@ target_sources(kay-render
         src/DebugPanel.cpp
         src/ExposurePass.cpp
         src/FrameConstantsBuffer.cpp
+        src/FrameGeometry.cpp
         src/GBufferPass.cpp
         src/GBufferViewPass.cpp
         src/GpuAssets.cpp
@@ -28,6 +29,7 @@ target_sources(kay-render
             include/kay/render/DebugPanel.h
             include/kay/render/ExposurePass.h
             include/kay/render/FrameConstantsBuffer.h
+            include/kay/render/FrameGeometry.h
             include/kay/render/GBufferPass.h
             include/kay/render/GBufferViewPass.h
             include/kay/render/GpuAssets.h

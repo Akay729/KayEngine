@@ -13,24 +13,12 @@
 #include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Camera.h"
 
 namespace kay::sandbox
 {
-
-// An axis-aligned box in world space, in meters. Empty until something is added to it.
-struct Bounds
-{
-    math::Vec3 min{0.0f};
-    math::Vec3 max{0.0f};
-    bool empty = true;
-
-    // Grows the box to hold `point`.
-    void add(const math::Vec3& point);
-    [[nodiscard]] math::Vec3 center() const { return (min + max) * 0.5f; }
-    [[nodiscard]] math::Vec3 size() const { return max - min; }
-};
 
 // The file that --scene names: `argument` itself when that file exists (an absolute path, or one relative to
 // the working folder), otherwise `argument` inside `scenesFolder` (bin/content/scenes/).
@@ -38,9 +26,9 @@ struct Bounds
                                                      const std::filesystem::path& scenesFolder);
 
 // The world-space box around the meshes of `asset` as its nodes place them: for each node with a mesh, the
-// corners of the box around the mesh's vertices, carried by the node's world transform. Empty when no node
-// has a mesh with vertices.
-[[nodiscard]] Bounds sceneBounds(const assets::SceneAsset& asset);
+// box of the mesh (assets::SceneMesh::bounds) carried by the node's world transform. Empty when no node has a
+// mesh with a box.
+[[nodiscard]] math::Aabb sceneBounds(const assets::SceneAsset& asset);
 
 // Where the camera starts, the point it looks at, and its vertical field of view (radians).
 struct StartingView
@@ -58,12 +46,12 @@ inline constexpr f32 kMinWalkableSize = 2.0f;
 // its longer horizontal side, towards -Z or -X. Around a smaller object it stands outside, in front, to the
 // right and above, far enough for the whole box to fit in `verticalFov` (radians), and looks at its center.
 // An empty box gives the view from the origin along -Z.
-[[nodiscard]] StartingView startingView(const Bounds& bounds, f32 verticalFov);
+[[nodiscard]] StartingView startingView(const math::Aabb& bounds, f32 verticalFov);
 
 // The view of the box from straight in front, towards -Z, with a little more than its height in `verticalFov`
 // (radians): the smaller the angle, the farther the camera and the less the perspective stretches the
 // corners.
-[[nodiscard]] StartingView frontView(const Bounds& bounds, f32 verticalFov);
+[[nodiscard]] StartingView frontView(const math::Aabb& bounds, f32 verticalFov);
 
 // What the sandbox shows, in CPU memory, before the GPU and the scene have their copies.
 struct SceneSetup

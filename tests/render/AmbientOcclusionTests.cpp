@@ -27,6 +27,7 @@
 #include "kay/math/Math.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/FrameConstantsBuffer.h"
+#include "kay/render/FrameGeometry.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderGraph.h"
@@ -115,13 +116,14 @@ struct OcclusionImage
     return image;
 }
 
-// The device, a box one meter wide on it, the constants of the frame and the passes, destroyed in the reverse
+// The device, a box one meter wide on it, what the frame needs and the passes, destroyed in the reverse
 // order.
 struct SceneFixture
 {
     std::optional<Device> device;
     std::optional<GpuAssets> assets;
     std::optional<FrameConstantsBuffer> frameConstants;
+    std::optional<kay::render::FrameGeometry> geometry;
     std::optional<GBufferPass> gbufferPass;
     std::optional<AmbientOcclusionPass> pass;
     u32 box = 0;
@@ -149,6 +151,7 @@ struct SceneFixture
         box = *first;
         frameConstants = FrameConstantsBuffer::create(*device);
         REQUIRE(frameConstants.has_value());
+        geometry.emplace(*device);
         const std::vector<std::byte> gbufferShader = readShader("gbuffer.spv");
         kay::render::GBufferPassDesc gbufferDesc;
         gbufferDesc.shader = gbufferShader;
@@ -188,7 +191,8 @@ struct SceneFixture
         RenderGraph graph;
         const GBufferTargets targets = kay::render::createGBufferTargets(graph, {size, size});
         const u64 constants = frameConstants->write(view.camera, targets.size, 0);
-        REQUIRE(gbufferPass->addPass(graph, targets, constants, view, *assets, {}));
+        REQUIRE(geometry->update(view, *assets));
+        gbufferPass->addPass(graph, targets, constants, *geometry, *assets, {});
         const GraphTexture occlusion =
             pass->addPasses(graph, targets, constants, settings, TextureUsage::CopySource);
         bool executed = false;

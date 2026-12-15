@@ -3,8 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
-#include <cstring>
 #include <format>
 #include <limits>
 #include <memory>
@@ -17,8 +15,6 @@
 
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
-#include "kay/core/Log.h"
-#include "kay/math/Math.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
 
@@ -27,65 +23,38 @@ namespace kay::render
 namespace
 {
 
-// The faces each family of pipelines culls: back faces; front faces, for transforms that mirror the mesh and
-// so turn its winding; none, for double-sided materials.
-constexpr std::array<rhi::CullMode, 3> kCullModes = {rhi::CullMode::Back, rhi::CullMode::Front,
-                                                     rhi::CullMode::None};
-constexpr std::array<std::string_view, 3> kCullNames = {"back", "front", "none"};
-constexpr u32 kCullBack = 0;
-constexpr u32 kCullFront = 1;
-constexpr u32 kCullNone = 2;
-// Each family has an opaque and a masked pipeline.
-constexpr u32 kVariantCount = static_cast<u32>(kCullModes.size()) * 2;
-
-[[nodiscard]] constexpr u32 variantIndex(u32 cull, bool masked)
+// The name of a pipeline's cull mode, for its debug name.
+[[nodiscard]] std::string_view cullName(rhi::CullMode cullMode)
 {
-    return cull * 2 + (masked ? 1u : 0u);
+    switch (cullMode)
+    {
+        case rhi::CullMode::None:
+            return "none";
+        case rhi::CullMode::Back:
+            return "back";
+        case rhi::CullMode::Front:
+            return "front";
+    }
+    KAY_UNREACHABLE();
+    return {};
 }
-
-// The frame's instance buffer starts with room for this many instances, and doubles when needed.
-constexpr u64 kMinInstanceBufferSize = 64 * sizeof(GpuInstance);
-
-// One draw call: a part of the mesh of an instance.
-struct Draw
-{
-    u32 variant = 0;
-    u32 mesh = 0;     // number in GpuAssets
-    u32 part = 0;     // into the mesh's parts
-    u32 instance = 0; // into the frame's instances (and RenderView::instances)
-    bool mirrored = false;
-};
 
 } // namespace
 
 struct GBufferPass::Impl
 {
-    struct FrameBuffer
-    {
-        rhi::BufferHandle buffer;
-        u64 size = 0;
-    };
-
     rhi::Device* device = nullptr;
-    std::array<rhi::PipelineHandle, kVariantCount> pipelines{};
-    // Each frame in flight has its instance buffer: addPass writes the one of the frame that finished
-    // kFramesInFlight frames ago.
-    std::array<FrameBuffer, rhi::kFramesInFlight> buffers{};
-    u32 nextBuffer = 0;
-    // The draws of the last addPass, recorded by its pass function.
-    std::vector<Draw> draws;
-    u32 skipped = 0;
+    std::array<rhi::PipelineHandle, kPartVariantCount> pipelines{}; // by the number of the PartVariant
+    // About the last addPass: the parts to draw, as numbers into FrameGeometry::parts, which its pass
+    // function records, and how many it left out.
+    std::vector<u32> visible;
+    u32 culled = 0;
 
     void destroy()
     {
         for (const rhi::PipelineHandle pipeline : pipelines)
         {
             device->destroyPipeline(pipeline);
-        }
-        for (FrameBuffer& frame : buffers)
-        {
-            device->destroyBuffer(frame.buffer);
-            frame = FrameBuffer{};
         }
         pipelines = {};
     }
@@ -111,29 +80,26 @@ std::optional<GBufferPass> GBufferPass::create(rhi::Device& device, const GBuffe
 {
     auto impl = std::make_unique<Impl>();
     impl->device = &device;
-    for (u32 cull = 0; cull < kCullModes.size(); ++cull)
+    for (u32 index = 0; index < kPartVariantCount; ++index)
     {
-        for (const bool masked : {false, true})
+        const PartVariant variant = PartVariant::fromIndex(index);
+        rhi::GraphicsPipelineDesc pipelineDesc;
+        pipelineDesc.shader = desc.shader;
+        pipelineDesc.shaderPath = desc.shaderPath;
+        pipelineDesc.fragmentEntryPoint = variant.masked ? "psMainMasked" : "psMain";
+        pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat,
+                                     kGBufferHdrFormat};
+        pipelineDesc.depthFormat = kGBufferDepthFormat;
+        pipelineDesc.depthTest = true;
+        pipelineDesc.depthWrite = true;
+        pipelineDesc.cullMode = variant.cullMode;
+        pipelineDesc.debugName =
+            std::format("GBuffer, cull {}{}", cullName(variant.cullMode), variant.masked ? ", masked" : "");
+        impl->pipelines[index] = device.createGraphicsPipeline(pipelineDesc);
+        if (!impl->pipelines[index])
         {
-            rhi::GraphicsPipelineDesc pipelineDesc;
-            pipelineDesc.shader = desc.shader;
-            pipelineDesc.shaderPath = desc.shaderPath;
-            pipelineDesc.fragmentEntryPoint = masked ? "psMainMasked" : "psMain";
-            pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat,
-                                         kGBufferHdrFormat};
-            pipelineDesc.depthFormat = kGBufferDepthFormat;
-            pipelineDesc.depthTest = true;
-            pipelineDesc.depthWrite = true;
-            pipelineDesc.cullMode = kCullModes[cull];
-            pipelineDesc.debugName =
-                std::format("GBuffer, cull {}{}", kCullNames[cull], masked ? ", masked" : "");
-            const rhi::PipelineHandle pipeline = device.createGraphicsPipeline(pipelineDesc);
-            if (!pipeline)
-            {
-                impl->destroy();
-                return std::nullopt; // createGraphicsPipeline has logged why
-            }
-            impl->pipelines[variantIndex(cull, masked)] = pipeline;
+            impl->destroy();
+            return std::nullopt; // createGraphicsPipeline has logged why
         }
     }
     return GBufferPass(std::move(impl));
@@ -164,14 +130,14 @@ GBufferPass& GBufferPass::operator=(GBufferPass&& other) noexcept
     return *this;
 }
 
-bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
-                          const RenderView& view, const GpuAssets& assets, const GBufferPassParams& params)
+void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
+                          const FrameGeometry& geometry, const GpuAssets& assets,
+                          const GBufferPassParams& params)
 {
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
-    rhi::Device& device = *impl.device;
-    impl.draws.clear();
-    impl.skipped = 0;
+    impl.visible.clear();
+    impl.culled = 0;
 
     std::array<f32, 4> background = params.background;
     for (f32& channel : background)
@@ -184,115 +150,63 @@ bool GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
         .colorAttachment(targets.material, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .colorAttachment(targets.hdr, rhi::LoadOp::Clear, background)
         .depthAttachment(targets.depth, rhi::LoadOp::Clear);
-    if (!params.drawInstances || view.instances.empty())
+    if (!params.drawInstances)
     {
-        return true; // a pass without a function only clears its targets
+        return; // a pass without a function only clears its targets
     }
-
-    // The instances of this frame, with the matrix for their normals, into this frame's buffer.
-    Impl::FrameBuffer& frame = impl.buffers[impl.nextBuffer];
-    impl.nextBuffer = (impl.nextBuffer + 1) % rhi::kFramesInFlight;
-    const u64 bytes = view.instances.size() * sizeof(GpuInstance);
-    if (frame.size < bytes)
+    geometry.partsInside(params.frustum, impl.visible);
+    impl.culled = static_cast<u32>(geometry.parts().size() - impl.visible.size());
+    if (impl.visible.empty())
     {
-        device.destroyBuffer(frame.buffer);
-        frame = Impl::FrameBuffer{};
-        rhi::BufferDesc desc;
-        desc.size = std::max(kMinInstanceBufferSize, std::bit_ceil(bytes));
-        desc.memory = rhi::MemoryType::Upload;
-        desc.debugName = "GBuffer instances";
-        frame.buffer = device.createBuffer(desc);
-        if (!frame.buffer)
-        {
-            return false; // createBuffer has logged why
-        }
-        frame.size = desc.size;
+        return;
     }
-    const std::span<std::byte> memory = device.mappedMemory(frame.buffer);
-    for (usize i = 0; i < view.instances.size(); ++i)
-    {
-        GpuInstance instance;
-        instance.worldFromObject = view.instances[i].world;
-        instance.normalFromObject = math::normalMatrix(view.instances[i].world);
-        std::memcpy(memory.data() + i * sizeof(GpuInstance), &instance, sizeof(GpuInstance));
-    }
-
-    // Every part of every instance whose mesh is known, grouped by pipeline so that the pass binds each one
-    // once.
-    for (usize i = 0; i < view.instances.size(); ++i)
-    {
-        const RenderInstance& instance = view.instances[i];
-        if (instance.mesh >= assets.meshCount())
-        {
-            ++impl.skipped;
-            continue;
-        }
-        const GpuMesh& mesh = assets.mesh(instance.mesh);
-        const bool mirrored = glm::determinant(math::Mat3(instance.world)) < 0.0f;
-        for (usize part = 0; part < mesh.parts.size(); ++part)
-        {
-            const GpuMaterialInfo& info = assets.materialInfo(mesh.parts[part].material);
-            const u32 cull = info.doubleSided ? kCullNone : (mirrored ? kCullFront : kCullBack);
-            impl.draws.push_back(Draw{variantIndex(cull, info.alphaMode == assets::AlphaMode::Mask),
-                                      instance.mesh, static_cast<u32>(part), static_cast<u32>(i), mirrored});
-        }
-    }
-    if (impl.skipped > 0)
-    {
-        logDebug("GBuffer: {} instances name a mesh that is not on the GPU: skipped", impl.skipped);
-    }
-    if (impl.draws.empty())
-    {
-        return true;
-    }
-    std::stable_sort(impl.draws.begin(), impl.draws.end(),
-                     [](const Draw& a, const Draw& b) { return a.variant < b.variant; });
 
     GBufferPushConstants constants;
     constants.frame = frameConstants;
-    constants.instances = device.bufferAddress(frame.buffer);
-    constants.materials = device.bufferAddress(assets.materialBuffer());
+    constants.instances = geometry.instanceData();
+    constants.materials = impl.device->bufferAddress(assets.materialBuffer());
     constants.emissiveScale = params.emissiveScale;
     pass.execute(
-        [&impl, &assets, constants](rhi::CommandList& commands) mutable
+        [&impl, &geometry, &assets, constants](rhi::CommandList& commands) mutable
         {
-            u32 boundVariant = kVariantCount;
+            const std::span<const FramePart> parts = geometry.parts();
+            u32 boundVariant = kPartVariantCount;
             u32 boundMesh = std::numeric_limits<u32>::max();
-            for (const Draw& draw : impl.draws)
+            for (const u32 number : impl.visible)
             {
-                if (draw.variant != boundVariant)
+                const FramePart& part = parts[number];
+                if (part.variant != boundVariant)
                 {
-                    commands.bindPipeline(impl.pipelines[draw.variant]);
-                    boundVariant = draw.variant;
+                    commands.bindPipeline(impl.pipelines[part.variant]);
+                    boundVariant = part.variant;
                 }
-                const GpuMesh& mesh = assets.mesh(draw.mesh);
-                if (draw.mesh != boundMesh)
+                const GpuMesh& mesh = assets.mesh(part.mesh);
+                if (part.mesh != boundMesh)
                 {
                     commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
                     constants.vertices = impl.device->bufferAddress(mesh.vertices);
-                    boundMesh = draw.mesh;
+                    boundMesh = part.mesh;
                 }
-                const GpuMeshPart& part = mesh.parts[draw.part];
-                constants.instance = draw.instance;
-                constants.material = part.material;
-                constants.flags = draw.mirrored ? kInstanceMirrored : 0u;
+                const GpuMeshPart& range = mesh.parts[part.part];
+                constants.instance = part.instance;
+                constants.material = range.material;
+                constants.flags = part.mirrored ? kInstanceMirrored : 0u;
                 commands.pushConstants(constants);
-                commands.drawIndexed(part.indexCount, 1, part.firstIndex);
+                commands.drawIndexed(range.indexCount, 1, range.firstIndex);
             }
         });
-    return true;
 }
 
 u32 GBufferPass::drawCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return static_cast<u32>(m_impl->draws.size());
+    return static_cast<u32>(m_impl->visible.size());
 }
 
-u32 GBufferPass::skippedInstances() const
+u32 GBufferPass::culledCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return m_impl->skipped;
+    return m_impl->culled;
 }
 
 } // namespace kay::render

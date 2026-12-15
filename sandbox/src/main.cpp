@@ -10,13 +10,14 @@
 // scene's lights and of a uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass
 // "Tonemap" brings it onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView".
 // The sandbox adds the pass "ImGui", which draws two windows over it. The debug panel shows the frame rate
-// and the CPU and GPU times of the frame and of each pass, the lights, and changes the settings (vsync,
-// anisotropy, resolution, the view of the G-buffer, the exposure and the tonemapping, the emitted and the
-// ambient light with its occlusion, the passes "GBuffer", "AmbientOcclusion" and "Lighting"). The window
-// "Scene" (SceneWindow.h) changes the lights of the scene and saves them into a file beside it
-// (SceneLights.h); a scene without lights gets a directional light from above (SceneView.h). A free camera
-// explores the scene with mouse and keyboard, when ImGui does not want them. The title shows the frame rate
-// and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without restarting.
+// and the CPU and GPU times of the frame and of each pass, the parts of the meshes drawn and culled, the
+// lights, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the frustum
+// culling, the exposure and the tonemapping, the emitted and the ambient light with its occlusion, the passes
+// "GBuffer", "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the
+// scene and saves them into a file beside it (SceneLights.h); a scene without lights gets a directional light
+// from above (SceneView.h). A free camera explores the scene with mouse and keyboard, when ImGui does not
+// want them. The title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads
+// the pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -126,8 +127,8 @@ using kay::scene::FlyCameraInput;
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
     "                   [--no-interface] [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL]\n"
-    "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME]\n"
-    "                   [--window WIDTHxHEIGHT] [--capture FILE] [--help]\n"
+    "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--no-culling]\n"
+    "                   [--camera X,Y,Z[,YAW,PITCH]] [--window WIDTHxHEIGHT] [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -168,22 +169,30 @@ constexpr const char* kUsage =
     "  --tonemapper NAME\n"
     "                  the curve that brings the bright colors within those of the screen: pbr-neutral\n"
     "                  (default), aces or none; the debug panel changes it too\n"
+    "  --no-culling    draw what is outside the view of the camera too, to measure what leaving it out\n"
+    "                  saves: the image is the same; the debug panel changes it too\n"
+    "  --camera X,Y,Z[,YAW,PITCH]\n"
+    "                  start from this point, in meters, looking where the angles say, in degrees: with "
+    "0,0,\n"
+    "                  the default, along -Z; a positive yaw turns left, a positive pitch looks up. The\n"
+    "                  sandbox logs the camera in this form when it exits, and the debug panel shows it\n"
     "  --window WIDTHxHEIGHT\n"
     "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
     "  --capture FILE  at exit, write the last frame as the window shows it, without the interface, to FILE\n"
-    "                  as a binary PPM\n"
+    "                  as a binary PPM. The background then keeps one color, so that captures can be\n"
+    "                  compared\n"
     "  --help          show this help and exit\n"
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up,\n"
     "Shift to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and\n"
     "the keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The\n"
     "debug panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of\n"
-    "the G-buffer, the exposure and the tonemapping, the emitted and the ambient light with its occlusion,\n"
-    "and turns the passes \"GBuffer\", \"AmbientOcclusion\" and \"Lighting\" off; the window Scene, at the\n"
-    "top right, changes the lights and saves them. F5 rebuilds the shaders with the build folder the\n"
-    "sandbox comes from and reloads the pipelines whose SPIR-V has changed; the panel shows the\n"
-    "compiler's errors.\n";
+    "the G-buffer, the frustum culling, the exposure and the tonemapping, the emitted and the ambient\n"
+    "light with its occlusion, and turns the passes \"GBuffer\", \"AmbientOcclusion\" and \"Lighting\"\n"
+    "off; the window Scene, at the top right, changes the lights and saves them. F5 rebuilds the shaders\n"
+    "with the build folder the sandbox comes from and reloads the pipelines whose SPIR-V has changed; the\n"
+    "panel shows the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -213,6 +222,14 @@ constexpr f32 kSceneEmissiveScale = 100.0f;
 constexpr f32 kShaderErrorsHeight = 200.0f;
 static_assert(static_cast<f32>(kMinResolutionPercent) == RenderSettings::kMinResolutionScale * 100.0f);
 
+// --camera: where the camera starts, in place of the view that the scene gives it.
+struct CameraStart
+{
+    Vec3 position{0.0f};
+    f32 yawDegrees = 0.0f;
+    f32 pitchDegrees = 0.0f;
+};
+
 struct Options
 {
     u64 frameLimit = std::numeric_limits<u64>::max(); // default: run until the window closes
@@ -230,6 +247,8 @@ struct Options
     std::optional<ExposureMode> exposureMode;
     f32 ev100 = ExposureSettings{}.ev100; // for ExposureMode::Manual
     Tonemapper tonemapper = RenderSettings{}.tonemapper;
+    bool frustumCulling = true; // --no-culling
+    std::optional<CameraStart> camera;
     u32 circleLights = 0;   // --lights: 0 for none
     u32 windowWidth = 1280; // --window, in window coordinates
     u32 windowHeight = 720;
@@ -263,6 +282,35 @@ struct Options
     return value;
 }
 
+// Parses the value of --camera: three numbers, or five, with a comma between them.
+[[nodiscard]] std::optional<CameraStart> parseCamera(std::string_view text)
+{
+    std::array<f32, 5> numbers{};
+    usize count = 0;
+    for (;;)
+    {
+        const usize comma = text.find(',');
+        const std::optional<f32> number = parseNumber(text.substr(0, comma));
+        if (!number || count == numbers.size())
+        {
+            return std::nullopt;
+        }
+        numbers[count++] = *number;
+        if (comma == std::string_view::npos)
+        {
+            break;
+        }
+        text.remove_prefix(comma + 1);
+    }
+    // The camera cannot look straight up or down.
+    constexpr f32 kMaxPitchDegrees = kay::math::degrees(kay::scene::kMaxPitch);
+    if ((count != 3 && count != 5) || std::abs(numbers[4]) > kMaxPitchDegrees)
+    {
+        return std::nullopt;
+    }
+    return CameraStart{Vec3(numbers[0], numbers[1], numbers[2]), numbers[3], numbers[4]};
+}
+
 // Returns nullopt on a usage error, after printing the reason to stderr.
 [[nodiscard]] std::optional<Options> parseOptions(int argc, char** argv)
 {
@@ -283,6 +331,31 @@ struct Options
         if (argument == "--no-interface")
         {
             options.interfaceShown = false;
+            continue;
+        }
+        if (argument == "--no-culling")
+        {
+            options.frustumCulling = false;
+            continue;
+        }
+        if (argument == "--camera")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --camera needs a position\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.camera = parseCamera(argv[i]);
+            if (!options.camera)
+            {
+                std::fprintf(
+                    stderr,
+                    "kay-sandbox: invalid camera '%s': give X,Y,Z in meters, or X,Y,Z,YAW,PITCH with "
+                    "the angles in degrees and the pitch from -89 to 89\n",
+                    argv[i]);
+                return std::nullopt;
+            }
             continue;
         }
         if (argument == "--fps-limit")
@@ -730,6 +803,7 @@ struct FrameStatistics
     std::vector<f64> frameTimes;      // milliseconds between consecutive drawn frames
     std::vector<f64> cpuTimes;        // FrameTimings::cpuMilliseconds
     std::vector<f64> gpuTimes;        // FrameTimings::gpuMilliseconds, when the GPU can time its work
+    std::vector<f64> cullingTimes;    // Renderer::cullingMilliseconds
     std::vector<PassTimes> passTimes; // the passes, in order of appearance
 
     [[nodiscard]] PassTimes& pass(std::string_view name)
@@ -754,6 +828,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes), pacing);
     const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
+    logTimeStatistics("CPU time of the culling", std::move(statistics.cullingTimes));
     for (PassTimes& pass : statistics.passTimes)
     {
         logTimeStatistics(std::format("GPU time of pass \"{}\"", pass.name), std::move(pass.gpuMilliseconds));
@@ -768,6 +843,13 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         kay::logInfo("Frame rate: {:.0f} fps on screen, {:.0f} possible (limited by the {})",
                      1000.0 / frameMean, possibleFps(cpuMean, gpuMean), cpuMean >= gpuMean ? "CPU" : "GPU");
     }
+}
+
+// The camera as --camera takes it.
+[[nodiscard]] std::string cameraArgument(const Camera& camera)
+{
+    return std::format("{:.2f},{:.2f},{:.2f},{:.1f},{:.1f}", camera.position.x, camera.position.y,
+                       camera.position.z, kay::math::degrees(camera.yaw), kay::math::degrees(camera.pitch));
 }
 
 // "KayEngine Sandbox | 144 fps (4700 possible) | CPU 0.21 ms | GPU 0.05 ms | camera 1.6 1.3 2.4"
@@ -841,6 +923,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         options.exposureMode.value_or(setup->fromFile ? ExposureMode::Automatic : ExposureMode::Camera);
     settings.exposure.ev100 = options.ev100;
     settings.tonemapper = options.tonemapper;
+    settings.frustumCulling = options.frustumCulling;
     settings.emissiveScale = setup->fromFile ? kSceneEmissiveScale : 1.0f;
 
     // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
@@ -926,6 +1009,12 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     camera.position = setup->start.position;
     camera.lookAt(setup->start.target);
     camera.verticalFov = setup->start.verticalFov;
+    if (options.camera)
+    {
+        camera.position = options.camera->position;
+        camera.yaw = std::remainder(kay::math::radians(options.camera->yawDegrees), 2.0f * kay::math::kPi);
+        camera.pitch = kay::math::radians(options.camera->pitchDegrees);
+    }
     // --lights puts its lights, where the camera starts, in place of the scene's, which then stay as they are
     // in their file.
     if (options.circleLights > 0)
@@ -980,6 +1069,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         statistics.frameTimes.reserve(capacity);
         statistics.cpuTimes.reserve(capacity);
         statistics.gpuTimes.reserve(capacity);
+        statistics.cullingTimes.reserve(capacity);
     }
 
     while (!window->shouldClose() && frameCount < options.frameLimit)
@@ -1050,9 +1140,11 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                 if (ImGui::Begin(DebugPanel::kWindowName))
                 {
                     ImGui::TextUnformatted(sceneLabel.c_str());
-                    ImGui::Text("Camera %.1f %.1f %.1f", static_cast<f64>(camera.position.x),
-                                static_cast<f64>(camera.position.y), static_cast<f64>(camera.position.z));
-                    // Of the previous frame: the lights of the scene, and those the pass "Lighting" used.
+                    ImGui::Text("Camera %s", cameraArgument(camera).c_str());
+                    // Of the previous frame: the parts of the meshes drawn and those out of view, and the
+                    // time to tell them apart; the lights of the scene, and those the pass "Lighting" used.
+                    ImGui::Text("Parts %u, culled %u in %.3f ms", renderer->drawCount(),
+                                renderer->culledCount(), renderer->cullingMilliseconds());
                     ImGui::Text("Lights %u, shaded %u", renderer->lightCount(), renderer->shadedLightCount());
                     shaderReloader.drawPanelSection();
                 }
@@ -1069,8 +1161,9 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             renderView.deltaSeconds = static_cast<f32>(exposureStopwatch.elapsedSeconds());
             exposureStopwatch.reset();
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
-            // check that keyboard input reaches the loop. In cd/m², like all the light of the frame.
-            const auto phase = static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
+            // check that keyboard input reaches the loop. With --capture it stands still, so that two
+            // captures can be compared. In cd/m², like all the light of the frame.
+            const f32 phase = capturing ? 0.0f : static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
             const f32 brightness = keyboardFree && input.isKeyDown(Key::Space) ? 3.0f : 1.0f;
             renderView.background = Vec3(brightness * (1.5f + 1.1f * (1.0f + std::sin(phase))),
                                          brightness * (1.5f + 1.1f * (1.0f + std::sin(phase + 2.1f))),
@@ -1111,6 +1204,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             if (collectStatistics && frameIntervalValid && statistics.frameTimes.size() < kMaxFrameTimes)
             {
                 statistics.frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
+                statistics.cullingTimes.push_back(renderer->cullingMilliseconds());
                 for (u32 pass = 0; pass < graph.passCount(); ++pass)
                 {
                     statistics.pass(graph.passName(pass))
@@ -1158,6 +1252,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
     logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->frameRateLimit(),
                        device->gpuTimersSupported());
+    kay::logInfo("Last frame: {} parts drawn, {} culled, from --camera {}", renderer->drawCount(),
+                 renderer->culledCount(), cameraArgument(camera));
     if (const std::optional<ExposureReading> exposure = renderer->exposure())
     {
         kay::logInfo("Exposure: {}, EV100 {:.2f} at exit", kay::render::toString(settings.exposure.mode),

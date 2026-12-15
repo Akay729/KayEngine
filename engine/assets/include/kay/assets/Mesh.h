@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 
 namespace kay::assets
 {
@@ -28,6 +29,7 @@ struct Mesh
 {
     std::vector<MeshVertex> vertices;
     std::vector<u16> indices; // three per triangle
+    math::Aabb bounds;        // around the vertices
 };
 
 // A cube centered on the origin, with sides `size` long. Each face has four vertices of its own, so it gets

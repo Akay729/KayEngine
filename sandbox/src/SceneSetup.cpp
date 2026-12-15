@@ -41,7 +41,9 @@ constexpr f32 kSphereGridFov = math::radians(20.0f);
     assets::MeshPart part;
     part.indexCount = static_cast<u32>(mesh.indices.size());
     part.material = 0;
+    part.bounds = cube.bounds;
     mesh.parts.push_back(part);
+    mesh.bounds = cube.bounds;
 
     assets::Material& material = asset.materials.emplace_back();
     material.name = "Checker";
@@ -99,7 +101,7 @@ constexpr f32 kSphereGridFov = math::radians(20.0f);
         logInfo("Scene lights: the {} of {}", setup.lights.size(), toUtf8String(lightsFile));
     }
 
-    const Bounds bounds = sceneBounds(setup.asset);
+    const math::Aabb bounds = sceneBounds(setup.asset);
     setup.start = startingView(bounds, scene::Camera{}.verticalFov);
     logInfo("Scene bounds from ({:.2f}, {:.2f}, {:.2f}) to ({:.2f}, {:.2f}, {:.2f}) m; the camera starts at "
             "({:.2f}, {:.2f}, {:.2f})",
@@ -109,19 +111,6 @@ constexpr f32 kSphereGridFov = math::radians(20.0f);
 }
 
 } // namespace
-
-void Bounds::add(const math::Vec3& point)
-{
-    if (empty)
-    {
-        min = point;
-        max = point;
-        empty = false;
-        return;
-    }
-    min = glm::min(min, point);
-    max = glm::max(max, point);
-}
 
 std::filesystem::path resolveScenePath(std::string_view argument, const std::filesystem::path& scenesFolder)
 {
@@ -134,43 +123,25 @@ std::filesystem::path resolveScenePath(std::string_view argument, const std::fil
     return scenesFolder / given;
 }
 
-Bounds sceneBounds(const assets::SceneAsset& asset)
+math::Aabb sceneBounds(const assets::SceneAsset& asset)
 {
-    // The box of each mesh in its own space, computed once even when several nodes use the mesh.
-    std::vector<Bounds> meshBounds(asset.meshes.size());
-    for (usize mesh = 0; mesh < asset.meshes.size(); ++mesh)
-    {
-        for (const assets::MeshVertex& vertex : asset.meshes[mesh].vertices)
-        {
-            meshBounds[mesh].add(math::Vec3(vertex.position[0], vertex.position[1], vertex.position[2]));
-        }
-    }
-
-    Bounds bounds;
+    math::Aabb bounds;
     for (const assets::Node& node : asset.nodes)
     {
-        if (node.mesh == assets::kNoIndex || node.mesh >= meshBounds.size() || meshBounds[node.mesh].empty)
+        if (node.mesh < asset.meshes.size())
         {
-            continue;
-        }
-        const Bounds& local = meshBounds[node.mesh];
-        const math::Mat4 world = math::matrixFromColumns(node.worldTransform);
-        for (u32 corner = 0; corner < 8; ++corner)
-        {
-            const math::Vec3 point((corner & 1) != 0 ? local.max.x : local.min.x,
-                                   (corner & 2) != 0 ? local.max.y : local.min.y,
-                                   (corner & 4) != 0 ? local.max.z : local.min.z);
-            bounds.add(math::Vec3(world * math::Vec4(point, 1.0f)));
+            bounds.merge(math::transform(math::matrixFromColumns(node.worldTransform),
+                                         asset.meshes[node.mesh].bounds));
         }
     }
     return bounds;
 }
 
-StartingView startingView(const Bounds& bounds, f32 verticalFov)
+StartingView startingView(const math::Aabb& bounds, f32 verticalFov)
 {
     StartingView view;
     view.verticalFov = verticalFov;
-    if (bounds.empty)
+    if (bounds.isEmpty())
     {
         return view;
     }
@@ -194,11 +165,11 @@ StartingView startingView(const Bounds& bounds, f32 verticalFov)
     return view;
 }
 
-StartingView frontView(const Bounds& bounds, f32 verticalFov)
+StartingView frontView(const math::Aabb& bounds, f32 verticalFov)
 {
     StartingView view;
     view.verticalFov = verticalFov;
-    if (bounds.empty)
+    if (bounds.isEmpty())
     {
         return view;
     }

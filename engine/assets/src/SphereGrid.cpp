@@ -68,7 +68,9 @@ SceneAsset makeSphereGrid()
             MeshPart part;
             part.indexCount = static_cast<u32>(mesh.indices.size());
             part.material = index;
+            part.bounds = sphere.bounds;
             mesh.parts.push_back(part);
+            mesh.bounds = sphere.bounds;
 
             addNode(asset, name, {coordinate(column), coordinate(row), 0.0f}).mesh = index;
         }

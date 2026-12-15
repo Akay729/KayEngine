@@ -9,6 +9,8 @@
 
 #include "kay/assets/Mesh.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
+#include "kay/math/Math.h"
 
 namespace
 {
@@ -18,6 +20,7 @@ using kay::u32;
 using kay::usize;
 using kay::assets::Mesh;
 using kay::assets::MeshVertex;
+using kay::math::Vec3;
 using Vector3 = std::array<f32, 3>;
 
 [[nodiscard]] Vector3 subtract(const Vector3& a, const Vector3& b)
@@ -60,6 +63,8 @@ TEST_CASE("assets::makeCube: 24 vertices on the faces of the cube and 36 indices
             CHECK((coordinate == 0.0f || coordinate == 1.0f));
         }
     }
+    CHECK(cube.bounds.min == Vec3(-1.0f));
+    CHECK(cube.bounds.max == Vec3(1.0f));
 }
 
 TEST_CASE("assets::makeCube: front faces are counter-clockwise seen from outside")
@@ -164,6 +169,23 @@ TEST_CASE("assets::makeSphere: the normals are the directions from the center, t
     CHECK(right.normal[0] == doctest::Approx(1.0f));
     CHECK((sphere.vertices.front().normal == Vector3{0.0f, 1.0f, 0.0f}));
     CHECK((sphere.vertices.back().normal == Vector3{0.0f, -1.0f, 0.0f}));
+
+    // The box of the vertices: with a vertex on each axis, that of the sphere; with few of them, a smaller
+    // one, which still reaches the poles.
+    const Mesh ball = kay::assets::makeSphere(radius, 64, 32);
+    for (Vec3::length_type axis = 0; axis < 3; ++axis)
+    {
+        CAPTURE(axis);
+        CHECK(ball.bounds.min[axis] == doctest::Approx(-radius));
+        CHECK(ball.bounds.max[axis] == doctest::Approx(radius));
+    }
+    kay::math::Aabb expected;
+    for (const MeshVertex& vertex : sphere.vertices)
+    {
+        expected.expand(Vec3(vertex.position[0], vertex.position[1], vertex.position[2]));
+    }
+    CHECK((sphere.bounds == expected));
+    CHECK(sphere.bounds.max.y == doctest::Approx(radius));
 }
 
 TEST_CASE("assets::makeSphere: a closed surface of triangles that face outwards")

@@ -4,11 +4,13 @@ add_library(kay::math ALIAS kay-math)
 
 target_sources(kay-math
     PRIVATE
+        src/Bounds.cpp
         src/Math.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/math/Bounds.h
             include/kay/math/Math.h)
 
 # GLM is PUBLIC: the types of kay::math are GLM's, and its configuration macros (on kay-glm) must reach every

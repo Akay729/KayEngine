@@ -7,6 +7,7 @@
 
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/Device.h"
 
@@ -18,7 +19,8 @@ struct GpuMeshPart
 {
     u32 firstIndex = 0;
     u32 indexCount = 0;
-    u32 material = 0; // into GpuAssets' materials; 0 is glTF's default material
+    u32 material = 0;  // into GpuAssets' materials; 0 is glTF's default material
+    math::Aabb bounds; // of the asset's part (assets::MeshPart::bounds), in the mesh's space
 };
 
 // A mesh on the GPU: its vertices (assets::MeshVertex), which shaders read through the buffer's address, and
@@ -28,6 +30,7 @@ struct GpuMesh
     rhi::BufferHandle vertices;
     rhi::BufferHandle indices;
     std::vector<GpuMeshPart> parts;
+    math::Aabb bounds; // of the asset's mesh
 };
 
 // What the pipelines need to know about a material, on the CPU.
@@ -38,7 +41,7 @@ struct GpuMaterialInfo
     bool doubleSided = false;
 };
 
-// The meshes, materials and images of SceneAssets on the GPU, for the G-buffer (GBufferPass):
+// The meshes, materials and images of SceneAssets on the GPU, for the passes that draw them:
 // - meshes are numbered from 0 in the order they arrive. addAsset returns the number of an asset's first
 //   mesh: give it to scene::Scene::addAsset (AssetPlacement::firstMesh), and RenderInstance::mesh names the
 //   mesh here;

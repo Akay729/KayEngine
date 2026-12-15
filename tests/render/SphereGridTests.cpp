@@ -259,6 +259,12 @@ TEST_CASE("assets::makeSphereGrid: rougher to the right, more metallic to the to
         REQUIRE(node.mesh == index);
         REQUIRE(grid.meshes[index].parts.size() == 1);
         REQUIRE(grid.meshes[index].parts.front().material == index);
+        // A part without a box is always drawn: no image shows that it is missing.
+        kay::assets::SceneMesh measured = grid.meshes[index];
+        kay::assets::computeBounds(measured);
+        REQUIRE_FALSE(measured.bounds.isEmpty());
+        CHECK((grid.meshes[index].bounds == measured.bounds));
+        CHECK((grid.meshes[index].parts.front().bounds == measured.parts.front().bounds));
         CHECK(node.worldTransform == node.localTransform);
         CHECK(node.worldTransform[12] ==
               doctest::Approx((static_cast<f32>(column) - 3.0f) * kSphereGridSpacing));

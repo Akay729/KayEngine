@@ -12,6 +12,7 @@ add_executable(kay-tests
     core/LogTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
+    math/BoundsTests.cpp
     math/MathTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
@@ -21,6 +22,7 @@ add_executable(kay-tests
     render/BrdfTests.cpp
     render/DebugPanelTests.cpp
     render/ExposureTests.cpp
+    render/FrameGeometryTests.cpp
     render/GBufferTests.cpp
     render/GBufferViewTests.cpp
     render/ImGuiRendererTests.cpp

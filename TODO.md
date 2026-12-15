@@ -3,10 +3,11 @@
 Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si costruisce e *perché*; qui c'è *come*, una sotto-tappa alla volta, con abbastanza contesto per riprendere anche dopo un'interruzione.
 
 - Le tappe M2, M3, M4 e M5 sono chiuse: le loro sezioni conservano piano e note di lavoro.
-- Le tappe da M6 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
+- La tappa M6, che chiude la v0.1, è in corso.
+- Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 15 dicembre 2026 (M5 chiusa, con M5.5; la prossima è M6.1).
+Ultimo aggiornamento: 15 dicembre 2026 (M6.1 chiusa; la prossima è M6.2).
 
 ## Come si usa
 
@@ -58,7 +59,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M5.3 Occlusione ambientale (GTAO) | fatto |
 | | M5.4 Esposizione e tonemapping | fatto |
 | | M5.5 Griglia di sfere e luci della stanza | fatto |
-| M6 | M6.1 Volumi e frustum culling | da fare |
+| M6 | M6.1 Volumi e frustum culling | fatto |
 | | M6.2 Disegno di debug | da fare |
 | | M6.3 Ombra della luce spot | da fare |
 | | M6.4 Jitter e velocity buffer | da fare |
@@ -139,15 +140,10 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 
 ## Promemoria: ottimizzazioni rimandate
 
-Le ottimizzazioni possibili di tutto l'engine, con misure, stime e fonti, sono in `Docs/ottimizzazioni.md`, che sta solo in locale. Si annotano lì e si applicano quando lo si decide, una alla volta, misurando prima e dopo. Qui resta ciò che non si deve perdere tra una macchina e l'altra.
+Le ottimizzazioni possibili di tutto l'engine, con le misure e le soluzioni, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), che dal 15 dicembre 2026 sta nel repository (decisione del progetto). Chi ne vede una la scrive lì, anche se non la farà. Si applicano quando il progetto lo decide, una alla volta, misurando prima e dopo. Le due che aspettano una decisione:
 
-- **Occlusione ambientale (M5.3), da ottimizzare** (richiesta del progetto, 15 dicembre 2026). Sulla Radeon 610M, a 1280×720 e a qualità Media, i due pass costano 4,4 ms: la stanza passa da 141 a 82 fps. Metà del costo del primo pass sta nei campioni, il 38% nella preparazione del pixel e delle fette. Le strade, nell'ordine consigliato:
-  1. Alta a mezza risoluzione come default delle GPU deboli: 2,9 ms invece di 4,4, già misurato, e più vicina a Ultra.
-  2. Stessi campioni, meno conti: ciò che è uguale per tutti i pixel calcolato sulla CPU, una tabella delle direzioni al posto di `cos` e `sin`, una variante dello shader per ogni qualità.
-  3. Mezza risoluzione più economica: campioni letti da una profondità ridotta, filtro a mezza risoluzione e salita a quella piena dentro "Lighting".
-  4. Con la TAA (M6.5): uno schema che cambia a ogni frame e una sola fetta per pixel.
-  5. Conti a 16 bit, facoltativi; poi il calcolo solo nei riquadri che ne hanno bisogno: dalla vista iniziale il 60% non ha occlusione.
-- **"GBuffer"** è il pass più caro della 610M, circa 6 ms, quasi tutti di geometria. Oltre al frustum culling (M6.1) mancano dal piano i livelli di dettaglio delle mesh (LOD): la stanza ha più triangoli che pixel. Proposta: deciderlo con M8.2, dove arriva meshoptimizer.
+- **L'occlusione ambientale (M5.3)** ([voce](Docs/ottimizzazioni.md#occlusione-ambientale)), da ottimizzare su richiesta del progetto (15 dicembre 2026). Con il frustum culling è il pass più caro su entrambe le macchine. Il primo passo è scegliere Alta a mezza risoluzione per le GPU deboli: 2,9 ms invece di 4,4 sulla Radeon 610M, già misurato.
+- **I livelli di dettaglio delle mesh** ([voce](Docs/ottimizzazioni.md#livelli-di-dettaglio-delle-mesh)): la stanza ha più triangoli che pixel, e un quinto basterebbe. È l'ottimizzazione che rende di più, e il piano di M8.2, dove arriva meshoptimizer, non la comprende ancora.
 
 ## Regole che valgono per ogni sotto-tappa
 
@@ -240,10 +236,11 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M5 | Le luci della stanza di prova, che il file non ha | *Decisa il 14 dicembre 2026:* un glTF di sole luci, scritto da noi e nel repository, accanto alla scena (`<nome>.lights.gltf`); la sandbox lo carica insieme alla scena | — |
 | M5 | Tonemapper | *Decisa il 14 dicembre 2026:* Khronos PBR Neutral di default, ACES per confronto, nessuno per il debug | — |
 | M5 | Occlusione | *Decisa il 14 dicembre 2026:* due voci distinte, ognuna con la sua vista. L'occlusione della mappa del materiale (glTF) e l'occlusione ambientale calcolata a ogni frame dal GTAO (M5.3). Il pass "Lighting" usa il minimo delle due, solo per la luce indiretta | — |
-| M6 | Quale luce fa ombra | La prima spot della scena, modificabile nella sandbox (`RenderLight::castsShadow`) | — |
-| M6 | Versione e tag | `0.1.0` alla fine di M6; tag `v0.1.0` su `main` dopo l'unione, da chiedere | — |
+| M6 | Quale luce fa ombra | *Decisa il 15 dicembre 2026:* una spot scelta a mano nella finestra "Scene" (`RenderLight::castsShadow`). Finché nessuno la sceglie, nessuna luce fa ombra | — |
+| M6 | Versione e tag | *Decisa il 15 dicembre 2026:* `0.1.0` alla fine di M6, nel progetto, nel log e in `--version`. Il tag `v0.1.0` su `main` si chiede dopo l'unione | — |
 | M6 | Antialiasing | *Decisa il 14 dicembre 2026:* tutte le tecniche (TAA, MSAA, FXAA, SMAA, SSAA), ognuna nel selettore quando arriva. Prima TAA (M6.5) e MSAA (M6.6), poi FXAA, SMAA e SSAA (M16) | — |
-| M6 | Antialiasing di default | TAA; MSAA a 2, 4 o 8 campioni come alternativa; nessuno per il debug e per i test | — |
+| M6 | Antialiasing di default | *Decisa il 15 dicembre 2026:* la TAA; l'MSAA a 2, 4 o 8 campioni come alternativa; nessuno per il debug e per i test | — |
+| M6 | Dove stanno le ottimizzazioni possibili | *Decisa il 15 dicembre 2026:* in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), nel repository, ognuna con le soluzioni possibili. Si applicano quando il progetto lo decide | — |
 | M7 | Dividere la v0.2 | In cinque tappe, M7–M11, senza cambiare i nomi delle release | D22 |
 | M7 | Piattaforme | Linux e Windows. Lo Steam Deck è un bersaglio naturale, perché ha un hardware vicino a quello della macchina minima. Le console solo come progetto a parte | D1 |
 | M7 | Budget per sistema | I valori di partenza qui sotto, mostrati nel pannello e corretti con le misure | D20 |
@@ -2185,7 +2182,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
   - "Lighting" sale da 1,0 a 1,2 ms con l'occlusione accesa. La memoria video da 205,8 a 210,6 MiB, 207,7 a mezza risoluzione. La CPU registra i due pass in 0,017 ms.
   - Alta a mezza risoluzione costa meno di Media a piena (2,9 ms contro 4,4) ed è più vicina a Ultra: è la candidata per il preset della macchina minima (M17.3). Il default resta Media a piena risoluzione, come nel piano.
   - Il primo pass è limitato dai calcoli, non dalla memoria: accorciare la distanza dei campioni o togliere lo schema non ne cambia il costo. Riscrivere i conti in due dimensioni lo ha portato da 3,8 a 3,3 ms a qualità Media e da 21,0 a 13,6 a Ultra. Un compute shader non è servito.
-  - **Sulla RTX 4060 i due pass non sono ancora misurati**: il comando è in ARCHITECTURE.md §9, tra le cose da verificare.
+  - Sulla RTX 4060 i due pass sono stati misurati in M6.1 (scheda [render](Docs/Moduli/render.md#costo-dellocclusione-ambientale)).
 - **Verifica**, sulla Radeon 610M:
   - build `debug`, `profile`, `release` e con ASan e UBSan senza warning;
   - suite verde in tutte e quattro, ogni volta anche su llvmpipe; in `debug` anche con finestre Wayland;
@@ -2313,7 +2310,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
   - Il pass "Output", che "Tonemap" sostituisce, costava 0,18 ms: l'esposizione automatica e la curva aggiungono quindi 0,26 ms al frame. La differenza tra esposizione automatica e della camera si perde nella variazione degli fps da una prova all'altra.
   - Contare tutti i pixel costava da 0,52 a 0,56 ms; farlo senza la memoria del gruppo, con le atomiche dirette sul buffer, 1,8; un blocco 8 × 8 ogni quattro costa poco meno della griglia scelta, 0,17, ma salta interi dettagli.
   - La memoria video resta 210,6 MiB. La CPU registra i due pass in 0,010 ms.
-  - **Sulla RTX 4060 i due pass non sono ancora misurati.**
+  - Sulla RTX 4060, misurati in M6.1: "Exposure" 0,016 ms e "Tonemap" 0,015 a 1280×720, 0,05 ognuno a 2560×1440.
 - **Verifica**, sulla Radeon 610M:
   - build `debug`, `profile`, `release` e con ASan e UBSan senza warning;
   - suite verde in tutte e quattro, ogni volta anche su llvmpipe; in `debug` anche con finestre Wayland;
@@ -2358,7 +2355,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
   - caricamento di `<nome>.lights.gltf`;
   - finestra "Scene" e salvataggio delle luci.
 - [x] Contenuti: `content/scenes/shapespark-example-room.lights.gltf`, l'eccezione in `.gitignore`, `content/scenes/README.md`.
-- [ ] Misure del frame completo nella stanza, sulle due macchine: fatte sulla Radeon 610M, mancano sulla RTX 4060.
+- [x] Misure del frame completo nella stanza, sulle due macchine (quelle sulla RTX 4060 fatte in M6.1, in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#dove-va-il-tempo-oggi)).
 
 **Test**
 
@@ -2433,7 +2430,7 @@ Fatta il 15 dicembre 2026, sul branch `m5`, sulla macchina con la Radeon 610M.
 
   - Ogni luce puntiforme in più costa circa 0,4 ms. Il frame intero sta in 16–18 ms, circa la metà dei 33 dell'obiettivo della 610M.
   - La CPU lavora 0,49 ms per frame. La memoria video resta 210,6 MiB.
-  - **Sulla RTX 4060 M5.5 non è ancora provata né misurata.**
+  - Sulla RTX 4060, provata e misurata in M6.1: "Lighting" con le sei luci 0,13 ms a 1280×720, 0,51 a 2560×1440.
 - **Verifica**, sulla Radeon 610M:
   - build `debug`, `profile`, `release` e con ASan e UBSan senza warning;
   - suite verde in tutte e quattro, ogni volta anche su llvmpipe; in `debug` anche con finestre Wayland;
@@ -2458,21 +2455,20 @@ Criterio della tappa (ARCHITECTURE.md §6): da un clone pulito si compila e si e
 
 Branch `m6`, come per M5.
 
-**Decisioni da prendere prima di M6**, con la raccomandazione:
+> **Il branch `m6` del portatile è superato.** Sulla macchina con la Radeon 610M c'è un `m6` locale, arrivato a M6.3 e mai pubblicato. Il 15 dicembre 2026 il progetto ha deciso di rifare la tappa da M6.1, e il branch pubblicato è questo. Su quella macchina il vecchio va rinominato prima di scaricare il nuovo (`git branch -m m6 m6-portatile`) e non va pubblicato con lo stesso nome. Anche il suo `Docs/ottimizzazioni.md`, che git lì ignora, va copiato altrove prima, altrimenti viene sovrascritto senza avvisi; poi le sue misure si uniscono a quelle del file pubblicato.
 
-- **Disegno di debug nella v0.1.** *Raccomandato*, come propone il documento sui sottosistemi: serve subito per vedere il frustum del culling, i box delle mesh e il cono della spot che fa ombra (M6.2).
-- **Quale luce fa ombra.** glTF non ha un'opzione per le ombre.
-  - *Raccomandato:* un campo `RenderLight::castsShadow`.
-  - La sandbox lo accende per la prima spot della scena, e la finestra "Scene" permette di cambiarla.
-  - Nella v0.1 una sola luce fa ombra (ARCHITECTURE.md §5).
-- **Versione 0.1.0.**
-  - *Raccomandato:* `project(KayEngine VERSION 0.1.0)`, con la versione scritta nel log e stampata da `--version`.
-  - Il tag `v0.1.0` va su `main` dopo l'unione, e va chiesto come l'unione.
-- **Antialiasing di default.** *Raccomandato:* la TAA (M6.5), che toglie anche il tremolio dei riflessi. L'MSAA (M6.6) resta l'alternativa per chi preferisce bordi netti senza scie; "nessuno" serve al debug e ai test.
+**Decisioni prese prima di M6**, il 15 dicembre 2026 (ARCHITECTURE.md §8):
+
+- **Disegno di debug nella v0.1** (M6.2), come nel piano del 14 dicembre: serve subito per vedere il frustum del culling, i box delle mesh e il cono della spot che fa ombra.
+- **Quale luce fa ombra:** una spot scelta a mano. glTF non ha un'opzione per le ombre, quindi la scelta sta in un campo nostro, `RenderLight::castsShadow`.
+  - Finché nessuno la sceglie nella finestra "Scene", nessuna luce fa ombra.
+  - Nella v0.1 una sola luce alla volta fa ombra (ARCHITECTURE.md §5).
+- **Versione 0.1.0** alla fine della tappa: `project(KayEngine VERSION 0.1.0)`, con la versione scritta nel log e stampata da `--version`. Il tag `v0.1.0` va su `main` dopo l'unione, e va chiesto come l'unione.
+- **Antialiasing di default:** la TAA (M6.5), che toglie anche il tremolio dei riflessi. L'MSAA (M6.6) resta l'alternativa per chi preferisce bordi netti senza scie; "nessuno" serve al debug e ai test.
 
 ### M6.1 · Volumi e frustum culling
 
-**Stato:** da fare
+**Stato:** fatto sulla RTX 4060; misure sulla Radeon 610M da fare
 
 **Obiettivo.** Il pass "GBuffer" non disegna le parti delle mesh fuori dall'inquadratura. `math` ha box, sfere, piani e frustum; `assets` calcola il box di ogni mesh e di ogni sua parte.
 
@@ -2499,9 +2495,9 @@ Branch `m6`, come per M5.
 
 **Lavoro**
 
-- [ ] `math`: `Bounds.h`.
-- [ ] `assets`: box delle mesh e delle parti in `loadGltf`, `makeCube` e `makeSphere`.
-- [ ] `render`:
+- [x] `math`: `Bounds.h`.
+- [x] `assets`: box delle mesh e delle parti in `loadGltf`, `makeCube` e `makeSphere`.
+- [x] `render`:
   - i box in `GpuAssets`;
   - il culling nel pass "GBuffer";
   - le statistiche (parti disegnate e scartate);
@@ -2533,7 +2529,30 @@ Branch `m6`, come per M5.
 
 **Note di lavoro**
 
-—
+Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - `render::FrameGeometry` (`kay/render/FrameGeometry.h`) prepara una volta per frame le parti delle mesh: pipeline, istanza e box nel mondo. `partsInside(frustum, visible)` sceglie quelle da disegnare. La shadow map di M6.3 la riuserà con il frustum della luce.
+  - Una parte con il box vuoto si disegna sempre: meglio un disegno di troppo che un oggetto sparito.
+  - `Renderer::culledCount`, `cullingMilliseconds` e `skippedInstances` danno le statistiche al pannello e al log.
+- **Fuori dal piano**, perché serviva alle misure: `--camera X,Y,Z[,YAW,PITCH]` e `--no-culling` nella sandbox; con `--capture` lo sfondo resta fermo, così due catture uguali sono uguali byte per byte.
+- **Misure sulla RTX 4060:** stanza di prova, `release`, senza vsync e senza pannello, 1200 frame, mediana più bassa di tre prove, "GBuffer" senza e con il culling:
+
+  | Vista | Parti disegnate | 1280×720 | 2560×1440 |
+  | --- | --- | --- | --- |
+  | iniziale, verso il divano | 56 su 140 | 0,336 → 0,179 ms (−47%) | 0,636 → 0,497 ms (−22%) |
+  | una parete | 22 su 140 | 0,322 → 0,117 ms (−64%) | 0,582 → 0,426 ms (−27%) |
+  | dall'angolo, quasi tutta la stanza | 115 su 140 | 0,403 → 0,387 ms (−4%) | 0,870 → 0,853 ms (−2%) |
+
+  - Il culling costa 0,008–0,010 ms di CPU, 0,006–0,007 dei quali servono comunque a preparare le parti. La registrazione di "GBuffer" scende da 0,033 ms (140 parti) a 0,019 (22).
+  - Un secondo test sugli assi del box non serve: su 300 camere a caso toglierebbe 0,2 parti su 42.
+  - **Sulla Radeon 610M il culling non è ancora misurato.**
+- **Ottimizzazioni:** su richiesta del progetto quelle possibili sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), con costi e soluzioni. Nessuna, tranne il culling, è applicata.
+- **Trappola trovata:** le misure in una sessione virtuale grande quanto la finestra erano a 2560×1412, per la barra del titolo di KWin. Lo schermo virtuale deve essere più grande.
+- **Test:** 12 casi nuovi. Le catture della stanza da 9 viste, con e senza culling, sono uguali. 13 difetti messi apposta nel codice, tutti scoperti.
+- **Resta da fare a mano:** le caselle "Frustum culling" e "Freeze its view" del pannello, con il mouse.
+
+241 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M6.2 · Disegno di debug
 
@@ -2606,13 +2625,13 @@ Branch `m6`, come per M5.
 
 **Leggi prima:**
 
-- M6.1: il culling si riusa per il frustum della luce;
+- M6.1: `FrameGeometry::partsInside`, con il frustum della luce, dà le parti da disegnare nella shadow map, già divise per `PartVariant`;
 - M5.2: `brdf.slang` e `lighting.slang`;
 - `engine/rhi/include/kay/rhi/Bindless.h` (i quattro sampler fissi) e `engine/rhi/src/DeviceTexture.cpp`;
 - `GBufferPass.cpp`, con le sei varianti delle pipeline;
 - ARCHITECTURE.md §5, pass 1: `D32`, 2048 × 2048.
 
-**Decisioni già prese** (ARCHITECTURE.md §5): una sola spot, shadow map `D32` 2048 × 2048.
+**Decisioni già prese:** una sola spot, shadow map `D32` 2048 × 2048 (ARCHITECTURE.md §5). La spot si sceglie a mano nella finestra "Scene", e finché nessuno la sceglie nessuna luce fa ombra (§8, 15 dicembre 2026).
 
 **Decisioni da prendere**, con la raccomandazione:
 
@@ -2629,6 +2648,8 @@ Branch `m6`, come per M5.
   - gli altri con il culling delle facce dietro.
 - **Impostazioni:** interruttore "Shadow", risoluzione (512, 1024 o 2048), filtro e bias. Con l'ombra spenta la luce illumina senza ombra.
 - **Vista di debug:** la shadow map in grigio, tra le viste del G-buffer ("Shadow map").
+- **Ricordare la scelta:** "Save lights" scrive quale luce fa ombra nel `.lights.gltf`, in `extras`, il posto che glTF lascia ai dati dei programmi. Così la scelta fatta a mano una volta vale anche al prossimo avvio.
+- **Per le misure e le catture**, dove nessuno può premere un pulsante: un'opzione `--shadow NOME`, che sceglie la luce con quel nome.
 
 **Lavoro**
 
@@ -2638,7 +2659,7 @@ Branch `m6`, come per M5.
   - l'ombra nel pass "Lighting";
   - `RenderLight::castsShadow`;
   - le impostazioni e la vista di debug.
-- [ ] Sandbox: la scelta della luce che fa ombra; il suo frustum nel disegno di debug.
+- [ ] Sandbox: la scelta a mano della luce che fa ombra, nella finestra "Scene"; il suo frustum nel disegno di debug.
 
 **Test**, sulla GPU, con una scena del test: un pavimento, un cubo sospeso e una spot dall'alto.
 

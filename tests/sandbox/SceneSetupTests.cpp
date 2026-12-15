@@ -17,6 +17,7 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 
 #ifndef KAY_TEST_DATA_DIR
@@ -29,9 +30,9 @@ namespace
 using kay::f32;
 using kay::u32;
 using kay::assets::SceneAsset;
+using kay::math::Aabb;
 using kay::math::Mat4;
 using kay::math::Vec3;
-using kay::sandbox::Bounds;
 using kay::sandbox::SceneSetup;
 using kay::sandbox::StartingView;
 
@@ -66,11 +67,11 @@ void addNode(SceneAsset& asset, u32 mesh, const Mat4& world)
     node.mesh = mesh;
 }
 
-[[nodiscard]] Bounds box(const Vec3& min, const Vec3& max)
+[[nodiscard]] Aabb box(const Vec3& min, const Vec3& max)
 {
-    Bounds bounds;
-    bounds.add(min);
-    bounds.add(max);
+    Aabb bounds;
+    bounds.expand(min);
+    bounds.expand(max);
     return bounds;
 }
 
@@ -92,25 +93,18 @@ TEST_CASE("sandbox::resolveScenePath: an existing file as it is, any other name 
 TEST_CASE("sandbox::sceneBounds: the meshes' boxes carried by their nodes")
 {
     SceneAsset asset;
-    CHECK(kay::sandbox::sceneBounds(asset).empty);
+    CHECK(kay::sandbox::sceneBounds(asset).isEmpty());
 
-    // One mesh from (-1, 0, -0.5) to (1, 2, 0.5).
-    kay::assets::SceneMesh& mesh = asset.meshes.emplace_back();
-    for (const std::array<f32, 3>& position :
-         {std::array<f32, 3>{-1.0f, 0.0f, -0.5f}, std::array<f32, 3>{1.0f, 2.0f, 0.5f},
-          std::array<f32, 3>{0.0f, 1.0f, 0.0f}})
-    {
-        kay::assets::MeshVertex vertex{};
-        vertex.position = position;
-        mesh.vertices.push_back(vertex);
-    }
-    // A node without a mesh changes nothing.
+    asset.meshes.emplace_back().bounds = box(Vec3(-1.0f, 0.0f, -0.5f), Vec3(1.0f, 2.0f, 0.5f));
+    asset.meshes.emplace_back().name = "test: no triangles";
+    // Nodes without a mesh, or with one that has no box, change nothing.
     addNode(asset, kay::assets::kNoIndex, glm::translate(Mat4(1.0f), Vec3(100.0f, 0.0f, 0.0f)));
-    CHECK(kay::sandbox::sceneBounds(asset).empty);
+    addNode(asset, 1, glm::translate(Mat4(1.0f), Vec3(100.0f, 0.0f, 0.0f)));
+    CHECK(kay::sandbox::sceneBounds(asset).isEmpty());
 
     addNode(asset, 0, glm::translate(Mat4(1.0f), Vec3(10.0f, 0.0f, 0.0f)));
-    Bounds bounds = kay::sandbox::sceneBounds(asset);
-    REQUIRE_FALSE(bounds.empty);
+    Aabb bounds = kay::sandbox::sceneBounds(asset);
+    REQUIRE_FALSE(bounds.isEmpty());
     checkNear(bounds.min, Vec3(9.0f, 0.0f, -0.5f));
     checkNear(bounds.max, Vec3(11.0f, 2.0f, 0.5f));
 
@@ -145,7 +139,7 @@ TEST_CASE("sandbox::startingView: inside a room, in front of an object")
     }
     SUBCASE("an object too low to stand in: from outside, at a distance where it fits the view")
     {
-        const Bounds object = box(Vec3(-1.0f, 0.0f, -1.0f), Vec3(1.0f, 1.0f, 1.0f));
+        const Aabb object = box(Vec3(-1.0f, 0.0f, -1.0f), Vec3(1.0f, 1.0f, 1.0f));
         const StartingView view = kay::sandbox::startingView(object, fov);
         checkNear(view.target, object.center());
         const Vec3 offset = view.position - object.center();
@@ -158,7 +152,7 @@ TEST_CASE("sandbox::startingView: inside a room, in front of an object")
     }
     SUBCASE("nothing: from the origin towards -Z")
     {
-        const StartingView view = kay::sandbox::startingView(Bounds{}, fov);
+        const StartingView view = kay::sandbox::startingView(Aabb{}, fov);
         checkNear(view.position, Vec3(0.0f));
         checkNear(view.target, Vec3(0.0f, 0.0f, -1.0f));
     }
@@ -167,7 +161,7 @@ TEST_CASE("sandbox::startingView: inside a room, in front of an object")
 TEST_CASE("sandbox::frontView: straight in front of the box, with its front face in view")
 {
     const f32 fov = kay::math::radians(20.0f);
-    const Bounds bounds = box(Vec3(-1.0f, 2.0f, -0.5f), Vec3(3.0f, 4.0f, 0.5f));
+    const Aabb bounds = box(Vec3(-1.0f, 2.0f, -0.5f), Vec3(3.0f, 4.0f, 0.5f));
     const StartingView view = kay::sandbox::frontView(bounds, fov);
     CHECK(view.verticalFov == fov);
     checkNear(view.target, bounds.center());
@@ -177,7 +171,7 @@ TEST_CASE("sandbox::frontView: straight in front of the box, with its front face
     const f32 distance = view.position.z - bounds.max.z;
     CHECK(distance * std::tan(fov * 0.5f) == doctest::Approx(1.1f));
     // Nothing to look at: from the origin, as startingView.
-    checkNear(kay::sandbox::frontView(Bounds{}, fov).position, Vec3(0.0f));
+    checkNear(kay::sandbox::frontView(Aabb{}, fov).position, Vec3(0.0f));
 }
 
 TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with its own")
@@ -193,7 +187,9 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     REQUIRE(cube.has_value());
     CHECK(cube->name == "cube");
     CHECK_FALSE(cube->fromFile);
-    CHECK(cube->asset.meshes.size() == 1);
+    REQUIRE(cube->asset.meshes.size() == 1);
+    CHECK((cube->asset.meshes[0].bounds == box(Vec3(-0.5f), Vec3(0.5f))));
+    CHECK((cube->asset.meshes[0].parts[0].bounds == cube->asset.meshes[0].bounds));
     CHECK(cube->asset.images.size() == 1);
     CHECK(cube->lights.empty());
     CHECK(cube->lightsSavePaths.empty());
