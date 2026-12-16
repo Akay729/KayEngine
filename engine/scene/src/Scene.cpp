@@ -128,6 +128,12 @@ const math::Mat4& Scene::worldTransform(NodeHandle node) const
     return nodeRecord(node).world;
 }
 
+const math::Mat4& Scene::previousWorldTransform(NodeHandle node) const
+{
+    const NodeRecord& record = nodeRecord(node);
+    return record.placed ? record.previousWorld : record.world;
+}
+
 void Scene::updateTransforms()
 {
     // Parents come first in m_order, so a parent's `changed` is already up to date when its children are
@@ -137,9 +143,15 @@ void Scene::updateTransforms()
         NodeRecord& record = nodeRecord(handle);
         const NodeRecord* const parentRecord = record.parent.isValid() ? &nodeRecord(record.parent) : nullptr;
         record.changed = record.dirty || (parentRecord != nullptr && parentRecord->changed);
+        record.previousWorld = record.world;
         if (record.changed)
         {
             record.world = parentRecord != nullptr ? parentRecord->world * record.local : record.local;
+        }
+        if (!record.placed)
+        {
+            record.previousWorld = record.world; // a new node has not moved
+            record.placed = true;
         }
         record.dirty = false;
     }

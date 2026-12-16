@@ -113,6 +113,32 @@ TEST_CASE("scene::Scene: world transforms follow the hierarchy")
     }
 }
 
+TEST_CASE("scene::Scene: previousWorldTransform is the world transform before the last update")
+{
+    Scene scene;
+    const NodeHandle root = createNode(scene, "Root", {}, translation(1.0f, 0.0f, 0.0f));
+    const NodeHandle child = createNode(scene, "Child", root, translation(0.0f, 2.0f, 0.0f));
+    // A new node has not moved, before and after its first update.
+    checkNear(origin(scene.previousWorldTransform(child)), {1.0f, 2.0f, 0.0f});
+    scene.updateTransforms();
+    checkNear(origin(scene.previousWorldTransform(child)), {1.0f, 2.0f, 0.0f});
+
+    // A moved parent: the children were where the parent left them.
+    scene.setLocalTransform(root, translation(3.0f, 0.0f, 0.0f));
+    scene.updateTransforms();
+    checkNear(origin(scene.previousWorldTransform(root)), {1.0f, 0.0f, 0.0f});
+    checkNear(origin(scene.previousWorldTransform(child)), {1.0f, 2.0f, 0.0f});
+    checkNear(origin(scene.worldTransform(child)), {3.0f, 2.0f, 0.0f});
+
+    // A node created now, under the moved parent, has not moved; the others stand still at the next update.
+    const NodeHandle late = createNode(scene, "Late", root, translation(0.0f, 0.0f, 1.0f));
+    checkNear(origin(scene.previousWorldTransform(late)), {3.0f, 0.0f, 1.0f});
+    scene.updateTransforms();
+    checkNear(origin(scene.previousWorldTransform(late)), {3.0f, 0.0f, 1.0f});
+    checkNear(origin(scene.previousWorldTransform(root)), {3.0f, 0.0f, 0.0f});
+    checkNear(origin(scene.previousWorldTransform(child)), {3.0f, 2.0f, 0.0f});
+}
+
 TEST_CASE("scene::Scene: instances and lights take the world transform of their node")
 {
     Scene scene;

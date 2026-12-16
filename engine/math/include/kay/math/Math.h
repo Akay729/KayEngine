@@ -73,4 +73,9 @@ inline constexpr f32 kPi = 3.14159265358979323846f;
 // NaN included.
 [[nodiscard]] f32 halfToFloat(u16 half);
 
+// The `index`-th number of the Halton sequence in `base` (2, 3, 5, ...), in [0, 1): `index` written in `base`
+// with its digits mirrored after the point. halton(1, 2) is 1/2, halton(2, 2) 1/4, halton(3, 2) 3/4. Points
+// of two sequences in different prime bases cover a square evenly, however many are taken; index 0 gives 0.
+[[nodiscard]] f32 halton(u32 index, u32 base);
+
 } // namespace kay::math

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 16 dicembre 2026 (M6.3 chiusa; la prossima è M6.4).
+Ultimo aggiornamento: 16 dicembre 2026 (M6.4 chiusa; la prossima è M6.5).
 
 ## Come si usa
 
@@ -62,7 +62,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M6 | M6.1 Volumi e frustum culling | fatto |
 | | M6.2 Disegno di debug | fatto |
 | | M6.3 Ombra della luce spot | fatto |
-| | M6.4 Jitter e velocity buffer | da fare |
+| | M6.4 Jitter e velocity buffer | fatto |
 | | M6.5 TAA | da fare |
 | | M6.6 MSAA | da fare |
 | | M6.7 Istruzioni di build e v0.1 | da fare |
@@ -2770,7 +2770,7 @@ Fatta il 15 e 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 ### M6.4 · Jitter e velocity buffer
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Ogni pixel sa di quanto si è mosso sullo schermo dall'ultimo frame, per la camera e per l'oggetto. La proiezione si sposta di una frazione di pixel a ogni frame (*jitter*). Sono gli ingressi della TAA (M6.5), e più avanti degli upscaler (M17) e del motion blur (M33.2).
 
@@ -2796,8 +2796,8 @@ Fatta il 15 e 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Lavoro**
 
-- [ ] `RenderView`: le trasformazioni precedenti delle istanze e della camera; `SceneView.cpp` le copia.
-- [ ] `render`: il target `velocity` nel pass "GBuffer", il jitter nelle costanti del frame, la vista di debug "Velocity" (`--view velocity`).
+- [x] `RenderView`: le trasformazioni precedenti delle istanze e della camera; `SceneView.cpp` le copia.
+- [x] `render`: il target `velocity` nel pass "GBuffer", il jitter nelle costanti del frame, la vista di debug "Velocity" (`--view velocity`).
 
 **Test**
 
@@ -2817,7 +2817,49 @@ Fatta il 15 e 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Note di lavoro**
 
-—
+Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - Il jitter (`render::jitterOffset`) è il punto `frameNumber % 8 + 1` delle sequenze di Halton in base 2 e 3 (`math::halton`), meno 0,5: in pixel, x a destra e y in basso; il primo è (0, -1/6). `jitterProjection` lo applica come una traslazione in NDC dopo la proiezione, così sposta allo stesso modo i punti a ogni profondità.
+  - Le costanti del frame (548 byte) portano la proiezione spostata in `clipFromView`, `clipFromWorld` e nelle loro inverse, e a parte `unjitteredClipFromWorld`, `previousClipFromWorld` e `jitter`. Il disegno di debug usa `unjitteredClipFromWorld`.
+  - Il frame prima arriva come una sola matrice per la camera, `RenderCamera::previousClipFromWorld` (proiezione × vista, senza jitter; `nullopt` vuol dire camera ferma), invece di vista e proiezione separate: alla velocity basta il prodotto. Per le istanze, `RenderInstance::previousWorld` (`nullopt`: come `world`), copiato in `GpuInstance::previousWorldFromObject` (164 byte).
+  - La velocity è in uv, adesso meno prima: il punto stava a uv − velocity. Vale 2 dove il frame prima il punto stava dietro la camera (w ≤ 1e-6), così la TAA scarterà la storia, e 0 dove non si disegna nulla.
+  - Si calcola con `RenderSettings::jitter` (spento di default: lo accenderà la TAA) o per la vista "Velocity", con le sei pipeline in più `vsMainVelocity` / `psMain[Masked]Velocity`. Il jitter si spegne mentre una vista del G-buffer è mostrata.
+  - La vista "Velocity" mostra i pixel per frame in rosso (x) e verde (y) attorno al grigio medio, pieni a 8 pixel (`kVelocityViewPixels`).
+- **Cambiato rispetto al piano:**
+  - `rhi::kMaxColorTargets` sale da 4 a 8: con la velocity il G-buffer ha 5 target di colore. `Device` scarta le GPU con meno di 8 target (`maxColorAttachments`, `maxFragmentOutputAttachments`); le GPU minime ne hanno 8.
+  - `RenderInstance` ha un costruttore, `{mesh, world}` o `{mesh, world, previousWorld}`: con il campo in più, `RenderInstance{mesh, world}` diventava un inizializzatore parziale, che GCC 16 segnala.
+  - La scena ricorda la trasformazione del frame prima (`scene::Scene::previousWorldTransform`): `updateTransforms` la salva prima di ricalcolare.
+- **Fuori dal piano:**
+  - `--camera-move X,Y,Z[,YAW]`: sposta e gira la camera di un passo fisso a ogni frame, per controllare la vista "Velocity" nella stanza con la camera in movimento, e domani le scie della TAA (M6.5);
+  - la guida e il messaggio d'errore di `--view` elencano anche `shadow-map`, dimenticata in M6.3;
+  - `math::halton` calcola in double e resta sotto 1 anche per indici enormi.
+- **Misure sulla RTX 4060:** stanza di prova, `release`, senza vsync e senza pannello, 1200 frame, mediana di due prove, `--camera 1.5,1.6,2.0,41,-12`: il pass "GBuffer" con la velocity (`--view velocity`) e senza (`--view depth`).
+
+  | | 1280×720 | 2560×1440 |
+  | --- | --- | --- |
+  | "GBuffer" senza velocity | 0,228–0,230 ms | 0,515–0,517 ms |
+  | "GBuffer" con la velocity | 0,268–0,269 ms | 0,620 ms |
+  | In più | +0,04 ms (+17%) | +0,10 ms (+20%) |
+  | Memoria video in più | 3,7 MiB | 15 MiB |
+
+  - La CPU del pass non cambia (0,025 ms). Senza jitter e senza la vista "Velocity" il pass costa come in M6.3.
+  - **Sulla Radeon 610M non è ancora misurato.**
+- **Test:** 9 casi nuovi.
+  - `tests/render/VelocityTests.cpp`, 6 casi: gli 8 punti del jitter, diversi, dentro il pixel, che si ripetono; `jitterProjection` sposta i punti a tre profondità del numero di pixel chiesto, senza cambiarne la profondità. Sulla GPU, con il `Renderer` e un pavimento con un cubo sospeso: con camera e scena ferme e il jitter acceso la velocity è 0 in ogni pixel per 3 frame, mentre il jitter cambia; senza jitter, o con un'altra vista, non c'è; con la camera spostata la velocity di oltre 1000 pixel del pavimento coincide con quella calcolata sulla CPU per il centro del pixel, entro il 2%; un cubo spostato di 0,2 m ha la sua velocity sulla faccia di sopra e il pavimento 0; la vista "Velocity" mostra grigio medio il pavimento, più rosso il cubo, nero lo sfondo, senza jitter.
+  - `tests/render/RendererTests.cpp`: il test del layout delle costanti del frame legge sulla GPU anche le due matrici nuove e il jitter, con e senza jitter.
+  - `tests/math/MathTests.cpp`, 1 caso: `halton` nelle basi 2 e 3.
+  - `tests/scene/SceneTests.cpp`, 1 caso: `previousWorldTransform` di un nodo nuovo, di un figlio il cui genitore si è mosso e di un nodo creato dopo.
+  - `tests/sandbox/SceneViewTests.cpp`, 1 caso: `fillRenderView` copia la trasformazione del frame prima.
+- **Verifica:**
+  - build `debug`, `profile` e `release` senza warning;
+  - `ctest` verde in ogni preset, con finestre `offscreen` e su llvmpipe; in `debug` anche con finestre Wayland, in una sessione virtuale di KWin (con `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`), e con ASan e UBSan, senza segnalazioni;
+  - sandbox `debug` senza messaggi di validation sulla RTX 4060, in una sessione virtuale: la stanza con `--shadow "Ceiling spot"`, con `--view velocity` a camera ferma e con `--camera-move`, che con `--frames 30` finisce ogni volta nello stesso punto;
+  - la cattura della stanza con `--shadow "Ceiling spot"` è identica byte per byte a quella di M6.3: senza jitter l'immagine non cambia;
+  - con `--view velocity` e la camera ferma tutta la stanza è grigio medio (128, 128, 128); con `--camera-move 0,0,0,0.2` il centro dell'immagine vale rosso 162, cioè 2,2 pixel per frame, quanto dà il calcolo per una rotazione di 0,2° con la camera inclinata di 12°; con `--camera-move 0.01,0,0` gli oggetti vicini si muovono più di quelli lontani.
+- **Resta da fare a mano:** la vista "Velocity" scelta dal pannello mentre la camera si muove con mouse e tastiera.
+
+272 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M6.5 · TAA
 

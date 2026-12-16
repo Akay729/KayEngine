@@ -14,6 +14,7 @@ namespace
 {
 
 using kay::f32;
+using kay::u32;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::math::Vec4;
@@ -156,4 +157,25 @@ TEST_CASE("math::halfToFloat: normal, subnormal and special values")
     CHECK(std::isinf(halfToFloat(0x7C00)));
     CHECK(halfToFloat(0xFC00) < 0.0f);
     CHECK(std::isnan(halfToFloat(0x7E00)));
+}
+
+TEST_CASE("math::halton: the radical inverse of the index in the base")
+{
+    using kay::math::halton;
+    // Base 2 halves the interval at each step, base 3 cuts it in thirds.
+    const std::array<f32, 8> base2 = {1.0f / 2, 1.0f / 4, 3.0f / 4, 1.0f / 8,
+                                      5.0f / 8, 3.0f / 8, 7.0f / 8, 1.0f / 16};
+    const std::array<f32, 8> base3 = {1.0f / 3, 2.0f / 3, 1.0f / 9, 4.0f / 9,
+                                      7.0f / 9, 2.0f / 9, 5.0f / 9, 8.0f / 9};
+    for (u32 index = 1; index <= 8; ++index)
+    {
+        CAPTURE(index);
+        CHECK(halton(index, 2) == doctest::Approx(base2[index - 1]).epsilon(1e-6));
+        CHECK(halton(index, 3) == doctest::Approx(base3[index - 1]).epsilon(1e-6));
+    }
+    CHECK(halton(0, 2) == 0.0f);
+    CHECK(halton(0, 3) == 0.0f);
+    // Every value stays below 1, even for large indices.
+    CHECK(halton(0xFFFFFFFFu, 2) < 1.0f);
+    CHECK(halton(0xFFFFFFFFu, 3) < 1.0f);
 }

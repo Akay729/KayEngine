@@ -172,13 +172,21 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     Impl& impl = *m_impl;
     FrameResult result;
     result.imageSize = settings.sceneExtent(output.size);
-    const u64 frameConstants = impl.frameConstants->write(view.camera, result.imageSize, impl.frameNumber);
+    // The jitter moves the image by a fraction of a pixel every frame, for the TAA; a view of the G-buffer
+    // stays still. The velocity is computed with it, and for its own view.
+    const bool viewShown = settings.gbufferView != GBufferView::Final;
+    const bool jitter = settings.jitter && !viewShown;
+    const bool velocity = jitter || settings.gbufferView == GBufferView::Velocity;
+    result.jitter = jitter ? jitterOffset(impl.frameNumber) : math::Vec2(0.0f);
+    const u64 frameConstants =
+        impl.frameConstants->write(view.camera, result.imageSize, impl.frameNumber, result.jitter);
     ++impl.frameNumber;
 
     // The G-buffer is made of temporary textures of the graph: the pool that executes it keeps them between
     // frames and replaces them when the size changes. Turned off from the panel, the pass "GBuffer" only
     // clears them: "Tonemap" still reads hdr, which then holds the background.
-    const GBufferTargets gbuffer = createGBufferTargets(graph, result.imageSize, impl.extraUsage);
+    const GBufferTargets gbuffer = createGBufferTargets(graph, result.imageSize, impl.extraUsage, velocity);
+    result.velocity = gbuffer.velocity;
     const Stopwatch cullingStopwatch;
     if (!impl.geometry->update(view, assets))
     {

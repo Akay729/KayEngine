@@ -28,6 +28,9 @@ inline constexpr rhi::Format kGBufferMaterialFormat =
     rhi::Format::Rgba8Unorm;                                               // roughness, metallic, model, free
 inline constexpr rhi::Format kGBufferHdrFormat = rhi::Format::Rgba16Float; // emitted light, then all light
 inline constexpr rhi::Format kGBufferDepthFormat = rhi::Format::D32Float;  // reversed Z
+// How far each pixel has moved on the screen since the frame before, in texture coordinates: only for the TAA
+// and the view "Velocity".
+inline constexpr rhi::Format kGBufferVelocityFormat = rhi::Format::Rg16Float;
 
 // The textures of the G-buffer in a RenderGraph.
 struct GBufferTargets
@@ -37,13 +40,17 @@ struct GBufferTargets
     GraphTexture material;
     GraphTexture hdr;
     GraphTexture depth;
+    // Invalid unless asked for: then the pass "GBuffer" writes the velocity too, with the pipelines that have
+    // it. The surface at uv was at uv - velocity in the frame before; 0 where nothing is drawn.
+    GraphTexture velocity;
     platform::Extent2D size; // of every target, in pixels
 };
 
-// Declares the G-buffer as temporary textures of `graph`, `size` pixels each. `extraUsage` is added to every
-// one, for example CopySource to read them back in a test.
+// Declares the G-buffer as temporary textures of `graph`, `size` pixels each, with the velocity target if
+// `velocity`. `extraUsage` is added to every one, for example CopySource to read them back in a test.
 [[nodiscard]] GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
-                                                  rhi::TextureUsage extraUsage = rhi::TextureUsage::None);
+                                                  rhi::TextureUsage extraUsage = rhi::TextureUsage::None,
+                                                  bool velocity = false);
 
 struct GBufferPassDesc
 {

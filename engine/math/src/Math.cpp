@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "kay/math/Math.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <glm/gtc/packing.hpp>
@@ -52,6 +53,21 @@ Mat4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up)
 f32 halfToFloat(u16 half)
 {
     return glm::unpackHalf1x16(half);
+}
+
+f32 halton(u32 index, u32 base)
+{
+    KAY_ASSERT(base >= 2);
+    // In double, and kept below 1 at the end: a long run of the largest digit rounds up to 1 in float.
+    f64 result = 0.0;
+    f64 digitWeight = 1.0;
+    while (index > 0)
+    {
+        digitWeight /= static_cast<f64>(base);
+        result += digitWeight * static_cast<f64>(index % base);
+        index /= base;
+    }
+    return std::min(static_cast<f32>(result), std::nextafter(1.0f, 0.0f));
 }
 
 } // namespace kay::math

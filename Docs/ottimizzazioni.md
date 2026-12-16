@@ -44,6 +44,7 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 | --- | --- | --- | --- |
 | "GBuffer" | 0,50 | 0,18 | 6,0–6,8, senza culling |
 | "Shadow", con la spot del soffitto (M6.3) | 0,20 | 0,19 | da misurare |
+| "GBuffer" con la velocity (M6.4), in più | 0,10 | 0,04 | da misurare |
 | Occlusione ambientale, due pass | 0,92 | 0,19 | 4,7–5,0 |
 | "Lighting", sei luci | 0,51 | 0,13 | 3,0–3,1 |
 | "Exposure" | 0,05 | 0,02 | 0,19–0,24 |
@@ -53,6 +54,7 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 
 - I numeri della 610M sono di M5.5, prima del culling e con il portatile a batteria, che costa fino al 10% in più. Vanno rifatti con M6.1.
 - "Shadow" c'è solo quando una luce fa ombra (`--shadow "Ceiling spot"`): misurato il 16 dicembre con la shadow map a 2048, e non contato in "Tutta la GPU". Il suo costo non dipende dalla camera.
+- La velocity c'è solo con la TAA (M6.5) o con la vista `Velocity`: misurata il 16 dicembre, e anche lei non contata in "Tutta la GPU".
 - Le due macchine sono dentro il budget (16,6 e 33 ms), ma mancano ancora antialiasing, luce indiretta e riflessi.
 
 ## Le voci in ordine di importanza
@@ -68,6 +70,7 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 | [Ordine degli indici](#ordine-degli-indici) | "GBuffer", poi "Shadow" | Dal 5 al 10% del pass, misurato | Piccolo | M8.2 |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | Poco nella stanza, molto in un livello | Medio, già pianificato | M9.3 |
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | Da misurare; sulla RTX 4060 niente | Piccolo | Se la 610M lo chiede |
+| [Velocity di ciò che sta fermo](#la-velocity-di-ciò-che-sta-fermo) | "GBuffer" con la TAA | Quasi tutta la velocity: 0,04–0,10 ms sulla RTX 4060 | Medio | Dopo M6.5, se la 610M lo chiede |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda della 610M | 30 MiB su 206 | Medio | M8.2 |
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
@@ -245,6 +248,19 @@ L'ordine classico, dal punto più vicino, qui peggiora: i box di pavimento, pare
 
 1. **Meno confronti per la stessa area:** quattro confronti bilineari, con posizioni e pesi calcolati, danno un filtro di area simile a quella del 3 × 3 (la tecnica è descritta da Ignacio Castaño per The Witness). L'immagine cambia un poco e va guardata. Guadagno stimato: metà del costo del filtro.
 2. **Il confronto singolo come default delle GPU deboli**, con i preset (M17.3).
+
+## Velocity
+
+### La velocity di ciò che sta fermo
+
+**Oggi.** Con la velocity, cioè con la TAA o con la vista `Velocity`, il pass "GBuffer" scrive un target in più, `Rg16Float`, in ogni pixel, e il vertex shader calcola due posizioni in più per ogni vertice, anche di ciò che non si muove: nella stanza, tutto. Misurato il 16 dicembre 2026 sulla RTX 4060: +0,04 ms a 1280×720 (+17% del pass) e +0,10 ms a 2560×1440 (+20%), con 3,7 e 15 MiB di memoria video in più. Sulla 610M non è ancora misurato.
+
+**Soluzioni:**
+
+1. **La velocity di ciò che sta fermo dalla profondità:** per un punto fermo basta la camera, e il pass della TAA può ricavarla dalla profondità e da `previousClipFromWorld` senza leggerla da un target. Il G-buffer la scriverebbe solo per le istanze che si muovono, quelle con `previousWorld` diverso da `world`, con le pipeline con la velocity; le altre tornerebbero alle pipeline senza, e i loro vertici non farebbero più i calcoli in più. Il target resta, perché va pulito, e la TAA riconosce i pixel scritti da un valore riservato o da un bit dello stencil.
+2. Non conviene invece mettere la velocity nei canali liberi di `material`: 8 bit per componente non bastano a una velocity precisa al decimo di pixel.
+
+**Guadagno.** Con la prima soluzione, nella stanza ferma, quasi tutto il costo della velocity: 0,04–0,10 ms per frame sulla RTX 4060 (misurato: è il costo del target), di più sulla 610M. **Come controllarlo:** l'immagine della TAA resta la stessa con la camera ferma e in movimento, e i test di `render::Velocity` passano.
 
 ## Memoria
 

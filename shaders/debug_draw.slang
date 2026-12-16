@@ -43,7 +43,8 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
     let line = pushConstants.lines[vertexId / 2];
     let position = vertexId % 2 == 0 ? line.from : line.to;
     VertexOutput output;
-    output.position = mul(pushConstants.frame->clipFromWorld, float4(position, 1.0));
+    // Without the jitter: the lines stay still while the TAA moves the image under them.
+    output.position = mul(pushConstants.frame->unjitteredClipFromWorld, float4(position, 1.0));
     // With reversed Z the depth is nearPlane / distance: a larger one is nearer.
     output.position.z *= 1.0 + kTowardCamera;
     let color = float3(line.color & 0xFF, (line.color >> 8) & 0xFF, (line.color >> 16) & 0xFF) / 255.0;

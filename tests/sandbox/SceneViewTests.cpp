@@ -122,6 +122,29 @@ TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scen
     }
 }
 
+TEST_CASE("sandbox::fillRenderView: each instance carries where its node was in the frame before")
+{
+    Scene scene;
+    const NodeHandle parent = createNode(scene, {}, glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 0.0f)));
+    const NodeHandle child = createNode(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
+    static_cast<void>(scene.createMeshInstance(child, 5));
+    scene.updateTransforms();
+    RenderView view;
+    kay::sandbox::fillRenderView(scene, 1.0f, view);
+    REQUIRE(view.instances.size() == 1);
+    // Nothing has moved yet.
+    REQUIRE(view.instances[0].previousWorld.has_value());
+    CHECK(*view.instances[0].previousWorld == view.instances[0].world);
+
+    // The parent moves 0.5 m along z: the child was where it stood before.
+    scene.setLocalTransform(parent, glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 0.5f)));
+    scene.updateTransforms();
+    kay::sandbox::fillRenderView(scene, 1.0f, view);
+    REQUIRE(view.instances.size() == 1);
+    checkNear(Vec3(view.instances[0].world[3]), {1.0f, 1.0f, 0.5f});
+    REQUIRE(view.instances[0].previousWorld.has_value());
+    checkNear(Vec3((*view.instances[0].previousWorld)[3]), {1.0f, 1.0f, 0.0f});
+}
 TEST_CASE("sandbox::addFallbackLight: a scene without lights gets a directional light from above")
 {
     Scene scene;

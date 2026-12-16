@@ -29,13 +29,19 @@ struct FrameConstants
     f32 nearPlane = 0.0f;
     std::array<u32, 2> sceneSize = {0, 0};
     u32 frameNumber = 0;
+    math::Mat4 unjitteredClipFromWorld{1.0f}; // clipFromWorld without the jitter
+    math::Mat4 previousClipFromWorld{1.0f};   // the frame before's, without the jitter
+    math::Vec2 jitter{0.0f};                  // how far the projection moves the image, in pixels
 };
-static_assert(sizeof(FrameConstants) == 412, "must match FrameConstants in shaders/common/frame.slang");
+static_assert(sizeof(FrameConstants) == 548, "must match FrameConstants in shaders/common/frame.slang");
 static_assert(offsetof(FrameConstants, clipFromWorld) == 128 &&
                   offsetof(FrameConstants, worldFromClip) == 320 &&
                   offsetof(FrameConstants, cameraPosition) == 384 &&
                   offsetof(FrameConstants, nearPlane) == 396 && offsetof(FrameConstants, sceneSize) == 400 &&
-                  offsetof(FrameConstants, frameNumber) == 408,
+                  offsetof(FrameConstants, frameNumber) == 408 &&
+                  offsetof(FrameConstants, unjitteredClipFromWorld) == 412 &&
+                  offsetof(FrameConstants, previousClipFromWorld) == 476 &&
+                  offsetof(FrameConstants, jitter) == 540,
               "must match FrameConstants in shaders/common/frame.slang");
 
 // common/gbuffer.slang: the largest value the passes write into hdr, half of the largest of its format: the
@@ -73,13 +79,16 @@ static_assert(offsetof(GpuMaterial, emissive) == 16 && offsetof(GpuMaterial, alp
                   offsetof(GpuMaterial, baseColorTexture) == 48 && offsetof(GpuMaterial, flags) == 68,
               "must match Material in shaders/common/gbuffer.slang");
 
-// Instance in common/mesh.slang: 100 bytes, the frame's data of one RenderInstance.
+// Instance in common/mesh.slang: 164 bytes, the frame's data of one RenderInstance.
 struct GpuInstance
 {
     math::Mat4 worldFromObject{1.0f};
-    math::Mat3 normalFromObject{1.0f}; // math::normalMatrix(worldFromObject)
+    math::Mat3 normalFromObject{1.0f};        // math::normalMatrix(worldFromObject)
+    math::Mat4 previousWorldFromObject{1.0f}; // RenderInstance::previousWorld, or worldFromObject
 };
-static_assert(sizeof(GpuInstance) == 100, "must match Instance in shaders/common/mesh.slang");
+static_assert(sizeof(GpuInstance) == 164, "must match Instance in shaders/common/mesh.slang");
+static_assert(offsetof(GpuInstance, previousWorldFromObject) == 100,
+              "must match Instance in shaders/common/mesh.slang");
 
 // PushConstants in gbuffer.slang: 48 bytes.
 struct GBufferPushConstants
@@ -114,7 +123,7 @@ static_assert(sizeof(ShadowPushConstants) == 96, "must match PushConstants in sh
 static_assert(offsetof(ShadowPushConstants, instances) == 64 && offsetof(ShadowPushConstants, instance) == 88,
               "must match PushConstants in shaders/shadow.slang");
 
-// PushConstants in gbuffer_view.slang: 44 bytes, and 4 more that the alignment of the u64 adds here.
+// PushConstants in gbuffer_view.slang: 48 bytes.
 struct GBufferViewPushConstants
 {
     u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
@@ -127,7 +136,7 @@ struct GBufferViewPushConstants
     f32 depthRange = 0.0f;
     u32 shadowMap = kNoTexture; // of the shadow map, if there is one
     f32 shadowNearPlane = 0.0f; // of the light's projection, in meters
-    u32 unused = 0;             // the padding, written so that no byte pushed is left undefined
+    u32 velocity = kNoTexture;  // of the velocity target, if it is computed
 };
 static_assert(sizeof(GBufferViewPushConstants) == 48,
               "must match PushConstants in shaders/gbuffer_view.slang");
@@ -136,7 +145,8 @@ static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, view) == 28 &&
                   offsetof(GBufferViewPushConstants, depthRange) == 32 &&
                   offsetof(GBufferViewPushConstants, shadowMap) == 36 &&
-                  offsetof(GBufferViewPushConstants, shadowNearPlane) == 40,
+                  offsetof(GBufferViewPushConstants, shadowNearPlane) == 40 &&
+                  offsetof(GBufferViewPushConstants, velocity) == 44,
               "must match PushConstants in shaders/gbuffer_view.slang");
 
 // PushConstants in ambient_occlusion.slang: 40 bytes, the same for its two passes.

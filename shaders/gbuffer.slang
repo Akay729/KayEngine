@@ -2,7 +2,8 @@
 // The G-buffer pass (render::GBufferPass): draws the meshes of render::GpuAssets with their PBR
 // metallic-roughness materials into the targets of common/gbuffer.slang. The camera comes from the frame
 // constants (common/frame.slang); they, vertices, instances and materials are read through buffer addresses,
-// textures through the bindless set.
+// textures through the bindless set. The entry points ending in Velocity also write the velocity target, how
+// far each pixel has moved since the frame before, for the TAA and the view "Velocity".
 
 import common.bindless;
 import common.frame;
@@ -35,8 +36,20 @@ struct VertexOutput
     float2 uv : TEXCOORD0;
 };
 
-[shader("vertex")]
-VertexOutput vsMain(uint vertexId : SV_VertexID)
+// The pipelines with the velocity target (render::GBufferTargets::velocity) also carry where the vertex is
+// on the screen in this frame and in the one before, both without the jitter.
+struct VelocityVertexOutput
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;
+    float4 tangent : TANGENT;
+    float2 uv : TEXCOORD0;
+    float4 currentClip : TEXCOORD1;  // FrameConstants::unjitteredClipFromWorld of the vertex
+    float4 previousClip : TEXCOORD2; // FrameConstants::previousClipFromWorld of its position the frame before
+};
+
+// The vertex in this frame: on the screen, with the jitter, and in world space.
+VertexOutput transformVertex(uint vertexId)
 {
     let vertex = pushConstants.vertices[vertexId];
     let instance = pushConstants.instances[pushConstants.instance];
@@ -49,6 +62,31 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
     output.normal = mul(instance.normalFromObject, vertex.normal);
     output.tangent = float4(mul(worldFromObject3, vertex.tangent.xyz), vertex.tangent.w);
     output.uv = vertex.uv;
+    return output;
+}
+
+[shader("vertex")]
+VertexOutput vsMain(uint vertexId : SV_VertexID)
+{
+    return transformVertex(vertexId);
+}
+
+[shader("vertex")]
+VelocityVertexOutput vsMainVelocity(uint vertexId : SV_VertexID)
+{
+    let base = transformVertex(vertexId);
+    let vertex = pushConstants.vertices[vertexId];
+    let instance = pushConstants.instances[pushConstants.instance];
+    let frame = pushConstants.frame;
+    VelocityVertexOutput output;
+    output.position = base.position;
+    output.normal = base.normal;
+    output.tangent = base.tangent;
+    output.uv = base.uv;
+    output.currentClip = mul(frame->unjitteredClipFromWorld,
+                             mul(instance.worldFromObject, float4(vertex.position, 1.0)));
+    output.previousClip = mul(frame->previousClipFromWorld,
+                              mul(instance.previousWorldFromObject, float4(vertex.position, 1.0)));
     return output;
 }
 
@@ -136,4 +174,58 @@ GBufferOutput psMain(VertexOutput input, bool isFrontFace : SV_IsFrontFace)
 GBufferOutput psMainMasked(VertexOutput input, bool isFrontFace : SV_IsFrontFace)
 {
     return shade(input, isFrontFace, true);
+}
+
+// The targets with the velocity: how far the surface has moved on the screen since the frame before, in
+// texture coordinates (x right, y down; 1 is the whole image), so that it was at uv - velocity.
+struct GBufferVelocityOutput
+{
+    float4 albedo : SV_Target0;
+    float2 normal : SV_Target1;
+    float4 material : SV_Target2;
+    float4 hdr : SV_Target3;
+    float2 velocity : SV_Target4;
+};
+
+// What velocity a surface gets when it was behind the camera in the frame before: more than the whole image,
+// so the TAA finds no history for it.
+static const float kNoHistoryVelocity = 2.0;
+
+GBufferVelocityOutput shadeWithVelocity(VelocityVertexOutput input, bool isFrontFace, bool masked)
+{
+    VertexOutput base;
+    base.position = input.position;
+    base.normal = input.normal;
+    base.tangent = input.tangent;
+    base.uv = input.uv;
+    let targets = shade(base, isFrontFace, masked);
+    GBufferVelocityOutput output;
+    output.albedo = targets.albedo;
+    output.normal = targets.normal;
+    output.material = targets.material;
+    output.hdr = targets.hdr;
+    if (input.previousClip.w <= 1e-6)
+    {
+        output.velocity = float2(kNoHistoryVelocity);
+    }
+    else
+    {
+        let current = input.currentClip.xy / input.currentClip.w;
+        let previous = input.previousClip.xy / input.previousClip.w;
+        // From normalized device coordinates, +Y up, to texture coordinates, +Y down.
+        output.velocity = (current - previous) * float2(0.5, -0.5);
+    }
+    return output;
+}
+
+[shader("fragment")]
+GBufferVelocityOutput psMainVelocity(VelocityVertexOutput input, bool isFrontFace : SV_IsFrontFace)
+{
+    return shadeWithVelocity(input, isFrontFace, false);
+}
+
+[shader("fragment")]
+GBufferVelocityOutput psMainMaskedVelocity(VelocityVertexOutput input, bool isFrontFace : SV_IsFrontFace)
+{
+    return shadeWithVelocity(input, isFrontFace, true);
 }

@@ -9,8 +9,8 @@ import common.frame;
 struct PushConstants
 {
     FrameConstants* frame; // FrameConstantsBuffer::write
-    // 103 values: six matrices, the camera's position, the near plane, the two sides of the image and the
-    // frame number.
+    // 137 values: six matrices, the camera's position, the near plane, the two sides of the image, the frame
+    // number, the matrices without the jitter and of the frame before, and the jitter.
     uint* values;
 };
 
@@ -54,4 +54,8 @@ void csMain()
     writeValue(index, frame->sceneSize.x);
     writeValue(index, frame->sceneSize.y);
     writeValue(index, frame->frameNumber);
+    writeMatrix(index, frame->unjitteredClipFromWorld);
+    writeMatrix(index, frame->previousClipFromWorld);
+    writeValue(index, asuint(frame->jitter.x));
+    writeValue(index, asuint(frame->jitter.y));
 }

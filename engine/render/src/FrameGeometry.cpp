@@ -116,6 +116,7 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
         GpuInstance data;
         data.worldFromObject = instance.world;
         data.normalFromObject = math::normalMatrix(instance.world);
+        data.previousWorldFromObject = instance.previousWorld.value_or(instance.world);
         std::memcpy(memory.data() + i * sizeof(GpuInstance), &data, sizeof(GpuInstance));
 
         if (instance.mesh >= assets.meshCount())

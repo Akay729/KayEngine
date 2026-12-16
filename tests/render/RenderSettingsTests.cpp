@@ -121,7 +121,7 @@ TEST_CASE("render::GBufferView: every view once, by its name in any case")
         CHECK(static_cast<usize>(view) == index); // in the order of the enum, which the shader numbers
         CHECK(namesView(kay::render::toString(view), view));
     }
-    CHECK(kay::render::kGBufferViews.size() == 9);
+    CHECK(kay::render::kGBufferViews.size() == 10);
     CHECK(std::string(kay::render::toString(GBufferView::Final)) == "Final");
     // The two occlusions: the one of the materials' maps and the one computed every frame. On a command line
     // a hyphen takes the place of the space.
@@ -135,6 +135,8 @@ TEST_CASE("render::GBufferView: every view once, by its name in any case")
     CHECK(namesView("DEPTH", GBufferView::Depth));
     CHECK(std::string(kay::render::toString(GBufferView::ShadowMap)) == "Shadow map");
     CHECK(namesView("shadow-map", GBufferView::ShadowMap));
+    CHECK(std::string(kay::render::toString(GBufferView::Velocity)) == "Velocity");
+    CHECK(namesView("velocity", GBufferView::Velocity));
     CHECK_FALSE(gbufferViewFromString("").has_value());
     CHECK_FALSE(gbufferViewFromString("norm").has_value());
     CHECK_FALSE(gbufferViewFromString("normals").has_value());

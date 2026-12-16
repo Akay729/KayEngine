@@ -61,6 +61,11 @@ struct FrameResult
     // With RendererDesc::capture, the final image as the pass "Tonemap" draws it onto the output: as large as
     // the output, in kCaptureFormat, and it can be read back. Invalid without.
     GraphTexture capture;
+    // The velocity the pass "GBuffer" wrote (GBufferTargets::velocity), when the frame computed it: with
+    // RenderSettings::jitter, or for the view Velocity. Invalid otherwise.
+    GraphTexture velocity;
+    // How far the jitter moved the projection of this frame, in pixels (jitterOffset); 0 without it.
+    math::Vec2 jitter{0.0f};
 };
 
 // Builds the standard frame (ARCHITECTURE.md §5) out of a RenderView: it owns the passes and their pipelines

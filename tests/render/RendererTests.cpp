@@ -379,7 +379,7 @@ struct FrameTestConstants
     u64 frame = 0;  // FrameConstantsBuffer::write
     u64 values = 0; // Device::bufferAddress of kFrameTestValues u32
 };
-constexpr usize kFrameTestValues = 6 * 16 + 3 + 1 + 2 + 1;
+constexpr usize kFrameTestValues = 6 * 16 + 3 + 1 + 2 + 1 + 2 * 16 + 2;
 
 // Element (row, column) of the matrix that starts at `values[first]`, as frame_test.slang wrote it.
 [[nodiscard]] Mat4 matrixAt(const std::vector<u32>& values, usize first)
@@ -441,20 +441,26 @@ TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the ima
     const u64 address = frameConstants->write(camera, {640, 360}, 7);
     CHECK(address != 0);
 
-    FrameTestConstants constants;
-    constants.frame = address;
-    constants.values = device->bufferAddress(valuesBuffer);
-    REQUIRE(device->submitImmediate(
-        [&](CommandList& commands)
-        {
-            commands.bindPipeline(pipeline);
-            commands.pushConstants(constants);
-            commands.dispatch(1);
-        }));
-    std::vector<std::byte> bytes(kFrameTestValues * sizeof(u32));
-    REQUIRE(device->readBuffer(valuesBuffer, 0, bytes));
-    std::vector<u32> values(kFrameTestValues);
-    std::memcpy(values.data(), bytes.data(), bytes.size());
+    // What the shader reads at `frameAddress`.
+    const auto readOnGpu = [&](u64 frameAddress)
+    {
+        FrameTestConstants constants;
+        constants.frame = frameAddress;
+        constants.values = device->bufferAddress(valuesBuffer);
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.bindPipeline(pipeline);
+                commands.pushConstants(constants);
+                commands.dispatch(1);
+            }));
+        std::vector<std::byte> bytes(kFrameTestValues * sizeof(u32));
+        REQUIRE(device->readBuffer(valuesBuffer, 0, bytes));
+        std::vector<u32> read(kFrameTestValues);
+        std::memcpy(read.data(), bytes.data(), bytes.size());
+        return read;
+    };
+    const std::vector<u32> values = readOnGpu(address);
 
     // The matrices arrive as the CPU wrote them, every element in its place.
     const Mat4 viewFromWorld = matrixAt(values, 0);
@@ -477,10 +483,31 @@ TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the ima
     CHECK(values[100] == 640u);
     CHECK(values[101] == 360u);
     CHECK(values[102] == 7u);
+    // Without the jitter and without a frame before, the true matrix is the same and the camera stood still.
+    CHECK(matrixAt(values, 103) == clipFromWorld);
+    CHECK(matrixAt(values, 119) == clipFromWorld);
+    CHECK(std::bit_cast<f32>(values[135]) == 0.0f);
+    CHECK(std::bit_cast<f32>(values[136]) == 0.0f);
 
-    // Each frame in flight has its buffer: the next write goes to another one, the one after back to the
-    // first.
-    CHECK(frameConstants->write(camera, {640, 360}, 8) != address);
+    // With the jitter and the camera of the frame before. Each frame in flight has its buffer: this write
+    // goes to another one, the next one back to the first.
+    const Mat4 previous = camera.projection *
+                          glm::lookAt(Vec3(1.5f, 2.0f, 3.0f), Vec3(0.0f, 0.5f, 0.0f), Vec3(0.0f, 1.0f, 0.0f));
+    camera.previousClipFromWorld = previous;
+    const kay::math::Vec2 jitter(0.25f, -0.375f);
+    const u64 jitteredAddress = frameConstants->write(camera, {640, 360}, 8, jitter);
+    CHECK(jitteredAddress != address);
+    const std::vector<u32> jittered = readOnGpu(jitteredAddress);
+    const Mat4 jitteredProjection = kay::render::jitterProjection(camera.projection, jitter, {640, 360});
+    CHECK(matrixAt(jittered, 16) == jitteredProjection);
+    CHECK(matrixAt(jittered, 32) == jitteredProjection * camera.view);
+    checkIdentity(matrixAt(jittered, 64) * matrixAt(jittered, 16));
+    checkIdentity(matrixAt(jittered, 80) * matrixAt(jittered, 32));
+    CHECK(matrixAt(jittered, 103) == camera.projection * camera.view);
+    CHECK(matrixAt(jittered, 119) == previous);
+    CHECK(std::bit_cast<f32>(jittered[135]) == 0.25f);
+    CHECK(std::bit_cast<f32>(jittered[136]) == -0.375f);
+    CHECK(jittered[102] == 8u);
     CHECK(frameConstants->write(camera, {640, 360}, 9) == address);
 
     device->destroyPipeline(pipeline);
@@ -976,10 +1003,11 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     std::optional<Renderer> renderer = Renderer::create(*device, desc);
     REQUIRE(renderer.has_value());
 
-    // The six pipelines of "GBuffer" and the six of "Shadow", the two of the ambient occlusion, the two of
-    // "Exposure" and those of "Lighting", "GBufferView", "Tonemap" and "DebugDraw": none has changed.
+    // The twelve pipelines of "GBuffer", six without the velocity and six with it, the six of "Shadow", the
+    // two of the ambient occlusion, the two of "Exposure" and those of "Lighting", "GBufferView", "Tonemap"
+    // and "DebugDraw": none has changed.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 20);
+    CHECK(result.checked == 26);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -987,7 +1015,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 20);
+    CHECK(result.checked == 26);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

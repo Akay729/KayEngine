@@ -61,6 +61,7 @@ scene.updateTransforms();
 - `worldTransform(nodo)` è la trasformazione rispetto alla scena. Un nodo nuovo la ha subito, calcolata da quella del genitore.
 - `setLocalTransform(nodo, matrice)` cambia la trasformazione locale; le trasformazioni nel mondo del nodo e dei suoi discendenti si aggiornano alla prossima `updateTransforms()`.
 - `updateTransforms()` ricalcola solo ciò che è cambiato dall'ultima chiamata: i nodi spostati e i loro discendenti. Si chiama una volta per frame, dopo aver spostato i nodi e prima di leggere le trasformazioni.
+- `previousWorldTransform(nodo)` è la trasformazione nel mondo prima dell'ultima `updateTransforms()`, cioè quella del frame prima: dice quanto si è mosso il nodo in un frame, per la velocity della TAA ([render](render.md#il-jitter-e-la-velocity)). Un nodo creato dopo la penultima chiamata non si è mosso: la sua è uguale a `worldTransform` (M6.4).
 - `destroyNode(nodo)` distrugge il nodo, i suoi discendenti e le istanze e le luci che collocano: tutti i loro handle scadono.
 - `localTransform`, `parent`, `name`, `nodeCount`, `isAlive` dicono il resto.
 

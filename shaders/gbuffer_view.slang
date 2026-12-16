@@ -18,10 +18,14 @@ static const uint kViewRoughness = 5;
 static const uint kViewMetallic = 6;
 static const uint kViewDepth = 7;
 static const uint kViewShadowMap = 8;
+static const uint kViewVelocity = 9;
 
-// Scalar layout, 44 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
-// ambientOcclusion at 24, view at 28, depthRange at 32, shadowMap at 36, shadowNearPlane at 40. Mirrored by
-// GBufferViewPushConstants in engine/render/src/GpuTypes.h.
+// The movement, in pixels a frame, that kViewVelocity shows with full red or green (render::kVelocityViewPixels).
+static const float kVelocityViewPixels = 8.0;
+
+// Scalar layout, 48 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
+// ambientOcclusion at 24, view at 28, depthRange at 32, shadowMap at 36, shadowNearPlane at 40, velocity at 44.
+// Mirrored by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: its near plane
@@ -34,6 +38,7 @@ struct PushConstants
     float depthRange;      // distance shown white by kViewDepth and kViewShadowMap, in meters
     uint shadowMap;        // Device::textureIndex of the shadow map, or kNoTexture when there is none
     float shadowNearPlane; // the near plane of the light's projection, in meters
+    uint velocity;         // Device::textureIndex of the velocity target, or kNoTexture when it is not computed
 };
 
 [[vk::push_constant]]
@@ -110,6 +115,18 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
             return shown(float3(gTextures[pushConstants.material].Load(texel).r));
         case kViewMetallic:
             return shown(float3(gTextures[pushConstants.material].Load(texel).g));
+        case kViewVelocity:
+        {
+            // In pixels a frame, x right and y down: red and green around middle gray. Without the target,
+            // middle gray: nothing moves.
+            if (pushConstants.velocity == kNoTexture)
+            {
+                return shown(float3(0.5));
+            }
+            let pixels =
+                gTextures[pushConstants.velocity].Load(texel).xy * float2(pushConstants.frame->sceneSize);
+            return shown(float3(0.5 + 0.5 * pixels / kVelocityViewPixels, 0.5));
+        }
         default:
             return float4(1.0, 0.0, 1.0, 1.0); // an unknown view: magenta
     }

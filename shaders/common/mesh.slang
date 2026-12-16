@@ -13,11 +13,12 @@ public struct Vertex
     public float4 tangent; // xyz along u; w the handedness, 0 when the mesh has no tangents
 };
 
-// Scalar layout, 100 bytes. Mirrored by GpuInstance in engine/render/src/GpuTypes.h.
+// Scalar layout, 164 bytes. Mirrored by GpuInstance in engine/render/src/GpuTypes.h.
 public struct Instance
 {
     public float4x4 worldFromObject;
-    public float3x3 normalFromObject; // math::normalMatrix(worldFromObject)
+    public float3x3 normalFromObject;        // math::normalMatrix(worldFromObject)
+    public float4x4 previousWorldFromObject; // worldFromObject in the frame before, for the velocity
 };
 
 // Bit of the flags of a draw: the instance's transform mirrors the mesh (negative determinant).

@@ -13,9 +13,11 @@ namespace kay::sandbox
 {
 
 // Fills `view` from `scene`: the camera, for a target whose width / height is `aspect`, with its exposure
-// value; every mesh instance; every light, with its position and direction in world space. World transforms
-// are those of the last Scene::updateTransforms. The view is cleared first, and its lists keep their memory
-// from frame to frame. The background and the time since the previous frame are the program's.
+// value; every mesh instance, with its world transform of the frame before (Scene::previousWorldTransform);
+// every light, with its position and direction in world space. World transforms are those of the last
+// Scene::updateTransforms. The camera of the frame before is the program's
+// (RenderCamera::previousClipFromWorld). The view is cleared first, and its lists keep their memory from
+// frame to frame. The background and the time since the previous frame are the program's.
 void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view);
 
 // A light of the scene as render takes it: at the origin of its node, `world`, shining along the node's -Z

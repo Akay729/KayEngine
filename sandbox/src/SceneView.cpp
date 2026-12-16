@@ -64,8 +64,13 @@ void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& v
     view.camera.nearPlane = camera.nearPlane;
     view.camera.ev100 = camera.ev100();
 
-    scene.forEachMeshInstance([&view](scene::MeshInstanceHandle, u32 mesh, const math::Mat4& world)
-                              { view.instances.push_back(render::RenderInstance{mesh, world}); });
+    // With where each instance was in the frame before, for the velocity.
+    scene.forEachMeshInstance(
+        [&scene, &view](scene::MeshInstanceHandle handle, u32 mesh, const math::Mat4& world)
+        {
+            view.instances.push_back(
+                render::RenderInstance{mesh, world, scene.previousWorldTransform(scene.node(handle))});
+        });
 
     scene.forEachLight([&view](scene::LightHandle, const assets::Light& light, const math::Mat4& world)
                        { view.lights.push_back(renderLight(light, world)); });

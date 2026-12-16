@@ -15,7 +15,7 @@
 
 ## Cosa fa già
 
-- **Scelta della GPU:** tra le GPU con Vulkan 1.3 e tutte le funzioni richieste ([ARCHITECTURE.md §4](../../ARCHITECTURE.md#4-fondamenta-vulkan)) preferisce una GPU dedicata, poi una integrata; un'implementazione software come llvmpipe solo se non c'è altro. A parità di tipo vince quella con più memoria video. La variabile d'ambiente `KAY_GPU` sceglie una GPU per nome.
+- **Scelta della GPU:** tra le GPU con Vulkan 1.3, tutte le funzioni richieste ([ARCHITECTURE.md §4](../../ARCHITECTURE.md#4-fondamenta-vulkan)) e almeno `kMaxColorTargets` (8) target di colore per pipeline, `maxColorAttachments` e `maxFragmentOutputAttachments` (da M6.4: il G-buffer con la velocity ne usa 5), preferisce una GPU dedicata, poi una integrata; un'implementazione software come llvmpipe solo se non c'è altro. A parità di tipo vince quella con più memoria video. La variabile d'ambiente `KAY_GPU` sceglie una GPU per nome.
 - **Validation:** nel preset `debug` è attivo il validation layer di Khronos, che controlla anche la sincronizzazione. Ogni avviso o errore finisce nel log e viene contato, separando quelli della validation da quelli del loader Vulkan.
 - **Swapchain:** formato sRGB scelto alla creazione del device, tre immagini richieste, ricostruita da sola quando la finestra cambia dimensione. L'immagine del frame è una texture come le altre (`backbuffer()`), e ci si disegna con gli stessi comandi.
 - **Frame in volo:** due (`kFramesInFlight`). La CPU prepara un frame mentre la GPU disegna il precedente; una timeline semaphore li tiene in ordine.
@@ -289,7 +289,7 @@ if (!pipeline)
 | `shaderPath` | vuoto | Il file da cui viene `shader`: `reloadShaders` lo rilegge (vedi sotto). Vuoto: la pipeline non si ricarica mai |
 | `vertexEntryPoint` | `"vsMain"` | Entry point del vertex shader |
 | `fragmentEntryPoint` | `"psMain"` | Entry point del fragment shader; vuoto per una pipeline che scrive solo la profondità |
-| `colorFormats` | vuoto | Formati dei target di colore, in ordine, al massimo `kMaxColorTargets` (4) |
+| `colorFormats` | vuoto | Formati dei target di colore, in ordine, al massimo `kMaxColorTargets` (8; 4 fino a M6.3) |
 | `depthFormat` | `Undefined` | Formato della profondità; `Undefined` vuol dire nessuna |
 | `topology` | `TriangleList` | Anche `TriangleStrip`, `LineList`, `PointList` |
 | `cullMode` | `Back` | Triangoli scartati: `None`, `Back`, `Front`. Sono davanti quelli in senso antiorario sullo schermo, come in glTF |

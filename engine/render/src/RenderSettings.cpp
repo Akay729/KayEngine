@@ -60,6 +60,8 @@ std::string_view toString(GBufferView view)
             return "Depth";
         case GBufferView::ShadowMap:
             return "Shadow map";
+        case GBufferView::Velocity:
+            return "Velocity";
     }
     KAY_UNREACHABLE();
     return "Unknown";

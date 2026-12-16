@@ -44,7 +44,8 @@ namespace
 struct GBufferPass::Impl
 {
     rhi::Device* device = nullptr;
-    std::array<rhi::PipelineHandle, kPartVariantCount> pipelines{}; // by the number of the PartVariant
+    // By the number of the PartVariant: without the velocity target, then with it.
+    std::array<std::array<rhi::PipelineHandle, kPartVariantCount>, 2> pipelines{};
     // About the last addPass: the parts to draw, as numbers into FrameGeometry::parts, which its pass
     // function records, and how many it left out.
     std::vector<u32> visible;
@@ -52,15 +53,19 @@ struct GBufferPass::Impl
 
     void destroy()
     {
-        for (const rhi::PipelineHandle pipeline : pipelines)
+        for (const auto& group : pipelines)
         {
-            device->destroyPipeline(pipeline);
+            for (const rhi::PipelineHandle pipeline : group)
+            {
+                device->destroyPipeline(pipeline);
+            }
         }
         pipelines = {};
     }
 };
 
-GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size, rhi::TextureUsage extraUsage)
+GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size, rhi::TextureUsage extraUsage,
+                                    bool velocity)
 {
     const auto target = [&](rhi::Format format, const char* name)
     {
@@ -72,6 +77,10 @@ GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
     targets.material = target(kGBufferMaterialFormat, "GBuffer material");
     targets.hdr = target(kGBufferHdrFormat, "HDR");
     targets.depth = target(kGBufferDepthFormat, "Depth");
+    if (velocity)
+    {
+        targets.velocity = target(kGBufferVelocityFormat, "Velocity");
+    }
     targets.size = size;
     return targets;
 }
@@ -80,26 +89,36 @@ std::optional<GBufferPass> GBufferPass::create(rhi::Device& device, const GBuffe
 {
     auto impl = std::make_unique<Impl>();
     impl->device = &device;
-    for (u32 index = 0; index < kPartVariantCount; ++index)
+    for (u32 withVelocity = 0; withVelocity < 2; ++withVelocity)
     {
-        const PartVariant variant = PartVariant::fromIndex(index);
-        rhi::GraphicsPipelineDesc pipelineDesc;
-        pipelineDesc.shader = desc.shader;
-        pipelineDesc.shaderPath = desc.shaderPath;
-        pipelineDesc.fragmentEntryPoint = variant.masked ? "psMainMasked" : "psMain";
-        pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat,
-                                     kGBufferHdrFormat};
-        pipelineDesc.depthFormat = kGBufferDepthFormat;
-        pipelineDesc.depthTest = true;
-        pipelineDesc.depthWrite = true;
-        pipelineDesc.cullMode = variant.cullMode;
-        pipelineDesc.debugName =
-            std::format("GBuffer, cull {}{}", cullName(variant.cullMode), variant.masked ? ", masked" : "");
-        impl->pipelines[index] = device.createGraphicsPipeline(pipelineDesc);
-        if (!impl->pipelines[index])
+        for (u32 index = 0; index < kPartVariantCount; ++index)
         {
-            impl->destroy();
-            return std::nullopt; // createGraphicsPipeline has logged why
+            const PartVariant variant = PartVariant::fromIndex(index);
+            rhi::GraphicsPipelineDesc pipelineDesc;
+            pipelineDesc.shader = desc.shader;
+            pipelineDesc.shaderPath = desc.shaderPath;
+            pipelineDesc.vertexEntryPoint = withVelocity != 0 ? "vsMainVelocity" : "vsMain";
+            pipelineDesc.fragmentEntryPoint = std::format("psMain{}{}", variant.masked ? "Masked" : "",
+                                                          withVelocity != 0 ? "Velocity" : "");
+            pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat,
+                                         kGBufferHdrFormat};
+            if (withVelocity != 0)
+            {
+                pipelineDesc.colorFormats.push_back(kGBufferVelocityFormat);
+            }
+            pipelineDesc.depthFormat = kGBufferDepthFormat;
+            pipelineDesc.depthTest = true;
+            pipelineDesc.depthWrite = true;
+            pipelineDesc.cullMode = variant.cullMode;
+            pipelineDesc.debugName =
+                std::format("GBuffer, cull {}{}{}", cullName(variant.cullMode),
+                            variant.masked ? ", masked" : "", withVelocity != 0 ? ", velocity" : "");
+            impl->pipelines[withVelocity][index] = device.createGraphicsPipeline(pipelineDesc);
+            if (!impl->pipelines[withVelocity][index])
+            {
+                impl->destroy();
+                return std::nullopt; // createGraphicsPipeline has logged why
+            }
         }
     }
     return GBufferPass(std::move(impl));
@@ -150,6 +169,11 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
         .colorAttachment(targets.material, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .colorAttachment(targets.hdr, rhi::LoadOp::Clear, background)
         .depthAttachment(targets.depth, rhi::LoadOp::Clear);
+    const bool withVelocity = targets.velocity.isValid();
+    if (withVelocity)
+    {
+        pass.colorAttachment(targets.velocity, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
+    }
     if (!params.drawInstances)
     {
         return; // a pass without a function only clears its targets
@@ -167,8 +191,9 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     constants.materials = impl.device->bufferAddress(assets.materialBuffer());
     constants.emissiveScale = params.emissiveScale;
     pass.execute(
-        [&impl, &geometry, &assets, constants](rhi::CommandList& commands) mutable
+        [&impl, &geometry, &assets, constants, withVelocity](rhi::CommandList& commands) mutable
         {
+            const auto& pipelines = impl.pipelines[withVelocity ? 1 : 0];
             const std::span<const FramePart> parts = geometry.parts();
             u32 boundVariant = kPartVariantCount;
             u32 boundMesh = std::numeric_limits<u32>::max();
@@ -177,7 +202,7 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
                 const FramePart& part = parts[number];
                 if (part.variant != boundVariant)
                 {
-                    commands.bindPipeline(impl.pipelines[part.variant]);
+                    commands.bindPipeline(pipelines[part.variant]);
                     boundVariant = part.variant;
                 }
                 const GpuMesh& mesh = assets.mesh(part.mesh);

@@ -75,6 +75,9 @@ public:
     void setLocalTransform(NodeHandle node, const math::Mat4& transform);
     // Relative to the scene, as of the last updateTransforms (or the node's creation).
     [[nodiscard]] const math::Mat4& worldTransform(NodeHandle node) const;
+    // The world transform before the last updateTransforms, for how far things moved in a frame (the
+    // velocity); for a node created since the one before, its world transform.
+    [[nodiscard]] const math::Mat4& previousWorldTransform(NodeHandle node) const;
     // Recomputes the world transforms that changed since the last call: those of the nodes whose local
     // transform was set, and of their descendants. Call it once per frame, after moving nodes and before
     // reading world transforms.
@@ -135,7 +138,9 @@ private:
         std::vector<NodeHandle> children;
         math::Mat4 local{1.0f};
         math::Mat4 world{1.0f};
-        bool dirty = false;   // the local transform changed since the last updateTransforms
+        math::Mat4 previousWorld{1.0f}; // world before the last updateTransforms
+        bool placed = false;            // updateTransforms has computed world at least once
+        bool dirty = false;             // the local transform changed since the last updateTransforms
         bool changed = false; // working state of updateTransforms: the world transform was recomputed
     };
     struct MeshInstanceRecord

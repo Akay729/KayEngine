@@ -91,6 +91,10 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     {
         pass.read(params.shadowMap);
     }
+    if (targets.velocity)
+    {
+        pass.read(targets.velocity);
+    }
     // Every pixel is drawn: the old contents are not needed.
     pass.colorAttachment(image, rhi::LoadOp::DontCare)
         .execute(
@@ -109,6 +113,10 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
                 if (shadowMap)
                 {
                     constants.shadowMap = device->textureIndex(graph.texture(shadowMap));
+                }
+                if (targets.velocity)
+                {
+                    constants.velocity = device->textureIndex(graph.texture(targets.velocity));
                 }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);

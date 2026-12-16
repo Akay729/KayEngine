@@ -90,6 +90,7 @@ using kay::f64;
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::platform::Extent2D;
 using kay::platform::Input;
@@ -132,8 +133,8 @@ constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
     "                   [--no-interface] [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL]\n"
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--no-culling]\n"
-    "                   [--camera X,Y,Z[,YAW,PITCH]] [--debug-draw LIST] [--shadow NAME]\n"
-    "                   [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
+    "                   [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]] [--debug-draw LIST]\n"
+    "                   [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
@@ -156,8 +157,8 @@ constexpr const char* kUsage =
     "                  draw the 3D image at PERCENT of each side of the window, from 25 to 100 (default\n"
     "                  100); the debug panel changes it too\n"
     "  --view NAME     show a target of the G-buffer instead of the final image: final (default), albedo,\n"
-    "                  map-occlusion, ambient-occlusion, normal, roughness, metallic or depth; the debug\n"
-    "                  panel changes it too\n"
+    "                  map-occlusion, ambient-occlusion, normal, roughness, metallic, depth, shadow-map\n"
+    "                  or velocity; the debug panel changes it too\n"
     "  --ambient-occlusion LEVEL\n"
     "                  quality of the ambient occlusion: off, low, medium (default), high or ultra, with\n"
     "                  -half after it to compute it at half resolution (medium-half); the debug panel\n"
@@ -182,6 +183,10 @@ constexpr const char* kUsage =
     "0,0,\n"
     "                  the default, along -Z; a positive yaw turns left, a positive pitch looks up. The\n"
     "                  sandbox logs the camera in this form when it exits, and the debug panel shows it\n"
+    "  --camera-move X,Y,Z[,YAW]\n"
+    "                  move the camera this far at every frame, in meters along the axes of the scene,\n"
+    "                  and turn it YAW degrees to the left: with --frames every run ends at the same\n"
+    "                  place, for captures and measurements with the camera moving\n"
     "  --debug-draw LIST\n"
     "                  draw these shapes over the image, names separated by commas: boxes (of the parts\n"
     "                  of the meshes: green drawn, red left out by the culling), culling (the frustum of\n"
@@ -245,6 +250,13 @@ struct CameraStart
     f32 pitchDegrees = 0.0f;
 };
 
+// --camera-move: how far the camera moves at every frame drawn.
+struct CameraMove
+{
+    Vec3 step{0.0f};
+    f32 yawDegrees = 0.0f;
+};
+
 struct Options
 {
     u64 frameLimit = std::numeric_limits<u64>::max(); // default: run until the window closes
@@ -264,6 +276,7 @@ struct Options
     Tonemapper tonemapper = RenderSettings{}.tonemapper;
     bool frustumCulling = true; // --no-culling
     std::optional<CameraStart> camera;
+    std::optional<CameraMove> cameraMove;
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
     std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
     u32 shadowResolution = ShadowSettings{}.resolution; // --shadow-map
@@ -301,10 +314,11 @@ struct Options
     return value;
 }
 
-// Parses the value of --camera: three numbers, or five, with a comma between them.
-[[nodiscard]] std::optional<CameraStart> parseCamera(std::string_view text)
+// Parses numbers with a comma between them into `numbers`, and returns how many there were: nullopt if one is
+// not a number or they are more than `numbers` holds.
+template <usize Size>
+[[nodiscard]] std::optional<usize> parseNumbers(std::string_view text, std::array<f32, Size>& numbers)
 {
-    std::array<f32, 5> numbers{};
     usize count = 0;
     for (;;)
     {
@@ -317,10 +331,34 @@ struct Options
         numbers[count++] = *number;
         if (comma == std::string_view::npos)
         {
-            break;
+            return count;
         }
         text.remove_prefix(comma + 1);
     }
+}
+
+// Parses the value of --camera-move: three numbers, or four, with a comma between them.
+[[nodiscard]] std::optional<CameraMove> parseCameraMove(std::string_view text)
+{
+    std::array<f32, 4> numbers{};
+    const std::optional<usize> count = parseNumbers(text, numbers);
+    if (!count || *count < 3)
+    {
+        return std::nullopt;
+    }
+    return CameraMove{Vec3(numbers[0], numbers[1], numbers[2]), numbers[3]};
+}
+
+// Parses the value of --camera: three numbers, or five, with a comma between them.
+[[nodiscard]] std::optional<CameraStart> parseCamera(std::string_view text)
+{
+    std::array<f32, 5> numbers{};
+    const std::optional<usize> parsed = parseNumbers(text, numbers);
+    if (!parsed)
+    {
+        return std::nullopt;
+    }
+    const usize count = *parsed;
     // The camera cannot look straight up or down.
     constexpr f32 kMaxPitchDegrees = kay::math::degrees(kay::scene::kMaxPitch);
     if ((count != 3 && count != 5) || std::abs(numbers[4]) > kMaxPitchDegrees)
@@ -428,6 +466,26 @@ struct Options
                     stderr,
                     "kay-sandbox: invalid camera '%s': give X,Y,Z in meters, or X,Y,Z,YAW,PITCH with "
                     "the angles in degrees and the pitch from -89 to 89\n",
+                    argv[i]);
+                return std::nullopt;
+            }
+            continue;
+        }
+        if (argument == "--camera-move")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --camera-move needs a step\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.cameraMove = parseCameraMove(argv[i]);
+            if (!options.cameraMove)
+            {
+                std::fprintf(
+                    stderr,
+                    "kay-sandbox: invalid camera step '%s': give X,Y,Z in meters, or X,Y,Z,YAW with the "
+                    "yaw in degrees\n",
                     argv[i]);
                 return std::nullopt;
             }
@@ -557,7 +615,7 @@ struct Options
                 std::fprintf(
                     stderr,
                     "kay-sandbox: invalid view '%s': give final, albedo, map-occlusion, ambient-occlusion, "
-                    "normal, roughness, metallic or depth\n",
+                    "normal, roughness, metallic, depth, shadow-map or velocity\n",
                     argv[i]);
                 return std::nullopt;
             }
@@ -1127,6 +1185,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     const std::string sceneLabel = std::format("Scene: {}", setup->name);
     setup.reset();
     kay::render::RenderView renderView;
+    // projection * view of the frame before, for the velocity: none before the first frame.
+    std::optional<Mat4> previousClipFromWorld;
     // The shapes drawn over the image, chosen in the section "Debug" of the panel.
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
@@ -1203,6 +1263,14 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             window->setRelativeMouseMode(looking); // logs on failure; the mouse then still turns the camera
         }
         kay::scene::applyFlyInput(camera, flyInputFrom(input, looking, keyboardFree), step);
+        // --camera-move: the same step at every frame, drawn or not, as --frames counts them: a run with
+        // --frames ends at the same place every time.
+        if (options.cameraMove)
+        {
+            camera.position += options.cameraMove->step;
+            camera.yaw = std::remainder(camera.yaw + kay::math::radians(options.cameraMove->yawDegrees),
+                                        2.0f * kay::math::kPi);
+        }
 
         // The settings changed by the panel in the previous iteration: a new present mode takes effect in
         // this beginFrame, a new anisotropy waits for the GPU first, a new frame-rate limit applies from the
@@ -1249,6 +1317,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
             scene.updateTransforms();
             kay::sandbox::fillRenderView(scene, aspect, renderView);
+            renderView.camera.previousClipFromWorld = previousClipFromWorld;
+            previousClipFromWorld = renderView.camera.projection * renderView.camera.view;
             renderView.deltaSeconds = static_cast<f32>(exposureStopwatch.elapsedSeconds());
             exposureStopwatch.reset();
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible

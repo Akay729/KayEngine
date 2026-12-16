@@ -23,6 +23,7 @@ Dà a tutti i moduli gli stessi tipi matematici, con le stesse convenzioni della
 - **Matrici dai file:** `matrixFromColumns(valori)`, da 16 `f32` elencati colonna per colonna, come li scrive glTF e li tengono i nodi di `assets::SceneAsset`.
 - **Volumi** (`Bounds.h`, M6.1): il box allineato agli assi (`Aabb`), la sfera, il piano e il `Frustum`, cioè lo spazio che una camera vede. Servono al [culling](render.md#cosa-si-disegna) e alla vista iniziale della sandbox.
 - **Angoli:** `radians` e `degrees` (anche in `constexpr`), e la costante `kPi`.
+- **Sequenze di Halton:** `halton(indice, base)`, il numero `indice` della sequenza in quella base, in [0, 1): l'indice scritto nella base con le cifre specchiate dopo la virgola, così `halton(1, 2)` è 1/2, `halton(2, 2)` 1/4 e `halton(3, 2)` 3/4. I punti di due sequenze in basi prime diverse coprono un quadrato in modo uniforme, quanti che se ne prendano: il jitter della TAA usa le basi 2 e 3 ([render](render.md#il-jitter-e-la-velocity)).
 - **Mezza precisione:** `halfToFloat(u16)`, il valore di un float a 16 bit IEEE 754 come lo tengono le texture `RGBA16_SFLOAT`, esatto, infiniti e NaN compresi. Serve a rileggere `hdr`: la usano la cattura della sandbox (`--capture`) e i test.
 - **Tutto GLM:** prodotti, normalizzazioni, trasformazioni, quaternioni si scrivono con le funzioni di GLM (`glm::dot`, `glm::normalize`, `glm::translate`, ...), che lavorano direttamente su questi tipi.
 

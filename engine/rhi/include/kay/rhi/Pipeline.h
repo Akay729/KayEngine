@@ -20,8 +20,10 @@ struct PipelineTag;
 // (Bindless.h).
 using PipelineHandle = Handle<PipelineTag>;
 
-// Color targets of one rendering: the number every supported GPU allows, enough for the G-buffer.
-inline constexpr u32 kMaxColorTargets = 4;
+// Color targets of one rendering: the number every supported GPU allows (maxColorAttachments, 8 on all of
+// them; Device skips a GPU with fewer). The G-buffer uses five with the velocity. Until M6.4 it was 4, the
+// least Vulkan promises.
+inline constexpr u32 kMaxColorTargets = 8;
 
 enum class CompareOp : u8
 {

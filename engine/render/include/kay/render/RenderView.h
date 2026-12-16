@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include "kay/assets/SceneAsset.h"
@@ -20,17 +21,31 @@ struct RenderCamera
     f32 nearPlane = 0.1f;
     // The exposure value of the camera, EV100, for ExposureMode::Camera: a room in the evening by default.
     f32 ev100 = 6.0f;
+    // projection * view of the frame before, without the jitter: how far each pixel has moved since then
+    // (the velocity, for the TAA). nullopt when there was none, or after a cut: as this frame's.
+    std::optional<math::Mat4> previousClipFromWorld;
 };
 
 // A mesh to draw, placed in the world.
 struct RenderInstance
 {
+    RenderInstance() = default;
+    // `mesh` at `worldTransform`, which was at `previous` in the frame before (nullopt: at `worldTransform`).
+    RenderInstance(u32 meshNumber, const math::Mat4& worldTransform,
+                   const std::optional<math::Mat4>& previous = std::nullopt)
+        : mesh(meshNumber), world(worldTransform), previousWorld(previous)
+    {
+    }
+
     // The program's number for the mesh: the same it gave the scene, for example its index in the list of
     // meshes loaded on the GPU.
     u32 mesh = 0;
     // From the mesh's space to world space. A negative determinant mirrors the mesh: its front faces are then
     // clockwise.
     math::Mat4 world{1.0f};
+    // `world` in the frame before, for the velocity. nullopt when the instance did not exist then: as
+    // `world`.
+    std::optional<math::Mat4> previousWorld;
 };
 
 // A light in world space (KHR_lights_punctual, as assets::Light).

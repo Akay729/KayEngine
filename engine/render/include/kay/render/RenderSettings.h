@@ -42,13 +42,19 @@ enum class GBufferView : u8
     // The shadow map, stretched over the image: the distances the light sees, gray as for Depth. White when
     // no light casts a shadow.
     ShadowMap,
+    // How far each pixel has moved since the frame before (GBufferTargets::velocity): red and green for x and
+    // y, middle gray where nothing moves, full at kVelocityViewPixels pixels a frame.
+    Velocity,
 };
+
+// The movement, in pixels a frame, that the view Velocity shows with full red or green.
+inline constexpr f32 kVelocityViewPixels = 8.0f;
 
 // Every GBufferView, in the order of the enum: for menus and for parsing.
 inline constexpr std::array kGBufferViews = {
-    GBufferView::Final,    GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
-    GBufferView::Normal,   GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
-    GBufferView::ShadowMap};
+    GBufferView::Final,     GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
+    GBufferView::Normal,    GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
+    GBufferView::ShadowMap, GBufferView::Velocity};
 
 // "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth",
 // "Shadow map".
@@ -264,6 +270,10 @@ struct RenderSettings
     // Stops the frustum of the culling where the camera is, while the camera goes on: from outside, one sees
     // what is left of the scene.
     bool freezeCulling = false;
+    // Moves the projection by a fraction of a pixel every frame (jitterOffset in FrameConstantsBuffer.h),
+    // for the TAA, and computes the velocity with it. Off by default: without the TAA the image would shake.
+    // Ignored while a view of the G-buffer is shown, which stays still.
+    bool jitter = false;
     // What the frame shows: its image, a target of the G-buffer or the ambient occlusion.
     GBufferView gbufferView = GBufferView::Final;
     // Distance shown white by GBufferView::Depth, in meters, between kMinDepthViewRange and

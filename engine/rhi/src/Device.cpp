@@ -572,6 +572,15 @@ bool Device::Impl::createDevice()
                      candidate.name);
             continue;
         }
+        const VkPhysicalDeviceLimits& limits = candidate.properties.limits;
+        if (limits.maxColorAttachments < kMaxColorTargets ||
+            limits.maxFragmentOutputAttachments < kMaxColorTargets)
+        {
+            logDebug("GPU {} skipped: {} color targets, KayEngine needs {}", candidate.name,
+                     std::min(limits.maxColorAttachments, limits.maxFragmentOutputAttachments),
+                     kMaxColorTargets);
+            continue;
+        }
         logDebug("GPU candidate: {} ({})", candidate.name,
                  toString(toGpuType(candidate.properties.deviceType)));
         usableGpus += usableGpus.empty() ? "" : ", ";
