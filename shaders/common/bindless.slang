@@ -26,6 +26,11 @@ public RWTexture2D<float4> gStorageTexturesRgba16f[];
 [[vk::binding(3, 0)]]
 public SamplerComparisonState gComparisonSamplers[];
 
+// Binding 4: the sampled textures with more than one sample, the targets of the MSAA (rhi::TextureDesc::samples),
+// read one sample at a time with Load. A binding of their own, for the same reason.
+[[vk::binding(4, 0)]]
+public Texture2DMS<float4> gTexturesMultisampled[];
+
 // A texture index that names no texture: a material slot without one, or a texture a pass does without.
 public static const uint kNoTexture = 0xFFFFFFFF;
 
@@ -42,6 +47,17 @@ public static const uint kComparisonSamplerShadow = 0; // shadow maps: bilinear,
 public float4 sampleTexture(uint textureIndex, uint samplerIndex, float2 uv)
 {
     return gTextures[NonUniformResourceIndex(textureIndex)].Sample(gSamplers[samplerIndex], uv);
+}
+
+// Sample `sampleIndex` of texel `texel` of texture `textureIndex`: in gTexturesMultisampled for a texture of
+// more than one sample (`multisampled`), otherwise in gTextures, where only sample 0 exists.
+public float4 loadSample(uint textureIndex, int2 texel, uint sampleIndex, bool multisampled)
+{
+    if (multisampled)
+    {
+        return gTexturesMultisampled[textureIndex].Load(texel, int(sampleIndex));
+    }
+    return gTextures[textureIndex].Load(int3(texel, 0));
 }
 
 // Compares `depth` with the texels of depth texture `textureIndex` around `uv`, through the shadow sampler: the

@@ -38,7 +38,7 @@ enum class Format : u8
 enum class TextureUsage : u8
 {
     None = 0,
-    Sampled = 1u << 0,         // read by shaders through the bindless array; loaded with uploadTexture
+    Sampled = 1u << 0,         // read by shaders through a bindless array; loaded with uploadTexture
     ColorAttachment = 1u << 1, // drawn into as a color target
     DepthAttachment = 1u << 2, // drawn into as the depth target
     Storage = 1u << 3,         // read and written by compute shaders through the bindless array
@@ -66,6 +66,13 @@ struct TextureDesc
     Format format = Format::Rgba8Srgb;
     TextureUsage usage = TextureUsage::Sampled;
     std::string debugName; // shown by RenderDoc and in validation messages
+    // Samples per pixel: 1, or 2, 4 or 8 for a multisampled target (MSAA), drawn with pipelines of as many
+    // samples (GraphicsPipelineDesc::samples) and resolved into a texture of one sample
+    // (CommandList::beginRendering). A multisampled texture has one mip level, is a color or depth
+    // attachment, is not a storage texture, and can neither be uploaded nor read back; shaders read it, one
+    // sample at a time, from its own bindless array (kBindlessMultisampledTexturesBinding). The counts a
+    // format supports come from Device::supportedSampleCounts.
+    u32 samples = 1;
 };
 
 } // namespace kay::rhi

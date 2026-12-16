@@ -49,10 +49,10 @@ struct NamedGraph
     std::vector<std::string> names; // indexed by GraphTexture::index
 
     [[nodiscard]] GraphTexture transient(std::string_view name, Format format = Format::Rgba16Float,
-                                         TextureUsage extraUsage = TextureUsage::None)
+                                         TextureUsage extraUsage = TextureUsage::None, u32 samples = 1)
     {
         const GraphTexture texture =
-            graph.createTexture(TransientTextureDesc{64, 64, format, extraUsage, std::string(name)});
+            graph.createTexture(TransientTextureDesc{64, 64, format, extraUsage, std::string(name), samples});
         names.resize(texture.index() + 1);
         names[texture.index()] = name;
         return texture;
@@ -192,6 +192,31 @@ TEST_CASE("render::RenderGraph: a temporary texture gets the usages of its passe
     CHECK(named.graph.textureUsage(idle) == TextureUsage::None);
 }
 
+TEST_CASE("render::RenderGraph: a pass that resolves its attachments writes their destinations")
+{
+    NamedGraph named;
+    const GraphTexture color = named.transient("Color", Format::Rgba16Float, TextureUsage::None, 4);
+    const GraphTexture depth = named.transient("Depth", Format::D32Float, TextureUsage::None, 4);
+    const GraphTexture resolvedColor = named.transient("Resolved color");
+    const GraphTexture resolvedDepth = named.transient("Resolved depth", Format::D32Float);
+    named.graph.addPass("Draw")
+        .colorAttachment(color, LoadOp::Clear)
+        .depthAttachment(depth, LoadOp::Clear)
+        .resolve(color, resolvedColor)
+        .resolve(depth, resolvedDepth);
+    named.graph.addPass("Shade").read(resolvedColor).read(resolvedDepth).read(color);
+    named.graph.compile();
+
+    // The destinations enter the states of the attachments, without their old contents, as the attachments
+    // do when cleared.
+    CHECK(named.before(0) == "Color ColorAttachment discard; Depth DepthAttachment discard; Resolved color "
+                             "ColorAttachment discard; Resolved depth DepthAttachment discard");
+    CHECK(named.before(1) == "Resolved color ShaderRead; Resolved depth ShaderRead; Color ShaderRead");
+    CHECK(named.graph.textureUsage(resolvedColor) == (TextureUsage::ColorAttachment | TextureUsage::Sampled));
+    CHECK(named.graph.textureUsage(resolvedDepth) == (TextureUsage::DepthAttachment | TextureUsage::Sampled));
+    CHECK(named.graph.textureUsage(depth) == TextureUsage::DepthAttachment);
+}
+
 TEST_CASE("render::RenderGraph: compile again after a change, and clear")
 {
     NamedGraph named;
@@ -211,7 +236,7 @@ TEST_CASE("render::RenderGraph: compile again after a change, and clear")
     CHECK(named.graph.textureCount() == 0u);
     // A texture of the cleared graph and the first one of the new graph share the index, not the handle.
     const GraphTexture next =
-        named.graph.createTexture(TransientTextureDesc{8, 8, Format::Rgba8Unorm, {}, "Next"});
+        named.graph.createTexture(TransientTextureDesc{8, 8, Format::Rgba8Unorm, {}, "Next", 1});
     CHECK(next.index() == color.index());
     CHECK(next != color);
     named.graph.compile();

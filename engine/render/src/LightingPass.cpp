@@ -21,6 +21,10 @@ namespace kay::render
 namespace
 {
 
+// The mask of the edges of a multisampled G-buffer: a depth target of one sample, in which the first pass of
+// the MSAA writes 1 on the edges, so that the depth test lets only those through to the second.
+constexpr rhi::Format kEdgeMaskFormat = rhi::Format::D32Float;
+
 // Where the GpuShadow starts in a buffer of the lights, after kMaxLights of them.
 constexpr usize kShadowOffset = LightingPass::kMaxLights * sizeof(GpuLight);
 
@@ -61,6 +65,9 @@ struct LightingPass::Impl
 {
     rhi::Device* device = nullptr;
     rhi::PipelineHandle pipeline;
+    // For a multisampled G-buffer: every pixel from its sample 0, then the edges sample by sample.
+    rhi::PipelineHandle multisampledPipeline;
+    rhi::PipelineHandle edgesPipeline;
     // Each frame in flight has its buffer of kMaxLights lights, then the GpuShadow: addPass writes the one of
     // the frame that finished kFramesInFlight frames ago.
     std::array<rhi::BufferHandle, rhi::kFramesInFlight> buffers{};
@@ -73,6 +80,10 @@ struct LightingPass::Impl
     {
         device->destroyPipeline(pipeline); // invalid handles are ignored
         pipeline = {};
+        device->destroyPipeline(multisampledPipeline);
+        multisampledPipeline = {};
+        device->destroyPipeline(edgesPipeline);
+        edgesPipeline = {};
         for (rhi::BufferHandle& buffer : buffers)
         {
             device->destroyBuffer(buffer);
@@ -93,8 +104,25 @@ std::optional<LightingPass> LightingPass::create(rhi::Device& device, const Ligh
     pipelineDesc.blend = rhi::BlendMode::Additive;
     pipelineDesc.debugName = kName;
     impl->pipeline = device.createGraphicsPipeline(pipelineDesc);
-    if (!impl->pipeline)
+    // With MSAA: hdr written whole, and the mask of the edges, written by the first pass and tested by the
+    // second.
+    pipelineDesc.fragmentEntryPoint = "psMainMultisampled";
+    pipelineDesc.blend = rhi::BlendMode::Opaque;
+    pipelineDesc.depthFormat = kEdgeMaskFormat;
+    pipelineDesc.depthTest = true;
+    pipelineDesc.depthCompare = rhi::CompareOp::Always;
+    pipelineDesc.depthWrite = true;
+    pipelineDesc.debugName = "Lighting, MSAA";
+    impl->multisampledPipeline = device.createGraphicsPipeline(pipelineDesc);
+    pipelineDesc.vertexEntryPoint = "vsMainEdges";
+    pipelineDesc.fragmentEntryPoint = "psMainEdges";
+    pipelineDesc.depthCompare = rhi::CompareOp::Less;
+    pipelineDesc.depthWrite = false;
+    pipelineDesc.debugName = kEdgesName;
+    impl->edgesPipeline = device.createGraphicsPipeline(pipelineDesc);
+    if (!impl->pipeline || !impl->multisampledPipeline || !impl->edgesPipeline)
     {
+        impl->destroy();
         return std::nullopt; // createGraphicsPipeline has logged why
     }
     for (rhi::BufferHandle& buffer : impl->buffers)
@@ -166,19 +194,17 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
     constants.lightCount = impl.lightCount;
     constants.ambientLuminance = params.ambientLuminance;
     constants.multipleBounces = params.multipleBounces ? 1 : 0;
-    PassBuilder pass = graph.addPass(kName);
-    pass.read(targets.albedo).read(targets.normal).read(targets.material).read(targets.depth);
-    if (params.ambientOcclusion)
-    {
-        pass.read(params.ambientOcclusion);
-    }
+    const bool multisampled = targets.samples > 1;
+    const GraphTexture depth = multisampled ? targets.multisampledDepth : targets.depth;
+    constants.samples = targets.samples;
+    constants.exposure = params.exposure;
+    constants.flags = params.everySample ? kLightingEverySample : 0u;
     // The shadow map's texture index is known only when the graph executes: the lambda writes it.
     std::optional<ShadowMap> shadow;
     GpuShadow gpuShadow;
     if (params.shadow && params.shadow->texture && params.shadow->light < impl.lightCount)
     {
         shadow = params.shadow;
-        pass.read(shadow->texture);
         const f32 side = static_cast<f32>(std::max(shadow->side, 1u));
         gpuShadow.shadowFromWorld = shadow->clipFromWorld;
         gpuShadow.filter = static_cast<u32>(shadow->filter);
@@ -189,29 +215,76 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
         constants.shadow = constants.lights + kShadowOffset;
         constants.shadowLight = shadow->light;
     }
-    // hdr keeps the emitted light and the background: the pass adds to them.
-    pass.colorAttachment(targets.hdr, rhi::LoadOp::Load)
-        .execute(
-            [device = impl.device, &graph, targets, ambientOcclusion = params.ambientOcclusion, constants,
-             pipeline = impl.pipeline, shadow, gpuShadow, memory](rhi::CommandList& commands) mutable
-            {
-                if (shadow)
-                {
-                    gpuShadow.shadowMap = device->textureIndex(graph.texture(shadow->texture));
-                    std::memcpy(memory.data() + kShadowOffset, &gpuShadow, sizeof(gpuShadow));
-                }
-                constants.albedo = device->textureIndex(graph.texture(targets.albedo));
-                constants.normal = device->textureIndex(graph.texture(targets.normal));
-                constants.material = device->textureIndex(graph.texture(targets.material));
-                constants.depth = device->textureIndex(graph.texture(targets.depth));
-                if (ambientOcclusion)
-                {
-                    constants.ambientOcclusion = device->textureIndex(graph.texture(ambientOcclusion));
-                }
-                commands.bindPipeline(pipeline);
-                commands.pushConstants(constants);
-                commands.draw(3);
-            });
+    // What both passes of the MSAA read, and the pass without.
+    const auto readInputs = [&](PassBuilder& pass)
+    {
+        pass.read(targets.albedo).read(targets.normal).read(targets.material).read(depth);
+        if (multisampled)
+        {
+            pass.read(targets.multisampledHdr);
+        }
+        if (params.ambientOcclusion)
+        {
+            pass.read(params.ambientOcclusion);
+        }
+        if (shadow)
+        {
+            pass.read(shadow->texture);
+        }
+    };
+    // Draws the full-screen triangle with `pipeline`, once the textures have their indices.
+    const auto draw = [device = impl.device, &graph, targets, depth,
+                       ambientOcclusion = params.ambientOcclusion, constants, shadow, gpuShadow,
+                       memory](rhi::CommandList& commands, rhi::PipelineHandle pipeline)
+    {
+        if (shadow)
+        {
+            GpuShadow written = gpuShadow;
+            written.shadowMap = device->textureIndex(graph.texture(shadow->texture));
+            std::memcpy(memory.data() + kShadowOffset, &written, sizeof(written));
+        }
+        LightingPushConstants pushed = constants;
+        pushed.albedo = device->textureIndex(graph.texture(targets.albedo));
+        pushed.normal = device->textureIndex(graph.texture(targets.normal));
+        pushed.material = device->textureIndex(graph.texture(targets.material));
+        pushed.depth = device->textureIndex(graph.texture(depth));
+        if (targets.samples > 1)
+        {
+            pushed.emitted = device->textureIndex(graph.texture(targets.multisampledHdr));
+        }
+        if (ambientOcclusion)
+        {
+            pushed.ambientOcclusion = device->textureIndex(graph.texture(ambientOcclusion));
+        }
+        commands.bindPipeline(pipeline);
+        commands.pushConstants(pushed);
+        commands.draw(3);
+    };
+
+    PassBuilder pass = graph.addPass(kName);
+    readInputs(pass);
+    if (!multisampled)
+    {
+        // hdr keeps the emitted light and the background: the pass adds to them.
+        pass.colorAttachment(targets.hdr, rhi::LoadOp::Load)
+            .execute([draw, pipeline = impl.pipeline](rhi::CommandList& commands)
+                     { draw(commands, pipeline); });
+        return;
+    }
+    // With MSAA the first pass writes all of hdr, with the emitted light and the background of
+    // multisampledHdr, and every pixel of the mask of the edges; the second draws over the edges.
+    const GraphTexture edges = graph.createTexture(TransientTextureDesc{
+        targets.size.width, targets.size.height, kEdgeMaskFormat, rhi::TextureUsage::None, "MSAA edges", 1});
+    pass.colorAttachment(targets.hdr, rhi::LoadOp::DontCare)
+        .depthAttachment(edges, rhi::LoadOp::DontCare)
+        .execute([draw, pipeline = impl.multisampledPipeline](rhi::CommandList& commands)
+                 { draw(commands, pipeline); });
+    PassBuilder edgesPass = graph.addPass(kEdgesName);
+    readInputs(edgesPass);
+    edgesPass.colorAttachment(targets.hdr, rhi::LoadOp::Load)
+        .depthAttachment(edges, rhi::LoadOp::Load)
+        .execute([draw, pipeline = impl.edgesPipeline](rhi::CommandList& commands)
+                 { draw(commands, pipeline); });
 }
 
 u32 LightingPass::lightCount() const

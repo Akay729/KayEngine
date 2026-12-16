@@ -13,13 +13,13 @@ namespace kay::render
 {
 
 // The shader tells the views apart by these numbers (kView* in shaders/gbuffer_view.slang).
-static_assert(static_cast<u32>(GBufferView::Albedo) == 1 &&
-                  static_cast<u32>(GBufferView::MapOcclusion) == 2 &&
-                  static_cast<u32>(GBufferView::AmbientOcclusion) == 3 &&
-                  static_cast<u32>(GBufferView::Normal) == 4 &&
-                  static_cast<u32>(GBufferView::Roughness) == 5 &&
-                  static_cast<u32>(GBufferView::Metallic) == 6 && static_cast<u32>(GBufferView::Depth) == 7,
-              "must match kView* in shaders/gbuffer_view.slang");
+static_assert(
+    static_cast<u32>(GBufferView::Albedo) == 1 && static_cast<u32>(GBufferView::MapOcclusion) == 2 &&
+        static_cast<u32>(GBufferView::AmbientOcclusion) == 3 && static_cast<u32>(GBufferView::Normal) == 4 &&
+        static_cast<u32>(GBufferView::Roughness) == 5 && static_cast<u32>(GBufferView::Metallic) == 6 &&
+        static_cast<u32>(GBufferView::Depth) == 7 && static_cast<u32>(GBufferView::ShadowMap) == 8 &&
+        static_cast<u32>(GBufferView::Velocity) == 9 && static_cast<u32>(GBufferView::MsaaEdges) == 10,
+    "must match kView* in shaders/gbuffer_view.slang");
 
 std::optional<GBufferViewPass> GBufferViewPass::create(rhi::Device& device, const GBufferViewPassDesc& desc)
 {
@@ -75,12 +75,13 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     KAY_ASSERT_MSG(m_pipeline, "GBufferViewPass::addPass on a moved-from pass");
     KAY_ASSERT_MSG(params.view != GBufferView::Final, "GBufferViewPass shows a target, not the final image");
     const GraphTexture image = graph.createTexture(TransientTextureDesc{
-        targets.size.width, targets.size.height, kGBufferHdrFormat, params.extraUsage, "GBuffer view"});
+        targets.size.width, targets.size.height, kGBufferHdrFormat, params.extraUsage, "GBuffer view", 1});
     GBufferViewPushConstants constants;
     constants.frame = frameConstants;
     constants.view = static_cast<u32>(params.view);
     constants.depthRange = params.depthRange;
     constants.shadowNearPlane = kShadowNearPlane;
+    constants.samples = targets.samples;
     PassBuilder pass = graph.addPass(kName);
     pass.read(targets.albedo).read(targets.normal).read(targets.material).read(targets.depth);
     if (params.ambientOcclusion)
@@ -94,6 +95,10 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     if (targets.velocity)
     {
         pass.read(targets.velocity);
+    }
+    if (targets.samples > 1)
+    {
+        pass.read(targets.multisampledDepth); // for the view "MSAA edges"
     }
     // Every pixel is drawn: the old contents are not needed.
     pass.colorAttachment(image, rhi::LoadOp::DontCare)
@@ -117,6 +122,11 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
                 if (targets.velocity)
                 {
                     constants.velocity = device->textureIndex(graph.texture(targets.velocity));
+                }
+                if (targets.samples > 1)
+                {
+                    constants.multisampledDepth =
+                        device->textureIndex(graph.texture(targets.multisampledDepth));
                 }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);

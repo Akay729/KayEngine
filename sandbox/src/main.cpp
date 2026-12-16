@@ -117,6 +117,7 @@ using kay::render::GBufferView;
 using kay::render::GpuAssets;
 using kay::render::GraphTexture;
 using kay::render::ImGuiRenderer;
+using kay::render::MsaaSettings;
 using kay::render::Renderer;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
@@ -160,8 +161,9 @@ constexpr const char* kUsage =
     "                  draw the 3D image at PERCENT of each side of the window, from 25 to 100 (default\n"
     "                  100); the debug panel changes it too\n"
     "  --view NAME     show a target of the G-buffer instead of the final image: final (default), albedo,\n"
-    "                  map-occlusion, ambient-occlusion, normal, roughness, metallic, depth, shadow-map\n"
-    "                  or velocity; the debug panel changes it too\n"
+    "                  map-occlusion, ambient-occlusion, normal, roughness, metallic, depth, shadow-map,\n"
+    "                  velocity or msaa-edges (in red the pixels whose samples the MSAA computes one by\n"
+    "                  one); the debug panel changes it too\n"
     "  --ambient-occlusion LEVEL\n"
     "                  quality of the ambient occlusion: off, low, medium (default), high or ultra, with\n"
     "                  -half after it to compute it at half resolution (medium-half); the debug panel\n"
@@ -180,7 +182,9 @@ constexpr const char* kUsage =
     "                  the curve that brings the bright colors within those of the screen: pbr-neutral\n"
     "                  (default), aces or none; the debug panel changes it too\n"
     "  --aa NAME       the antialiasing: taa (default), the temporal one, which blends each frame with\n"
-    "                  the ones before, or none, for the raw image; the debug panel changes it too\n"
+    "                  the ones before; msaa, with 4 samples per pixel, or msaa2, msaa4, msaa8 (the\n"
+    "                  nearest count the GPU supports); or none, for the raw image; the debug panel\n"
+    "                  changes it too\n"
     "  --no-culling    draw what is outside the view of the camera too, to measure what leaving it out\n"
     "                  saves: the image is the same; the debug panel changes it too\n"
     "  --camera X,Y,Z[,YAW,PITCH]\n"
@@ -280,6 +284,7 @@ struct Options
     f32 ev100 = ExposureSettings{}.ev100; // for ExposureMode::Manual
     Tonemapper tonemapper = RenderSettings{}.tonemapper;
     AntiAliasing antiAliasing = RenderSettings{}.antiAliasing; // --aa
+    u32 msaaSamples = MsaaSettings::kDefaultSamples;           // --aa msaa2, msaa4 or msaa8
     bool frustumCulling = true;                                // --no-culling
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
@@ -621,7 +626,7 @@ template <usize Size>
                 std::fprintf(
                     stderr,
                     "kay-sandbox: invalid view '%s': give final, albedo, map-occlusion, ambient-occlusion, "
-                    "normal, roughness, metallic, depth, shadow-map or velocity\n",
+                    "normal, roughness, metallic, depth, shadow-map, velocity or msaa-edges\n",
                     argv[i]);
                 return std::nullopt;
             }
@@ -721,10 +726,20 @@ template <usize Size>
                 return std::nullopt;
             }
             ++i;
-            const std::optional<AntiAliasing> antiAliasing = kay::render::antiAliasingFromString(argv[i]);
+            const std::string_view value = argv[i];
+            if (value == "msaa2" || value == "msaa4" || value == "msaa8")
+            {
+                options.antiAliasing = AntiAliasing::Msaa;
+                options.msaaSamples = static_cast<u32>(value.back() - '0');
+                continue;
+            }
+            const std::optional<AntiAliasing> antiAliasing = kay::render::antiAliasingFromString(value);
             if (!antiAliasing)
             {
-                std::fprintf(stderr, "kay-sandbox: invalid antialiasing '%s': give taa or none\n", argv[i]);
+                std::fprintf(
+                    stderr,
+                    "kay-sandbox: invalid antialiasing '%s': give taa, msaa, msaa2, msaa4, msaa8 or none\n",
+                    argv[i]);
                 return std::nullopt;
             }
             options.antiAliasing = *antiAliasing;
@@ -1080,6 +1095,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     settings.exposure.ev100 = options.ev100;
     settings.tonemapper = options.tonemapper;
     settings.antiAliasing = options.antiAliasing;
+    settings.msaa.samples = options.msaaSamples;
     settings.frustumCulling = options.frustumCulling;
     settings.emissiveScale = setup->fromFile ? kSceneEmissiveScale : 1.0f;
 
@@ -1465,6 +1481,10 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         kay::logInfo("Exposure: {}, EV100 {:.2f} at exit", kay::render::toString(settings.exposure.mode),
                      exposure->ev100);
+    }
+    if (settings.antiAliasing == AntiAliasing::Msaa)
+    {
+        kay::logInfo("MSAA: {} samples per pixel", renderer->msaaSamples());
     }
     device->waitIdle();
     // --capture: the image of the last frame, which the texture pool still holds.

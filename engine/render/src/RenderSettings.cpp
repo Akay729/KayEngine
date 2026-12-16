@@ -62,6 +62,8 @@ std::string_view toString(GBufferView view)
             return "Shadow map";
         case GBufferView::Velocity:
             return "Velocity";
+        case GBufferView::MsaaEdges:
+            return "MSAA edges";
     }
     KAY_UNREACHABLE();
     return "Unknown";
@@ -172,6 +174,8 @@ std::string_view toString(AntiAliasing antiAliasing)
             return "None";
         case AntiAliasing::Taa:
             return "TAA";
+        case AntiAliasing::Msaa:
+            return "MSAA";
     }
     KAY_UNREACHABLE();
     return "Unknown";

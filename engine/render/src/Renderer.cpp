@@ -15,6 +15,7 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
+#include "kay/core/Log.h"
 #include "kay/core/Time.h"
 #include "kay/math/Bounds.h"
 #include "kay/render/AmbientOcclusionPass.h"
@@ -57,6 +58,11 @@ struct Renderer::Impl
     std::optional<ShadowPass> shadowPass;
     std::optional<TaaPass> taaPass;
     u32 frameNumber = 0;
+    // The sample counts every target of the G-buffer supports (msaaSampleCounts); the count of the last
+    // frame; and the last MsaaSettings::samples asked for, to warn once each time an unsupported one comes.
+    u32 supportedSamples = 1;
+    u32 samples = 1;
+    u32 requestedSamples = 0;
     // The exposure that brought the last image to the screen, for the weights of the TAA in the next frame;
     // nullopt before the first one.
     std::optional<f32> lastExposure;
@@ -150,6 +156,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     taaDesc.shaderPath = taaPath;
     taaDesc.extraUsage = desc.extraUsage;
     impl->taaPass = TaaPass::create(device, taaDesc);
+    impl->supportedSamples = msaaSampleCounts(device);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass || !impl->lightingPass ||
         !impl->gbufferViewPass || !impl->exposurePass || !impl->tonemapPass ||
         (desc.capture && !impl->capturePass) || !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass)
@@ -185,11 +192,28 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     FrameResult result;
     result.imageSize = settings.sceneExtent(output.size);
     // The jitter moves the image by a fraction of a pixel every frame, for the TAA; a view of the G-buffer
-    // stays still, without the TAA. The velocity is computed with the jitter, and for its own view.
+    // stays still, without the TAA, and so does the MSAA, which needs neither. The velocity is computed with
+    // the jitter, and for its own view.
     const bool viewShown = settings.gbufferView != GBufferView::Final;
     const bool taa = settings.antiAliasing == AntiAliasing::Taa && !viewShown;
-    const bool jitter = (settings.jitter || taa) && !viewShown;
+    const bool msaa = settings.antiAliasing == AntiAliasing::Msaa;
+    const bool jitter = (settings.jitter || taa) && !viewShown && !msaa;
     const bool velocity = jitter || settings.gbufferView == GBufferView::Velocity;
+    impl.samples = 1;
+    if (msaa)
+    {
+        impl.samples = nearestSampleCount(impl.supportedSamples, settings.msaa.samples);
+        if (impl.samples != settings.msaa.samples && settings.msaa.samples != impl.requestedSamples)
+        {
+            logWarn("MSAA: this GPU does not support {} samples for every target of the G-buffer, it uses {}",
+                    settings.msaa.samples, impl.samples);
+        }
+        impl.requestedSamples = settings.msaa.samples;
+        if (!impl.gbufferPass->preparePipelines(impl.samples))
+        {
+            return std::nullopt; // preparePipelines has logged why
+        }
+    }
     result.jitter = jitter ? jitterOffset(impl.frameNumber) : math::Vec2(0.0f);
     const u64 frameConstants =
         impl.frameConstants->write(view.camera, result.imageSize, impl.frameNumber, result.jitter);
@@ -198,7 +222,9 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // The G-buffer is made of temporary textures of the graph: the pool that executes it keeps them between
     // frames and replaces them when the size changes. Turned off from the panel, the pass "GBuffer" only
     // clears them: "Tonemap" still reads hdr, which then holds the background.
-    const GBufferTargets gbuffer = createGBufferTargets(graph, result.imageSize, impl.extraUsage, velocity);
+    const GBufferTargets gbuffer =
+        createGBufferTargets(graph, result.imageSize, impl.extraUsage, velocity, impl.samples);
+    const bool lighting = settings.isPassEnabled(LightingPass::kName);
     result.velocity = gbuffer.velocity;
     const Stopwatch cullingStopwatch;
     if (!impl.geometry->update(view, assets))
@@ -214,6 +240,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     gbufferParams.background = {view.background.r, view.background.g, view.background.b, 1.0f};
     gbufferParams.emissiveScale = std::clamp(settings.emissiveScale, 0.0f, RenderSettings::kMaxEmissiveScale);
     gbufferParams.drawInstances = settings.isPassEnabled(GBufferPass::kName);
+    // With MSAA "Lighting" writes all of hdr from the emitted light of every sample.
+    gbufferParams.resolveHdr = !lighting;
     if (settings.frustumCulling)
     {
         gbufferParams.frustum = impl.cullingFrustum;
@@ -225,8 +253,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // shows. Only when one of them needs it.
     impl.shadowClipFromWorld.reset();
     std::optional<ShadowMap> shadowMap;
-    const bool shadowNeeded =
-        settings.isPassEnabled(LightingPass::kName) || settings.gbufferView == GBufferView::ShadowMap;
+    const bool shadowNeeded = lighting || settings.gbufferView == GBufferView::ShadowMap;
     if (settings.isPassEnabled(ShadowPass::kName) && shadowNeeded)
     {
         const usize usable = std::min<usize>(view.lights.size(), LightingPass::kMaxLights);
@@ -265,7 +292,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // ambient. Turned off, hdr keeps the emitted light alone.
     impl.lightCount = static_cast<u32>(view.lights.size());
     impl.shadedLightCount = 0;
-    if (settings.isPassEnabled(LightingPass::kName))
+    if (lighting)
     {
         LightingParams lightingParams;
         lightingParams.ambientLuminance =
@@ -273,6 +300,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         lightingParams.ambientOcclusion = ambientOcclusion;
         lightingParams.multipleBounces = settings.ambientOcclusion.multipleBounces;
         lightingParams.shadow = shadowMap;
+        lightingParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
+        lightingParams.everySample = settings.msaa.everySample;
         impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
         impl.shadedLightCount = impl.lightingPass->lightCount();
     }
@@ -288,6 +317,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         taaParams.depth = gbuffer.depth;
         taaParams.size = result.imageSize;
         taaParams.frameConstants = frameConstants;
+        taaParams.jitter = result.jitter;
         taaParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
         taaParams.resetHistory = view.cameraCut;
         const GraphTexture image = impl.taaPass->addPass(graph, taaParams);
@@ -374,8 +404,9 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     impl.tonemapPass->addPass(graph, result.image, output.texture, tonemapParams);
     if (impl.capturePass)
     {
-        result.capture = graph.createTexture(TransientTextureDesc{
-            output.size.width, output.size.height, kCaptureFormat, rhi::TextureUsage::CopySource, "Capture"});
+        result.capture =
+            graph.createTexture(TransientTextureDesc{output.size.width, output.size.height, kCaptureFormat,
+                                                     rhi::TextureUsage::CopySource, "Capture", 1});
         impl.capturePass->addPass(graph, result.image, result.capture, tonemapParams, kCapturePassName);
     }
     return result;
@@ -421,6 +452,12 @@ u32 Renderer::taaHistoryFrames() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->taaPass->historyFrames();
+}
+
+u32 Renderer::msaaSamples() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->samples;
 }
 
 u32 Renderer::shadowDrawCount() const

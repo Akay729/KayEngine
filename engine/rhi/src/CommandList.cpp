@@ -43,10 +43,12 @@ struct SourceScope
             // Loads, blending and stores all happen in the color output stage.
             return {VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
         case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
-            // Depth loads and clears happen in the early fragment tests, stores in the late ones.
+            // Depth loads and clears happen in the early fragment tests, stores in the late ones. A depth
+            // texture can also be the destination of a resolve, which Vulkan does in the color output stage.
             return {VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
         case VK_IMAGE_LAYOUT_GENERAL:
             return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
         case VK_IMAGE_LAYOUT_UNDEFINED:
@@ -81,12 +83,16 @@ struct StateInfo
                     VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     TextureUsage::ColorAttachment, "ColorAttachment"};
         case TextureState::DepthAttachment:
-            // The depth-stencil layout needs no extra device feature and suits a depth-only format too.
+            // The depth-stencil layout needs no extra device feature and suits a depth-only format too. The
+            // color output stage is for the resolve into a depth texture (DepthTarget::resolve), which Vulkan
+            // does there, with the accesses of color attachments.
             return {VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     TextureUsage::DepthAttachment, "DepthAttachment"};
         case TextureState::Storage:
             return {VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -130,6 +136,9 @@ void Device::Impl::checkDraw() const
                        pipeline->colorFormats == recording.colorFormats &&
                        pipeline->depthFormat == recording.depthFormat,
                    "draw with a pipeline made for other target formats than the rendering's");
+    KAY_ASSERT_MSG(pipeline->samples == recording.samples,
+                   "draw with a pipeline of {} samples into targets of {} samples", pipeline->samples,
+                   recording.samples);
     KAY_ASSERT_MSG(!pipeline->depthBias || recording.depthBiasSet,
                    "draw with a depthBias pipeline: call setDepthBias after binding it");
 }
@@ -288,19 +297,38 @@ void CommandList::beginRendering(const RenderingDesc& desc)
     KAY_ASSERT_MSG(!impl.recording.insideRendering,
                    "beginRendering inside a rendering: call endRendering first");
 
-    // All targets have the size of the first one.
+    // All targets have the size and the samples of the first one.
     u32 width = 0;
     u32 height = 0;
-    const auto checkTarget = [&width, &height](const TextureRecord& target)
+    u32 samples = 0;
+    const auto checkTarget = [&width, &height, &samples](const TextureRecord& target)
     {
         KAY_ASSERT_MSG(target.mipLevels == 1, "beginRendering: a target has more than one mip level");
         if (width == 0)
         {
             width = target.width;
             height = target.height;
+            samples = target.samples;
         }
         KAY_ASSERT_MSG(target.width == width && target.height == height,
                        "beginRendering: the targets have different sizes");
+        KAY_ASSERT_MSG(target.samples == samples, "beginRendering: the targets have different samples");
+    };
+    // A resolve destination: one sample, the format and size of its multisampled target, in `layout`.
+    const auto resolveView = [&impl](const TextureRecord& target, TextureHandle resolve, VkImageLayout layout)
+    {
+        const TextureRecord* record = impl.liveTexture(resolve);
+        KAY_ASSERT_MSG(record != nullptr, "beginRendering: invalid or stale resolve texture");
+        KAY_ASSERT_MSG(target.samples > 1, "beginRendering: a resolve needs a multisampled target");
+        KAY_ASSERT_MSG(record->samples == 1 && record->mipLevels == 1,
+                       "beginRendering: a resolve texture has one sample and one mip level");
+        KAY_ASSERT_MSG(record->format == target.format && record->width == target.width &&
+                           record->height == target.height,
+                       "beginRendering: a resolve texture has the format and the size of its target");
+        KAY_ASSERT_MSG(record->layout == layout,
+                       "beginRendering: a resolve texture is not in the state of its "
+                       "target");
+        return record->view;
     };
 
     CommandRecording& recording = impl.recording;
@@ -325,6 +353,13 @@ void CommandList::beginRendering(const RenderingDesc& desc)
         color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         color.loadOp = toVkLoadOp(target.load);
         color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        if (target.resolve.isValid())
+        {
+            color.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+            color.resolveImageView =
+                resolveView(*record, target.resolve, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        }
         for (usize channel = 0; channel < 4; ++channel)
         {
             color.clearValue.color.float32[channel] = target.clearColor[channel];
@@ -353,6 +388,14 @@ void CommandList::beginRendering(const RenderingDesc& desc)
         depth.loadOp = toVkLoadOp(desc.depthTarget.load);
         depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         depth.clearValue.depthStencil.depth = desc.depthTarget.clearDepth;
+        if (desc.depthTarget.resolve.isValid())
+        {
+            // Sample 0: Vulkan 1.2 guarantees this mode for depth.
+            depth.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+            depth.resolveImageView = resolveView(*record, desc.depthTarget.resolve,
+                                                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        }
         recording.depthFormat = record->format;
     }
     KAY_ASSERT_MSG(width > 0, "beginRendering needs at least one target");
@@ -381,6 +424,7 @@ void CommandList::beginRendering(const RenderingDesc& desc)
     recording.insideRendering = true;
     recording.renderWidth = width;
     recording.renderHeight = height;
+    recording.samples = samples;
 }
 
 void CommandList::endRendering()

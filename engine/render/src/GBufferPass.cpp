@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <filesystem>
 #include <format>
 #include <limits>
 #include <memory>
@@ -15,6 +17,7 @@
 
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
+#include "kay/core/File.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
 
@@ -39,89 +42,216 @@ namespace
     return {};
 }
 
+// The pipelines of one sample count, by the number of the PartVariant: without the velocity target, then
+// with it.
+using PipelineSet = std::array<std::array<rhi::PipelineHandle, kPartVariantCount>, 2>;
+
+// The sample counts of the targets, 1, 2, 4 and 8, as indices: 0 to 3.
+constexpr usize kSampleCountCount = 4;
+
+[[nodiscard]] usize sampleCountIndex(u32 samples)
+{
+    KAY_ASSERT_MSG(samples == 1 || samples == 2 || samples == 4 || samples == 8, "{} samples", samples);
+    return static_cast<usize>(std::countr_zero(samples));
+}
+
+// The bytes of each sample of the targets that have them all, with and without velocity.
+constexpr u64 kGBufferSampleBytes = 4 + 4 + 4 + 8 + 4; // albedo, normal, material, hdr, depth
+constexpr u64 kVelocityBytes = 4;
+
 } // namespace
 
 struct GBufferPass::Impl
 {
     rhi::Device* device = nullptr;
-    // By the number of the PartVariant: without the velocity target, then with it.
-    std::array<std::array<rhi::PipelineHandle, kPartVariantCount>, 2> pipelines{};
+    // For the pipelines created after create: the SPIR-V, and the file it is read from again, so that a
+    // pipeline created after F5 has the shader of the others.
+    std::vector<std::byte> shader;
+    std::filesystem::path shaderPath;
+    // By sampleCountIndex; empty until preparePipelines.
+    std::array<PipelineSet, kSampleCountCount> pipelines{};
+    std::array<bool, kSampleCountCount> created{};
     // About the last addPass: the parts to draw, as numbers into FrameGeometry::parts, which its pass
     // function records, and how many it left out.
     std::vector<u32> visible;
     u32 culled = 0;
 
-    void destroy()
+    // Creates the pipelines of `samples` from `spirv`; false (logged) when one cannot be created.
+    bool createPipelines(u32 samples, std::span<const std::byte> spirv)
     {
-        for (const auto& group : pipelines)
+        PipelineSet& set = pipelines[sampleCountIndex(samples)];
+        for (u32 withVelocity = 0; withVelocity < 2; ++withVelocity)
+        {
+            for (u32 index = 0; index < kPartVariantCount; ++index)
+            {
+                const PartVariant variant = PartVariant::fromIndex(index);
+                rhi::GraphicsPipelineDesc pipelineDesc;
+                pipelineDesc.shader = spirv;
+                pipelineDesc.shaderPath = shaderPath;
+                pipelineDesc.vertexEntryPoint = withVelocity != 0 ? "vsMainVelocity" : "vsMain";
+                // With MSAA the masked materials turn their alpha into coverage instead of discarding.
+                const char* masked = !variant.masked ? "" : (samples > 1 ? "MaskedCoverage" : "Masked");
+                pipelineDesc.fragmentEntryPoint =
+                    std::format("psMain{}{}", masked, withVelocity != 0 ? "Velocity" : "");
+                pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat,
+                                             kGBufferMaterialFormat, kGBufferHdrFormat};
+                if (withVelocity != 0)
+                {
+                    pipelineDesc.colorFormats.push_back(kGBufferVelocityFormat);
+                }
+                pipelineDesc.depthFormat = kGBufferDepthFormat;
+                pipelineDesc.samples = samples;
+                pipelineDesc.depthTest = true;
+                pipelineDesc.depthWrite = true;
+                pipelineDesc.cullMode = variant.cullMode;
+                pipelineDesc.debugName =
+                    std::format("GBuffer, cull {}{}{}{}", cullName(variant.cullMode),
+                                variant.masked ? ", masked" : "", withVelocity != 0 ? ", velocity" : "",
+                                samples > 1 ? std::format(", {} samples", samples) : std::string());
+                set[withVelocity][index] = device->createGraphicsPipeline(pipelineDesc);
+                if (!set[withVelocity][index])
+                {
+                    destroy(samples);
+                    return false; // createGraphicsPipeline has logged why
+                }
+            }
+        }
+        created[sampleCountIndex(samples)] = true;
+        return true;
+    }
+
+    void destroy(u32 samples)
+    {
+        PipelineSet& set = pipelines[sampleCountIndex(samples)];
+        for (const auto& group : set)
         {
             for (const rhi::PipelineHandle pipeline : group)
             {
-                device->destroyPipeline(pipeline);
+                device->destroyPipeline(pipeline); // invalid handles are ignored
             }
         }
-        pipelines = {};
+        set = {};
+        created[sampleCountIndex(samples)] = false;
+    }
+
+    void destroy()
+    {
+        for (const u32 samples : {1u, 2u, 4u, 8u})
+        {
+            destroy(samples);
+        }
     }
 };
 
 GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size, rhi::TextureUsage extraUsage,
-                                    bool velocity)
+                                    bool velocity, u32 samples)
 {
-    const auto target = [&](rhi::Format format, const char* name)
+    KAY_ASSERT_MSG(samples == 1 || samples == 2 || samples == 4 || samples == 8, "{} samples", samples);
+    const auto target = [&](rhi::Format format, const char* name, u32 count)
     {
-        return graph.createTexture(TransientTextureDesc{size.width, size.height, format, extraUsage, name});
+        return graph.createTexture(TransientTextureDesc{
+            size.width, size.height, format, count == 1 ? extraUsage : rhi::TextureUsage::None, name, count});
     };
+    const bool multisampled = samples > 1;
     GBufferTargets targets;
-    targets.albedo = target(kGBufferAlbedoFormat, "GBuffer albedo");
-    targets.normal = target(kGBufferNormalFormat, "GBuffer normal");
-    targets.material = target(kGBufferMaterialFormat, "GBuffer material");
-    targets.hdr = target(kGBufferHdrFormat, "HDR");
-    targets.depth = target(kGBufferDepthFormat, "Depth");
+    targets.albedo =
+        target(kGBufferAlbedoFormat, multisampled ? "GBuffer albedo (MSAA)" : "GBuffer albedo", samples);
+    targets.normal =
+        target(kGBufferNormalFormat, multisampled ? "GBuffer normal (MSAA)" : "GBuffer normal", samples);
+    targets.material = target(kGBufferMaterialFormat,
+                              multisampled ? "GBuffer material (MSAA)" : "GBuffer material", samples);
+    targets.hdr = target(kGBufferHdrFormat, "HDR", 1);
+    targets.depth = target(kGBufferDepthFormat, "Depth", 1);
     if (velocity)
     {
-        targets.velocity = target(kGBufferVelocityFormat, "Velocity");
+        targets.velocity =
+            target(kGBufferVelocityFormat, multisampled ? "Velocity (MSAA)" : "Velocity", samples);
+    }
+    if (multisampled)
+    {
+        targets.multisampledHdr = target(kGBufferHdrFormat, "HDR (MSAA)", samples);
+        targets.multisampledDepth = target(kGBufferDepthFormat, "Depth (MSAA)", samples);
     }
     targets.size = size;
+    targets.samples = samples;
     return targets;
+}
+
+u32 msaaSampleCounts(const rhi::Device& device)
+{
+    u32 counts = ~0u;
+    for (const rhi::Format format : {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat,
+                                     kGBufferHdrFormat, kGBufferDepthFormat, kGBufferVelocityFormat})
+    {
+        counts &= device.supportedSampleCounts(format);
+    }
+    return counts & (1u | 2u | 4u | 8u);
+}
+
+u32 nearestSampleCount(u32 supported, u32 requested)
+{
+    u32 nearest = 1;
+    for (const u32 count : {2u, 4u, 8u})
+    {
+        if ((supported & count) == 0)
+        {
+            continue;
+        }
+        const auto distance = [requested](u32 value)
+        {
+            return value > requested ? value - requested : requested - value;
+        };
+        // In increasing order, so the smaller of two equally near stays.
+        if (nearest == 1 || distance(count) < distance(nearest))
+        {
+            nearest = count;
+        }
+    }
+    return nearest;
+}
+
+u64 gbufferBytes(platform::Extent2D size, bool velocity, u32 samples)
+{
+    const u64 pixels = u64{size.width} * size.height;
+    u64 perPixel = samples * (kGBufferSampleBytes + (velocity ? kVelocityBytes : 0));
+    if (samples > 1)
+    {
+        perPixel +=
+            rhi::formatBytesPerPixel(kGBufferHdrFormat) + rhi::formatBytesPerPixel(kGBufferDepthFormat);
+    }
+    return pixels * perPixel;
 }
 
 std::optional<GBufferPass> GBufferPass::create(rhi::Device& device, const GBufferPassDesc& desc)
 {
     auto impl = std::make_unique<Impl>();
     impl->device = &device;
-    for (u32 withVelocity = 0; withVelocity < 2; ++withVelocity)
+    impl->shader.assign(desc.shader.begin(), desc.shader.end());
+    impl->shaderPath = desc.shaderPath;
+    if (!impl->createPipelines(1, impl->shader))
     {
-        for (u32 index = 0; index < kPartVariantCount; ++index)
-        {
-            const PartVariant variant = PartVariant::fromIndex(index);
-            rhi::GraphicsPipelineDesc pipelineDesc;
-            pipelineDesc.shader = desc.shader;
-            pipelineDesc.shaderPath = desc.shaderPath;
-            pipelineDesc.vertexEntryPoint = withVelocity != 0 ? "vsMainVelocity" : "vsMain";
-            pipelineDesc.fragmentEntryPoint = std::format("psMain{}{}", variant.masked ? "Masked" : "",
-                                                          withVelocity != 0 ? "Velocity" : "");
-            pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat,
-                                         kGBufferHdrFormat};
-            if (withVelocity != 0)
-            {
-                pipelineDesc.colorFormats.push_back(kGBufferVelocityFormat);
-            }
-            pipelineDesc.depthFormat = kGBufferDepthFormat;
-            pipelineDesc.depthTest = true;
-            pipelineDesc.depthWrite = true;
-            pipelineDesc.cullMode = variant.cullMode;
-            pipelineDesc.debugName =
-                std::format("GBuffer, cull {}{}{}", cullName(variant.cullMode),
-                            variant.masked ? ", masked" : "", withVelocity != 0 ? ", velocity" : "");
-            impl->pipelines[withVelocity][index] = device.createGraphicsPipeline(pipelineDesc);
-            if (!impl->pipelines[withVelocity][index])
-            {
-                impl->destroy();
-                return std::nullopt; // createGraphicsPipeline has logged why
-            }
-        }
+        return std::nullopt;
     }
     return GBufferPass(std::move(impl));
+}
+
+bool GBufferPass::preparePipelines(u32 samples)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    if (impl.created[sampleCountIndex(samples)])
+    {
+        return true;
+    }
+    // The file again, if there is one: F5 may have changed it since create.
+    if (!impl.shaderPath.empty())
+    {
+        if (std::optional<std::vector<std::byte>> current = readBinaryFile(impl.shaderPath))
+        {
+            impl.shader = std::move(*current);
+        }
+    }
+    return impl.createPipelines(samples, impl.shader);
 }
 
 GBufferPass::GBufferPass(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
@@ -163,16 +293,30 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     {
         channel = std::min(channel, kMaxHdr);
     }
+    // With MSAA the light and the depth go into their multisampled targets, then into hdr and depth.
+    const bool multisampled = targets.samples > 1;
+    KAY_ASSERT_MSG(impl.created[sampleCountIndex(targets.samples)],
+                   "GBufferPass::addPass: call preparePipelines({}) first", targets.samples);
+    const GraphTexture hdr = multisampled ? targets.multisampledHdr : targets.hdr;
+    const GraphTexture depth = multisampled ? targets.multisampledDepth : targets.depth;
     PassBuilder pass = graph.addPass(kName);
     pass.colorAttachment(targets.albedo, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .colorAttachment(targets.normal, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .colorAttachment(targets.material, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
-        .colorAttachment(targets.hdr, rhi::LoadOp::Clear, background)
-        .depthAttachment(targets.depth, rhi::LoadOp::Clear);
+        .colorAttachment(hdr, rhi::LoadOp::Clear, background)
+        .depthAttachment(depth, rhi::LoadOp::Clear);
     const bool withVelocity = targets.velocity.isValid();
     if (withVelocity)
     {
         pass.colorAttachment(targets.velocity, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
+    }
+    if (multisampled)
+    {
+        pass.resolve(depth, targets.depth);
+        if (params.resolveHdr)
+        {
+            pass.resolve(hdr, targets.hdr);
+        }
     }
     if (!params.drawInstances)
     {
@@ -190,10 +334,11 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     constants.instances = geometry.instanceData();
     constants.materials = impl.device->bufferAddress(assets.materialBuffer());
     constants.emissiveScale = params.emissiveScale;
+    constants.samples = targets.samples;
     pass.execute(
         [&impl, &geometry, &assets, constants, withVelocity](rhi::CommandList& commands) mutable
         {
-            const auto& pipelines = impl.pipelines[withVelocity ? 1 : 0];
+            const auto& pipelines = impl.pipelines[sampleCountIndex(constants.samples)][withVelocity ? 1 : 0];
             const std::span<const FramePart> parts = geometry.parts();
             u32 boundVariant = kPartVariantCount;
             u32 boundMesh = std::numeric_limits<u32>::max();

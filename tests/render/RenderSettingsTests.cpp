@@ -109,6 +109,29 @@ TEST_CASE("render::RenderSettings: frameRateLimitFor follows the choice, the dis
     CHECK(settings.frameRateLimitFor(144.0f) == static_cast<double>(RenderSettings::kMaxFrameRate));
 }
 
+TEST_CASE("render::AntiAliasing: every technique once, by its name in any case")
+{
+    using kay::render::AntiAliasing;
+    const auto names = [](std::string_view text, AntiAliasing antiAliasing)
+    {
+        const std::optional<AntiAliasing> parsed = kay::render::antiAliasingFromString(text);
+        return parsed.has_value() && *parsed == antiAliasing;
+    };
+    for (const AntiAliasing antiAliasing : kay::render::kAntiAliasings)
+    {
+        CHECK(names(kay::render::toString(antiAliasing), antiAliasing));
+    }
+    CHECK(kay::render::kAntiAliasings.size() == 3);
+    CHECK(names("taa", AntiAliasing::Taa));
+    CHECK(names("MSAA", AntiAliasing::Msaa));
+    CHECK(names("none", AntiAliasing::None));
+    // The samples are the sandbox's option, not part of the name.
+    CHECK_FALSE(kay::render::antiAliasingFromString("msaa4").has_value());
+    CHECK((RenderSettings{}.antiAliasing == AntiAliasing::Taa));
+    CHECK(RenderSettings{}.msaa.samples == kay::render::MsaaSettings::kDefaultSamples);
+    CHECK_FALSE(RenderSettings{}.msaa.everySample);
+}
+
 TEST_CASE("render::GBufferView: every view once, by its name in any case")
 {
     using kay::render::GBufferView;
@@ -121,7 +144,8 @@ TEST_CASE("render::GBufferView: every view once, by its name in any case")
         CHECK(static_cast<usize>(view) == index); // in the order of the enum, which the shader numbers
         CHECK(namesView(kay::render::toString(view), view));
     }
-    CHECK(kay::render::kGBufferViews.size() == 10);
+    CHECK(kay::render::kGBufferViews.size() == 11);
+    CHECK(namesView("msaa-edges", GBufferView::MsaaEdges));
     CHECK(std::string(kay::render::toString(GBufferView::Final)) == "Final");
     // The two occlusions: the one of the materials' maps and the one computed every frame. On a command line
     // a hyphen takes the place of the space.

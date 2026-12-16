@@ -13,6 +13,9 @@ inline constexpr u32 kBindlessTexturesBinding = 0;        // sampled textures, i
 inline constexpr u32 kBindlessSamplersBinding = 1;        // the fixed samplers below
 inline constexpr u32 kBindlessStorageTexturesBinding = 2; // storage textures, indexed by Device::textureIndex
 inline constexpr u32 kBindlessComparisonSamplersBinding = 3; // the fixed comparison samplers below
+// Sampled textures with more than one sample (TextureDesc::samples), indexed by Device::textureIndex: shaders
+// declare them with another type (Texture2DMS), which cannot share binding 0.
+inline constexpr u32 kBindlessMultisampledTexturesBinding = 4;
 
 // Most textures the bindless arrays can hold; a device with lower limits holds fewer.
 inline constexpr u32 kMaxBindlessTextures = 16384;

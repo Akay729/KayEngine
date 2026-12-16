@@ -3,15 +3,17 @@
 // metallic-roughness materials into the targets of common/gbuffer.slang. The camera comes from the frame
 // constants (common/frame.slang); they, vertices, instances and materials are read through buffer addresses,
 // textures through the bindless set. The entry points ending in Velocity also write the velocity target, how
-// far each pixel has moved since the frame before, for the TAA and the view "Velocity".
+// far each pixel has moved since the frame before, for the TAA and the view "Velocity". With a multisampled
+// G-buffer (MSAA) the materials with an alpha mask use the entry points with Coverage, which turn the alpha
+// into the samples the fragment covers instead of discarding it.
 
 import common.bindless;
 import common.frame;
 import common.gbuffer;
 import common.mesh;
 
-// Scalar layout, 48 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
-// material at 36, flags at 40, emissiveScale at 44. Mirrored by GBufferPushConstants in
+// Scalar layout, 56 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
+// material at 36, flags at 40, emissiveScale at 44, samples at 48. Mirrored by GBufferPushConstants in
 // engine/render/src/GpuTypes.h.
 struct PushConstants
 {
@@ -23,6 +25,8 @@ struct PushConstants
     uint material;         // into materials
     uint flags;            // kInstanceMirrored
     float emissiveScale;   // multiplies the light the materials emit; at 1 an emissive of 1 is 1 cd/m²
+    uint samples;          // of the targets: 1, 2, 4 or 8
+    uint unused;
 };
 
 [[vk::push_constant]]
@@ -98,7 +102,24 @@ struct GBufferOutput
     float4 hdr : SV_Target3;
 };
 
-GBufferOutput shade(VertexOutput input, bool isFrontFace, bool masked)
+// How a material with an alpha mask cuts its fragments: values of shade's `cut`.
+static const uint kCutNone = 0;     // opaque materials: nothing to cut
+static const uint kCutDiscard = 1;  // the fragments whose alpha is below the cutoff are discarded
+static const uint kCutCoverage = 2; // with MSAA: the alpha says how many samples the fragment covers
+
+// The samples a fragment of a masked material covers with MSAA, as a mask for SV_Coverage: the alpha, made to
+// go from 0 to 1 within about one pixel around the cutoff (Golus, "Anti-aliased Alpha Test", 2017), times the
+// samples. Its edges get the shades of the MSAA like those of the meshes, and stay as sharp as with discard.
+uint alphaCoverage(float alpha, float cutoff)
+{
+    let sharpened = saturate((alpha - cutoff) / max(fwidth(alpha), 1e-4) + 0.5);
+    let covered = uint(sharpened * float(pushConstants.samples) + 0.5);
+    return (1u << covered) - 1u;
+}
+
+// The targets of a fragment; `coverage` gets the samples it covers with kCutCoverage, all of them otherwise.
+// `sampleMask` holds the samples of the pixel that its triangle covers (SV_Coverage).
+GBufferOutput shade(VertexOutput input, bool isFrontFace, uint sampleMask, uint cut, out uint coverage)
 {
     let material = pushConstants.materials[pushConstants.material];
     var baseColor = material.baseColorFactor;
@@ -106,9 +127,18 @@ GBufferOutput shade(VertexOutput input, bool isFrontFace, bool masked)
     {
         baseColor *= sampleTexture(material.baseColorTexture, kSamplerLinearRepeat, input.uv);
     }
-    if (masked && baseColor.a < material.alphaCutoff)
+    coverage = 0xFFFFFFFF;
+    if (cut == kCutDiscard && baseColor.a < material.alphaCutoff)
     {
         discard;
+    }
+    if (cut == kCutCoverage)
+    {
+        coverage = alphaCoverage(baseColor.a, material.alphaCutoff);
+        if (coverage == 0)
+        {
+            discard;
+        }
     }
 
     // A mirroring transform turns the winding: the faces the camera sees are clockwise, and the handedness
@@ -155,7 +185,12 @@ GBufferOutput shade(VertexOutput input, bool isFrontFace, bool masked)
     GBufferOutput output;
     output.albedo = float4(baseColor.rgb, occlusion);
     output.normal = octahedralEncode(normal);
-    output.material = float4(roughness, metallic, 0.0, 0.0);
+    // With MSAA the alpha marks the samples of a fragment that leaves some of the pixel's samples to other
+    // fragments, on the edges of its triangle or of its alpha mask: the pixels that the pass "Lighting" computes
+    // sample by sample (common/msaa.slang). Always 0 with one sample.
+    let allSamples = (1u << pushConstants.samples) - 1u;
+    let partial = (sampleMask & coverage & allSamples) != allSamples;
+    output.material = float4(roughness, metallic, 0.0, partial ? 1.0 : 0.0);
     // The emitted light: the pass "Lighting" adds the light the surface reflects.
     output.hdr = float4(min(emissive * pushConstants.emissiveScale, kMaxHdr), 1.0);
     return output;
@@ -163,17 +198,29 @@ GBufferOutput shade(VertexOutput input, bool isFrontFace, bool masked)
 
 // Opaque materials.
 [shader("fragment")]
-GBufferOutput psMain(VertexOutput input, bool isFrontFace : SV_IsFrontFace)
+GBufferOutput psMain(VertexOutput input, bool isFrontFace : SV_IsFrontFace,
+                     uint sampleMask : SV_Coverage)
 {
-    return shade(input, isFrontFace, false);
+    uint coverage;
+    return shade(input, isFrontFace, sampleMask, kCutNone, coverage);
 }
 
 // Materials with AlphaMode::Mask: a pipeline of its own, so that opaque ones keep the early depth test that
 // discard would turn off.
 [shader("fragment")]
-GBufferOutput psMainMasked(VertexOutput input, bool isFrontFace : SV_IsFrontFace)
+GBufferOutput psMainMasked(VertexOutput input, bool isFrontFace : SV_IsFrontFace,
+                           uint sampleMask : SV_Coverage)
 {
-    return shade(input, isFrontFace, true);
+    uint coverage;
+    return shade(input, isFrontFace, sampleMask, kCutDiscard, coverage);
+}
+
+// Materials with AlphaMode::Mask, with MSAA.
+[shader("fragment")]
+GBufferOutput psMainMaskedCoverage(VertexOutput input, bool isFrontFace : SV_IsFrontFace,
+                                   uint sampleMask : SV_Coverage, out uint coverage : SV_Coverage)
+{
+    return shade(input, isFrontFace, sampleMask, kCutCoverage, coverage);
 }
 
 // The targets with the velocity: how far the surface has moved on the screen since the frame before, in
@@ -191,14 +238,15 @@ struct GBufferVelocityOutput
 // so the TAA finds no history for it.
 static const float kNoHistoryVelocity = 2.0;
 
-GBufferVelocityOutput shadeWithVelocity(VelocityVertexOutput input, bool isFrontFace, bool masked)
+GBufferVelocityOutput shadeWithVelocity(VelocityVertexOutput input, bool isFrontFace, uint sampleMask,
+                                        uint cut, out uint coverage)
 {
     VertexOutput base;
     base.position = input.position;
     base.normal = input.normal;
     base.tangent = input.tangent;
     base.uv = input.uv;
-    let targets = shade(base, isFrontFace, masked);
+    let targets = shade(base, isFrontFace, sampleMask, cut, coverage);
     GBufferVelocityOutput output;
     output.albedo = targets.albedo;
     output.normal = targets.normal;
@@ -219,13 +267,26 @@ GBufferVelocityOutput shadeWithVelocity(VelocityVertexOutput input, bool isFront
 }
 
 [shader("fragment")]
-GBufferVelocityOutput psMainVelocity(VelocityVertexOutput input, bool isFrontFace : SV_IsFrontFace)
+GBufferVelocityOutput psMainVelocity(VelocityVertexOutput input, bool isFrontFace : SV_IsFrontFace,
+                                     uint sampleMask : SV_Coverage)
 {
-    return shadeWithVelocity(input, isFrontFace, false);
+    uint coverage;
+    return shadeWithVelocity(input, isFrontFace, sampleMask, kCutNone, coverage);
 }
 
 [shader("fragment")]
-GBufferVelocityOutput psMainMaskedVelocity(VelocityVertexOutput input, bool isFrontFace : SV_IsFrontFace)
+GBufferVelocityOutput psMainMaskedVelocity(VelocityVertexOutput input, bool isFrontFace : SV_IsFrontFace,
+                                           uint sampleMask : SV_Coverage)
 {
-    return shadeWithVelocity(input, isFrontFace, true);
+    uint coverage;
+    return shadeWithVelocity(input, isFrontFace, sampleMask, kCutDiscard, coverage);
+}
+
+[shader("fragment")]
+GBufferVelocityOutput psMainMaskedCoverageVelocity(VelocityVertexOutput input,
+                                                   bool isFrontFace : SV_IsFrontFace,
+                                                   uint sampleMask : SV_Coverage,
+                                                   out uint coverage : SV_Coverage)
+{
+    return shadeWithVelocity(input, isFrontFace, sampleMask, kCutCoverage, coverage);
 }

@@ -123,15 +123,17 @@ GraphTexture AmbientOcclusionPass::addPasses(RenderGraph& graph, const GBufferTa
     constants.radius = std::clamp(settings.radius, AmbientOcclusionSettings::kMinRadius,
                                   AmbientOcclusionSettings::kMaxRadius);
     constants.intensity = std::clamp(settings.intensity, 0.0f, AmbientOcclusionSettings::kMaxIntensity);
+    constants.normalSamples = targets.samples;
 
     // One pixel for each block of scale x scale pixels of the G-buffer, also where the block is cut by the
     // edge of the image.
     const u32 width = (targets.size.width + constants.scale - 1) / constants.scale;
     const u32 height = (targets.size.height + constants.scale - 1) / constants.scale;
     const GraphTexture noisy = graph.createTexture(TransientTextureDesc{
-        width, height, kNoisyFormat, rhi::TextureUsage::None, "Ambient occlusion (noisy)"});
-    const GraphTexture filtered = graph.createTexture(TransientTextureDesc{
-        targets.size.width, targets.size.height, kAmbientOcclusionFormat, extraUsage, "Ambient occlusion"});
+        width, height, kNoisyFormat, rhi::TextureUsage::None, "Ambient occlusion (noisy)", 1});
+    const GraphTexture filtered = graph.createTexture(
+        TransientTextureDesc{targets.size.width, targets.size.height, kAmbientOcclusionFormat, extraUsage,
+                             "Ambient occlusion", 1});
 
     // Both draw every pixel: the old contents are not needed.
     graph.addPass(kName)

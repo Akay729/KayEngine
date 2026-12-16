@@ -36,6 +36,9 @@ struct TransientTextureDesc
     // read the texture back in a test.
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
     std::string debugName; // shown by RenderDoc and in validation messages
+    // Samples per pixel (rhi::TextureDesc::samples): more than 1 for a multisampled target, which a pass
+    // resolves into a texture of one sample (PassBuilder::resolve).
+    u32 samples = 1;
 };
 
 // A barrier computed by RenderGraph::compile: before a pass, or after the last one.
@@ -65,6 +68,11 @@ public:
     // the reversed Z.
     PassBuilder& depthAttachment(GraphTexture texture, rhi::LoadOp load = rhi::LoadOp::Load,
                                  f32 clearDepth = 0.0f);
+    // At the end of the pass, `attachment`, one of its multisampled attachments declared before, is resolved
+    // into `destination`, a texture of one sample of the same format and size: the average of each pixel's
+    // samples for a color attachment, sample 0 for the depth attachment (rhi::ColorTarget::resolve). The
+    // pass writes all of `destination`, whose previous contents are lost.
+    PassBuilder& resolve(GraphTexture attachment, GraphTexture destination);
     // The function that records the pass's commands. With attachments it runs inside a rendering into them,
     // which the graph begins and ends; without, outside renderings (compute). A pass with no function only
     // clears its attachments.
@@ -180,6 +188,7 @@ private:
         u32 width = 0; // the size and format of a temporary texture
         u32 height = 0;
         rhi::Format format = rhi::Format::Undefined;
+        u32 samples = 1;
         rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
         rhi::TextureUsage usage = rhi::TextureUsage::None; // computed by compile
         bool used = false;                                 // by a pass; computed by compile
@@ -191,6 +200,7 @@ private:
         GraphTexture texture;
         rhi::LoadOp load = rhi::LoadOp::Load;
         std::array<f32, 4> clearColor{};
+        GraphTexture resolve; // invalid: none
     };
 
     struct DepthAttachmentUse
@@ -198,6 +208,7 @@ private:
         GraphTexture texture; // invalid: no depth target
         rhi::LoadOp load = rhi::LoadOp::Load;
         f32 clearDepth = 0.0f;
+        GraphTexture resolve; // invalid: none
     };
 
     struct Pass

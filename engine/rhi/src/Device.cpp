@@ -1159,7 +1159,7 @@ void Device::clearBackbuffer(f32 red, f32 green, f32 blue)
     KAY_ASSERT_MSG(m_impl->frameInProgress, "clearBackbuffer must be called between beginFrame and endFrame");
     // An empty rendering: the load operation alone does the clear.
     RenderingDesc rendering;
-    rendering.colorTargets[0] = ColorTarget{backbuffer(), LoadOp::Clear, {red, green, blue, 1.0f}};
+    rendering.colorTargets[0] = ColorTarget{backbuffer(), LoadOp::Clear, {red, green, blue, 1.0f}, {}};
     CommandList commands = commandList();
     commands.beginRendering(rendering);
     commands.endRendering();

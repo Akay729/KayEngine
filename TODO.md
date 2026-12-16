@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 16 dicembre 2026 (M6.5 chiusa; la prossima è M6.6).
+Ultimo aggiornamento: 16 dicembre 2026 (M6.6 chiusa; la prossima è M6.7).
 
 ## Come si usa
 
@@ -64,7 +64,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M6.3 Ombra della luce spot | fatto |
 | | M6.4 Jitter e velocity buffer | fatto |
 | | M6.5 TAA | fatto |
-| | M6.6 MSAA | da fare |
+| | M6.6 MSAA | fatto |
 | | M6.7 Istruzioni di build e v0.1 | da fare |
 | M7 | M7.1 Job system | da fare |
 | | M7.2 Caricamento in parallelo | da fare |
@@ -2995,9 +2995,36 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 280 casi di test nella suite, più 7 che cambiano l'ambiente.
 
+**Dopo la chiusura: il tremolio e il costo della TAA**, il 16 dicembre 2026, sulla Radeon 610M, su richiesta del progetto: a camera ferma gli oggetti lontani tremavano con la TAA, e senza no.
+
+- **Misura del tremolio:** otto frame consecutivi a camera ferma, uno per punto del jitter (con `--capture` la sandbox è deterministica, quindi `--frames 120` ... `127`), e per ogni pixel di quanto cambia la luminanza dell'immagine finale. Senza TAA nulla; con la TAA l'1,44% dei pixel dall'angolo e l'1,21% dal divano cambiava di almeno 8 livelli su 255, fino a 95 e 123, su tutti i bordi e soprattutto sulle cose sottili e lontane: le sedie della stanza in fondo, i fili del lampadario, le cornici, la pianta.
+- **Cause:**
+  - il frame nuovo pesava 0,1, e la media mobile degli 8 punti del jitter lasciava un'increspatura;
+  - il frame nuovo era il solo campione del pixel, in un punto diverso a ogni frame;
+  - un dettaglio più sottile di un pixel, nei frame in cui il jitter non lo vede in nessuno dei 3 × 3 vicini, cade fuori dal box, e la storia lo perdeva.
+- **Correzioni**, ognuna misurata da sola:
+
+  | | ≥ 8 livelli, angolo | ≥ 16 livelli, angolo |
+  | --- | --- | --- |
+  | Prima | 1,44% | 0,27% |
+  | Frame nuovo al 5% | 0,39% | 0,065% |
+  | Frame nuovo ricostruito al centro del pixel, exp(−2,29 d²) | 0,39% | 0,08% |
+  | Le due insieme | 0,17% | 0,037% |
+  | E il box a 1,5 deviazioni, filtro exp(−8 d²) | 0,18% | 0,026% |
+  | E il blocco dei dettagli sottili: la versione adottata | 0,105% | 0,009% |
+
+  - Il filtro largo, quello di Unreal, sfocava oltre la soglia del test di convergenza (54% dell'errore senza antialiasing, contro il 30% ammesso); con exp(−4 d²) il 34%; con exp(−8 d²) passa.
+  - Il blocco viene dai *lock* di FSR 2, ridotto: un pixel fermo con un dettaglio più chiaro o più scuro di entrambi i vicini in una direzione blocca la storia per 16 frame, e nei frame in cui il dettaglio manca la storia non viene riportata nel box. Sta nell'alfa della storia.
+  - Con la camera che gira la nitidezza scende un poco: il gradiente medio è l'83,7% di quello dell'immagine senza antialiasing, contro l'85,5% di prima; a camera ferma sale, dall'88,8 al 90,6%. Nelle catture in movimento nessuna scia.
+- **Costo:** misurato togliendo un pezzo alla volta, il pass era limitato dai calcoli più che dalle letture (452 istruzioni vettoriali per pixel secondo RADV). Diventa un compute shader a gruppi di 8 × 8 pixel, con il riquadro nella memoria condivisa, i pesi del filtro dalla CPU e la storia ferma letta con un `Load`: da 3,30–3,38 a 2,26–2,28 ms a camera ferma e da 3,44–3,48 a 2,59–2,60 con la camera che gira, senza display, 600 frame. La versione in due passate, righe e colonne, era più lenta (3,34 ms). Dettagli in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#il-pass-della-taa).
+- **Test:** 2 casi nuovi in `tests/render/TaaTests.cpp`: una barra ferma di un terzo di pixel non trema (negli 8 frame nessun pixel cambia più del 15% del più chiaro; misurato il 10%, prima il 100%); i pesi del filtro sommano a 1 e favoriscono il vicino disegnato più vicino al centro.
+- **Sulla RTX 4060 il pass nuovo non è ancora misurato.**
+
+282 casi di test nella suite, più 7 che cambiano l'ambiente.
+
 ### M6.6 · MSAA
 
-**Stato:** da fare
+**Stato:** fatto (16 dicembre 2026)
 
 **Obiettivo.** L'antialiasing a campioni multipli (MSAA), a 2, 4 o 8 campioni dove la GPU li supporta, come alternativa alla TAA: bordi netti, senza storia e senza scie, al prezzo di memoria e banda. Il renderer è deferred, quindi sono i target del G-buffer ad avere più campioni, e il pass "Lighting" calcola la luce per campione solo dove i campioni di un pixel differiscono.
 
@@ -3040,13 +3067,13 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Lavoro**
 
-- [ ] `rhi`: campioni in texture e pipeline, resolve, `supportedSampleCounts`, alpha to coverage.
-- [ ] Shader:
+- [x] `rhi`: campioni in texture e pipeline, resolve, `supportedSampleCounts`; l'alpha to coverage sta nello shader (note).
+- [x] Shader:
   - `Texture2DMS` nel modulo `bindless`;
   - il ramo per campione in `lighting.slang`;
   - il campione 0 in `ambient_occlusion.slang` e in `gbuffer_view.slang`.
-- [ ] `render`: il G-buffer a più campioni, i resolve, `Msaa` nel selettore, la vista "MSAA edges".
-- [ ] Sandbox: `--aa msaa2|msaa4|msaa8`.
+- [x] `render`: il G-buffer a più campioni, i resolve, `Msaa` nel selettore, la vista "MSAA edges".
+- [x] Sandbox: `--aa msaa2|msaa4|msaa8`.
 
 **Test**
 
@@ -3077,7 +3104,69 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Note di lavoro**
 
-- Non ancora iniziata. Verificato il 16 dicembre 2026, prima di partire: con slangc 2026.24 un array `Texture2DMS<float4>` dichiarato sullo stesso binding 0 di `gTextures` dà il warning E39001 (*explicit binding overlap*), che la build tratta come errore; su un binding a parte del set 0, per esempio il 4, compila e passa `spirv-val`. Le texture a più campioni vanno quindi in un binding loro, la seconda strada prevista qui sopra.
+- Prima di partire, il 16 dicembre 2026: con slangc 2026.24 un array `Texture2DMS<float4>` sullo stesso binding 0 di `gTextures` dà il warning E39001 (*explicit binding overlap*), che la build tratta come errore; al binding 4 compila e passa `spirv-val`. Le texture a più campioni stanno quindi in un binding loro, la seconda strada prevista.
+- **`rhi`:**
+  - `TextureDesc::samples` e `GraphicsPipelineDesc::samples`, entrambi ultimi campi con default 1, così gli inizializzatori aggregati esistenti restano validi aggiungendo un campo in fondo. Una texture a più campioni: un livello, un target, niente `Storage` né `CopySource` (quindi niente upload e rilettura), uso `TRANSFER_DST` tolto.
+  - `supportedSampleCounts(formato)`: l'intersezione dei limiti `framebuffer*SampleCounts` e `sampledImage*SampleCounts` con `vkGetPhysicalDeviceImageFormatProperties` per gli usi del G-buffer.
+  - Binding 4, `gTexturesMultisampled`, con gli indici del binding 0; la capienza dei due si divide il limite delle immagini campionate per stadio, che su tutte le GPU supportate lascia 16384.
+  - Resolve in `ColorTarget::resolve` (media) e `DepthTarget::resolve` (campione 0, `SAMPLE_ZERO`, sempre supportato). Vulkan fa i resolve, anche della profondità, nello stadio `COLOR_ATTACHMENT_OUTPUT` con l'accesso degli attachment di colore: gli stati `DepthAttachment` ora aspettano anche quello, altrimenti la sync validation segnalava la scrittura del resolve.
+  - `checkDraw` controlla che la pipeline abbia i campioni del rendering.
+- **Render graph:** `TransientTextureDesc::samples` e `PassBuilder::resolve(attachment, destinazione)`, che aggiunge la destinazione come attachment dello stesso tipo con `DontCare`; il pool distingue i campioni e ha `pixelBytes()`.
+- **Alpha to coverage nello shader**, non nella pipeline: l'alpha di albedo porta l'occlusione della mappa, e l'alpha to coverage della pipeline userebbe quella. `psMainMaskedCoverage` scrive `SV_Coverage` (SPIR-V `SampleMask`, senza capability in più) con l'alpha resa netta sulla larghezza di un pixel (Golus): `saturate((a − soglia) / fwidth(a) + 0,5)`, poi tanti campioni quanti ne dice.
+- **Bordi:** il pass "GBuffer" segna nell'alpha di `material` i frammenti la cui copertura (`SV_Coverage` in ingresso, con quella scritta dall'alpha mask) non è tutto il pixel. Il segno da solo marca tutti gli spigoli dei triangoli: nella vista "MSAA edges" la stanza era una trama di fili, il 13% dei pixel. Così un pixel segnato è un bordo solo se i campioni differiscono in albedo, rugosità o metallo (oltre 0,02), normale (oltre 0,01 in ottaedrica) o distanza (2%, dalla profondità invertita); un pixel non segnato solo se differiscono normali o materiali, il caso delle mesh che si incrociano. Risultato: il 5,1% dei pixel, i bordi veri.
+- **"Lighting" con l'MSAA.** Il piano diceva un ramo per campione nello stesso pass, e un pass a parte per i bordi solo se le misure lo chiedevano. Le misure sulla Radeon 610M, stanza a 1280×720, 4 campioni, ms di "Lighting" (3,08 senza MSAA):
+
+  | Versione | ms |
+  | --- | --- |
+  | Un pass, con il ciclo sui campioni dei bordi (primo test dei bordi su albedo, normale, materiale, profondità) | 9,3 |
+  | Lo stesso, senza calcolare i bordi (solo il campione 0) | 3,55–3,76 |
+  | Solo il test dei bordi, senza il ciclo | 4,8–5,0 |
+  | Compute a gruppi di 8 × 8 con i pixel dei bordi raccolti in memoria condivisa e ridistribuiti | 16–18 (72 registri, occupazione dimezzata; wave32 non aiuta) |
+  | Due pass, con il segno da solo | 4,2 + 3,9 = 8,1 |
+  | **Due pass, con il confronto dei campioni: la versione adottata** | **4,95 + 1,96 = 6,9** |
+  | Tre pass, con la maschera in un pass a parte | 2,13 + 3,43 + 1,92 = 7,5 |
+
+  Nel pass unico una wave con un solo pixel sul bordo aspetta i suoi campioni, e le wave toccate dai bordi sono molte più dei pixel. Nei due pass, "Lighting" scrive il campione 0 di ogni pixel e in `SV_Depth` la maschera (una `D32` a un campione, perché `rhi` non ha lo stencil); "LightingEdges" disegna il triangolo alla profondità 0,5 con `Less` e `[earlydepthstencil]`, così le sue wave hanno solo pixel di bordo. Il compute e il terzo pass scartati.
+- **Pesi dei campioni:** 1/(1 + luminanza × esposizione), con l'esposizione del frame prima (`Renderer` la ricorda), come nella TAA.
+- **Posizioni dei campioni:** quelle standard di Vulkan (`standardSampleLocations` è vero su RADV e su llvmpipe; sulla RTX 4060 da controllare con `vulkaninfo`), in tabella in `common/msaa.slang`.
+- **Pipeline del G-buffer** per conteggio, create al primo frame che lo usa (`GBufferPass::preparePipelines`), con lo SPIR-V tenuto in memoria e riletto da `shaderPath` se c'è; F5 le ricarica come le altre.
+- **Cambiato rispetto al piano:** l'alpha to coverage nello shader; il pass dei bordi con una maschera nella profondità invece dello stencil; un pixel con un segno ma campioni uguali non è un bordo. Il test "un conteggio non supportato scende al più vicino" è un test di `nearestSampleCount`, perché llvmpipe e la 610M supportano 1, 2, 4 e 8 per tutti i formati del G-buffer.
+- **Fuori dal piano:**
+  - la TAA senza tremolio e in compute, chiesta dal progetto dopo M6.5 (note di M6.5, "Dopo la chiusura");
+  - `MsaaSettings::everySample` e la casella "Every sample", per i test e per misurare il caso peggiore;
+  - il test dei nomi dell'antialiasing in `RenderSettingsTests.cpp`;
+  - `beginRendering` in [rhi.md](Docs/Moduli/rhi.md) diceva ancora 4 target di colore: sono 8 da M6.4.
+- **Misure sulla Radeon 610M**, stanza di prova, `release`, 1280×720, senza display, `--camera 1.5,1.6,2.0,41,-12 --exposure 4.3`, mediana di due prove di 600 frame, in ms:
+
+  | | Senza | TAA | MSAA 2× | MSAA 4× | MSAA 8× |
+  | --- | --- | --- | --- | --- | --- |
+  | "GBuffer" | 4,15 | 4,6 | 7,25 | 10,5 | 16,3 |
+  | "AmbientOcclusion" | 3,5 | 3,5 | 3,95 | 4,1 | 4,6 |
+  | "Lighting" | 3,08 | 3,1 | 3,96 | 4,95 | 7,29 |
+  | "LightingEdges" | — | — | 0,82 | 1,96 | 5,10 |
+  | "TAA" | — | 2,25 | — | — | — |
+  | Frame della GPU | 12,1 | 15,2 | 17,5 | 23,0 | 34,9 |
+  | Memoria video | 210,6 MiB | 229,3 MiB | 252,1 MiB | 295,8 MiB | 395,8 MiB |
+
+  - Il G-buffer (`gbufferBytes`) a 1280×720: 21,1 MiB con un campione, 52,7 con due, 94,9 con quattro, 179,3 con otto. Il piano stimava 85 MiB con quattro: in più ci sono `hdr` e la profondità a un campione.
+  - Con `RADV_DEBUG=nodcc` "GBuffer" scende di 2,5 ms con 4 campioni ma "Lighting" sale; con `nofmask` "GBuffer" sale a 12,8. È il driver: nell'engine non c'è nulla da cambiare.
+  - **Sulla RTX 4060 l'MSAA non è ancora misurato.**
+- **Test:** 9 casi nuovi.
+  - `tests/rhi/DrawTests.cpp`: un rettangolo con 4 campioni fino a metà della colonna 32, risolto: la colonna 32 vale 127 o 128, le altre bianco o nero; la profondità risolta è quella del campione 0, coperto anche nella colonna 32; `supportedSampleCounts` contiene 1 e 4. Le texture a più campioni sbagliate (3 o 16 campioni, senza attachment, con `Storage` o `CopySource`) e una pipeline con 3 campioni falliscono con un messaggio.
+  - `tests/render/RenderGraphTests.cpp`: un pass che risolve colore e profondità mette le destinazioni negli stati degli attachment, senza il contenuto, e dà loro gli usi; `RenderGraphGpuTests.cpp` controlla `pixelBytes()`.
+  - `tests/render/MsaaTests.cpp`, con un cubo bianco su sfondo nero: con 4 campioni l'errore rispetto alla media degli 8 frame del jitter è meno della metà di quello senza antialiasing (misurato il 44%: il riferimento ha 8 punti in posti diversi dai 4 campioni), il centro e lo sfondo non cambiano e lungo il bordo più di 20 pixel sono intermedi; `everySample` dà la stessa immagine entro 0,002; la vista "MSAA edges" segna il bordo di una faccia di fronte alla camera e non la diagonale tra i suoi due triangoli, e con due facce anche lo spigolo tra loro; `nearestSampleCount` e `gbufferBytes`.
+  - `tests/render/RenderSettingsTests.cpp`: i nomi dell'antialiasing, e la vista `msaa-edges`.
+  - Il test di F5 conta 29 pipeline, due in più per "Lighting".
+- **Verifica**, sulla Radeon 610M:
+  - build `debug`, `profile`, `release` e con ASan e UBSan senza warning;
+  - `ctest` verde in ogni preset, con finestre `offscreen` e su llvmpipe (che supporta 1, 2, 4 e 8 campioni); in `debug` anche con finestre Wayland;
+  - sandbox `debug` su Wayland, con la validation e la sync validation, senza messaggi: il cubo e le sfere con l'MSAA; la stanza con 2, 4 e 8 campioni, con `--camera-move`, `--resolution 50`, `--debug-draw all`, `--shadow "Ceiling spot"`, `--ambient-occlusion medium-half` e le viste `msaa-edges`, `velocity`, `normal`, `ambient-occlusion` e `depth`; il cubo e la stanza con la TAA;
+  - la stanza con 4 campioni a 1280×720 e `KAY_VRAM_BUDGET_MB=1740`: 296,6 MiB, nel budget;
+  - nella cattura con 4 campioni i bordi dei libri, del paralume, delle poltrone e degli scaffali non hanno scalini, e spariscono i puntini chiari lungo i bordi degli scaffali che si vedono senza antialiasing; la vista "MSAA edges" segna solo i bordi veri;
+  - `--aa msaa3` esce con codice 2 e il messaggio delle scelte valide.
+- **Resta da fare a mano:** la stanza con l'MSAA esplorata con mouse e tastiera, il selettore dei campioni e "Every sample" dal pannello; le misure sulla RTX 4060.
+
+291 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M6.7 · Istruzioni di build e v0.1 (chiude M6)
 

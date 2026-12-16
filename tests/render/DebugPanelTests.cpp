@@ -311,7 +311,7 @@ TEST_CASE("render::DebugPanel: update averages the CPU times of the graph's pass
     {
         graph.clear();
         const GraphTexture texture =
-            graph.createTexture(TransientTextureDesc{16, 16, Format::Rgba8Unorm, {}, "Texture"});
+            graph.createTexture(TransientTextureDesc{16, 16, Format::Rgba8Unorm, {}, "Texture", 1});
         graph.addPass("Pass").colorAttachment(texture, LoadOp::Clear);
         bool executed = false;
         REQUIRE(device->submitImmediate([&](CommandList& commands)

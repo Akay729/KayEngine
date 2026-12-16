@@ -2,12 +2,14 @@
 // The view of the G-buffer (render::GBufferViewPass): draws one target of the G-buffer, or the ambient
 // occlusion computed from it, as an image to look at, at the size of the G-buffer, one pixel per texel. The
 // program shows that image in place of the final one, to check what the passes before "Lighting" wrote. Where
-// the G-buffer pass drew nothing (depth 0, the far plane at infinity) every view but the depth is black.
+// the G-buffer pass drew nothing (depth 0, the far plane at infinity) every view but the depth is black. With a
+// multisampled G-buffer (MSAA) it shows sample 0 of each pixel, which is also the one the depth keeps.
 
 import common.bindless;
 import common.frame;
 import common.gbuffer;
 import common.math;
+import common.msaa;
 
 // What psMain shows: the values of render::GBufferView.
 static const uint kViewAlbedo = 1;
@@ -19,13 +21,15 @@ static const uint kViewMetallic = 6;
 static const uint kViewDepth = 7;
 static const uint kViewShadowMap = 8;
 static const uint kViewVelocity = 9;
+static const uint kViewMsaaEdges = 10;
 
 // The movement, in pixels a frame, that kViewVelocity shows with full red or green (render::kVelocityViewPixels).
 static const float kVelocityViewPixels = 8.0;
 
-// Scalar layout, 48 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
-// ambientOcclusion at 24, view at 28, depthRange at 32, shadowMap at 36, shadowNearPlane at 40, velocity at 44.
-// Mirrored by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 56 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
+// ambientOcclusion at 24, view at 28, depthRange at 32, shadowMap at 36, shadowNearPlane at 40, velocity at 44,
+// samples at 48, multisampledDepth at 52. Mirrored by GBufferViewPushConstants in
+// engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: its near plane
@@ -39,6 +43,10 @@ struct PushConstants
     uint shadowMap;        // Device::textureIndex of the shadow map, or kNoTexture when there is none
     float shadowNearPlane; // the near plane of the light's projection, in meters
     uint velocity;         // Device::textureIndex of the velocity target, or kNoTexture when it is not computed
+    // Of the G-buffer: with more than 1, albedo, normal, material and velocity are multisampled, and depth is
+    // their sample 0, resolved.
+    uint samples;
+    uint multisampledDepth; // Device::textureIndex of the multisampled depth, or kNoTexture with one sample
 };
 
 [[vk::push_constant]]
@@ -61,12 +69,38 @@ float4 shown(float3 value)
     return float4(srgbToLinear(saturate(value)), 1.0);
 }
 
+// Sample 0 of the pixel at `texel` of target `textureIndex`, multisampled or not.
+float4 load(uint textureIndex, int2 texel)
+{
+    return loadSample(textureIndex, texel, 0, pushConstants.samples > 1);
+}
+
 // The fragment's pixel is the texel of the targets: they have the same size.
 [shader("fragment")]
 float4 psMain(float4 position : SV_Position) : SV_Target0
 {
-    let texel = int3(int2(position.xy), 0);
+    let pixel = int2(position.xy);
+    let texel = int3(pixel, 0);
     let depth = gTextures[pushConstants.depth].Load(texel).r;
+    if (pushConstants.view == kViewMsaaEdges)
+    {
+        // Red where the pass "Lighting" computes every sample; elsewhere the albedo, darkened, to tell where
+        // the pixel is. Without MSAA there are no such pixels.
+        if (pushConstants.samples > 1)
+        {
+            MultisampledGBuffer gbuffer;
+            gbuffer.albedo = pushConstants.albedo;
+            gbuffer.normal = pushConstants.normal;
+            gbuffer.material = pushConstants.material;
+            gbuffer.depth = pushConstants.multisampledDepth;
+            gbuffer.samples = pushConstants.samples;
+            if (isEdgePixel(gbuffer, pixel))
+            {
+                return float4(1.0, 0.0, 0.0, 1.0);
+            }
+        }
+        return float4(depth > 0.0 ? load(pushConstants.albedo, pixel).rgb * 0.1 : float3(0.0), 1.0);
+    }
     if (pushConstants.view == kViewDepth)
     {
         // Reversed Z with the far plane at infinity (math::perspectiveReverseZ). Where nothing was drawn
@@ -98,9 +132,9 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
         case kViewAlbedo:
             // Sampling the sRGB target has decoded it: the output encodes it again, and the screen shows the
             // stored colors.
-            return float4(gTextures[pushConstants.albedo].Load(texel).rgb, 1.0);
+            return float4(load(pushConstants.albedo, pixel).rgb, 1.0);
         case kViewMapOcclusion:
-            return shown(float3(gTextures[pushConstants.albedo].Load(texel).a));
+            return shown(float3(load(pushConstants.albedo, pixel).a));
         case kViewAmbientOcclusion:
             // Turned off, nothing is occluded: white.
             return shown(float3(pushConstants.ambientOcclusion != kNoTexture
@@ -108,13 +142,13 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
                                     : 1.0));
         case kViewNormal:
         {
-            let normal = octahedralDecode(gTextures[pushConstants.normal].Load(texel).xy);
+            let normal = octahedralDecode(load(pushConstants.normal, pixel).xy);
             return shown(normal * 0.5 + 0.5);
         }
         case kViewRoughness:
-            return shown(float3(gTextures[pushConstants.material].Load(texel).r));
+            return shown(float3(load(pushConstants.material, pixel).r));
         case kViewMetallic:
-            return shown(float3(gTextures[pushConstants.material].Load(texel).g));
+            return shown(float3(load(pushConstants.material, pixel).g));
         case kViewVelocity:
         {
             // In pixels a frame, x right and y down: red and green around middle gray. Without the target,
@@ -123,8 +157,7 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
             {
                 return shown(float3(0.5));
             }
-            let pixels =
-                gTextures[pushConstants.velocity].Load(texel).xy * float2(pushConstants.frame->sceneSize);
+            let pixels = load(pushConstants.velocity, pixel).xy * float2(pushConstants.frame->sceneSize);
             return shown(float3(0.5 + 0.5 * pixels / kVelocityViewPixels, 0.5));
         }
         default:

@@ -80,8 +80,10 @@ struct FrameResult
 // brings hdr onto the output with the exposure and the tonemapping curve, stretching it when it is smaller.
 // When the settings ask for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it
 // and takes the place of "Exposure": "Tonemap" then shows that image as it is. When the program gives a
-// DebugDraw with lines, "DebugDraw" draws them before "Tonemap", which lays them over the final image. M6
-// adds the shadows and the antialiasing.
+// DebugDraw with lines, "DebugDraw" draws them before "Tonemap", which lays them over the final image.
+// "Shadow" draws the shadow map of a spot light before "Lighting". The antialiasing is "TAA", between
+// "Lighting" and "Exposure", or the MSAA: a G-buffer with more samples per pixel, which "GBuffer" resolves
+// and "Lighting" reads sample by sample on the edges.
 class Renderer
 {
 public:
@@ -137,6 +139,9 @@ public:
     // How many frames the image of the last addFrame blends, with the TAA (TaaPass::historyFrames): 1 when
     // its history has just started over. 0 when the frame had no TAA.
     [[nodiscard]] u32 taaHistoryFrames() const;
+    // The samples per pixel of the G-buffer of the last addFrame: 1 without MSAA, otherwise the count of
+    // MsaaSettings::samples or, when the GPU does not support it, the nearest one it supports.
+    [[nodiscard]] u32 msaaSamples() const;
     // About the last addFrame: the lights of the view, and those the pass "Lighting" used: at most
     // LightingPass::kMaxLights, none when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;

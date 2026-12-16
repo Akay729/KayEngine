@@ -2,13 +2,13 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 16 dicembre 2026, con M6.5 misurata sulla Radeon 610M.
+Ultimo aggiornamento: 16 dicembre 2026, con M6.6 (MSAA) misurata sulla Radeon 610M.
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
 - [Dove va il tempo oggi](#dove-va-il-tempo-oggi)
 - [Le voci in ordine di importanza](#le-voci-in-ordine-di-importanza)
-- [Geometria](#geometria), [Pixel](#pixel), [Ombra](#ombra), [Memoria](#memoria), [CPU](#cpu), [Caricamento](#caricamento), [Sviluppo](#sviluppo)
+- [Geometria](#geometria), [Pixel](#pixel), [Ombra](#ombra), [Velocity](#velocity), [TAA](#taa), [MSAA](#msaa), [Memoria](#memoria), [CPU](#cpu), [Caricamento](#caricamento), [Sviluppo](#sviluppo)
 - [Valgono per tutto il renderer](#valgono-per-tutto-il-renderer)
 - [Già fatte](#già-fatte), [Provate e scartate](#provate-e-scartate) e [Fonti](#fonti)
 
@@ -50,7 +50,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | "GBuffer" | 0,50 | 0,18 | 3,25–3,49 |
 | "Shadow", con la spot del soffitto (M6.3) | 0,20 | 0,19 | 2,64–2,79 |
 | "GBuffer" con la velocity (M6.4), in più | 0,10 | 0,04 | 0,57 |
-| "TAA" (M6.5) | 0,31 | 0,067 | 3,27–3,42 |
+| "TAA" (M6.5) | 0,31 | 0,067 | 3,27–3,42; in compute 2,29–2,44 |
 | "Tonemap" con lo sharpening della TAA (M6.5), in più | 0,04 | 0,013 | 0,27 |
 | Occlusione ambientale, due pass | 0,92 | 0,19 | 4,27–4,43 |
 | "Lighting", sei luci | 0,51 | 0,13 | 2,99–3,09 |
@@ -60,7 +60,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | CPU | 0,14 | 0,11 | 0,45–0,47 |
 
 - I numeri della 610M sono del 16 dicembre 2026, con M6.5 e l'alimentatore collegato, in tre prove alternate di 1200 frame con `--aa none`; "Shadow", velocity e TAA vengono dalla camera rivolta alla spot (`1.5,1.6,2.0,41,-12`). Le note di lavoro di M6.1–M6.5 in [TODO.md](../TODO.md) hanno tutte le cifre.
-- **Sulla 610M "TAA" è sproporzionata:** costa 50 volte quanto sulla RTX 4060, mentre gli altri pass da 15 a 23 volte tanto. Vedi [il pass della TAA](#il-pass-della-taa).
+- **Sulla 610M "TAA" era sproporzionata:** costava 50 volte quanto sulla RTX 4060, mentre gli altri pass da 15 a 23 volte tanto. Lo stesso giorno è diventata un compute shader, con la correzione del tremolio, e costa 2,29–2,44 ms (misurato con un'altra sandbox aperta, che non cambia i tempi dei pass ma quelli del frame): [il pass della TAA](#il-pass-della-taa).
 - "Shadow" c'è solo quando una luce fa ombra (`--shadow "Ceiling spot"`): misurato il 16 dicembre con la shadow map a 2048, e non contato in "Tutta la GPU". Il suo costo non dipende dalla camera.
 - La velocity c'è solo con la TAA (M6.5) o con la vista `Velocity`: misurata il 16 dicembre, e anche lei non contata in "Tutta la GPU".
 - La TAA è l'antialiasing di default da M6.5: "TAA", lo sharpening e la velocity, misurati il 16 dicembre con `--aa taa` contro `--aa none`, aggiungono al frame della GPU 0,13 ms a 1280×720 e 0,50 a 2560×1440 sulla RTX 4060, circa 4,5 ms sulla 610M (da 11,5–11,9 a 16,2–16,3), e non sono contati in "Tutta la GPU".
@@ -72,7 +72,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | --- | --- | --- | --- | --- |
 | [Livelli di dettaglio](#livelli-di-dettaglio-delle-mesh) | "GBuffer", poi "Shadow" | Metà del pass o più | Medio | M8.2 |
 | [Occlusione ambientale](#occlusione-ambientale) | I due pass del GTAO, i più cari su entrambe le GPU | Da un terzo a due terzi | Da piccolo a medio | Il primo passo quando si vuole; il quarto, con la TAA, si può fare da M6.5 |
-| [Il pass della TAA](#il-pass-della-taa) | "TAA", soprattutto sulla 610M | Una parte del pass, che costa 3,3–3,4 ms sulla 610M, 50 volte la RTX 4060 (0,07–0,31 ms) | Da piccolo a medio | Quando si vuole: sulla 610M è la voce che rende di più |
+| [Il pass della TAA](#il-pass-della-taa) | "TAA", soprattutto sulla 610M | Una parte dei 2,3–2,6 ms che il pass costa sulla 610M dopo il passaggio al compute | Medio | Quando si vuole |
 | [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 2,6–2,8 ms sulla 610M, 0,19 sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.4 |
 | [Texture compresse](#texture-compresse) | Memoria video, banda | 90 MiB su 206 | Medio, già pianificato | M8.3 |
 | [Ordine dei disegni](#ordine-dei-disegni) | "GBuffer" | Dall'1 al 18% del pass, misurato | Piccolo | Quando si vuole |
@@ -324,21 +324,70 @@ Altre strade, da tenere a mente: il filtro come compute shader con le letture co
 
 ### Il pass della TAA
 
-**Oggi.** Il pass "TAA" (M6.5) è un triangolo a schermo intero. Per ogni pixel legge 9 colori di `hdr` e 9 profondità, con 18 `Load`, una velocity e la storia con 5 letture bilineari (Catmull-Rom); comprime e porta in YCoCg 10 colori, e scrive 8 byte. Misurato il 16 dicembre 2026 sulla RTX 4060, nella stanza: 0,067 ms a 1280×720 e 0,308 a 2560×1440, cioè 4,6 volte con 4 volte i pixel. Le due immagini della storia occupano 14,7 MiB a 1280×720 e 59 MiB a 2560×1440.
+**Oggi.** Dal 16 dicembre 2026 il pass "TAA" è un compute shader a gruppi di 8 × 8 pixel: ogni gruppo legge nella memoria condivisa il suo riquadro di 10 × 10 colori di `hdr`, già compressi e in YCoCg, e di profondità; ogni pixel prende da lì i nove vicini, legge una velocity e la storia, con un `Load` dove la velocity è 0 e con 5 letture bilineari (Catmull-Rom) altrove. Scrive 8 byte, l'alfa con il blocco dei dettagli sottili. Le due immagini della storia occupano 14,7 MiB a 1280×720 e 59 MiB a 2560×1440.
 
-Sulla 610M, il 16 dicembre a 1280×720: 3,27–3,42 ms, 3,44–3,50 dal divano con l'ombra. È 50 volte la RTX 4060, mentre gli altri pass lì costano da 15 a 23 volte tanto ("GBuffer" 16, l'occlusione ambientale e "Lighting" 23, lo sharpening 21): con lo stesso rapporto il pass costerebbe circa 1,5 ms. Qualcosa nel pass non piace a quella GPU. Insieme alla velocity e allo sharpening porta il frame da 11,5–11,9 a 16,2–16,3 ms.
+| | Prima, triangolo a schermo intero | Dopo, compute |
+| --- | --- | --- |
+| Radeon 610M, 1280×720, camera ferma | 3,30–3,38 ms | 2,26–2,28 ms |
+| Radeon 610M, 1280×720, camera che gira | 3,44–3,48 ms | 2,59–2,60 ms |
+| RTX 4060, 1280×720 e 2560×1440 | 0,067 e 0,308 ms | da misurare |
+
+Misurato senza display, 600 frame, mediana di due prove, dalla camera rivolta alla spot (`1.5,1.6,2.0,41,-12`), con `--camera-move 0,0,0,0.2` per la camera che gira. Il pass nuovo fa anche più lavoro, il filtro del frame nuovo e il blocco, che costa 0,15 ms.
+
+**Dove va il tempo sulla 610M.** Il pass è limitato dai calcoli più che dalle letture, perché la 610M ha solo 128 corsie (misurato togliendo un pezzo alla volta):
+
+- prima: le 9 letture della profondità costavano 1,34 ms, le 9 dei colori 1,57, il Catmull-Rom 0,43; l'indice non uniforme niente;
+- con il riquadro condiviso le letture scendono a 1,6 per pixel, ma il pass restava a 3,2 ms: RADV contava 583 istruzioni, 452 vettoriali, per pixel;
+- con i pesi del filtro calcolati dalla CPU e la lettura singola della storia ferma: 2,1 ms, 399 istruzioni vettoriali. Il riquadro costa circa 0,6 ms, i 3 × 3 vicini 0,67, il resto, storia, box e uscita, circa 0,6; le barriere prima del pass 0,22.
+
+**Soluzioni**, per il resto:
+
+1. **Calcoli a 16 bit** (`half`), dove la GPU ha `shaderFloat16` veloce: la 610M (RDNA 2) fa due operazioni a 16 bit al posto di una a 32, e il pass è limitato dai calcoli. Le GTX 10 non sono veloci a 16 bit, quindi serve una variante dello shader.
+2. **La storia con una lettura bilineare sola** invece del Catmull-Rom, solo nel preset delle GPU deboli (M17.3): 0,4 ms in meno con la camera in movimento, al prezzo di un'immagine più morbida, che lo sharpening recupera in parte.
+3. **I 3 × 3 vicini con meno conti:** statistiche e filtro sui 5 pixel della croce invece che su 9. Il filtro quasi non cambia, perché i pesi delle diagonali sono minimi; il box diventa meno affidabile, e vanno rifatte le misure del tremolio e delle scie.
+4. **La storia a 4 byte per pixel** (`B10G11R11_UFLOAT`): metà della memoria e della banda della storia, ma il formato non ha l'alfa, dove oggi sta il blocco dei dettagli sottili; servirebbe un'immagine `R8` a parte. Va controllato che le sfumature scure non cambino colore, con 6 bit di mantissa sul blu.
+
+**Guadagno.** Da misurare: la prima soluzione può dimezzare i calcoli dei colori. **Come controllarlo:** i test di `render::Taa` passano con le stesse soglie, la cattura della stanza con la TAA cambia di pochissimo (la differenza media sotto 1 su 255) e il tremolio, misurato come in [Il tremolio della TAA](#il-tremolio-della-taa), non cresce.
+
+### Il tremolio della TAA
+
+Si misura con otto frame consecutivi a camera ferma, uno per ciascun punto del jitter: la sandbox è deterministica con `--capture`, quindi `--frames 120` ... `--frames 127`, con `--exposure 4.3`, danno gli otto frame. Per ogni pixel si guarda di quanto cambia la luminanza dell'immagine finale tra il più chiaro e il più scuro dei frame. Senza TAA non cambia nulla. Il 16 dicembre 2026, sulla 610M a 1280×720:
+
+| Vista | Pixel che cambiano di almeno 8 livelli su 255, prima → dopo | Di almeno 16 livelli |
+| --- | --- | --- |
+| angolo | 1,44% → 0,105% | 0,27% → 0,009% |
+| divano | 1,21% → 0,16% | 0,36% → 0,027% |
+
+Restano pochi pixel di bordi molto luminosi e sottili, come l'orlo illuminato del paralume, e i dettagli sottili che si muovono, per i quali il blocco non vale. Le idee per il resto: un blocco anche per ciò che si muove, con la profondità del frame prima per riconoscere ciò che è comparso da dietro un oggetto, come fa FSR 2; un filtro di ricostruzione più largo con uno sharpening più forte.
+
+## MSAA
+
+### Il costo dell'MSAA
+
+**Oggi.** Con l'MSAA (M6.6) il G-buffer ha 2, 4 o 8 campioni, e la luce si calcola in due pass: "Lighting", il campione 0 di ogni pixel e la maschera dei bordi, e "LightingEdges", tutti i campioni dei soli bordi ([render](Moduli/render.md#lantialiasing-a-campioni-multipli)). Sulla Radeon 610M, stanza a 1280×720, dalla camera della spot, in ms:
+
+| | Senza | MSAA 2× | MSAA 4× | MSAA 8× |
+| --- | --- | --- | --- | --- |
+| "GBuffer" | 4,15 | 7,25 | 10,5 | 16,3 |
+| "AmbientOcclusion" | 3,5 | 3,95 | 4,1 | 4,6 |
+| "Lighting" + "LightingEdges" | 3,08 | 3,96 + 0,82 | 4,95 + 1,96 | 7,29 + 5,10 |
+| Frame della GPU | 12,1 | 17,5 | 23,0 | 34,9 |
+
+**Dove va il tempo.**
+
+- "GBuffer": le scritture dei campioni, 4 volte i byte per pixel con 4 campioni. Su RADV la compressione dei target pesa: con `RADV_DEBUG=nodcc` il pass scende di 2,5 ms con 4 campioni (e "Lighting" sale), con `nofmask` sale a 12,8. È il driver.
+- "Lighting": il test dei bordi legge per ogni pixel la normale e il materiale di tutti i campioni, e, nei pixel con un frammento parziale, anche albedo e profondità; costa circa 1,5 ms con 4 campioni. Il resto è il campione 0, come senza MSAA.
+- "LightingEdges": il 5% dei pixel, ognuno con 4 campioni, ma sparsi: i pixel di bordo isolati riempiono male i gruppi di 2 × 2 dello shader.
+- "AmbientOcclusion" legge la normale da una texture a più campioni: +0,6 ms con 4 campioni.
 
 **Soluzioni:**
 
-1. **Un compute shader con la memoria del gruppo:** ogni gruppo di 8 × 8 pixel legge una volta sola il suo riquadro più un pixel di bordo, colori già compressi in YCoCg e profondità, nella memoria condivisa, e ogni pixel prende da lì i suoi nove vicini: le letture da `hdr` e dalla profondità passano da 9 a circa 1,6 per pixel ciascuna (100 texel per 64 pixel), e così le conversioni dei colori. Scrive la storia con una storage image (`Rgba16Float` è già nel set bindless). È la soluzione che rende di più.
-2. **La profondità con `GatherRed`:** quattro letture invece di nove per cercare il pixel più vicino, se la prima soluzione non si fa.
-3. **La storia a 4 byte per pixel** (`B10G11R11_UFLOAT`, senza alpha, che la TAA non usa): metà della memoria e della banda della storia. Va controllato che le sfumature scure non cambino colore, con 6 bit di mantissa sul blu, e che il formato sia attachment di colore sulle GPU minime; `rhi` dovrebbe aggiungerlo.
-4. **La storia con una lettura bilineare sola** invece del Catmull-Rom, solo nel preset delle GPU deboli (M17.3): quattro letture in meno, al prezzo di un'immagine più morbida, che lo sharpening recupera in parte.
-5. **Calcoli a 16 bit** (`half`), dove la GPU ha `shaderFloat16` veloce: la 610M (RDNA 2) fa due operazioni a 16 bit al posto di una a 32; le GTX 10 no, quindi serve una variante dello shader.
+1. **Il segno dei bordi già a livello di pixel:** se "GBuffer" potesse dire in un valore per pixel che i campioni sono tutti uguali, il test leggerebbe una texture sola. Con i target a più campioni ogni frammento scrive solo i suoi campioni; servirebbe un pass che riduca il segno, che costa a sua volta (la maschera in un pass a parte costava 2,1 ms: vedi [Provate e scartate](#provate-e-scartate)).
+2. **`VK_AMD_shader_fragment_mask`**, dove c'è (RADV): legge direttamente quanti frammenti diversi ha un pixel, senza leggere i campioni. Solo AMD, quindi una variante dello shader.
+3. **"AmbientOcclusion" con una normale risolta** a un campione, scritta da "GBuffer" con un resolve: 3,5 MiB in più a 1280×720, e la lettura torna quella senza MSAA. Il resolve fa la media delle normali ottaedriche, che sui bordi non è una normale vera; per l'occlusione basterebbe, ma va guardato.
+4. **Meno campioni sulle GPU deboli:** il preset della 610M (M17.3) può usare 2 campioni (17,5 ms) o la TAA (15,2).
 
-**Prima di scegliere**, sulla 610M conviene guardare il pass con Radeon GPU Profiler, per cui RADV salva le catture (la variabile `MESA_VK_TRACE=rgp`, nella documentazione di Mesa): dice se il limite è la banda, la cache, le istruzioni o l'occupazione. Due prove rapide con una modifica temporanea dello shader: senza la storia (solo le 18 letture) e senza i vicini (solo la storia).
-
-**Guadagno.** Da misurare: sulla 610M almeno 1,8 ms, se il pass torna al rapporto degli altri (stimato). La prima soluzione toglie quasi tutte le letture ripetute, che a 1440p sono la parte più grande del pass; la terza dimezza la banda della storia, che conta sulla 610M, dove la memoria è condivisa con la CPU. **Come controllarlo:** i test di `render::Taa` passano con le stesse soglie, e la cattura della stanza con la TAA cambia di pochissimo (la differenza media sotto 1 su 255).
+**Guadagno.** Da misurare; la terza soluzione circa 0,5 ms con 4 campioni sulla 610M. **Come controllarlo:** i test di `render::Msaa` passano con le stesse soglie, e la vista "MSAA edges" segna gli stessi pixel.
 
 ## Memoria
 
@@ -490,6 +539,7 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 | Il filtro del GTAO con i `Gather`: 10 letture al posto di 23 | `ambient_occlusion.slang`, M5.3 | Da 2 a 1 ms a piena risoluzione, da 3 a 1 a metà (610M) |
 | L'esposizione automatica conta un pixel ogni quattro, e somma prima nella memoria del gruppo | `exposure.slang`, M5.4 | Da 0,54 a 0,19 ms, con lo stesso EV100; 1,8 ms con le atomiche dirette sul buffer (610M) |
 | Cache delle pipeline su disco | `rhi`, M2.3 | Da 30 a 0,3 ms per pipeline, dal secondo avvio |
+| La TAA come compute shader, con il riquadro di ogni gruppo nella memoria condivisa, i pesi del filtro dalla CPU e la storia ferma letta con un `Load` | `taa.slang`, `TaaPass`, dopo M6.5 | Da 3,30–3,38 a 2,26–2,28 ms a camera ferma, da 3,44–3,48 a 2,59–2,60 in movimento, con il filtro e il blocco in più (610M) |
 
 ## Provate e scartate
 
@@ -502,6 +552,12 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 | Più immagini nella swapchain, contro gli fps bassi durante la condivisione dello schermo (M3.5) | Con 4 o 5 non cambia nulla: è KWin a rallentare ([ARCHITECTURE.md §9](../ARCHITECTURE.md#9-stato)) |
 | GTAO senza il limite ai bordi dell'immagine (M5.3) | Nessuna differenza di costo sulla 610M, e la lettura fuori dall'immagine diventa indefinita |
 | Esposizione: un blocco di 8 × 8 pixel ogni quattro, invece di un pixel ogni quattro (M5.4) | Solo 0,02 ms in meno sulla 610M, e i buchi tra i blocchi sono larghi |
+| TAA: i 3 × 3 vicini in due passate nella memoria condivisa, prima le righe e poi le colonne | Più lenta, 3,34 ms invece di 2,1 sulla 610M: con gruppi di 64 thread i cicli da 80 e 100 elementi costano due giri interi, e le scritture nella memoria condivisa pesano più delle somme risparmiate |
+| TAA: il filtro di ricostruzione largo come quello di Unreal, exp(−2,29 d²) | Trema meno (0,09% dei pixel oltre 8 livelli invece di 0,18, senza il blocco), ma l'immagine ferma si allontana dalla media dei frame con il jitter oltre la soglia dei test: 54% dell'errore senza antialiasing, contro il 30% ammesso |
+| MSAA: la luce in un pass solo, con il ciclo sui campioni nei pixel dei bordi (M6.6) | 9,3 ms sulla 610M con 4 campioni, contro 6,9 dei due pass: una wave con un solo pixel di bordo aspetta i suoi campioni, e le wave toccate dai bordi sono molte più dei pixel |
+| MSAA: la luce in compute, con i pixel dei bordi raccolti nella memoria condivisa e ridistribuiti ai thread del gruppo (M6.6) | 16–18 ms sulla 610M: 72 registri e la memoria condivisa dimezzano l'occupazione, e la scrittura in una storage texture costa già 0,8 ms; wave32 non cambia nulla |
+| MSAA: la maschera dei bordi in un pass a parte, solo profondità, prima di "Lighting" (M6.6) | 7,5 ms in tutto contro 6,9: la maschera da sola costa 2,1 ms, perché legge di nuovo i campioni che "Lighting" leggeva comunque |
+| MSAA: il segno dei frammenti parziali come solo criterio dei bordi (M6.6) | Segna tutti gli spigoli dei triangoli, il 13% dei pixel della stanza invece del 5%: "LightingEdges" costava 3,9 ms invece di 1,96 |
 
 ## Fonti
 

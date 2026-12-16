@@ -120,7 +120,7 @@ void checkResult(const ShaderReloadResult& result, u32 checked, u32 reloaded, u3
         {
             commands.transition(target, TextureState::ColorAttachment);
             RenderingDesc rendering;
-            rendering.colorTargets[0] = ColorTarget{target, LoadOp::Clear, {0.0f, 0.0f, 0.0f, 1.0f}};
+            rendering.colorTargets[0] = ColorTarget{target, LoadOp::Clear, {0.0f, 0.0f, 0.0f, 1.0f}, {}};
             commands.beginRendering(rendering);
             commands.bindPipeline(pipeline);
             commands.pushConstants(ReloadConstants{});
@@ -293,7 +293,8 @@ TEST_CASE("rhi::Device: a pipeline reloaded between frames waits for the frames 
         }
         CommandList commands = device.commandList();
         RenderingDesc rendering;
-        rendering.colorTargets[0] = ColorTarget{device.backbuffer(), LoadOp::Clear, {0.0f, 0.0f, 0.0f, 1.0f}};
+        rendering.colorTargets[0] =
+            ColorTarget{device.backbuffer(), LoadOp::Clear, {0.0f, 0.0f, 0.0f, 1.0f}, {}};
         commands.beginRendering(rendering);
         commands.bindPipeline(pipeline);
         commands.pushConstants(ReloadConstants{});

@@ -249,8 +249,14 @@ public:
     // not exist.
     [[nodiscard]] std::optional<std::vector<std::byte>> readTexture(TextureHandle texture, u32 level);
     // Index of a Sampled or Storage texture in the bindless arrays of the shaders
-    // (shaders/common/bindless.slang).
+    // (shaders/common/bindless.slang): in gTextures, or in gTexturesMultisampled for a texture of more than
+    // one sample.
     [[nodiscard]] u32 textureIndex(TextureHandle texture) const;
+    // The samples per pixel a texture of `format` can have when it is both drawn into, as a color or depth
+    // attachment, and read by shaders: a mask in which each supported count is its own bit (1, 2, 4, 8), so
+    // `(supportedSampleCounts(format) & 4) != 0` tells whether 4 samples work. It always includes 1, and 4
+    // for the formats of the G-buffer, which Vulkan guarantees.
+    [[nodiscard]] u32 supportedSampleCounts(Format format) const;
 
     // Pipelines (see Pipeline.h), created from the SPIR-V the build writes. On failure, for example when an
     // entry point is missing from the module, they log why and return an invalid handle.

@@ -151,14 +151,14 @@ TEST_CASE("render::RenderGraph: a compute pass, a copy and a rectangle drawn ove
     REQUIRE(pipelines.rect.isValid());
     const TextureHandle output = device->createTexture(
         TextureDesc{kSize, kSize, 1, Format::Rgba8Unorm,
-                    TextureUsage::ColorAttachment | TextureUsage::CopySource, "test: graph output"});
+                    TextureUsage::ColorAttachment | TextureUsage::CopySource, "test: graph output", 1});
     REQUIRE(output.isValid());
 
     // The pool goes before the device, which is declared first.
     TexturePool pool(*device);
     RenderGraph graph;
     const GraphTexture filled =
-        graph.createTexture(TransientTextureDesc{kSize, kSize, Format::Rgba16Float, {}, "test: filled"});
+        graph.createTexture(TransientTextureDesc{kSize, kSize, Format::Rgba16Float, {}, "test: filled", 1});
     const GraphTexture target = graph.importTexture(output, TextureState::ColorAttachment, "test: output");
     graph.addPass("Fill").write(filled).execute(
         [&](CommandList& commands)
@@ -251,7 +251,7 @@ TEST_CASE("render::RenderGraph: an imported texture without a state enters it be
     const TextureHandle created = device->createTexture(
         TextureDesc{kSize, kSize, 1, Format::Rgba8Unorm,
                     TextureUsage::ColorAttachment | TextureUsage::Sampled | TextureUsage::CopySource,
-                    "test: new texture"});
+                    "test: new texture", 1});
     REQUIRE(created.isValid());
 
     TexturePool pool(*device);
@@ -309,7 +309,7 @@ TEST_CASE("render::TexturePool reuses textures between executions and destroys t
         for (const char* name : names)
         {
             const GraphTexture texture =
-                graph.createTexture(TransientTextureDesc{size, size, Format::Rgba8Unorm, {}, name});
+                graph.createTexture(TransientTextureDesc{size, size, Format::Rgba8Unorm, {}, name, 1});
             graph.addPass(name).colorAttachment(texture, LoadOp::Clear);
             textures.push_back(texture);
         }
@@ -332,6 +332,7 @@ TEST_CASE("render::TexturePool reuses textures between executions and destroys t
     REQUIRE(first.size() == 1);
     CHECK(run(64, {"A"}) == first);
     CHECK(pool.textureCount() == 1u);
+    CHECK(pool.pixelBytes() == 64u * 64u * 4u);
 
     // Execution 3: another size needs another texture, and the old one stays for now.
     const std::vector<TextureHandle> smaller = run(32, {"A"});
@@ -345,6 +346,7 @@ TEST_CASE("render::TexturePool reuses textures between executions and destroys t
     CHECK(pair[0] == smaller[0]);
     CHECK(pair[1] != pair[0]);
     CHECK(pool.textureCount() == 3u);
+    CHECK(pool.pixelBytes() == (64u * 64u + 2u * 32u * 32u) * 4u);
     CHECK(device->isAlive(first[0]));
 
     // Execution 5: each name finds its own texture again, in any order. It is the third execution in a row
@@ -366,7 +368,7 @@ TEST_CASE("render::RenderGraph: execute measures the CPU time of each pass")
     RenderGraph graph;
 
     const GraphTexture texture =
-        graph.createTexture(TransientTextureDesc{kSize, kSize, Format::Rgba8Unorm, {}, "Texture"});
+        graph.createTexture(TransientTextureDesc{kSize, kSize, Format::Rgba8Unorm, {}, "Texture", 1});
     graph.addPass("Clear").colorAttachment(texture, LoadOp::Clear);
     // The CPU time of a pass includes its function.
     constexpr auto kPause = std::chrono::milliseconds(5);
@@ -410,7 +412,7 @@ TEST_CASE("render::RenderGraph: in a frame, every pass has a GPU timer with its 
         const GraphTexture backbuffer =
             graph.importTexture(device.backbuffer(), TextureState::ColorAttachment, "Backbuffer");
         const GraphTexture scratch =
-            graph.createTexture(TransientTextureDesc{kSize, kSize, Format::Rgba8Unorm, {}, "Scratch"});
+            graph.createTexture(TransientTextureDesc{kSize, kSize, Format::Rgba8Unorm, {}, "Scratch", 1});
         graph.addPass("Clear").colorAttachment(backbuffer, LoadOp::Clear, {0.1f, 0.2f, 0.3f, 1.0f});
         graph.addPass("Scratch").colorAttachment(scratch, LoadOp::Clear);
         graph.addPass("Load").colorAttachment(backbuffer, LoadOp::Load);

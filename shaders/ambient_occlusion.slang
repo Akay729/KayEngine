@@ -18,9 +18,9 @@ import common.frame;
 import common.gbuffer;
 import common.math;
 
-// Scalar layout, 40 bytes: frame at 0, depth at 8, normal at 12, source at 16, scale at 20, sliceCount at 24,
-// stepCount at 28, radius at 32, intensity at 36. Mirrored by AmbientOcclusionPushConstants in
-// engine/render/src/GpuTypes.h.
+// Scalar layout, 48 bytes: frame at 0, depth at 8, normal at 12, source at 16, scale at 20, sliceCount at 24,
+// stepCount at 28, radius at 32, intensity at 36, normalSamples at 40. Mirrored by
+// AmbientOcclusionPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: camera and image size
@@ -32,6 +32,8 @@ struct PushConstants
     uint stepCount;        // psMain: points looked at on each side of a slice
     float radius;          // psMain: meters; what is farther occludes nothing
     float intensity;       // psFilter: exponent of the result
+    uint normalSamples;    // psMain: of the normal target; with MSAA it reads sample 0, as the depth has
+    uint unused;
 };
 
 [[vk::push_constant]]
@@ -148,7 +150,8 @@ float2 psMain(float4 position : SV_Position) : SV_Target0
     {
         return float2(1.0, 0.0); // nothing drawn here
     }
-    let worldNormal = octahedralDecode(gTextures[pushConstants.normal].Load(int3(texel, 0)).xy);
+    let worldNormal =
+        octahedralDecode(loadSample(pushConstants.normal, texel, 0, pushConstants.normalSamples > 1).xy);
     let normal = mul((float3x3)pushConstants.frame->viewFromWorld, worldNormal);
 
     // The rays from the camera through the pixels, in view space, up to z = -1: from a pixel to the next they

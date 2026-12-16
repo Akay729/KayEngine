@@ -1006,10 +1006,11 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     REQUIRE(renderer.has_value());
 
     // The twelve pipelines of "GBuffer", six without the velocity and six with it, the six of "Shadow", the
-    // two of the ambient occlusion, the two of "Exposure" and those of "Lighting", "GBufferView", "Tonemap",
-    // "DebugDraw" and "TAA": none has changed.
+    // two of the ambient occlusion, the two of "Exposure", the three of "Lighting" (one sample, and the two
+    // passes of the MSAA) and those of "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed.
+    // Those of "GBuffer" with more samples come with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 27);
+    CHECK(result.checked == 29);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1017,7 +1018,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 27);
+    CHECK(result.checked == 29);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

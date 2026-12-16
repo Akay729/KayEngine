@@ -15,6 +15,7 @@
 
 #include "kay/core/Assert.h"
 #include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/GBufferPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/ShadowPass.h"
 
@@ -353,6 +354,39 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     {
         ImGui::SliderFloat("Sharpness", &settings.taa.sharpness, 0.0f, TaaSettings::kMaxSharpness, "%.2f",
                            ImGuiSliderFlags_AlwaysClamp);
+    }
+    if (settings.antiAliasing == AntiAliasing::Msaa)
+    {
+        // Only the counts that every target of the G-buffer supports on this GPU; the preview shows the one
+        // the renderer uses. Beside them, the memory of the G-buffer, which grows with the samples.
+        const u32 supported = msaaSampleCounts(device);
+        const u32 samples = nearestSampleCount(supported, settings.msaa.samples);
+        if (ImGui::BeginCombo("Samples", std::format("{}x", samples).c_str()))
+        {
+            for (const u32 count : {2u, 4u, 8u})
+            {
+                if ((supported & count) == 0)
+                {
+                    continue;
+                }
+                const bool selected = count == samples;
+                if (ImGui::Selectable(std::format("{}x", count).c_str(), selected))
+                {
+                    settings.msaa.samples = count;
+                }
+                if (selected)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::Checkbox("Every sample", &settings.msaa.everySample);
+        const bool velocity = settings.gbufferView == GBufferView::Velocity;
+        constexpr f64 kMebibyte = 1024.0 * 1024.0;
+        text("G-buffer {:.1f} MiB, {:.1f} with one sample",
+             static_cast<f64>(gbufferBytes(scene, velocity, samples)) / kMebibyte,
+             static_cast<f64>(gbufferBytes(scene, velocity, 1)) / kMebibyte);
     }
 
     // What the pass "GBuffer" leaves out because the camera does not see it.

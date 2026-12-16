@@ -257,8 +257,8 @@ template <typename Expected>
 void beginRendering(CommandList& commands, TextureHandle color, TextureHandle depth = {})
 {
     RenderingDesc rendering;
-    rendering.colorTargets[0] = ColorTarget{color, LoadOp::Clear, kClearColor};
-    rendering.depthTarget = DepthTarget{depth, LoadOp::Clear, 0.0f};
+    rendering.colorTargets[0] = ColorTarget{color, LoadOp::Clear, kClearColor, {}};
+    rendering.depthTarget = DepthTarget{depth, LoadOp::Clear, 0.0f, {}};
     commands.beginRendering(rendering);
 }
 
@@ -459,6 +459,147 @@ TEST_CASE("rhi::CommandList: with reversed Z the nearer rectangle wins in any or
     checkNoMessages(*device);
 }
 
+TEST_CASE("rhi::CommandList: with 4 samples a resolved edge mixes the colors and the depth keeps sample 0")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    // Vulkan requires 1 and 4 samples for these formats as attachments.
+    CHECK((device->supportedSampleCounts(Format::Rgba8Unorm) & 5u) == 5u);
+    CHECK((device->supportedSampleCounts(Format::D32Float) & 5u) == 5u);
+
+    TextureDesc multisampledDesc;
+    multisampledDesc.width = kTargetSize;
+    multisampledDesc.height = kTargetSize;
+    multisampledDesc.format = Format::Rgba8Unorm;
+    multisampledDesc.usage = TextureUsage::ColorAttachment | TextureUsage::Sampled;
+    multisampledDesc.debugName = "test: multisampled color";
+    multisampledDesc.samples = 4;
+    const TextureHandle multisampledColor = device->createTexture(multisampledDesc);
+    multisampledDesc.format = Format::D32Float;
+    multisampledDesc.usage = TextureUsage::DepthAttachment;
+    multisampledDesc.debugName = "test: multisampled depth";
+    const TextureHandle multisampledDepth = device->createTexture(multisampledDesc);
+    const TextureHandle color =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: resolved color");
+    const TextureHandle depth =
+        createTexture(*device, Format::D32Float, TextureUsage::DepthAttachment | TextureUsage::CopySource,
+                      "test: resolved depth");
+    GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.shader = shader;
+    pipelineDesc.vertexEntryPoint = "vsRect";
+    pipelineDesc.fragmentEntryPoint = "psRect";
+    pipelineDesc.colorFormats = {Format::Rgba8Unorm};
+    pipelineDesc.depthFormat = Format::D32Float;
+    pipelineDesc.depthTest = true;
+    pipelineDesc.depthWrite = true;
+    pipelineDesc.samples = 4;
+    pipelineDesc.debugName = "test: multisampled rectangle";
+    const PipelineHandle pipeline = device->createGraphicsPipeline(pipelineDesc);
+    REQUIRE(multisampledColor.isValid());
+    REQUIRE(multisampledDepth.isValid());
+    REQUIRE(color.isValid());
+    REQUIRE(depth.isValid());
+    REQUIRE(pipeline.isValid());
+
+    // White from the left side to the middle of column 32: its samples at x 0.125 and 0.375 are covered,
+    // those at 0.625 and 0.875 are not (Vulkan's standard locations), and sample 0 is at 0.375.
+    constexpr u32 kEdgeColumn = kTargetSize / 2;
+    RectConstants rect;
+    rect.rect = {-1.0f, -1.0f, (static_cast<f32>(kEdgeColumn) + 0.5f) / kTargetSize * 2.0f - 1.0f, 1.0f};
+    rect.depth = 0.75f;
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(multisampledColor, TextureState::ColorAttachment);
+            commands.transition(multisampledDepth, TextureState::DepthAttachment);
+            commands.transition(color, TextureState::ColorAttachment);
+            commands.transition(depth, TextureState::DepthAttachment);
+            RenderingDesc rendering;
+            rendering.colorTargets[0] = ColorTarget{multisampledColor, LoadOp::Clear, kClearColor, color};
+            rendering.depthTarget = DepthTarget{multisampledDepth, LoadOp::Clear, 0.0f, depth};
+            commands.beginRendering(rendering);
+            commands.bindPipeline(pipeline);
+            drawRect(commands, rect);
+            commands.endRendering();
+        }));
+
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(color, 0);
+    REQUIRE(pixels.has_value());
+    std::string firstWrong;
+    const u32 wrong = countWrongPixels(
+        *pixels, [](u32 x, u32) { return x < kEdgeColumn ? Rgba8{255, 255, 255, 255} : Rgba8{0, 0, 0, 255}; },
+        firstWrong);
+    // Column 32 is half white: the average of its samples, rounded either way.
+    u32 halfWhite = 0;
+    for (u32 y = 0; y < kTargetSize; ++y)
+    {
+        const Rgba8 pixel = pixelAt(*pixels, kEdgeColumn, y);
+        halfWhite += (pixel.r == 127 || pixel.r == 128) && pixel.r == pixel.g && pixel.g == pixel.b ? 1u : 0u;
+    }
+    CAPTURE(firstWrong);
+    CHECK(wrong == kTargetSize); // only column 32 differs from white or black
+    CHECK(halfWhite == kTargetSize);
+
+    // The resolved depth is sample 0's, covered in column 32 too.
+    const std::optional<std::vector<std::byte>> depths = device->readTexture(depth, 0);
+    REQUIRE(depths.has_value());
+    REQUIRE(depths->size() == usize{kTargetSize} * kTargetSize * sizeof(f32));
+    u32 wrongDepths = 0;
+    for (u32 y = 0; y < kTargetSize; ++y)
+    {
+        for (u32 x = 0; x < kTargetSize; ++x)
+        {
+            f32 value = 0.0f;
+            std::memcpy(&value, depths->data() + (usize{y} * kTargetSize + x) * sizeof(f32), sizeof(value));
+            wrongDepths += value == (x <= kEdgeColumn ? 0.75f : 0.0f) ? 0u : 1u;
+        }
+    }
+    CHECK(wrongDepths == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: invalid multisampled textures fail with a message")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    TextureDesc valid;
+    valid.width = kTargetSize;
+    valid.height = kTargetSize;
+    valid.format = Format::Rgba8Unorm;
+    valid.usage = TextureUsage::ColorAttachment | TextureUsage::Sampled;
+    valid.debugName = "test: multisampled";
+    valid.samples = 4;
+    {
+        const ExpectedErrors expectedErrors;
+        TextureDesc desc = valid;
+        desc.samples = 3;
+        CHECK_FALSE(device->createTexture(desc).isValid());
+
+        desc = valid;
+        desc.usage = TextureUsage::Sampled; // never drawn into
+        CHECK_FALSE(device->createTexture(desc).isValid());
+
+        desc = valid;
+        desc.usage = TextureUsage::ColorAttachment | TextureUsage::Storage;
+        CHECK_FALSE(device->createTexture(desc).isValid());
+
+        desc = valid;
+        desc.usage = TextureUsage::ColorAttachment | TextureUsage::CopySource;
+        CHECK_FALSE(device->createTexture(desc).isValid());
+
+        desc = valid;
+        desc.samples = 16;
+        CHECK_FALSE(device->createTexture(desc).isValid());
+    }
+    const TextureHandle texture = device->createTexture(valid);
+    CHECK(texture.isValid());
+    device->destroyTexture(texture);
+    checkNoMessages(*device);
+}
+
 TEST_CASE("rhi::CommandList: setDepthBias moves the depth that a pipeline with depthBias writes")
 {
     std::optional<Device> device = createTestDevice();
@@ -564,8 +705,8 @@ TEST_CASE("rhi::Device: the shadow sampler gives the fraction of texels that a d
             commands.transition(unused, TextureState::ColorAttachment);
             commands.transition(depth, TextureState::DepthAttachment);
             RenderingDesc rendering;
-            rendering.colorTargets[0] = ColorTarget{unused, LoadOp::Clear, kClearColor};
-            rendering.depthTarget = DepthTarget{depth, LoadOp::Clear, 0.25f};
+            rendering.colorTargets[0] = ColorTarget{unused, LoadOp::Clear, kClearColor, {}};
+            rendering.depthTarget = DepthTarget{depth, LoadOp::Clear, 0.25f, {}};
             commands.beginRendering(rendering);
             commands.bindPipeline(rectPipeline);
             drawRect(commands, rightHalf);
@@ -864,7 +1005,7 @@ TEST_CASE("rhi::CommandList: barriers move textures together, and textureState f
             CHECK(commands.textureState(color) == TextureState::ColorAttachment);
             CHECK(commands.textureState(storage) == TextureState::Storage);
             RenderingDesc rendering;
-            rendering.colorTargets[0] = ColorTarget{color, LoadOp::DontCare, kClearColor};
+            rendering.colorTargets[0] = ColorTarget{color, LoadOp::DontCare, kClearColor, {}};
             commands.beginRendering(rendering);
             commands.bindPipeline(pipeline);
             drawRect(commands, rect);
@@ -1341,6 +1482,10 @@ TEST_CASE("rhi::Device: invalid pipeline requests fail with a message")
 
         desc = valid;
         desc.colorFormats.assign(kay::rhi::kMaxColorTargets + 1, Format::Rgba8Unorm);
+        CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
+
+        desc = valid;
+        desc.samples = 3;
         CHECK_FALSE(device->createGraphicsPipeline(desc).isValid());
 
         ComputePipelineDesc compute;

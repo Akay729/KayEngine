@@ -71,13 +71,17 @@ VkFormat toVkFormat(Format format)
 namespace
 {
 
-[[nodiscard]] VkImageUsageFlags imageUsage(TextureUsage usage)
+[[nodiscard]] VkImageUsageFlags imageUsage(TextureUsage usage, u32 samples)
 {
     VkImageUsageFlags flags = 0;
     if (hasUsage(usage, TextureUsage::Sampled))
     {
-        // uploadTexture copies into sampled textures.
-        flags |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        flags |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        // uploadTexture copies into sampled textures of one sample.
+        if (samples == 1)
+        {
+            flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        }
     }
     if (hasUsage(usage, TextureUsage::ColorAttachment))
     {
@@ -96,6 +100,36 @@ namespace
         flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     }
     return flags;
+}
+
+// The sample counts a texture of `format` with these usages can have on this GPU, as Vulkan's mask: the
+// device's limits for each usage and those of the format.
+[[nodiscard]] VkSampleCountFlags sampleCounts(VkPhysicalDevice gpu, const VkPhysicalDeviceLimits& limits,
+                                              Format format, TextureUsage usage)
+{
+    const bool depth = isDepthFormat(format);
+    VkSampleCountFlags counts =
+        VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT | VK_SAMPLE_COUNT_8_BIT;
+    if (hasUsage(usage, TextureUsage::ColorAttachment))
+    {
+        counts &= limits.framebufferColorSampleCounts;
+    }
+    if (hasUsage(usage, TextureUsage::DepthAttachment))
+    {
+        counts &= limits.framebufferDepthSampleCounts;
+    }
+    if (hasUsage(usage, TextureUsage::Sampled))
+    {
+        counts &= depth ? limits.sampledImageDepthSampleCounts : limits.sampledImageColorSampleCounts;
+    }
+    VkImageFormatProperties properties{};
+    if (vkGetPhysicalDeviceImageFormatProperties(gpu, toVkFormat(format), VK_IMAGE_TYPE_2D,
+                                                 VK_IMAGE_TILING_OPTIMAL, imageUsage(usage, 2), 0,
+                                                 &properties) != VK_SUCCESS)
+    {
+        return VK_SAMPLE_COUNT_1_BIT; // not even as a multisampled image: one sample is up to the caller
+    }
+    return (counts & properties.sampleCounts) | VK_SAMPLE_COUNT_1_BIT;
 }
 
 // What the format must support, with optimal tiling, for these usages.
@@ -187,6 +221,36 @@ namespace
                  toString(format));
         return false;
     }
+    if (desc.samples != 1 && desc.samples != 2 && desc.samples != 4 && desc.samples != 8)
+    {
+        logError("Cannot create texture '{}': {} samples, it can have 1, 2, 4 or 8", name, desc.samples);
+        return false;
+    }
+    if (desc.samples > 1)
+    {
+        if (!hasUsage(desc.usage, TextureUsage::ColorAttachment) &&
+            !hasUsage(desc.usage, TextureUsage::DepthAttachment))
+        {
+            logError("Cannot create texture '{}': a multisampled texture must be drawn into", name);
+            return false;
+        }
+        if (hasUsage(desc.usage, TextureUsage::Storage) || hasUsage(desc.usage, TextureUsage::CopySource))
+        {
+            logError(
+                "Cannot create texture '{}': a multisampled texture is neither a storage texture nor read "
+                "back",
+                name);
+            return false;
+        }
+        if ((sampleCounts(gpu, limits, desc.format, desc.usage) & desc.samples) == 0)
+        {
+            logError(
+                "Cannot create texture '{}': this GPU does not support {} with {} samples and the requested "
+                "usages",
+                name, toString(format), desc.samples);
+            return false;
+        }
+    }
     return true;
 }
 
@@ -240,14 +304,15 @@ bool Device::Impl::createBindlessResources()
     properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     properties.pNext = &properties12;
     vkGetPhysicalDeviceProperties2(device.physical_device.physical_device, &properties);
+    // Two arrays of sampled textures, of one sample and multisampled, share the limits on sampled images.
     textureCapacity =
-        std::min({kMaxBindlessTextures, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages,
-                  properties12.maxDescriptorSetUpdateAfterBindSampledImages});
+        std::min({kMaxBindlessTextures, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages / 2,
+                  properties12.maxDescriptorSetUpdateAfterBindSampledImages / 2});
     storageTextureCapacity =
         std::min({kMaxBindlessStorageTextures, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages,
                   properties12.maxDescriptorSetUpdateAfterBindStorageImages});
     constexpr u32 kAllSamplers = kSamplerCount + kComparisonSamplerCount;
-    const u64 resources = u64{textureCapacity} + storageTextureCapacity + kAllSamplers;
+    const u64 resources = u64{textureCapacity} * 2 + storageTextureCapacity + kAllSamplers;
     if (resources > properties12.maxPerStageUpdateAfterBindResources ||
         kAllSamplers > properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
     {
@@ -261,7 +326,7 @@ bool Device::Impl::createBindlessResources()
     constexpr VkDescriptorBindingFlags kBindingFlags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
                                                        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
                                                        VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
-    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
     bindings[0] = {kBindlessTexturesBinding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity,
                    VK_SHADER_STAGE_ALL, nullptr};
     bindings[1] = {kBindlessSamplersBinding, VK_DESCRIPTOR_TYPE_SAMPLER, kSamplerCount, VK_SHADER_STAGE_ALL,
@@ -270,8 +335,10 @@ bool Device::Impl::createBindlessResources()
                    VK_SHADER_STAGE_ALL, nullptr};
     bindings[3] = {kBindlessComparisonSamplersBinding, VK_DESCRIPTOR_TYPE_SAMPLER, kComparisonSamplerCount,
                    VK_SHADER_STAGE_ALL, nullptr};
-    const std::array<VkDescriptorBindingFlags, 4> bindingFlags = {kBindingFlags, kBindingFlags, kBindingFlags,
-                                                                  kBindingFlags};
+    bindings[4] = {kBindlessMultisampledTexturesBinding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity,
+                   VK_SHADER_STAGE_ALL, nullptr};
+    const std::array<VkDescriptorBindingFlags, 5> bindingFlags = {kBindingFlags, kBindingFlags, kBindingFlags,
+                                                                  kBindingFlags, kBindingFlags};
     VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
     flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
     flagsInfo.bindingCount = static_cast<u32>(bindingFlags.size());
@@ -289,7 +356,7 @@ bool Device::Impl::createBindlessResources()
     }
 
     const std::array<VkDescriptorPoolSize, 3> poolSizes = {{
-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity},
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity * 2},
         {VK_DESCRIPTOR_TYPE_SAMPLER, kAllSamplers},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storageTextureCapacity},
     }};
@@ -541,9 +608,10 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
     imageInfo.extent = {desc.width, desc.height, 1};
     imageInfo.mipLevels = desc.mipLevels;
     imageInfo.arrayLayers = 1;
-    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.samples =
+        static_cast<VkSampleCountFlagBits>(desc.samples); // the bit of each count is the count
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = imageUsage(desc.usage);
+    imageInfo.usage = imageUsage(desc.usage, desc.samples);
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo allocation{};
@@ -555,6 +623,7 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
     record.width = desc.width;
     record.height = desc.height;
     record.mipLevels = desc.mipLevels;
+    record.samples = desc.samples;
     record.bytesPerPixel = formatBytesPerPixel(desc.format);
     record.usage = desc.usage;
     const VkResult created =
@@ -607,7 +676,7 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
         VkWriteDescriptorSet& write = writes[writeCount++];
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         write.dstSet = impl.bindlessSet;
-        write.dstBinding = kBindlessTexturesBinding;
+        write.dstBinding = desc.samples > 1 ? kBindlessMultisampledTexturesBinding : kBindlessTexturesBinding;
         write.dstArrayElement = handle.index();
         write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
@@ -677,6 +746,7 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
     TextureRecord* record = impl.liveTexture(texture);
     KAY_ASSERT_MSG(record != nullptr, "uploadTexture: invalid or stale texture handle");
     KAY_ASSERT_MSG(hasUsage(record->usage, TextureUsage::Sampled), "uploadTexture needs a Sampled texture");
+    KAY_ASSERT_MSG(record->samples == 1, "uploadTexture: a multisampled texture cannot be uploaded");
     if (level >= record->mipLevels)
     {
         logError("uploadTexture: level {} of a texture with {} levels", level, record->mipLevels);
@@ -807,6 +877,17 @@ u32 Device::textureIndex(TextureHandle texture) const
                        hasUsage(record->usage, TextureUsage::Storage),
                    "textureIndex: the texture is neither Sampled nor Storage");
     return texture.index();
+}
+
+u32 Device::supportedSampleCounts(Format format) const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    KAY_ASSERT_MSG(format != Format::Undefined, "supportedSampleCounts: undefined format");
+    const TextureUsage usage =
+        (isDepthFormat(format) ? TextureUsage::DepthAttachment : TextureUsage::ColorAttachment) |
+        TextureUsage::Sampled;
+    const vkb::PhysicalDevice& gpu = m_impl->device.physical_device;
+    return sampleCounts(gpu.physical_device, gpu.properties.limits, format, usage);
 }
 
 void Device::setAnisotropy(u32 anisotropy)

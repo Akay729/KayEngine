@@ -6,14 +6,19 @@
 // What it writes is both the image the frame shows and the history of the next frame. After Karis, "High
 // Quality Temporal Supersampling" (SIGGRAPH 2014), and Salvi, "An Excursion in Temporal Supersampling" (GDC
 // 2016).
+//
+// A compute shader: each group of 8 x 8 pixels reads the current frame and the depth of its tile, with a pixel
+// of border, once into shared memory, converted once, and each pixel takes its 3 x 3 neighbors from there. As a
+// full-screen triangle every pixel read and converted its nine neighbors itself; on the Radeon 610M the pass
+// went from 3.3 to 2.3 ms with a still camera, and to 2.6 ms with a moving one (measured on 16 December 2026).
 
 import common.bindless;
 import common.exposure;
 import common.frame;
 
-// Scalar layout, 32 bytes: frame at 0, currentTexture at 8, historyTexture at 12, velocityTexture at 16,
-// depthTexture at 20, exposure at 24, currentWeight at 28. Mirrored by TaaPushConstants in
-// engine/render/src/GpuTypes.h.
+// Scalar layout, 72 bytes: frame at 0, currentTexture at 8, historyTexture at 12, velocityTexture at 16,
+// depthTexture at 20, outputTexture at 24, exposure at 28, currentWeight at 32, filterWeights at 36. Mirrored by
+// TaaPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // FrameConstantsBuffer::write: the size of the image
@@ -21,22 +26,19 @@ struct PushConstants
     uint historyTexture;  // of the image this pass wrote in the frame before, the same size
     uint velocityTexture; // of the velocity of the pass "GBuffer"
     uint depthTexture;    // of the depth of the G-buffer
+    uint outputTexture;   // of the image written, a storage texture as large as the others
     // About the exposure of the frame before: it says how bright a color is on the screen, for compress.
     float exposure;
-    // How much the current frame counts: 1 without a history, then less and less down to about 0.1.
+    // How much the current frame counts: 1 without a history, then less and less down to
+    // TaaPass::kCurrentWeight.
     float currentWeight;
+    // The weights of the 3 x 3 neighbors, row by row from the top left, that rebuild the current frame at the
+    // center of the pixel: the same for every pixel, from the jitter (render::taaFilterWeights).
+    float filterWeights[9];
 };
 
 [[vk::push_constant]]
 PushConstants pushConstants;
-
-// The same full-screen triangle as shaders/tonemap.slang.
-[shader("vertex")]
-float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
-{
-    let corner = float2(float((vertexId << 1) & 2), float(vertexId & 2));
-    return float4(corner * 2.0 - 1.0, 0.0, 1.0);
-}
 
 // Colors are compared and blended after a curve that keeps them below 1 (Karis 2014), which weighs each by
 // the inverse of its brightness on the screen: a lamp that covers a pixel in one frame out of eight does not
@@ -108,62 +110,146 @@ float3 clipToBox(float3 color, float3 boxMin, float3 boxMax)
     return largest > 1.0 ? center + offset / largest : color;
 }
 
-// How far from the mean of the neighbors, in standard deviations, the history may stay (Salvi 2016).
-static const float kVarianceClip = 1.0;
+// How far from the mean of the neighbors, in standard deviations, the history may stay (Salvi 2016). With 1 the
+// edges of a still room flickered more: with 1.5, the current frame at 5% and the filter, the pixels that change
+// by 8 levels out of 255 or more between two frames went from 1.44% to 0.18% (measured), and a cube moving over a
+// still background still leaves no trail (tests/render/TaaTests.cpp).
+static const float kVarianceClip = 1.5;
 
-[shader("fragment")]
-float4 psMain(float4 position : SV_Position) : SV_Target0
+static const int kGroupSize = 8;
+static const int kTileSize = kGroupSize + 2; // the group's pixels and one of border on every side
+
+// The tile of the group: the current frame compressed and in YCoCg, and the depth.
+groupshared float3 tileColors[kTileSize * kTileSize];
+groupshared float tileDepths[kTileSize * kTileSize];
+
+// The lock of a detail thinner than a pixel (after the locks of AMD FidelityFX Super Resolution 2). The jitter
+// sees such a detail in some frames only: in the others none of the neighbors has it, the box does not
+// explain the history, and clipping would wipe the detail out, to bring it back a few frames later, which
+// flickered. A still pixel where the current frame has a thin detail, brighter or darker than both its
+// neighbors along a direction, locks its history; while locked, in the frames where the detail is missing the
+// history is kept as it is. Where the detail is there the box has it, and the history is clipped as usual: a
+// change of the light still reaches it. The lock lasts kLockFrames frames after the detail was last seen,
+// more than the eight points of the jitter, is lost at once wherever something moves, and stays in the alpha
+// of the history, which nothing else reads.
+static const float kLockFrames = 16.0;
+// How far, relative to the brightest of the three, the center must stand out from both its neighbors.
+static const float kRidgeContrast = 0.1;
+
+// Whether `center` stands out from both `a` and `b`, the neighbors on its two sides, all brightness (Y).
+bool isRidge(float center, float a, float b)
 {
-    let texel = int2(position.xy);
+    let toA = center - a;
+    let toB = center - b;
+    return toA * toB > 0.0 && min(abs(toA), abs(toB)) > kRidgeContrast * max(center, max(a, b));
+}
+
+// Writes a pixel of the image of the frame, from a color compressed and in YCoCg, with its lock.
+void writeOutput(int2 texel, float3 color, float lock)
+{
+    gStorageTexturesRgba16f[pushConstants.outputTexture][texel] =
+        float4(expand(yCoCgToRgb(color), pushConstants.exposure), lock);
+}
+
+[shader("compute")]
+[numthreads(kGroupSize, kGroupSize, 1)]
+void csMain(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID, uint threadIndex : SV_GroupIndex)
+{
     let size = int2(pushConstants.frame->sceneSize);
     let exposure = pushConstants.exposure;
 
+    // The tile: 100 pixels for the 64 of the group, outside the image those of its edge.
+    let tileOrigin = int2(groupId.xy) * kGroupSize - 1;
+    for (uint i = threadIndex; i < kTileSize * kTileSize; i += kGroupSize * kGroupSize)
+    {
+        let at = clamp(tileOrigin + int2(i % kTileSize, i / kTileSize), int2(0), size - 1);
+        tileColors[i] =
+            rgbToYCoCg(compress(gTextures[pushConstants.currentTexture].Load(int3(at, 0)).rgb, exposure));
+        tileDepths[i] = gTextures[pushConstants.depthTexture].Load(int3(at, 0)).r;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    let texel = int2(groupId.xy) * kGroupSize + int2(threadId.xy);
+    if (any(texel >= size))
+    {
+        return; // the groups of the right and bottom edges go past the image
+    }
+
     // The 3 x 3 pixels of the current frame around: their mean and spread bound the history, and the nearest
-    // surface among them gives the velocity (Karis 2014), so the edges of moving objects follow them.
-    var center = float3(0.0);
+    // surface among them gives the velocity (Karis 2014), so the edges of moving objects follow them. The
+    // current frame is rebuilt at the center of the pixel from the same nine (filterWeights).
+    var filtered = float3(0.0);
     var sum = float3(0.0);
     var sumOfSquares = float3(0.0);
     var nearestDepth = -1.0; // reversed Z: the largest is the nearest
-    var nearest = texel;
+    var nearestOffset = int2(0);
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
         {
-            let at = clamp(texel + int2(x, y), int2(0), size - 1);
-            let color =
-                rgbToYCoCg(compress(gTextures[pushConstants.currentTexture].Load(int3(at, 0)).rgb, exposure));
-            if (x == 0 && y == 0)
-            {
-                center = color;
-            }
+            let tileIndex = (int(threadId.y) + 1 + y) * kTileSize + int(threadId.x) + 1 + x;
+            let color = tileColors[tileIndex];
+            filtered += color * pushConstants.filterWeights[(y + 1) * 3 + x + 1];
             sum += color;
             sumOfSquares += color * color;
-            let depth = gTextures[pushConstants.depthTexture].Load(int3(at, 0)).r;
+            let depth = tileDepths[tileIndex];
             if (depth > nearestDepth)
             {
                 nearestDepth = depth;
-                nearest = at;
+                nearestOffset = int2(x, y);
             }
         }
     }
+    let center = tileColors[(int(threadId.y) + 1) * kTileSize + int(threadId.x) + 1];
     if (pushConstants.currentWeight >= 1.0)
     {
-        return float4(expand(yCoCgToRgb(center), exposure), 1.0); // no history yet
+        writeOutput(texel, center, 0.0); // no history yet
+        return;
     }
 
     // Where the surface was in the frame before. Outside the image, or behind the camera then (a velocity of
     // 2), there is no history.
+    let nearest = clamp(texel + nearestOffset, int2(0), size - 1);
     let velocity = gTextures[pushConstants.velocityTexture].Load(int3(nearest, 0)).xy;
     let previousUv = (float2(texel) + 0.5) / float2(size) - velocity;
     if (any(previousUv < 0.0) || any(previousUv > 1.0))
     {
-        return float4(expand(yCoCgToRgb(center), exposure), 1.0);
+        writeOutput(texel, center, 0.0);
+        return;
     }
-    let history =
-        rgbToYCoCg(compress(sampleCatmullRom(pushConstants.historyTexture, previousUv, float2(size)), exposure));
+    // A still surface was at the center of the same pixel, where the Catmull-Rom filter gives the texel itself:
+    // a single read, the same result. In a still room, every pixel.
+    let still = all(velocity == 0.0);
+    var historyRgb: float3;
+    var lock = 0.0;
+    if (still)
+    {
+        let texelOfHistory = gTextures[pushConstants.historyTexture].Load(int3(texel, 0));
+        historyRgb = texelOfHistory.rgb;
+        lock = texelOfHistory.a;
+    }
+    else
+    {
+        historyRgb = sampleCatmullRom(pushConstants.historyTexture, previousUv, float2(size));
+    }
+    let history = rgbToYCoCg(compress(historyRgb, exposure));
     let mean = sum / 9.0;
     let deviation = sqrt(max(sumOfSquares / 9.0 - mean * mean, 0.0));
     let clipped = clipToBox(history, mean - kVarianceClip * deviation, mean + kVarianceClip * deviation);
-    let blended = lerp(clipped, center, pushConstants.currentWeight);
-    return float4(expand(yCoCgToRgb(blended), exposure), 1.0);
+
+    // The lock: a thin detail along one of the four directions through the center.
+    var ridge = false;
+    if (still)
+    {
+        let row = (int(threadId.y) + 1) * kTileSize + int(threadId.x) + 1;
+        let up = row - kTileSize;
+        let down = row + kTileSize;
+        ridge = isRidge(center.x, tileColors[up].x, tileColors[down].x) ||
+                isRidge(center.x, tileColors[row - 1].x, tileColors[row + 1].x) ||
+                isRidge(center.x, tileColors[up - 1].x, tileColors[down + 1].x) ||
+                isRidge(center.x, tileColors[up + 1].x, tileColors[down - 1].x);
+    }
+    let kept = still && !ridge && lock > 0.0;
+    let nextLock = !still ? 0.0 : (ridge ? 1.0 : max(lock - 1.0 / kLockFrames, 0.0));
+    let blended = lerp(kept ? history : clipped, filtered, pushConstants.currentWeight);
+    writeOutput(texel, blended, nextLock);
 }

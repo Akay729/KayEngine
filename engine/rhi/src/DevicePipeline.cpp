@@ -213,6 +213,11 @@ constexpr usize kPipelineCacheHeaderSize = 16 + VK_UUID_SIZE;
         logError("Cannot create pipeline '{}': the depth target needs a depth format", name);
         return false;
     }
+    if (desc.samples != 1 && desc.samples != 2 && desc.samples != 4 && desc.samples != 8)
+    {
+        logError("Cannot create pipeline '{}': {} samples, it can have 1, 2, 4 or 8", name, desc.samples);
+        return false;
+    }
     if ((desc.depthTest || desc.depthWrite) && desc.depthFormat == Format::Undefined)
     {
         logError("Cannot create pipeline '{}': depth test and depth write need a depth target", name);
@@ -452,7 +457,7 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
     rasterization.depthBiasEnable = desc.depthBias ? VK_TRUE : VK_FALSE;
     VkPipelineMultisampleStateCreateInfo multisample{};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    multisample.rasterizationSamples = static_cast<VkSampleCountFlagBits>(desc.samples);
     VkPipelineDepthStencilStateCreateInfo depthStencil{};
     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depthStencil.depthTestEnable = desc.depthTest ? VK_TRUE : VK_FALSE;
@@ -583,6 +588,7 @@ PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
         record.colorFormats[i] = toVkFormat(desc.colorFormats[i]);
     }
     record.depthFormat = toVkFormat(desc.depthFormat);
+    record.samples = desc.samples;
     record.depthBias = desc.depthBias;
     record.source = makeSource(desc);
     return impl.pipelines.emplace(std::move(record));

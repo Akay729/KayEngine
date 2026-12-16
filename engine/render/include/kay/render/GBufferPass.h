@@ -32,25 +32,49 @@ inline constexpr rhi::Format kGBufferDepthFormat = rhi::Format::D32Float;  // re
 // and the view "Velocity".
 inline constexpr rhi::Format kGBufferVelocityFormat = rhi::Format::Rg16Float;
 
-// The textures of the G-buffer in a RenderGraph.
+// The textures of the G-buffer in a RenderGraph. With MSAA (samples > 1) albedo, normal, material and
+// velocity have that many samples per pixel; the pass "GBuffer" draws the light and the depth into
+// multisampledHdr and multisampledDepth, and resolves them into hdr and depth, which keep one sample.
 struct GBufferTargets
 {
     GraphTexture albedo;
     GraphTexture normal;
     GraphTexture material;
+    // One sample: the light of each pixel, which the passes after "GBuffer" read and write. Without MSAA the
+    // pass "GBuffer" writes the emitted light into it; with MSAA it gets the average of multisampledHdr,
+    // unless the pass "Lighting" writes all of it (GBufferPassParams::resolveHdr).
     GraphTexture hdr;
+    // One sample: reversed Z. With MSAA, sample 0 of multisampledDepth, for the passes that read the depth of
+    // a pixel: ambient occlusion, debug drawing, views of the G-buffer.
     GraphTexture depth;
     // Invalid unless asked for: then the pass "GBuffer" writes the velocity too, with the pipelines that have
     // it. The surface at uv was at uv - velocity in the frame before; 0 where nothing is drawn.
     GraphTexture velocity;
+    // With MSAA only: the emitted light and the depth of every sample.
+    GraphTexture multisampledHdr;
+    GraphTexture multisampledDepth;
     platform::Extent2D size; // of every target, in pixels
+    u32 samples = 1;         // per pixel of albedo, normal, material, velocity and the multisampled targets
 };
 
 // Declares the G-buffer as temporary textures of `graph`, `size` pixels each, with the velocity target if
-// `velocity`. `extraUsage` is added to every one, for example CopySource to read them back in a test.
+// `velocity`, and `samples` samples per pixel (1, or a count of msaaSampleCounts). `extraUsage` is added to
+// every target of one sample, for example CopySource to read them back in a test.
 [[nodiscard]] GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
                                                   rhi::TextureUsage extraUsage = rhi::TextureUsage::None,
-                                                  bool velocity = false);
+                                                  bool velocity = false, u32 samples = 1);
+
+// The samples per pixel that every target of the G-buffer supports on `device`, as
+// rhi::Device::supportedSampleCounts gives them: a mask in which each count is its own bit (1, 2, 4, 8).
+// Always 1 and 4.
+[[nodiscard]] u32 msaaSampleCounts(const rhi::Device& device);
+// The count of more than one sample, among those in `supported` (a mask as msaaSampleCounts returns), nearest
+// to `requested`: `requested` itself when it is there; between two equally near, the smaller; 1 when only 1
+// is.
+[[nodiscard]] u32 nearestSampleCount(u32 supported, u32 requested);
+// The bytes of the pixels of the G-buffer of createGBufferTargets, with these arguments: what the targets
+// occupy in video memory, without the GPU's padding.
+[[nodiscard]] u64 gbufferBytes(platform::Extent2D size, bool velocity, u32 samples);
 
 struct GBufferPassDesc
 {
@@ -73,6 +97,9 @@ struct GBufferPassParams
     std::optional<math::Frustum> frustum;
     // False: the pass only clears its targets (RenderSettings turns it off this way).
     bool drawInstances = true;
+    // With MSAA: the pass resolves multisampledHdr into hdr. False when the pass "Lighting" writes all of hdr
+    // from multisampledHdr, which spares the resolve.
+    bool resolveHdr = true;
 };
 
 // The pass "GBuffer": draws the parts of a FrameGeometry that the camera can see, with the meshes and
@@ -84,7 +111,7 @@ public:
     // The pass's name in the graph, in the debug panel and in the statistics.
     static constexpr std::string_view kName = "GBuffer";
 
-    // Creates the pipelines; nullopt (logged) when they cannot be created.
+    // Creates the pipelines for targets of one sample; nullopt (logged) when they cannot be created.
     [[nodiscard]] static std::optional<GBufferPass> create(rhi::Device& device, const GBufferPassDesc& desc);
     // Destroys the pipelines; the device lets them go once the GPU has finished with them.
     ~GBufferPass();
@@ -93,10 +120,15 @@ public:
     GBufferPass(const GBufferPass&) = delete;
     GBufferPass& operator=(const GBufferPass&) = delete;
 
+    // Creates the pipelines for targets of `samples` samples, if they do not exist yet: addPass needs them
+    // for multisampled targets. False (logged) when they cannot be created.
+    [[nodiscard]] bool preparePipelines(u32 samples);
+
     // Adds the pass to `graph`: it clears the targets (hdr to params.background, depth to the far plane) and
     // draws the parts of `geometry`, updated for this frame with the same `assets`, seen by the camera of
     // `frameConstants`: the address FrameConstantsBuffer::write returned for this frame. `geometry` and
-    // `assets` must live, unchanged, until the graph has executed. Call it once per frame.
+    // `assets` must live, unchanged, until the graph has executed. Call it once per frame, after
+    // preparePipelines(targets.samples).
     void addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
                  const FrameGeometry& geometry, const GpuAssets& assets, const GBufferPassParams& params);
 

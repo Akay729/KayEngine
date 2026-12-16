@@ -23,11 +23,11 @@
 - **Caricamento:** i dati passano da un buffer di staging da 32 MiB; quelli più grandi vengono divisi in pezzi da soli.
 - **Distruzione differita:** un buffer, una texture o una pipeline distrutti restano in memoria finché la GPU non ha finito i frame che possono usarli, e i comandi di `submitImmediate` se la distruzione arriva lì dentro.
 - **Memoria video:** `memoryStats()` dice quanta ne usa l'engine e qual è il budget, quello del driver o uno simulato con `KAY_VRAM_BUDGET_MB` per provare i limiti della GPU minima.
-- **Texture:** 2D, con mipmap, nei formati della v0.1; si caricano un livello alla volta, sempre attraverso il buffer di staging, e si rileggono.
-- **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi, il sampler di confronto delle ombre (M6.3) e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
+- **Texture:** 2D, con mipmap, nei formati della v0.1; si caricano un livello alla volta, sempre attraverso il buffer di staging, e si rileggono. Da M6.6 anche con 2, 4 o 8 campioni per pixel, come target dell'MSAA.
+- **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi, il sampler di confronto delle ombre (M6.3), le texture storage e, da M6.6, le texture a più campioni. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
 - **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer. Una pipeline che ricorda il suo file si ricostruisce, sotto lo stesso handle, quando il file cambia.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
-- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture; `bufferBarriers` (M5.4) è quella dei buffer che gli shader scrivono. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo).
+- **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture; `bufferBarriers` (M5.4) è quella dei buffer che gli shader scrivono. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo). Un rendering a più campioni può risolvere i suoi target in texture a un campione (M6.6).
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
@@ -225,16 +225,18 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [assets](assets.md#car
 
 Gli usi si combinano con `|`. Chiedi solo quelli che servono: su alcune GPU un uso in più costa velocità, per esempio perché spegne la compressione.
 
+**Più campioni per pixel** (MSAA, M6.6): `TextureDesc::samples` vale 1 (il default), 2, 4 o 8. Una texture a più campioni ha un livello di mipmap, è un target (`ColorAttachment` o `DepthAttachment`, più `Sampled` per leggerla negli shader) e non può essere `Storage` né `CopySource`: non si carica e non si rilegge. I suoi pixel arrivano in una texture a un campione con il resolve di `beginRendering` ([Disegnare](#disegnare)). `supportedSampleCounts(formato)` dà i conteggi che la GPU supporta per quel formato, come target e come texture letta dagli shader, in una maschera con un bit per conteggio (il bit 4 per 4 campioni): Vulkan garantisce 1 e 4. Un conteggio non supportato fa fallire `createTexture` con un messaggio.
+
 - `createTexture` controlla la descrizione e il supporto del formato sulla GPU; se qualcosa non va, scrive il motivo nel log e restituisce un handle non valido. Una texture `Sampled` o `Storage` riceve subito il suo posto negli array bindless.
 - `uploadTexture(texture, livello, pixel)` vuole esattamente i byte di quel livello: larghezza × altezza × byte per pixel, righe dall'alto, senza spazi. Come `uploadBuffer`, la copia arriva alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame`; dopo, gli shader possono leggere la texture. Un livello più grande del buffer di staging viene copiato a fasce di righe.
 - `readTexture(texture, livello)` restituisce i byte di un livello, nello stesso formato di `uploadTexture`. Aspetta la GPU: serve a test e strumenti. Vuole l'uso `CopySource`.
-- `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures` e `gStorageTexturesRgba16f`, in [shader](shader.md#texture-bindless)).
+- `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures`, `gStorageTexturesRgba16f` e, per quelle a più campioni, `gTexturesMultisampled`, in [shader](shader.md#texture-bindless)).
 - `destroyTexture(texture)` funziona come `destroyBuffer`. In più, l'indice bindless torna libero solo quando la GPU ha finito con la texture: un frame in volo non legge mai un descriptor riscritto.
 - Una texture appena creata ha un contenuto indefinito finché qualcosa non la scrive.
 
 ### Il descriptor set globale
 
-Il device crea un solo descriptor set, con quattro binding (`kay/rhi/Bindless.h`, specchiato in `shaders/common/bindless.slang`):
+Il device crea un solo descriptor set, con cinque binding (`kay/rhi/Bindless.h`, specchiato in `shaders/common/bindless.slang`):
 
 | Binding | Contenuto | Capienza |
 | --- | --- | --- |
@@ -242,6 +244,7 @@ Il device crea un solo descriptor set, con quattro binding (`kay/rhi/Bindless.h`
 | 1 | Sampler fissi | 4 |
 | 2 | Texture storage, all'indice `textureIndex` | 4096 |
 | 3 | Sampler di confronto (M6.3) | 1 |
+| 4 | Texture campionate a più campioni (M6.6), all'indice `textureIndex` | 16384 |
 
 | Sampler | Filtro | Bordi | Uso |
 | --- | --- | --- | --- |
@@ -255,6 +258,8 @@ Il device crea un solo descriptor set, con quattro binding (`kay/rhi/Bindless.h`
 Al binding 3 c'è `kComparisonSamplerShadow` (0), il sampler delle shadow map (M6.3). Non restituisce il valore dei texel ma il risultato di un confronto: per ognuno dei 4 texel attorno al punto, 1 se la profondità data è maggiore o uguale a quella memorizzata (`GREATER_OR_EQUAL`, perché con la Z invertita più grande vuol dire più vicino), 0 altrimenti, e interpola i quattro risultati come un filtro bilineare. Fuori dalla texture il bordo vale profondità 0, cioè l'infinito: il punto risulta illuminato. Niente mipmap. Negli shader lo usa `compareDepth(textureIndex, uv, profondità)` di `bindless.slang`.
 
 Sta in un binding suo, e non tra i sampler fissi, perché Slang rifiuta due dichiarazioni di tipo diverso sullo stesso binding.
+
+Per la stessa ragione le texture a più campioni stanno al binding 4 e non allo 0: slangc dà un warning, che la build tratta come errore, per un array `Texture2DMS` sullo stesso binding di `gTextures`. Il binding 4 usa gli stessi indici dello 0, quelli degli handle, e una texture sta nell'uno o nell'altro secondo i suoi campioni. Per restare nei limiti della GPU sulle immagini campionate i due binding si dividono `maxPerStageDescriptorUpdateAfterBindSampledImages`: su tutte le GPU supportate il limite è molto più alto, e la capienza resta 16384.
 
 Le capienze si riducono ai limiti della GPU, se sono più bassi (non succede su nessuna GPU supportata); l'anisotropia anche, fino al limite della GPU (`maxAnisotropy()`). Gli indici degli handle sono gli indici bindless, quindi le texture vive insieme non possono superare la capienza: oltre, `createTexture` fallisce con un messaggio.
 
@@ -291,6 +296,7 @@ if (!pipeline)
 | `fragmentEntryPoint` | `"psMain"` | Entry point del fragment shader; vuoto per una pipeline che scrive solo la profondità |
 | `colorFormats` | vuoto | Formati dei target di colore, in ordine, al massimo `kMaxColorTargets` (8; 4 fino a M6.3) |
 | `depthFormat` | `Undefined` | Formato della profondità; `Undefined` vuol dire nessuna |
+| `samples` | `1` | Campioni per pixel, 1, 2, 4 o 8: gli stessi dei target in cui disegna (M6.6) |
 | `topology` | `TriangleList` | Anche `TriangleStrip`, `LineList`, `PointList` |
 | `cullMode` | `Back` | Triangoli scartati: `None`, `Back`, `Front`. Sono davanti quelli in senso antiorario sullo schermo, come in glTF |
 | `depthTest`, `depthWrite` | `false` | Test e scrittura della profondità; vogliono un `depthFormat` |
@@ -360,7 +366,8 @@ Con il render graph di [render](render.md) barriere, `beginRendering` ed `endRen
 
 - `device->commandList()` dà i comandi del frame, tra `beginFrame` ed `endFrame`. È un piccolo riferimento al device: si copia e si passa alle funzioni, ma vale solo fino a `endFrame`.
 - `device->backbuffer()` è l'immagine della swapchain del frame, una texture già nello stato `ColorAttachment`; `endFrame` la presenta. Va chiesta a ogni frame. Le pipeline che disegnano lì usano `backbufferFormat()`, noto fin dalla creazione del device.
-- `beginRendering` riceve fino a 4 target di colore e uno di profondità. Per ognuno dice se il contenuto si conserva (`Load`), si pulisce (`Clear`) o non interessa (`DontCare`, quando ogni pixel verrà ridisegnato). I target hanno tutti la stessa dimensione e un solo livello di mipmap. Viewport e scissor coprono tutto il target, con Y verso l'alto.
+- `beginRendering` riceve fino a `kMaxColorTargets` (8) target di colore e uno di profondità. Per ognuno dice se il contenuto si conserva (`Load`), si pulisce (`Clear`) o non interessa (`DontCare`, quando ogni pixel verrà ridisegnato). I target hanno tutti la stessa dimensione, gli stessi campioni e un solo livello di mipmap, e la pipeline ha i loro campioni.
+- **Resolve:** un target a più campioni può nominare una texture a un campione, dello stesso formato e della stessa dimensione (`ColorTarget::resolve`, `DepthTarget::resolve`), che a fine rendering riceve la media dei campioni di ogni pixel per il colore e il campione 0 per la profondità. La texture di destinazione è nello stato del target (`ColorAttachment` o `DepthAttachment`) e il suo contenuto di prima si perde. Viewport e scissor coprono tutto il target, con Y verso l'alto.
 - `setScissor(x, y, larghezza, altezza)` limita i disegni seguenti a un rettangolo, in pixel dall'angolo in alto a sinistra dei target. Si chiama dentro un rendering e vale fino al prossimo `setScissor` o a `endRendering`. La parte del rettangolo che esce dai target viene tagliata, e un rettangolo vuoto, o del tutto fuori, non lascia passare nulla.
 - Il colore di pulizia è lineare, come tutto ciò che scrivono gli shader. La profondità si pulisce a 0, cioè all'infinito con la Z invertita.
 - `pushConstants(valore, offset)` copia una struct che tutti gli stadi leggono: al massimo 128 byte, offset e dimensione multipli di 4. La struct C++ deve avere lo stesso layout di quella dello shader: conviene controllarlo con `static_assert` su `sizeof` e `offsetof`.
@@ -389,7 +396,7 @@ commands.barriers(barriers);
 | `DepthAttachment` | Usarla come profondità | `DepthAttachment` |
 | `Storage` | Leggerla e scriverla da un compute shader | `Storage` |
 
-- Una barriera aspetta che il lavoro registrato prima abbia finito con la texture, anche quando lo stato non cambia, e rende visibili le sue scritture. `rhi` sa in che stato è ogni texture, quindi aspetta solo gli stadi di quello stato: da `ColorAttachment` l'uscita del colore, da `DepthAttachment` i test di profondità, da `ShaderRead` e `Storage` gli shader. Da `ShaderRead` non c'è nulla da rendere visibile: basta l'attesa.
+- Una barriera aspetta che il lavoro registrato prima abbia finito con la texture, anche quando lo stato non cambia, e rende visibili le sue scritture. `rhi` sa in che stato è ogni texture, quindi aspetta solo gli stadi di quello stato: da `ColorAttachment` l'uscita del colore, da `DepthAttachment` i test di profondità e l'uscita del colore, perché Vulkan fa lì anche il resolve della profondità, da `ShaderRead` e `Storage` gli shader. Da `ShaderRead` non c'è nulla da rendere visibile: basta l'attesa.
 - Per esempio un buffer di profondità condiviso dai due frame in volo si porta in `DepthAttachment` a ogni frame, così le scritture di un frame non si sovrappongono a quelle del precedente.
 - `discard` (in `TextureBarrier`) dice che il contenuto non serve più: la barriera parte dallo stato indefinito, e su alcune GPU risparmia il lavoro di conservarlo. Serve per i target che stanno per essere puliti o coperti del tutto. La barriera aspetta comunque il lavoro precedente.
 - In una chiamata a `barriers` ogni texture compare una volta sola; più di 16 barriere vengono registrate in più comandi.
@@ -549,7 +556,8 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | --- | --- | --- |
 | Tempi della GPU in `submitImmediate` | Se servono | Oggi lì i timer non registrano nulla |
 | Altri modi di fusione | M9.4 (alpha premoltiplicata) | Oggi ci sono `Opaque`, `Alpha` e `Additive` (M5.2); mancano l'alpha premoltiplicata, per i trasparenti e le particelle, e un modo diverso per ogni target |
-| Campioni multipli (MSAA) | M6.6 | Oggi texture e pipeline hanno sempre un campione (`VK_SAMPLE_COUNT_1_BIT` in `DeviceTexture.cpp` e `DevicePipeline.cpp`). Servono il numero dei campioni nelle descrizioni, il resolve nel rendering dinamico, i limiti del device e l'alpha to coverage |
+| Alpha to coverage nella pipeline | Se un pass lo chiede | Con l'MSAA (M6.6) la copertura la scrive lo shader (`SV_Coverage`), perché l'alpha del G-buffer porta l'occlusione; per un pass forward con l'alpha nel colore basterebbe lo stato della pipeline |
+| Stencil | Se un pass lo chiede | Oggi la profondità è solo `D32Float`; la maschera dei bordi dell'MSAA usa la profondità al posto dello stencil |
 | Caricamento asincrono | M8.5 | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
 | Stati più fini | Quando un pass li chiede | Oggi `ShaderRead` e `Storage` valgono per tutti gli stadi degli shader, e la profondità si può solo testare e scrivere; mancano per esempio la lettura solo nel fragment shader e la profondità in sola lettura |
 | Una barriera in meno per la swapchain | Se le misure la chiedono | `beginFrame` porta l'immagine in `ColorAttachment`, e il primo pass che la pulisce ne registra un'altra: si potrebbe rimandare la prima al primo uso |

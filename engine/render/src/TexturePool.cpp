@@ -26,15 +26,15 @@ void TexturePool::beginExecution()
     ++m_execution;
 }
 
-rhi::TextureHandle TexturePool::acquire(u32 width, u32 height, rhi::Format format, rhi::TextureUsage usage,
-                                        std::string_view name)
+rhi::TextureHandle TexturePool::acquire(u32 width, u32 height, rhi::Format format, u32 samples,
+                                        rhi::TextureUsage usage, std::string_view name)
 {
     KAY_ASSERT(m_executing);
     Entry* found = nullptr;
     for (Entry& entry : m_entries)
     {
         if (entry.inUse || entry.width != width || entry.height != height || entry.format != format ||
-            entry.usage != usage)
+            entry.samples != samples || entry.usage != usage)
         {
             continue;
         }
@@ -55,6 +55,7 @@ rhi::TextureHandle TexturePool::acquire(u32 width, u32 height, rhi::Format forma
         desc.width = width;
         desc.height = height;
         desc.format = format;
+        desc.samples = samples;
         desc.usage = usage;
         desc.debugName = name;
         const rhi::TextureHandle texture = m_device->createTexture(desc);
@@ -67,6 +68,7 @@ rhi::TextureHandle TexturePool::acquire(u32 width, u32 height, rhi::Format forma
         found->width = width;
         found->height = height;
         found->format = format;
+        found->samples = samples;
         found->usage = usage;
         found->name = name;
     }
@@ -93,6 +95,16 @@ void TexturePool::endExecution()
                       m_device->destroyTexture(entry.texture);
                       return true;
                   });
+}
+
+u64 TexturePool::pixelBytes() const
+{
+    u64 bytes = 0;
+    for (const Entry& entry : m_entries)
+    {
+        bytes += u64{entry.width} * entry.height * rhi::formatBytesPerPixel(entry.format) * entry.samples;
+    }
+    return bytes;
 }
 
 } // namespace kay::render

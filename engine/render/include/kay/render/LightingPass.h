@@ -42,6 +42,11 @@ struct LightingParams
     // The shadow map of the light that casts the shadow, as ShadowPass draws it. Empty, the default, or with
     // a light beyond the first kMaxLights: no light casts a shadow.
     std::optional<ShadowMap> shadow;
+    // With MSAA: the exposure that brought the frame before to the screen, which says how bright a sample
+    // will look, for the weights with which the samples of an edge are averaged.
+    f32 exposure = 1.0f;
+    // With MSAA: every sample of every pixel is computed (MsaaSettings::everySample).
+    bool everySample = false;
 };
 
 // The pass "Lighting": adds to hdr the light that the surfaces of the G-buffer reflect toward the camera,
@@ -54,17 +59,27 @@ struct LightingParams
 // the two counts, for the diffuse part as it is or with the bounces, for the specular part through the fit of
 // Lagarde and de Rousiers (shaders/common/brdf.slang). The light that casts the shadow is dimmed where its
 // shadow map (params.shadow) is nearer to it than the point, through rhi's shadow sampler and the filter of
-// ShadowSettings; the point moves first along its normal by the normal offset, against acne. Created after
-// the Device and destroyed before it.
+// ShadowSettings; the point moves first along its normal by the normal offset, against acne.
+//
+// With a multisampled G-buffer (GBufferTargets::samples > 1) two passes write all of hdr, without blending,
+// with the emitted light of multisampledHdr: "Lighting" computes every pixel from its sample 0 and marks, in
+// a depth target of one sample, the pixels whose samples may hold different surfaces
+// (shaders/common/msaa.slang); "LightingEdges" draws over those, and only those thanks to the depth test, the
+// average of all their samples, weighted with the inverse of their brightness on the screen
+// (params.exposure). The pass "GBuffer" then does not need to resolve the emitted light into hdr
+// (GBufferPassParams::resolveHdr). Created after the Device and destroyed before it.
 class LightingPass
 {
 public:
     // The pass's name in the graph, in the debug panel and in the statistics.
     static constexpr std::string_view kName = "Lighting";
+    // With MSAA: the name of the second pass, which computes the pixels on the edges sample by sample. The
+    // switch of kName turns it off too.
+    static constexpr std::string_view kEdgesName = "LightingEdges";
     // The lights one frame can use: the first ones of the RenderView, in its order.
     static constexpr u32 kMaxLights = 32;
 
-    // Creates the pipeline and the buffers of the lights; nullopt (logged) when they cannot be created.
+    // Creates the pipelines and the buffers of the lights; nullopt (logged) when they cannot be created.
     [[nodiscard]] static std::optional<LightingPass> create(rhi::Device& device,
                                                             const LightingPassDesc& desc);
     // Destroys the pipeline and the buffers; the device lets them go once the GPU has finished with them.
@@ -76,11 +91,12 @@ public:
 
     // Adds the pass to `graph`, after the one that draws `targets` and those that compute
     // params.ambientOcclusion: it reads their albedo, normal, material and depth and adds to their hdr the
-    // light of `lights` and of the ambient light. `frameConstants` is the address FrameConstantsBuffer::write
-    // returned for the frame that draws the targets. The lights go into a buffer of this frame now, so call
-    // it once per frame, before executing the graph (the buffers rotate over rhi::kFramesInFlight frames);
-    // `graph` must live until it has executed. Of more than kMaxLights lights only the first kMaxLights
-    // count, with a warning in the log each time their number changes.
+    // light of `lights` and of the ambient light; with MSAA it adds two passes, which read multisampledDepth
+    // and multisampledHdr too and write all of hdr. `frameConstants` is the address
+    // FrameConstantsBuffer::write returned for the frame that draws the targets. The lights go into a buffer
+    // of this frame now, so call it once per frame, before executing the graph (the buffers rotate over
+    // rhi::kFramesInFlight frames); `graph` must live until it has executed. Of more than kMaxLights lights
+    // only the first kMaxLights count, with a warning in the log each time their number changes.
     void addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
                  std::span<const RenderLight> lights, const LightingParams& params);
 

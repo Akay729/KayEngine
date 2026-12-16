@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 #include "kay/platform/Window.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/rhi/Device.h"
@@ -37,6 +38,9 @@ struct TaaParams
     GraphTexture depth;      // GBufferTargets::depth
     platform::Extent2D size; // the size of the three, that of the 3D image
     u64 frameConstants = 0;  // FrameConstantsBuffer::write of this frame
+    // How far the jitter moved the image of this frame, in pixels (jitterOffset): the pass rebuilds the frame
+    // at the centers of the pixels.
+    math::Vec2 jitter{0.0f};
     // The exposure that brings the image to the screen, about that of the frame before: the colors are
     // blended with weights that depend on how bright they are there.
     f32 exposure = 1.0f;
@@ -44,21 +48,41 @@ struct TaaParams
     bool resetHistory = false;
 };
 
+// The filter that rebuilds a frame drawn with `jitter` (pixels, as jitterOffset) at the centers of the
+// pixels: the neighbor at (x, y), each from -1 to 1, weighs x[x + 1] * y[y + 1], that is exp(-sharpness d^2),
+// with d the distance in pixels between where the neighbor was drawn and the center; the nine weights add up
+// to one. The same for every pixel of a frame, so the CPU computes them once.
+struct TaaFilterWeights
+{
+    std::array<f32, 3> x{};
+    std::array<f32, 3> y{};
+};
+[[nodiscard]] TaaFilterWeights taaFilterWeights(math::Vec2 jitter);
+
 // The pass "TAA", the temporal antialiasing. The frame is drawn every time with the projection moved by a
 // fraction of a pixel (jitterOffset), so successive frames see different points of each pixel: the pass
 // blends hdr with the history, the image it wrote in the frame before, read where each pixel's surface was
 // then (the velocity), after bringing the history within the colors around the pixel in this frame. What it
 // writes is the image the frame shows and the history of the next frame. The history is two images that stay
 // between frames, in kHistoryFormat and as large as the 3D image: one is read and the other written, and they
-// swap at every frame. A full-screen triangle, shaders/taa.slang. Created after the Device and destroyed
-// before it.
+// swap at every frame; the alpha of the history holds the locks of the details thinner than a pixel, which
+// keep them from flickering (shaders/taa.slang). A compute shader, with groups of kGroupSize x kGroupSize
+// pixels. Created after the Device and destroyed before it.
 class TaaPass
 {
 public:
     // The pass's name in the graph, in the debug panel and in the statistics.
     static constexpr std::string_view kName = "TAA";
-    // How much the current frame counts once the history is full: about the last ten frames make the image.
-    static constexpr f32 kCurrentWeight = 0.1f;
+    // How much the current frame counts once the history is full: about the last twenty frames make the
+    // image. With 0.1 the eight points of the jitter left a ripple in the image of a still scene, which
+    // flickered.
+    static constexpr f32 kCurrentWeight = 0.05f;
+    // The side of the groups of pixels of the shader (kGroupSize in shaders/taa.slang).
+    static constexpr u32 kGroupSize = 8;
+    // How narrow the filter of taaFilterWeights is. With the center alone, as before, every frame took a
+    // different point of the pixel and the image of a still scene flickered with the jitter; a wider filter
+    // flickers less but blurs (tests/render/TaaTests.cpp bounds the blur).
+    static constexpr f32 kFilterSharpness = 8.0f;
     static constexpr rhi::Format kHistoryFormat = rhi::Format::Rgba16Float;
 
     // Creates the pipeline; nullopt (logged) when it cannot be created. The images of the history come with

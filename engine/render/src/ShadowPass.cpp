@@ -131,7 +131,7 @@ GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geomet
     Impl& impl = *m_impl;
     const u32 side = settings.side();
     const GraphTexture shadowMap = graph.createTexture(
-        TransientTextureDesc{side, side, kShadowMapFormat, rhi::TextureUsage::None, "Shadow map"});
+        TransientTextureDesc{side, side, kShadowMapFormat, rhi::TextureUsage::None, "Shadow map", 1});
     geometry.partsInside(math::Frustum::fromViewProjection(camera.clipFromWorld), impl.visible);
     impl.culled = static_cast<u32>(geometry.parts().size() - impl.visible.size());
 

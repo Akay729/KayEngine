@@ -105,6 +105,7 @@ struct TextureRecord
     u32 width = 0;
     u32 height = 0;
     u32 mipLevels = 1;
+    u32 samples = 1;
     u32 bytesPerPixel = 0;
     TextureUsage usage = TextureUsage::None;
     // Layout of every mip level: rhi always moves all the levels together.
@@ -134,6 +135,7 @@ struct PipelineRecord
     std::array<VkFormat, kMaxColorTargets> colorFormats{};
     u32 colorCount = 0;
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    u32 samples = 1;        // of a graphics pipeline's targets
     bool depthBias = false; // its depth bias is dynamic state, set by CommandList::setDepthBias
     // Only for a pipeline created with a shader file (shaderPath); null: never reloaded.
     std::unique_ptr<PipelineSource> source;
@@ -148,10 +150,11 @@ struct CommandRecording
     // Size of the targets of the current rendering, which setScissor stays within.
     u32 renderWidth = 0;
     u32 renderHeight = 0;
-    // Target formats of the current rendering.
+    // Target formats and samples of the current rendering.
     std::array<VkFormat, kMaxColorTargets> colorFormats{};
     u32 colorCount = 0;
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    u32 samples = 1;
     PipelineHandle pipeline; // the last one bound
     bool indexBufferBound = false;
     // setDepthBias was called, and no pipeline without depthBias has been bound since: as in Vulkan, binding

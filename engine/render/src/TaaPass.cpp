@@ -2,6 +2,7 @@
 #include "kay/render/TaaPass.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <string>
@@ -15,15 +16,42 @@
 namespace kay::render
 {
 
+namespace
+{
+
+// The weights of one axis: the neighbors at -1, 0 and 1 were drawn at their centers moved by `jitter`, which
+// moves the image. Normalized to a sum of 1, so the products of two axes add up to 1 too.
+std::array<f32, 3> filterAxis(f32 jitter)
+{
+    std::array<f32, 3> weights{};
+    f32 sum = 0.0f;
+    for (usize i = 0; i < weights.size(); ++i)
+    {
+        const f32 distance = static_cast<f32>(i) - 1.0f - jitter;
+        weights[i] = std::exp(-TaaPass::kFilterSharpness * distance * distance);
+        sum += weights[i];
+    }
+    for (f32& weight : weights)
+    {
+        weight /= sum;
+    }
+    return weights;
+}
+
+} // namespace
+
+TaaFilterWeights taaFilterWeights(math::Vec2 jitter)
+{
+    return TaaFilterWeights{filterAxis(jitter.x), filterAxis(jitter.y)};
+}
+
 std::optional<TaaPass> TaaPass::create(rhi::Device& device, const TaaPassDesc& desc)
 {
-    rhi::GraphicsPipelineDesc pipelineDesc;
+    rhi::ComputePipelineDesc pipelineDesc;
     pipelineDesc.shader = desc.shader;
     pipelineDesc.shaderPath = desc.shaderPath;
-    pipelineDesc.colorFormats = {kHistoryFormat};
-    pipelineDesc.cullMode = rhi::CullMode::None;
     pipelineDesc.debugName = kName;
-    const rhi::PipelineHandle pipeline = device.createGraphicsPipeline(pipelineDesc);
+    const rhi::PipelineHandle pipeline = device.createComputePipeline(pipelineDesc);
     if (!pipeline)
     {
         return std::nullopt; // the device has logged why
@@ -92,7 +120,7 @@ bool TaaPass::createHistory(platform::Extent2D size)
     desc.width = size.width;
     desc.height = size.height;
     desc.format = kHistoryFormat;
-    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled | m_extraUsage;
+    desc.usage = rhi::TextureUsage::Storage | rhi::TextureUsage::Sampled | m_extraUsage;
     for (u32 i = 0; i < 2; ++i)
     {
         desc.debugName = "TAA history " + std::to_string(i);
@@ -149,6 +177,15 @@ GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
     // The first frames are averaged evenly, then each one counts kCurrentWeight: the image converges fast
     // after a start and stays steady afterwards.
     constants.currentWeight = std::max(1.0f / static_cast<f32>(m_frames), kCurrentWeight);
+    // The shader takes the nine products, which spare it a multiplication per neighbor.
+    const TaaFilterWeights filter = taaFilterWeights(params.jitter);
+    for (usize y = 0; y < 3; ++y)
+    {
+        for (usize x = 0; x < 3; ++x)
+        {
+            constants.filterWeights[y * 3 + x] = filter.x[x] * filter.y[y];
+        }
+    }
     // The image written in this frame comes back as the history of the next one: the graph leaves it, like
     // the history, readable by shaders.
     const GraphTexture output =
@@ -166,23 +203,24 @@ GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
     {
         pass.read(history);
     }
-    // Every pixel is written: the old contents are not needed.
-    pass.colorAttachment(output, rhi::LoadOp::DontCare)
-        .execute(
-            [device = m_device, &graph, current = params.current, velocity = params.velocity,
-             depth = params.depth, history, constants,
-             pipeline = m_pipeline](rhi::CommandList& commands) mutable
-            {
-                constants.currentTexture = device->textureIndex(graph.texture(current));
-                constants.velocityTexture = device->textureIndex(graph.texture(velocity));
-                constants.depthTexture = device->textureIndex(graph.texture(depth));
-                // Without a history the shader does not read it: any valid index will do.
-                constants.historyTexture = history.isValid() ? device->textureIndex(graph.texture(history))
-                                                             : constants.currentTexture;
-                commands.bindPipeline(pipeline);
-                commands.pushConstants(constants);
-                commands.draw(3);
-            });
+    // Every pixel is written, by a group of kGroupSize x kGroupSize pixels.
+    pass.write(output).execute(
+        [device = m_device, &graph, current = params.current, velocity = params.velocity,
+         depth = params.depth, history, output, constants, size = params.size,
+         pipeline = m_pipeline](rhi::CommandList& commands) mutable
+        {
+            constants.currentTexture = device->textureIndex(graph.texture(current));
+            constants.velocityTexture = device->textureIndex(graph.texture(velocity));
+            constants.depthTexture = device->textureIndex(graph.texture(depth));
+            constants.outputTexture = device->textureIndex(graph.texture(output));
+            // Without a history the shader does not read it: any valid index will do.
+            constants.historyTexture =
+                history.isValid() ? device->textureIndex(graph.texture(history)) : constants.currentTexture;
+            commands.bindPipeline(pipeline);
+            commands.pushConstants(constants);
+            commands.dispatch((size.width + kGroupSize - 1) / kGroupSize,
+                              (size.height + kGroupSize - 1) / kGroupSize);
+        });
     m_read = write;
     return output;
 }

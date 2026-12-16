@@ -53,6 +53,10 @@ struct ColorTarget
     TextureHandle texture;
     LoadOp load = LoadOp::Clear;
     std::array<f32, 4> clearColor{0.0f, 0.0f, 0.0f, 1.0f}; // linear, like everything shaders write
+    // For a multisampled target: a texture of one sample, of the same size and format and in the
+    // ColorAttachment state, that gets the average of each pixel's samples when the rendering ends. Its
+    // previous contents are lost. Invalid: none.
+    TextureHandle resolve;
 };
 
 struct DepthTarget
@@ -61,6 +65,9 @@ struct DepthTarget
     TextureHandle texture;
     LoadOp load = LoadOp::Clear;
     f32 clearDepth = 0.0f; // the far plane, with reversed Z
+    // As ColorTarget::resolve, in the DepthAttachment state: it gets the depth of each pixel's sample 0, the
+    // one mode every GPU supports.
+    TextureHandle resolve;
 };
 
 struct RenderingDesc
@@ -111,8 +118,9 @@ public:
     void bufferBarriers(std::span<const BufferHandle> buffers);
 
     // Starts drawing into the targets, which must be in the ColorAttachment or DepthAttachment state, have
-    // one mip level and the same size. The viewport and the scissor cover the whole targets; the viewport has
-    // a negative height, so Y goes up as in normalized device coordinates (ARCHITECTURE.md §4).
+    // one mip level, the same size and the same samples. The viewport and the scissor cover the whole
+    // targets; the viewport has a negative height, so Y goes up as in normalized device coordinates
+    // (ARCHITECTURE.md §4).
     void beginRendering(const RenderingDesc& desc);
     void endRendering();
     // Limits the draws that follow to a rectangle of the targets, in pixels from their top-left corner (the

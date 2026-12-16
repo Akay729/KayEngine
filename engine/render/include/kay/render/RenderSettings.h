@@ -45,6 +45,9 @@ enum class GBufferView : u8
     // How far each pixel has moved since the frame before (GBufferTargets::velocity): red and green for x and
     // y, middle gray where nothing moves, full at kVelocityViewPixels pixels a frame.
     Velocity,
+    // With MSAA: red where the samples of a pixel hold different surfaces, the pixels the pass "Lighting"
+    // computes sample by sample; elsewhere the albedo, darkened. Without MSAA nothing is red.
+    MsaaEdges,
 };
 
 // The movement, in pixels a frame, that the view Velocity shows with full red or green.
@@ -54,10 +57,10 @@ inline constexpr f32 kVelocityViewPixels = 8.0f;
 inline constexpr std::array kGBufferViews = {
     GBufferView::Final,     GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
     GBufferView::Normal,    GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
-    GBufferView::ShadowMap, GBufferView::Velocity};
+    GBufferView::ShadowMap, GBufferView::Velocity,  GBufferView::MsaaEdges};
 
 // "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth",
-// "Shadow map".
+// "Shadow map", "Velocity", "MSAA edges".
 [[nodiscard]] std::string_view toString(GBufferView view);
 // The view whose toString is `name`, ignoring case and with a hyphen in place of a space, as on a command
 // line ("map-occlusion"); nullopt for any other text.
@@ -226,21 +229,39 @@ inline constexpr std::array kTonemappers = {Tonemapper::PbrNeutral, Tonemapper::
 // command line ("pbr-neutral"); nullopt for any other text.
 [[nodiscard]] std::optional<Tonemapper> tonemapperFromString(std::string_view name);
 
-// How the frame smooths the jagged edges of what it draws. M6.6 adds the MSAA, M16 FXAA and SMAA.
+// How the frame smooths the jagged edges of what it draws. M16 adds FXAA and SMAA.
 enum class AntiAliasing : u8
 {
     None, // one sample per pixel and no filter: for debugging and for the tests that compare exact pixels
     Taa,  // the temporal antialiasing (TaaPass): every frame a different point of each pixel, blended over
           // time
+    // Multisampling: the G-buffer has MsaaSettings::samples samples per pixel, and the pass "Lighting"
+    // computes each sample of the pixels on the edges. Sharp edges without history or trails, for memory and
+    // bandwidth; without jitter and velocity.
+    Msaa,
 };
 
 // Every AntiAliasing, in the order of the enum: for menus and for parsing.
-inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa};
+inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa, AntiAliasing::Msaa};
 
-// "None", "TAA".
+// "None", "TAA", "MSAA".
 [[nodiscard]] std::string_view toString(AntiAliasing antiAliasing);
 // The antialiasing whose toString is `name`, ignoring case ("taa"); nullopt for any other text.
 [[nodiscard]] std::optional<AntiAliasing> antiAliasingFromString(std::string_view name);
+
+// The settings of the multisampling (AntiAliasing::Msaa).
+struct MsaaSettings
+{
+    static constexpr u32 kDefaultSamples = 4;
+
+    // Samples per pixel: 2, 4 or 8. The renderer uses the nearest count that the GPU supports for every
+    // target of the G-buffer (msaaSampleCounts and nearestSampleCount in GBufferPass.h), with a warning in
+    // the log.
+    u32 samples = kDefaultSamples;
+    // The pass "Lighting" computes every sample of every pixel, not only of those on the edges: the image is
+    // the same, the cost the worst case. For the tests and the measurements.
+    bool everySample = false;
+};
 
 // The settings of the temporal antialiasing (AntiAliasing::Taa). A value outside its range is brought back
 // into it.
@@ -298,9 +319,10 @@ struct RenderSettings
     // what is left of the scene.
     bool freezeCulling = false;
     // How the frame smooths the jagged edges. The TAA is the default; it is off while a view of the G-buffer
-    // is shown.
+    // is shown, the MSAA stays.
     AntiAliasing antiAliasing = AntiAliasing::Taa;
     TaaSettings taa;
+    MsaaSettings msaa;
     // Moves the projection by a fraction of a pixel every frame (jitterOffset in FrameConstantsBuffer.h) and
     // computes the velocity, even without the TAA, which does both by itself: without it the image shakes,
     // and the tests use it to see the frames the TAA blends. Ignored while a view of the G-buffer is shown,

@@ -86,6 +86,10 @@ struct GraphicsPipelineDesc
     // of the targets passed to CommandList::beginRendering.
     std::vector<Format> colorFormats;
     Format depthFormat = Format::Undefined;
+    // Samples per pixel of the targets (TextureDesc::samples): 1, 2, 4 or 8. The fragment shader runs once
+    // per pixel and triangle, and its outputs go to the samples the triangle covers, unless it writes
+    // SV_Coverage.
+    u32 samples = 1;
     Topology topology = Topology::TriangleList;
     CullMode cullMode = CullMode::Back;
     BlendMode blend = BlendMode::Opaque; // for every color target

@@ -26,6 +26,7 @@
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
 #include "kay/render/Renderer.h"
+#include "kay/render/TaaPass.h"
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -314,6 +315,72 @@ TEST_CASE("render::Taa: a cube that moves over a still background leaves no trai
     CAPTURE(last);
     CAPTURE(worst);
     CHECK(worst < 0.05f * (cubeLight - background));
+}
+
+TEST_CASE("render::Taa: a still detail thinner than a pixel does not flicker")
+{
+    // A bar 8 mm thick, 3 m from the camera, where a pixel is 2.7 cm: each pixel along it sees it in some of
+    // the points of the jitter only. Before, the history lost it in the frames where none of the neighbors
+    // saw it, and the current frame counted the point of the jitter as it was, so the bar flickered with the
+    // eight points of the jitter.
+    TaaFixture fixture;
+    const Mat4 bar = glm::scale(glm::rotate(Mat4(1.0f), kay::math::radians(10.0f), Vec3(0.0f, 0.0f, 1.0f)),
+                                Vec3(1.5f, 0.008f, 0.008f));
+    fixture.view.instances[0] = kay::render::RenderInstance{fixture.cube, bar};
+    for (u32 frame = 0; frame < 64; ++frame)
+    {
+        static_cast<void>(fixture.draw());
+    }
+    // Eight frames more, one per point of the jitter: how much each pixel changes between them.
+    std::vector<f32> lowest(usize{kSize} * kSize, 1e9f);
+    std::vector<f32> highest(usize{kSize} * kSize, -1e9f);
+    f32 brightest = 0.0f;
+    for (u32 frame = 0; frame < kay::render::kJitterSampleCount; ++frame)
+    {
+        const Image image = fixture.draw();
+        for (usize i = 0; i < lowest.size(); ++i)
+        {
+            lowest[i] = std::min(lowest[i], image.luminance[i]);
+            highest[i] = std::max(highest[i], image.luminance[i]);
+            brightest = std::max(brightest, image.luminance[i]);
+        }
+    }
+    f32 worst = 0.0f;
+    for (usize i = 0; i < lowest.size(); ++i)
+    {
+        worst = std::max(worst, highest[i] - lowest[i]);
+    }
+    // The bar is there, fainter than a pixel the cube covers (about 0.8), as a detail thinner than a pixel.
+    CAPTURE(brightest);
+    CAPTURE(worst);
+    CHECK(brightest > 0.05f);
+    CHECK(brightest < 0.7f);
+    CHECK(worst < 0.15f * brightest);
+}
+
+TEST_CASE(
+    "render::taaFilterWeights: the nine weights add up to 1 and favor the neighbors drawn nearest the center")
+{
+    // Without the jitter: the center first, the two sides alike.
+    const kay::render::TaaFilterWeights still = kay::render::taaFilterWeights(kay::math::Vec2(0.0f));
+    for (const std::array<f32, 3>& axis : {still.x, still.y})
+    {
+        CHECK(axis[0] + axis[1] + axis[2] == doctest::Approx(1.0f));
+        CHECK(axis[0] == doctest::Approx(axis[2]));
+        CHECK(axis[1] > 10.0f * axis[0]);
+    }
+    // The image moved half a pixel right: the center and its right neighbor were both drawn half a pixel from
+    // the center of the pixel. A quarter of a pixel up: the center is nearest, then the neighbor above.
+    const kay::render::TaaFilterWeights moved = kay::render::taaFilterWeights(kay::math::Vec2(0.5f, -0.25f));
+    CHECK(moved.x[0] + moved.x[1] + moved.x[2] == doctest::Approx(1.0f));
+    CHECK(moved.y[0] + moved.y[1] + moved.y[2] == doctest::Approx(1.0f));
+    CHECK(moved.x[1] == doctest::Approx(moved.x[2]));
+    CHECK(moved.x[0] < 1e-3f);
+    CHECK(moved.y[1] > moved.y[0]);
+    CHECK(moved.y[0] > moved.y[2]);
+    // exp(-k d^2), relative to the center.
+    CHECK(moved.y[0] / moved.y[1] == doctest::Approx(std::exp(-kay::render::TaaPass::kFilterSharpness *
+                                                              (0.75f * 0.75f - 0.25f * 0.25f))));
 }
 
 TEST_CASE("render::Taa: turned off, the frame is the same as before it was turned on")

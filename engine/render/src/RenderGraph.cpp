@@ -49,7 +49,7 @@ PassBuilder& PassBuilder::colorAttachment(GraphTexture texture, rhi::LoadOp load
     KAY_ASSERT_MSG(pass.colorCount < rhi::kMaxColorTargets, "pass {}: more than {} color attachments",
                    pass.name, rhi::kMaxColorTargets);
     m_graph->addUse(m_pass, texture, RenderGraph::Access::ColorAttachment, load);
-    pass.colors[pass.colorCount] = {texture, load, clearColor};
+    pass.colors[pass.colorCount] = {texture, load, clearColor, {}};
     ++pass.colorCount;
     return *this;
 }
@@ -59,7 +59,43 @@ PassBuilder& PassBuilder::depthAttachment(GraphTexture texture, rhi::LoadOp load
     RenderGraph::Pass& pass = m_graph->m_passes[m_pass];
     KAY_ASSERT_MSG(!pass.depth.texture.isValid(), "pass {}: a second depth attachment", pass.name);
     m_graph->addUse(m_pass, texture, RenderGraph::Access::DepthAttachment, load);
-    pass.depth = {texture, load, clearDepth};
+    pass.depth = {texture, load, clearDepth, {}};
+    return *this;
+}
+
+PassBuilder& PassBuilder::resolve(GraphTexture attachment, GraphTexture destination)
+{
+    RenderGraph::Pass& pass = m_graph->m_passes[m_pass];
+    GraphTexture* resolve = nullptr;
+    for (u32 i = 0; i < pass.colorCount; ++i)
+    {
+        if (pass.colors[i].texture == attachment)
+        {
+            resolve = &pass.colors[i].resolve;
+        }
+    }
+    const bool depth = pass.depth.texture.isValid() && pass.depth.texture == attachment;
+    if (depth)
+    {
+        resolve = &pass.depth.resolve;
+    }
+    KAY_ASSERT_MSG(resolve != nullptr, "pass {}: resolve of a texture that is not one of its attachments",
+                   pass.name);
+    KAY_ASSERT_MSG(!resolve->isValid(), "pass {}: an attachment resolved twice", pass.name);
+    const RenderGraph::TextureEntry& source = m_graph->entry(attachment);
+    const RenderGraph::TextureEntry& target = m_graph->entry(destination);
+    if (!source.imported.isValid() && !target.imported.isValid())
+    {
+        // Imported textures are rhi's to check, when the pass begins its rendering.
+        KAY_ASSERT_MSG(source.samples > 1 && target.samples == 1 && source.format == target.format &&
+                           source.width == target.width && source.height == target.height,
+                       "pass {}: {} cannot be resolved into {}", pass.name, source.name, target.name);
+    }
+    // To the graph the destination is one more attachment, drawn over entirely.
+    m_graph->addUse(m_pass, destination,
+                    depth ? RenderGraph::Access::DepthAttachment : RenderGraph::Access::ColorAttachment,
+                    rhi::LoadOp::DontCare);
+    *resolve = destination;
     return *this;
 }
 
@@ -99,6 +135,7 @@ GraphTexture RenderGraph::createTexture(const TransientTextureDesc& desc)
     transient.width = desc.width;
     transient.height = desc.height;
     transient.format = desc.format;
+    transient.samples = desc.samples;
     transient.extraUsage = desc.extraUsage;
     m_compiled = false;
     return GraphTexture::fromParts(static_cast<u32>(m_textures.size() - 1), m_generation);
@@ -309,8 +346,8 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
         {
             continue;
         }
-        texture.physical =
-            pool.acquire(texture.width, texture.height, texture.format, texture.usage, texture.name);
+        texture.physical = pool.acquire(texture.width, texture.height, texture.format, texture.samples,
+                                        texture.usage, texture.name);
         if (!texture.physical.isValid())
         {
             logError("RenderGraph: the temporary texture {} ({}x{}) cannot be created", texture.name,
@@ -337,12 +374,15 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
             for (u32 i = 0; i < pass.colorCount; ++i)
             {
                 const ColorAttachmentUse& color = pass.colors[i];
-                desc.colorTargets[i] = {entry(color.texture).physical, color.load, color.clearColor};
+                desc.colorTargets[i] = {entry(color.texture).physical, color.load, color.clearColor,
+                                        color.resolve.isValid() ? entry(color.resolve).physical
+                                                                : rhi::TextureHandle{}};
             }
             if (pass.depth.texture.isValid())
             {
-                desc.depthTarget = {entry(pass.depth.texture).physical, pass.depth.load,
-                                    pass.depth.clearDepth};
+                desc.depthTarget = {
+                    entry(pass.depth.texture).physical, pass.depth.load, pass.depth.clearDepth,
+                    pass.depth.resolve.isValid() ? entry(pass.depth.resolve).physical : rhi::TextureHandle{}};
             }
             commands.beginRendering(desc);
         }
