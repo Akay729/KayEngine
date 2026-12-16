@@ -2,12 +2,12 @@
 
 Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si costruisce e *perché*; qui c'è *come*, una sotto-tappa alla volta, con abbastanza contesto per riprendere anche dopo un'interruzione.
 
-- Le tappe M2, M3, M4 e M5 sono chiuse: le loro sezioni conservano piano e note di lavoro.
-- La tappa M6, che chiude la v0.1, è in corso.
+- Le tappe da M2 a M6, che chiude la v0.1, sono chiuse: le loro sezioni conservano piano e note di lavoro.
+- Le tappe da M7 a M11 portano alla v0.2, una release per tappa: M7 è la v0.1.1, M8 la v0.1.2, M9 la v0.1.3, M10 e M11 insieme la v0.2.0. Le decisioni, prese il 16 dicembre 2026, sono nella tabella [Decisioni da prendere](#decisioni-da-prendere).
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 16 dicembre 2026 (M6.7 chiusa, e con lei M6 e la v0.1; la prossima è M7, dopo le sue decisioni).
+Ultimo aggiornamento: 16 dicembre 2026 (v0.1 pubblicata con il tag `v0.1.0`; decise la v0.2 e le sue release intermedie; la prossima è M7.0, i 1080p nativi sulla Radeon 610M, sul branch `m7`).
 
 ## Come si usa
 
@@ -66,12 +66,14 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M6.5 TAA | fatto |
 | | M6.6 MSAA | fatto |
 | | M6.7 Istruzioni di build e v0.1 | fatto |
-| M7 | M7.1 Job system | da fare |
+| M7 | M7.0 1080p nativi sulla Radeon 610M | da fare |
+| | M7.1 Job system | da fare |
 | | M7.2 Caricamento in parallelo | da fare |
 | | M7.3 Tracy e storico dei frame | da fare |
 | | M7.4 Memoria per categorie e allocazioni nel frame | da fare |
 | | M7.5 CVar e console | da fare |
 | | M7.6 Stack trace e marcatori della GPU | da fare |
+| | M7.7 Comandi registrati su più thread | da fare |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
 | | M8.2 Cooker, database degli asset e mesh | da fare |
 | | M8.3 Texture compresse BC in KTX2 | da fare |
@@ -82,10 +84,11 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M9.2 Culling attraverso i portali | da fare |
 | | M9.3 Luci clustered | da fare |
 | | M9.4 Pass dei trasparenti | da fare |
-| M10 | M10.1 Modulo game e passo fisso | da fare |
-| | M10.2 Gamepad e input ad azioni | da fare |
-| | M10.3 Fisica con Jolt | da fare |
-| | M10.4 Controller del personaggio e oggetti dinamici | da fare |
+| M10 | M10.1 ECS: la scena diventa un mondo di entità | da fare |
+| | M10.2 Modulo game e passo fisso | da fare |
+| | M10.3 Gamepad e input ad azioni | da fare |
+| | M10.4 Fisica con Jolt | da fare |
+| | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
 | | M11.2 Eventi, bus e voci | da fare |
 | | M11.3 Suono 3D, streaming e collegamento al gioco | da fare |
@@ -140,19 +143,20 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 
 ## Promemoria: ottimizzazioni rimandate
 
-Le ottimizzazioni possibili di tutto l'engine, con le misure e le soluzioni, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), che dal 15 dicembre 2026 sta nel repository (decisione del progetto). Chi ne vede una la scrive lì, anche se non la farà. Si applicano quando il progetto lo decide, una alla volta, misurando prima e dopo. Le due che aspettano una decisione:
+Le ottimizzazioni possibili di tutto l'engine, con le misure e le soluzioni, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), che dal 15 dicembre 2026 sta nel repository (decisione del progetto). Chi ne vede una la scrive lì, anche se non la farà. Si applicano quando il progetto lo decide, una alla volta, misurando prima e dopo. Quelle che aspettano:
 
-- **L'occlusione ambientale (M5.3)** ([voce](Docs/ottimizzazioni.md#occlusione-ambientale)), da ottimizzare su richiesta del progetto (15 dicembre 2026). Con il frustum culling è il pass più caro su entrambe le macchine. Il primo passo è scegliere Alta a mezza risoluzione per le GPU deboli: 2,9 ms invece di 4,4 sulla Radeon 610M, già misurato.
+- **L'occlusione ambientale (M5.3)** ([voce](Docs/ottimizzazioni.md#occlusione-ambientale)), da ottimizzare su richiesta del progetto (15 dicembre 2026). Con il frustum culling è il pass più caro su entrambe le macchine. Il primo passo è scegliere Alta a mezza risoluzione per le GPU deboli: 2,9 ms invece di 4,4 sulla Radeon 610M, già misurato. Si applica in M7.0, con le altre che servono ai 1080p nativi sulla 610M.
 - **I livelli di dettaglio delle mesh** ([voce](Docs/ottimizzazioni.md#livelli-di-dettaglio-delle-mesh)): la stanza ha più triangoli che pixel, e un quinto basterebbe. È l'ottimizzazione che rende di più, e il piano di M8.2, dove arriva meshoptimizer, non la comprende ancora.
 
 ## Regole che valgono per ogni sotto-tappa
 
-- **Requisiti minimi** (ARCHITECTURE.md §1 e §5): GPU dedicate da NVIDIA GTX 10 (Pascal) in su, GPU integrate della classe Radeon 610M (circa 1,7 GiB di memoria video), CPU della classe Ryzen 7 2700. Ogni funzione o estensione Vulkan nuova deve esistere anche nel ramo di driver NVIDIA R580, l'ultimo che supporta le GTX 10.
+- **Requisiti minimi** (ARCHITECTURE.md §1 e §5): GPU dedicate da NVIDIA GTX 10 (Pascal) in su, GPU integrate della classe Radeon 610M (circa 1,7 GiB di memoria video), CPU della classe Ryzen 7 2700. Dal 16 dicembre 2026 l'obiettivo della macchina minima è 1920 × 1080 nativi a 40–45 fps, cioè 22–25 ms per frame. Ogni funzione o estensione Vulkan nuova deve esistere anche nel ramo di driver NVIDIA R580, l'ultimo che supporta le GTX 10.
 - Texture fino a 1024×1024, finché il cooker non le comprime (M8.3). Nessuna dipendenza dalla Resizable BAR.
 - Vulkan solo in `rhi`, SDL solo in `platform`; `assets` non conosce la GPU; `render` non conosce `scene`.
 - Dipendenze: solo quelle della tabella di ARCHITECTURE.md §2 (VMA, GLM, stb_image, Dear ImGui e cgltf sono già approvate), scaricate con URL e SHA256 fissi in `cmake/KayDependencies.cmake`. Ogni altra va chiesta. Quelle previste dalle tappe M7–M11 sono in [Dipendenze da approvare](#dipendenze-da-approvare): entrano solo dopo una risposta esplicita.
-- Ogni pass nuovo ha il suo costo in millisecondi, misurato sulla RTX 4060 a 2560 × 1440 e sulla Radeon 610M a 1280 × 720, e si può spegnere. Da M7 vale anche per i sistemi della CPU: millisecondi, memoria e thread nel pannello.
-- Ogni tappa si sviluppa sul suo branch (`m5`, `m6`, ...), creato da `main` all'inizio della tappa. L'unione a `main` e i tag delle release vanno chiesti.
+- Ogni pass nuovo ha il suo costo in millisecondi, misurato sulla RTX 4060 a 2560 × 1440 e sulla Radeon 610M a 1920 × 1080 (fino a M6 a 1280 × 720), e si può spegnere. Da M7 vale anche per i sistemi della CPU: millisecondi, memoria e thread nel pannello.
+- Ogni tappa si sviluppa sul suo branch (`m5`, `m6`, ...), creato da `main` all'inizio della tappa. L'unione a `main` e i tag delle release vanno chiesti. Da M7 ogni tappa chiusa è una release: la sua ultima sotto-tappa porta la versione del progetto a quella della release (`0.1.1`, `0.1.2`, ...).
+- Lo Steam Deck si tiene in considerazione: una scelta che lo escluderebbe si segnala, purché tenerlo non rallenti il lavoro. Non ha prove né preset propri.
 - Una decisione della tabella [Decisioni da prendere](#decisioni-da-prendere) ancora aperta alla sua scadenza si chiede prima di cominciare la tappa.
 - Il codice di terze parti si include come `SYSTEM`, così i suoi warning non bloccano la build; i warning del nostro codice si correggono, non si nascondono.
 - Ogni test che crea un device controlla `validationMessageCount() == 0` e `loaderMessageCount() == 0`.
@@ -166,7 +170,7 @@ Le ottimizzazioni possibili di tutto l'engine, con le misure e le soluzioni, son
 Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v1.0. Le fonti sono ARCHITECTURE.md §6 e §7, la roadmap del README e il documento sui sottosistemi dell'engine (`Docs/engine_sottosistemi_tecnologie.md`), che sta solo in locale. Le sue domande aperte sono citate come D1–D24; ogni decisione che serve è comunque riassunta qui.
 
 - M5 e M6 chiudono la v0.1. Su richiesta del progetto vi entrano anche l'occlusione ambientale calcolata (GTAO, M5.3) e i due antialiasing con la priorità: TAA (M6.5) e MSAA (M6.6).
-- La v0.2 conteneva sei sistemi grandi: le tappe da M7 a M11 la dividono in cinque parti, ognuna con un criterio verificabile.
+- La v0.2 conteneva sei sistemi grandi: le tappe da M7 a M11 la dividono in cinque parti, ognuna con un criterio verificabile. Dal 16 dicembre 2026 ognuna è una release: M7 la v0.1.1, M8 la v0.1.2, M9 la v0.1.3, M10 e M11 insieme la v0.2.0.
 - La v0.3 (M12–M15) porta editor, lightmap e sonde. La v0.4 (M16–M19) porta gli altri antialiasing (FXAA, SMAA, SSAA), la risoluzione dinamica, gli upscaler, i preset di qualità, il port Windows e i test che chiudono la fase 1.
 - Dalla v0.5 alla v1.0 (M20–M39) le tappe sono una proposta. Alternano gameplay e fase 2 del renderer, e si dettagliano dopo le decisioni sul tipo di gioco.
 
@@ -174,11 +178,11 @@ Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v
 | --- | --- | --- | --- |
 | M5 · Luci, PBR, occlusione ambientale, esposizione e tonemapping | v0.1 | Una griglia di sfere con rugosità e metallo variabili è corretta: un test la confronta con la BRDF calcolata sulla CPU. La stanza di prova è illuminata dalle sue lampade, con l'occlusione della mappa e quella ambientale (GTAO) come voci distinte | Nessuna |
 | M6 · Frustum culling, disegno di debug, ombra spot, antialiasing e istruzioni di build | v0.1 | Da un clone pulito si compila e si esplora la stanza, con la sua ombra e l'antialiasing a scelta tra TAA e MSAA, sulle due macchine: **v0.1** | Nessuna |
-| M7 · Job system e profiling della CPU | v0.2 | La stanza si carica usando tutti i core. Tracy mostra le zone della CPU e della GPU di ogni frame. La suite passa con ThreadSanitizer | enkiTS, Tracy |
-| M8 · Cooker, pacchetti e caricamento asincrono | v0.2 | Il gioco carica solo dati cotti: texture BC e mesh ottimizzate, in un pacchetto, caricate mentre i frame continuano | yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo, stb_image_resize2 |
-| M9 · Celle, portali, luci clustered e trasparenti | v0.2 | In un livello di più stanze si disegnano solo quelle visibili attraverso i portali. Centinaia di luci restano nel budget. I materiali trasparenti si disegnano | Nessuna |
-| M10 · Passo fisso, input ad azioni e fisica | v0.2 | Si cammina in prima persona, con tastiera e mouse o con un gamepad, senza attraversare muri e mobili | Jolt Physics |
-| M11 · Audio di base | v0.2 | Suoni 3D, musica in streaming e un mixer a bus, con il costo dell'audio nel pannello: **v0.2** | miniaudio, stb_vorbis |
+| M7 · 1080p sulla 610M, job system e profiling della CPU | v0.1.1 | La stanza gira a 40–45 fps a 1080p nativi sulla 610M. Si carica usando tutti i core, e i pass si registrano su più thread. Tracy mostra le zone della CPU e della GPU di ogni frame. La suite passa con ThreadSanitizer: **v0.1.1** | enkiTS, Tracy |
+| M8 · Cooker, pacchetti e caricamento asincrono | v0.1.2 | Il gioco può caricare solo dati cotti: texture BC e mesh ottimizzate, in un pacchetto, caricate mentre i frame continuano: **v0.1.2** | yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo, stb_image_resize2 |
+| M9 · Celle, portali, luci clustered e trasparenti | v0.1.3 | In un livello sci-fi di più stanze si disegnano solo quelle visibili attraverso i portali. Centinaia di luci restano nel budget. I materiali trasparenti si disegnano: **v0.1.3** | Nessuna |
+| M10 · ECS, passo fisso, input ad azioni e fisica | v0.2 | La scena è un ECS. Si cammina in prima o in terza persona, con tastiera e mouse o con un gamepad, senza attraversare muri e mobili | Jolt Physics, da chiedere quando si arriva a M10.4 |
+| M11 · Audio di base | v0.2 | Suoni 3D, musica in streaming e un mixer a bus, con il costo dell'audio nel pannello: **v0.2** | Da decidere all'inizio di M11 (raccomandate miniaudio e stb_vorbis) |
 | M12 · Reflection e formato dei livelli | v0.3 | Un livello si salva in JSON e si cuoce in binario; dall'una e dall'altra forma si ricarica la stessa scena | Nessuna |
 | M13 · Editor minimo | v0.3 | In `kay-editor` si apre un livello, si modificano oggetti e luci con i gizmo, si annulla, si salva e si gioca | ImGui nella variante *docking*, ImGuizmo |
 | M14 · Baker delle lightmap | v0.3 | La stanza è illuminata da lightmap calcolate dall'editor; la prova della fornace dà il valore analitico | xatlas, Open Image Denoise (solo negli strumenti) |
@@ -211,9 +215,11 @@ Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v
 Perché quest'ordine:
 
 - **M5 e M6** sono già fissate da ARCHITECTURE.md §6. M6 aggiunge il disegno di debug, che il documento sui sottosistemi propone per la v0.1: senza, non si vedono né il frustum del culling né quello dell'ombra. L'occlusione ambientale (M5.3) e i due antialiasing con la priorità, TAA (M6.5) e MSAA (M6.6), sono entrati nella v0.1 su richiesta del progetto, il 14 dicembre 2026.
-- **Il job system (M7)** viene prima dei sistemi che lo useranno: cooker, caricamento asincrono, fisica, audio.
+- **I 1080p nativi sulla 610M (M7.0)** vengono prima di tutto, su richiesta del progetto (16 dicembre 2026): l'obiettivo della macchina minima è salito a 40–45 fps a 1920 × 1080, e il renderer della v0.1 ne fa circa 29.
+- **Il job system (M7)** viene prima dei sistemi che lo useranno: cooker, caricamento asincrono, fisica, audio. La registrazione dei comandi su più thread (M7.7) chiude la tappa, perché ha bisogno del job system e di Tracy per essere misurata.
 - **Il cooker (M8)** viene prima di celle e fisica, perché celle, portali e forme di collisione sono dati che si preparano una volta e si leggono già pronti.
 - **Luci clustered e portali (M9)** servono entrambi a un livello di più stanze. Le luci delle stanze invisibili si scartano prima di distribuirle nei cluster.
+- **L'ECS (M10.1)** viene prima di passo fisso, fisica e audio, che tengono i loro dati nei suoi componenti, e dopo il job system, che ne fa girare i sistemi in parallelo.
 - **La fisica (M10)** si prova nel livello di M9.
 - **L'audio (M11)** viene per ultimo, perché i suoni più utili, passi e urti, li produce la fisica.
 - **Reflection e livelli prima dell'editor, editor prima del baker (M12–M14):** il baker si lancia e si guarda dall'editor, e l'editor salva livelli descritti dalla reflection.
@@ -241,24 +247,29 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M6 | Antialiasing | *Decisa il 14 dicembre 2026:* tutte le tecniche (TAA, MSAA, FXAA, SMAA, SSAA), ognuna nel selettore quando arriva. Prima TAA (M6.5) e MSAA (M6.6), poi FXAA, SMAA e SSAA (M16) | — |
 | M6 | Antialiasing di default | *Decisa il 15 dicembre 2026:* la TAA; l'MSAA a 2, 4 o 8 campioni come alternativa; nessuno per il debug e per i test | — |
 | M6 | Dove stanno le ottimizzazioni possibili | *Decisa il 15 dicembre 2026:* in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), nel repository, ognuna con le soluzioni possibili. Si applicano quando il progetto lo decide | — |
-| M7 | Dividere la v0.2 | In cinque tappe, M7–M11, senza cambiare i nomi delle release | D22 |
-| M7 | Piattaforme | Linux e Windows. Lo Steam Deck è un bersaglio naturale, perché ha un hardware vicino a quello della macchina minima. Le console solo come progetto a parte | D1 |
-| M7 | Budget per sistema | I valori di partenza qui sotto, mostrati nel pannello e corretti con le misure | D20 |
-| M7 | Modello dei thread | Il thread principale distribuisce lavori in ogni fase del frame. Un thread di rendering separato solo se le misure lo chiedono | D19 |
-| M7 | Job system | enkiTS dietro un'API nostra | D6 |
-| M7 | Profiler | Tracy, solo nelle build `profile` | D13 |
-| M7 | Allocatore generale | Quello del sistema; mimalloc solo se una misura sulla macchina minima lo giustifica | D7 |
-| M8 | Formato di testo | JSON con yyjson, per impostazioni, metadati degli asset e livelli | D8 |
-| M8 | Compressione delle texture | BC7, BC5 e BC4 calcolate dal cooker, in file KTX2 scritti da noi con la supercompressione zstd | D12 |
-| M8 | Il glTF letto direttamente dalla sandbox | Resta nelle build di sviluppo; un gioco in `release` legge solo dati cotti | — |
-| M9 | Livello di prova con più stanze | Generato da uno script del progetto, con parametri per il numero di stanze e di luci | — |
-| M9 | Trasparenti nella v0.2 | Sì: un pass forward con le luci clustered (M9.4) | — |
-| M10 | Prima o terza persona | Prima persona per la v0.2; il tipo di gioco si decide entro la v0.5 | D2 |
-| M10 | Modello delle entità | Niente ECS: l'entità è il nodo della scena, e fisica e audio tengono i loro dati in array propri | D4 |
+| M7 | Dividere la v0.2 | *Decisa il 16 dicembre 2026:* in cinque tappe, M7–M11, ognuna una release: M7 la v0.1.1, M8 la v0.1.2, M9 la v0.1.3, M10 e M11 insieme la v0.2.0. L'unione a `main` e il tag si chiedono alla fine di ogni tappa | D22 |
+| M7 | Piattaforme | *Decisa il 16 dicembre 2026:* come nel piano, Linux e Windows (M18). Oggi conta Linux in generale, che comprende lo Steam Deck: lo si tiene in considerazione, purché non rallenti il lavoro. Le console solo come progetto a parte | D1 |
+| M7 | Obiettivo della macchina minima | *Decisa il 16 dicembre 2026:* almeno 40–45 fps a 1920 × 1080 nativi sulla Radeon 610M (22–25 ms per frame), non più 30 fps a 1280 × 720. Il lavoro per arrivarci viene subito, prima di M7 (M7.0) | D20 |
+| M7 | Budget per sistema | *Decisa il 16 dicembre 2026:* i valori qui sotto, mostrati nel pannello e corretti con le misure | D20 |
+| M7 | Modello dei thread | *Decisa il 16 dicembre 2026:* il thread principale distribuisce lavori in ogni fase del frame e ne esegue anche lui; il pool si dimensiona a runtime sui core della macchina, con un'impostazione per il massimo dei thread. L'opzione per riservare due o più thread, utile per le console e per certo hardware, si valuta più avanti. Un thread di rendering separato solo se le misure lo chiedono. Su Vulkan, come su D3D12, i pass pesanti non si registrano tutti su un thread: comandi su più thread in M7.7 | D19 |
+| M7 | Job system | *Decisa il 16 dicembre 2026:* enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e dipendenze esplicite | D6 |
+| M7 | Profiler | *Decisa il 16 dicembre 2026:* Tracy, solo nel preset `profile` | D13 |
+| M7 | Allocatore generale | *Decisa il 16 dicembre 2026:* quello del sistema; mimalloc solo per una misura in M7.4, e si adotta solo se il progetto lo decide dopo la misura | D7 |
+| M7 | LTO e `-march=x86-64-v3` | *Decisa il 16 dicembre 2026:* si misurano in M7.3 e si adotta solo ciò che aiuta | — |
+| M8 | Formato di testo | *Decisa il 16 dicembre 2026:* JSON con yyjson, per impostazioni, metadati degli asset e livelli | D8 |
+| M8 | Compressione delle texture | *Decisa il 16 dicembre 2026:* BC7, BC5 e BC4 calcolate dal cooker, in file KTX2 scritti da noi con la supercompressione zstd; limite a 2048 × 2048, con `r.textureMaxSize` per le GPU deboli | D12 |
+| M8 | Dipendenze del cooker | *Decisa il 16 dicembre 2026:* approvate tutte quelle che servono (yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo, stb_image_resize2). Se una rallenta o va in conflitto si cambia lei, o il cooker, secondo ciò che rende di più | — |
+| M8 | Il glTF letto direttamente | *Decisa il 16 dicembre 2026:* lo sceglie chi fa il gioco. L'engine offre in ogni build sia i dati cotti (`assets`) sia la lettura del glTF (`kay::import`, una libreria a parte): un gioco che vuole solo dati cotti non collega `import`. La sandbox, programma di prova dell'engine, legge entrambi | — |
+| M8 | `import` separato da `assets` | *Decisa il 16 dicembre 2026:* sì. `kay::import` legge i formati sorgente (glTF, PNG, JPEG) e contiene gli encoder; `kay::assets` legge i formati cotti | — |
+| M9 | Livello di prova con più stanze | *Decisa il 16 dicembre 2026:* generato da uno script del progetto, con parametri per il numero di stanze e di luci, in stile sci-fi, texture comprese. I pezzi (stanze, corridoi, porte, luci) devono restare riusabili per le prove e le demo che verranno | — |
+| M9 | Trasparenti nella v0.1.3 | *Decisa il 16 dicembre 2026:* sì, un pass forward con le luci clustered (M9.4) | — |
+| M10 | Prima o terza persona | *Decisa il 16 dicembre 2026:* entrambe, con un interruttore. Si costruisce un engine, non un gioco: controller e camera sono componenti riusabili, e il gioco sceglie. Anche il contenuto delle prove deve essere riusabile | D2 |
+| M10 | Modello delle entità | *Decisa il 16 dicembre 2026:* un ECS scritto da noi, da M10.1 (supera la decisione del 10 dicembre 2026). La scena diventa l'ECS: trasformazione, genitore, mesh, luce e camera sono componenti, e la gerarchia è un sistema. Il nucleo sta in `scene`, `game` aggiunge i suoi componenti e i sistemi nei lavori del job system. EnTT e flecs restano esclusi | D4 |
+| M10 | Jolt | *Decisa il 16 dicembre 2026:* si chiede al progetto quando si arriva a M10.4 | — |
 | M10 | Forme di collisione | Il cooker le ricava dalle mesh, semplificate; una mesh di Blender chiamata `<mesh>.collision` le sostituisce | — |
-| M11 | Audio | miniaudio, con l'audio delle stanze scritto da noi. Steam Audio dopo le misure. FMOD e Wwise solo se arriva un sound designer o se le console diventano un obiettivo | D9 |
-| M11 | Uscita audio | miniaudio parla direttamente con il sistema: PipeWire, PulseAudio o ALSA, e WASAPI su Windows | D10 |
-| M11 | Formati audio | Effetti in WAV (PCM o ADPCM), musica e voci in Vorbis | D11 |
+| M11 | Audio | *Il 16 dicembre 2026 il progetto ha deciso di sceglierlo all'inizio di M11.* Raccomandazione: miniaudio, con l'audio delle stanze scritto da noi. Steam Audio dopo le misure. FMOD e Wwise solo se arriva un sound designer o se le console diventano un obiettivo | D9 |
+| M11 | Uscita audio | Con D9. Raccomandazione: miniaudio parla direttamente con il sistema: PipeWire, PulseAudio o ALSA, e WASAPI su Windows | D10 |
+| M11 | Formati audio | Con D9. Raccomandazione: effetti in WAV (PCM o ADPCM), musica e voci in Vorbis | D11 |
 | M11 | Suoni di prova | Generati da uno script per i test; per la sandbox, suoni CC0 scaricati come la stanza, oppure generati | — |
 | M12 | Reflection | Macro, con un formato della descrizione che la riflessione di C++26 potrà generare | D5 |
 | M12 | Formato dei livelli | JSON scritto dall'editor (`.level.json`), cotto in binario nei pacchetti; il glTF resta il formato di import | — |
@@ -273,7 +284,6 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M19 | Runner con GPU per i test di prestazioni | Sul desktop, solo per i branch fidati | — |
 | v0.5 | Tipo di gioco | Da decidere: prima o terza persona, combattimento, stealth o esplorazione, personaggi visti da vicino | D2 |
 | v0.5 | Multiplayer | No, a meno di un motivo forte. Se sì, una tappa di rete prima di M20 | D3 |
-| v0.5 | Modello delle entità | Entità come nodo della scena; flecs si rivaluta con i prefab (M29) | D4 |
 | v0.5 | Scripting | Solo C++ ricaricabile; Luau se arrivano level designer o modder | D14 |
 | v0.5 | Interfaccia di gioco | Clay con un renderer nostro se l'interfaccia è poca; RmlUi se le schermate sono molte | D15 |
 | v0.5 | Lingue e scritture | Solo lingue latine all'inizio, con la struttura pronta per le altre | D16 |
@@ -283,15 +293,16 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M31 | Decisioni dell'IA | Un behavior tree piccolo, o una utility AI per comportamenti più naturali | — |
 | M35 | Formato dei dialoghi | ink con inkcpp, se il suo runtime regge; altrimenti un formato nostro | — |
 
-**Budget di partenza (D20)**, proposti dal documento sui sottosistemi e da correggere con le misure. Le righe dell'animazione e dell'intelligenza artificiale servono dalla v0.6 (M26) e dalla v0.7 (M30).
+**Budget di partenza (D20)**, decisi il 16 dicembre 2026 e da correggere con le misure. Quelli del desktop vengono dal documento sui sottosistemi; quelli della macchina minima ne sono circa 1,35 volte, perché il suo frame dura 22–25 ms. Le righe dell'animazione e dell'intelligenza artificiale servono dalla v0.6 (M26) e dalla v0.7 (M30).
 
-| Budget | Ryzen 7 2700, 60 fps | Ryzen 5 7520U, 30 fps |
+| Budget | Ryzen 7 2700, 60 fps | Ryzen 5 7520U con la Radeon 610M, 40–45 fps a 1080p |
 | --- | --- | --- |
-| Logica di gioco, sul thread principale | 2 ms | 4 ms |
-| Fisica, nei lavori del job system | 2 ms | 4 ms |
-| Animazione, nei lavori del job system | 1,5 ms | 3 ms |
-| Intelligenza artificiale, nei lavori del job system | 1 ms | 2 ms |
-| Preparazione del rendering sulla CPU | 3 ms | 6 ms |
+| Frame della GPU | 16,6 ms a 2560 × 1440 | 22–25 ms a 1920 × 1080 |
+| Logica di gioco, sul thread principale | 2 ms | 2,7 ms |
+| Fisica, nei lavori del job system | 2 ms | 2,7 ms |
+| Animazione, nei lavori del job system | 1,5 ms | 2 ms |
+| Intelligenza artificiale, nei lavori del job system | 1 ms | 1,3 ms |
+| Preparazione del rendering sulla CPU | 3 ms | 4 ms |
 | Mixer audio, sul suo thread | meno del 10% di un core | meno del 15% di un core |
 | Memoria di sistema del gioco | — | 3 GB |
 | Memoria video | Si dimensiona sulla colonna accanto | 1,5 GiB |
@@ -309,18 +320,18 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 
 | Tappa | Libreria | Licenza | A cosa serve | Note |
 | --- | --- | --- | --- | --- |
-| M7 | enkiTS | zlib | Job system | Un solo sorgente; dipendenze, priorità, lavori legati a un thread; nessuna eccezione |
-| M7 | Tracy 0.13 | BSD-3 | Profiler della CPU e della GPU | Solo nelle build `profile`: in `release` non c'è |
-| M7, facoltativa | mimalloc v3 | MIT | Allocatore generale | Solo dopo una misura (D7) |
-| M8 | yyjson | MIT | JSON | Scritta in C, veloce; legge e scrive, nessuna eccezione |
-| M8 | xxHash | BSD-2 | Hash dei contenuti nel cooker | XXH3 |
-| M8 | zstd | BSD | Compressione dei pacchetti e delle texture KTX2 | |
-| M8 | meshoptimizer 1.0 | MIT | Ordine di vertici e indici, codec, semplificazione (anche per le collisioni di M10) | Nel cooker; a runtime solo i decodificatori |
-| M8 | bc7enc_rdo | MIT o pubblico dominio | Encoder BC1–BC7 nel cooker | Alternative: Compressonator, ISPC Texture Compressor |
-| M8 | stb_image_resize2 | MIT o pubblico dominio | Mipmap di qualità nel cooker | Dallo stesso repository di stb_image |
-| M10 | Jolt Physics 5.7 o successiva | MIT | Fisica e controller del personaggio | Ha uno stato globale (factory, allocatore): eccezione da scrivere in §8, come volk |
-| M11 | miniaudio | Pubblico dominio o MIT-0 | Dispositivo, mixer, decodifica, suono 3D | |
-| M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | |
+| M7 | enkiTS | zlib | Job system | **Approvata il 16 dicembre 2026.** Un solo sorgente; work stealing, dipendenze, priorità, lavori legati a un thread; nessuna eccezione |
+| M7 | Tracy 0.13 | BSD-3 | Profiler della CPU e della GPU | **Approvata il 16 dicembre 2026**, solo nel preset `profile`: in `debug` e `release` non c'è |
+| M7, facoltativa | mimalloc v3 | MIT | Allocatore generale | **Approvata il 16 dicembre 2026 solo per una misura** (M7.4, D7) |
+| M8 | yyjson | MIT | JSON | **Approvata il 16 dicembre 2026**, come le altre di M8: se una rallenta o va in conflitto si cambia. Scritta in C, veloce; legge e scrive, nessuna eccezione |
+| M8 | xxHash | BSD-2 | Hash dei contenuti nel cooker | **Approvata.** XXH3 |
+| M8 | zstd | BSD | Compressione dei pacchetti e delle texture KTX2 | **Approvata** |
+| M8 | meshoptimizer 1.0 | MIT | Ordine di vertici e indici, codec, semplificazione (anche per le collisioni di M10) | **Approvata.** Nel cooker; a runtime solo i decodificatori |
+| M8 | bc7enc_rdo | MIT o pubblico dominio | Encoder BC1–BC7 nel cooker | **Approvata.** Alternative: Compressonator, ISPC Texture Compressor |
+| M8 | stb_image_resize2 | MIT o pubblico dominio | Mipmap di qualità nel cooker | **Approvata.** Dallo stesso repository di stb_image |
+| M10 | Jolt Physics 5.7 o successiva | MIT | Fisica e controller del personaggio | Si chiede quando si arriva a M10.4. Ha uno stato globale (factory, allocatore): eccezione da scrivere in §8, come volk |
+| M11 | miniaudio | Pubblico dominio o MIT-0 | Dispositivo, mixer, decodifica, suono 3D | Si decide all'inizio di M11 |
+| M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | Si decide all'inizio di M11 |
 | M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
 | M13 | ImGuizmo | MIT | Gizmo di traslazione, rotazione e scala | Solo nell'editor |
 | M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | Solo nel cooker |
@@ -2785,7 +2796,7 @@ Fatta il 15 e 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 - **Trasformazioni precedenti:**
   - la `RenderView` porta, per ogni istanza, anche la matrice del mondo del frame prima, e per la camera vista e proiezione del frame prima;
   - le fornisce chi copia la scena, che sa cosa si è mosso: `render` non tiene memoria della scena tra i frame;
-  - da M10.1 la copia usa le trasformazioni interpolate del passo fisso.
+  - da M10.2 la copia usa le trasformazioni interpolate del passo fisso.
 - **Target:** `velocity`, `Rg16Float` (il formato c'è già in `rhi`, da M5.3): lo spostamento in coordinate dello schermo (da 0 a 1), scritto dal pass "GBuffer" come target in più.
 - **Jitter:**
   - la sequenza di Halton (2, 3), di 8 campioni, nella matrice di proiezione delle costanti del frame;
@@ -3290,26 +3301,83 @@ Solo sulla RTX 4060:
 
 ---
 
-## M7 · Job system e profiling della CPU
+## M7 · 1080p sulla 610M, job system e profiling della CPU
 
-Criterio della tappa: la CPU lavora su tutti i core.
+Criterio della tappa:
 
-- La stanza si carica in parallelo.
-- Tracy mostra le zone della CPU e della GPU di ogni frame.
-- La suite di test passa anche con ThreadSanitizer.
+- sulla Radeon 610M la stanza gira a 40–45 fps a 1920 × 1080 nativi, con la TAA;
+- la CPU lavora su tutti i core: la stanza si carica in parallelo e i pass si registrano su più thread;
+- Tracy mostra le zone della CPU e della GPU di ogni frame;
+- la suite di test passa anche con ThreadSanitizer.
 
-È la prima delle cinque tappe della v0.2. Branch `m7`.
+È la prima delle cinque tappe della v0.2 e chiude la release **v0.1.1**. Branch `m7`.
 
-**Decisioni da prendere prima di M7** (tabella delle decisioni in cima al piano):
+Le decisioni sono state prese il 16 dicembre 2026 (tabella delle decisioni in cima al piano): divisione della v0.2 (D22), piattaforme (D1), obiettivo della macchina minima e budget (D20), modello dei thread (D19), job system (D6), profiler (D13), allocatore (D7), LTO e x86-64-v3. enkiTS e Tracy sono approvate, mimalloc solo per una misura.
 
-- la divisione della v0.2 (D22);
-- le piattaforme (D1);
-- i budget per sistema (D20);
-- il modello dei thread (D19);
-- il job system (D6) e il profiler (D13);
-- l'allocatore generale (D7).
+### M7.0 · 1080p nativi sulla Radeon 610M
 
-Prima di cominciare vanno approvate enkiTS e Tracy.
+**Stato:** da fare
+
+**Obiettivo.** La stanza a 1920 × 1080 nativi, con la TAA e le altre impostazioni di default, sta in 22–25 ms di GPU sulla Radeon 610M, cioè 40–45 fps. Oggi ne costa circa 33,5 (29 fps). L'immagine resta la stessa, oppure ogni differenza si guarda e si accetta.
+
+Misure di partenza, sulla 610M il 16 dicembre 2026, build `release`, finestra `offscreen` 1920 × 1080, dalla camera `1.5,1.6,2.0,41,-12` con l'esposizione fissa a 4,3 EV, mediane di due prove da 600 frame:
+
+| Pass | Nessun antialiasing | TAA |
+| --- | --- | --- |
+| "GBuffer" | 6,7–7,3 | 8,0–8,9 |
+| "AmbientOcclusion" + "AmbientOcclusionFilter" | 8,6–11,4 + 2,5–3,3 | 8,8–9,3 + 2,7–3,0 |
+| "Lighting" | 6,7–8,7 | 6,8–7,1 |
+| "TAA" | — | 5,3–5,4 |
+| "Tonemap", con lo sharpening della TAA | 0,76–0,85 | 1,73–1,75 |
+| **Frame della GPU** | **25,5–31,9** | **33,5–35,8** |
+
+**Leggi prima:**
+
+- [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md): come si misura, e le voci dell'occlusione ambientale, del pass della TAA, delle luci che non arrivano, della velocity di ciò che sta fermo, dell'ordine dei disegni e dell'anisotropia;
+- la scheda [render](Docs/Moduli/render.md) e `engine/render/include/kay/render/RenderSettings.h`;
+- le misure della v0.1 in ARCHITECTURE.md §9.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Un'ottimizzazione alla volta**, misurata prima e dopo con tre prove alternate, dalla vista qui sopra e da quelle di [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#come-si-misura). L'ordine segue il guadagno atteso:
+  1. l'occlusione ambientale: Alta a mezza risoluzione sulle GPU deboli, poi i conti tolti dallo shader, poi lo schema che cambia a ogni frame con la TAA;
+  2. il pass della TAA e lo sharpening;
+  3. "Lighting";
+  4. "GBuffer": la velocity di ciò che sta fermo, l'ordine dei disegni, l'anisotropia.
+  Ci si ferma quando l'obiettivo è raggiunto con margine; ciò che resta rimane in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md). I livelli di dettaglio delle mesh restano in M8.2, perché chiedono meshoptimizer.
+- **Default per le GPU deboli:** finché non arrivano i preset (M17.3), le impostazioni di default dipendono da una regola semplice, per esempio GPU integrata o poca memoria video, scritta in un solo punto di `render`. Si sceglie lavorando e si scrive in ARCHITECTURE.md §8.
+- **Ciò che cambia l'immagine** si mostra al progetto con due catture prima di adottarlo.
+- **La RTX 4060 non deve peggiorare:** ciò che cambia anche per lei si misura sul desktop, oppure resta solo sulle GPU deboli.
+
+**Lavoro**
+
+- [ ] Misure di partenza: tre prove alternate, con e senza TAA, anche con l'ombra della spot.
+- [ ] Le ottimizzazioni, una alla volta, ognuna con la sua misura.
+- [ ] I default per le GPU deboli.
+
+**Test**
+
+- I test di ogni pass toccato restano verdi; un'ottimizzazione che cambia i conti ha un test che confronta il risultato con la versione di prima, entro una tolleranza.
+- La regola dei default: GPU integrata e dedicata danno le impostazioni attese.
+
+**Fatto quando:**
+
+- sulla 610M, a 1920 × 1080 con la TAA, la mediana del frame della GPU sta sotto i 25 ms in tutte e tre le prove, e possibilmente sotto i 22;
+- la tabella prima e dopo è in ARCHITECTURE.md §9;
+- le voci applicate sono in [Già fatte](Docs/ottimizzazioni.md#già-fatte), quelle che non rendono in [Provate e scartate](Docs/ottimizzazioni.md#provate-e-scartate);
+- test verdi, zero messaggi della validation.
+
+**Documenti:**
+
+- scheda `render.md` (costi a 1080p, default per le GPU deboli) e `sandbox.md`, se cambiano le opzioni;
+- [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md);
+- ARCHITECTURE.md §5 (macchina minima), §8 e §9.
+
+**Commit:** `M7.0: 1080p nativi sulla Radeon 610M`
+
+**Note di lavoro**
+
+—
 
 ### M7.1 · Job system
 
@@ -3331,7 +3399,9 @@ Prima di cominciare vanno approvate enkiTS e Tracy.
   - I gruppi di lavori hanno un `wait`: chi aspetta esegue intanto altri lavori. Un gruppo può dipendere da altri.
   - `threadIndex()` serve per i dati di ogni thread.
   - Alcuni lavori girano solo sul thread principale (i *pinned task* di enkiTS): servono per le chiamate che SDL vuole lì.
-- **Thread:** di default uno in meno dei thread hardware, perché anche il thread principale lavora. Con `threadCount = 1` tutto gira sul thread principale: serve ai test e ai confronti.
+- **Thread:** il pool si dimensiona a runtime: di default uno in meno dei thread hardware, perché anche il thread principale lavora, e mai più di `maxThreads`, un'impostazione (da M7.5 una CVar). Con `threadCount = 1` tutto gira sul thread principale: serve ai test e ai confronti.
+  - Work stealing: ogni thread ha la sua coda e, quando è vuota, prende lavori dalle altre; enkiTS lo fa già.
+  - L'opzione per riservare due o più thread (console, certo hardware) si valuta più avanti; l'API non deve impedirla.
 - **Regole per i lavori:** niente `rhi` (non è thread-safe), niente finestra né input. Il log si può usare: ha un mutex.
 - **ThreadSanitizer:** `KAY_SANITIZERS` accetta anche il valore `thread`; oggi `ON` vuol dire ASan e UBSan.
   - Cartella di build: `build/tsan`.
@@ -3500,7 +3570,7 @@ Prima di cominciare vanno approvate enkiTS e Tracy.
   - dove non si arriva a zero si usa un allocatore lineare per frame (`core::LinearArena`, uno per thread) o si riserva la capacità prima;
   - le allocazioni che restano si scrivono, con il loro motivo.
 - **Zone di memoria di Tracy** nelle build `profile`.
-- **Prova di mimalloc (D7):** solo una misura, e solo se la dipendenza è approvata.
+- **Prova di mimalloc (D7):** solo una misura (approvata il 16 dicembre 2026); si adotta solo se il progetto lo decide dopo averla vista.
 
 **Lavoro**
 
@@ -3590,7 +3660,7 @@ Prima di cominciare vanno approvate enkiTS e Tracy.
 
 —
 
-### M7.6 · Stack trace e marcatori della GPU (chiude M7)
+### M7.6 · Stack trace e marcatori della GPU
 
 **Stato:** da fare
 
@@ -3636,8 +3706,6 @@ Prima di cominciare vanno approvate enkiTS e Tracy.
 - test verdi;
 - un `KAY_ASSERT` fallito nella sandbox scrive uno stack leggibile.
 
-Il branch `m7` è pronto per l'unione, che va chiesta.
-
 **Documenti:**
 
 - schede `core.md`, `rhi.md` e `render.md`;
@@ -3649,29 +3717,78 @@ Il branch `m7` è pronto per l'unione, che va chiesta.
 
 —
 
+### M7.7 · Comandi registrati su più thread (chiude M7 e la v0.1.1)
+
+**Stato:** da fare
+
+**Obiettivo.** I pass del render graph registrano i loro comandi in parallelo, nei lavori del job system, e la GPU li riceve nell'ordine del grafo. Su Vulkan, come su D3D12, registrare tutto su un thread diventa il limite quando i disegni crescono; con D3D11 era il contrario. La v0.1.1 si chiude con le misure della tappa.
+
+**Leggi prima:**
+
+- `engine/rhi/include/kay/rhi/CommandList.h` e `engine/rhi/src/Device.cpp` (command pool, invio del frame);
+- `engine/render/src/RenderGraph.cpp` (barriere, timer, ordine dei pass);
+- `engine/render/src/GBufferPass.cpp` (i disegni);
+- M7.1 e M7.3.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **`rhi`:** un command pool per thread e per frame in volo, azzerato quando il frame torna libero. Le regole diventano esplicite: si registra da ogni thread, ognuno nella sua `CommandList`; creare e distruggere risorse, aggiornare il set bindless e inviare restano sul thread principale.
+- **Render graph:** le barriere si calcolano come oggi, sul thread principale; poi ogni pass, o gruppo di pass vicini, registra in una sua `CommandList` dentro un lavoro, e le liste si inviano nell'ordine del grafo. I timer della GPU restano per pass.
+- **Pass con molti disegni**, come "GBuffer" e "Shadow": i disegni si dividono in più command buffer secondari, registrati in parallelo dentro lo stesso rendering dinamico (`VK_RENDERING_CONTENT_SECONDARY_COMMAND_BUFFERS_BIT`), solo sopra una soglia di disegni.
+- **Interruttore:** con un solo thread, o con l'impostazione spenta, tutto si registra come oggi, per confrontare.
+- **Misura:** una scena con migliaia di istanze, generata (per esempio molte copie della griglia di sfere), e la stanza con `--lights 64`; CPU del frame con uno e con più thread, sulle due macchine.
+
+**Lavoro**
+
+- [ ] `rhi`: command pool per thread, `CommandList` secondarie, regole dei thread.
+- [ ] `render`: registrazione dei pass nei lavori, divisione dei disegni.
+- [ ] Sandbox: la scena con molte istanze e l'interruttore.
+- [ ] Chiusura della v0.1.1: versione `0.1.1` in `CMakeLists.txt`, misure della tappa sulle due macchine.
+
+**Test**
+
+- Con uno e con più thread il frame dà la stessa immagine, byte per byte.
+- L'ordine di invio segue il grafo anche quando i lavori finiscono in un altro ordine.
+- Nessuna segnalazione di ThreadSanitizer, zero messaggi della validation, compresa quella della sincronizzazione.
+
+**Fatto quando:**
+
+- test verdi, anche con ThreadSanitizer;
+- la CPU del frame è misurata con uno e con più thread, sulla scena con molte istanze e sulla stanza;
+- le misure della v0.1.1 sono in ARCHITECTURE.md §9.
+
+Il branch `m7` è pronto per l'unione e per il tag `v0.1.1`, che vanno chiesti.
+
+**Documenti:**
+
+- schede `rhi.md` e `render.md`;
+- ARCHITECTURE.md §4 (thread dei comandi), §8 e §9;
+- README.md (stato v0.1.1).
+
+**Commit:** `M7.7: comandi registrati su più thread`
+
+**Note di lavoro**
+
+—
+
 ---
 
 ## M8 · Cooker, pacchetti e caricamento asincrono
 
-Criterio della tappa: il gioco carica solo dati cotti.
+Criterio della tappa: un gioco può caricare solo dati cotti.
 
 - La stanza esce dal cooker con le texture compresse in BC e le mesh ottimizzate.
 - Sta in un pacchetto e si carica mentre i frame continuano.
 - Tempo di caricamento, spazio su disco e memoria video sono misurati prima e dopo la tappa.
 
-È la seconda tappa della v0.2. Branch `m8`.
+È la seconda tappa della v0.2 e chiude la release **v0.1.2**. Branch `m8`.
 
-**Decisioni da prendere prima di M8**:
+Le decisioni sono state prese il 16 dicembre 2026: JSON con yyjson (D8), texture BC in KTX2 con il limite a 2048 (D12), `import` separato da `assets`, il glTF a scelta del gioco. Le dipendenze della tappa sono approvate; se una rallenta o va in conflitto si cambia lei, o il cooker, secondo ciò che rende di più.
 
-- il formato di testo (D8);
-- la compressione delle texture (D12);
-- il glTF letto direttamente dalla sandbox;
-- l'approvazione di yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo e stb_image_resize2.
-
-Struttura raccomandata:
+Struttura:
 
 - **Modulo `io`**, dopo `platform` e prima di `rhi` nella tabella dei moduli; usa solo `core`. Contiene il file system virtuale, il JSON, i pacchetti e il thread di I/O.
-- **Libreria `kay::import`:** glTF con cgltf, PNG e JPEG con stb_image, gli encoder. Escono da `assets`, e la usano il cooker e, nelle build di sviluppo, la sandbox.
+- **Libreria `kay::import`:** glTF con cgltf, PNG e JPEG con stb_image, gli encoder. Escono da `assets`. La usano il cooker, la sandbox in ogni build e ogni gioco che vuole leggere il glTF direttamente: è chi fa il gioco a scegliere se collegarla.
 - **Strumento `kay-cook`,** in `tools/cook/`. Scrive in `content/.cooked/`, già esclusa da `.gitignore`.
 - **`assets`** legge i formati cotti attraverso `io`.
 
@@ -3869,7 +3986,7 @@ Struttura raccomandata:
 
 **Stato:** da fare
 
-**Obiettivo.** I file cotti si raccolgono in pacchetti: un indice e blocchi compressi con zstd, letti da un thread di I/O e decompressi nei lavori del job system. Nelle build `release` il contenuto si legge solo dai pacchetti.
+**Obiettivo.** I file cotti si raccolgono in pacchetti: un indice e blocchi compressi con zstd, letti da un thread di I/O e decompressi nei lavori del job system. Un gioco può leggere il contenuto solo dai pacchetti; la sandbox in `release` lo fa di default, e un file glTF passato con `--scene` lo legge ancora con `kay::import`.
 
 **Leggi prima:**
 
@@ -3895,7 +4012,7 @@ Struttura raccomandata:
 
 - [ ] Il formato `.kpak`: scrittura nel cooker, lettura in `io`.
 - [ ] Il thread di I/O e la decompressione nei lavori.
-- [ ] Il preset `release` legge dai pacchetti.
+- [ ] La sandbox in `release` legge dai pacchetti di default.
 
 **Test**
 
@@ -3904,7 +4021,7 @@ Struttura raccomandata:
 - Richieste contemporanee; annullamento; ordine delle priorità.
 - Gli stessi byte dalla cartella e dal pacchetto.
 
-**Fatto quando:** la stanza si carica dal pacchetto; tempi e MB/s sono misurati, a cache calda e, a mano, a cache fredda; la build `release` legge solo il pacchetto.
+**Fatto quando:** la stanza si carica dal pacchetto; tempi e MB/s sono misurati, a cache calda e, a mano, a cache fredda; un programma di prova collegato senza `kay::import` carica la stanza dal pacchetto.
 
 **Documenti:**
 
@@ -3973,7 +4090,7 @@ Struttura raccomandata:
 
 —
 
-### M8.6 · Ricarica a caldo dei contenuti (chiude M8)
+### M8.6 · Ricarica a caldo dei contenuti (chiude M8 e la v0.1.2)
 
 **Stato:** da fare
 
@@ -4013,9 +4130,10 @@ Struttura raccomandata:
 
 - una texture della stanza modificata in un editor di immagini compare nella sandbox entro 2–3 secondi;
 - test verdi;
-- le tabelle prima e dopo M8 (caricamento, disco, memoria video) sono in ARCHITECTURE.md §9.
+- le tabelle prima e dopo M8 (caricamento, disco, memoria video) sono in ARCHITECTURE.md §9;
+- la versione in `CMakeLists.txt` è `0.1.2`.
 
-Il branch `m8` è pronto per l'unione, che va chiesta.
+Il branch `m8` è pronto per l'unione e per il tag `v0.1.2`, che vanno chiesti.
 
 **Documenti:**
 
@@ -4039,26 +4157,27 @@ Criterio della tappa:
 - i materiali trasparenti si disegnano in un pass forward;
 - i costi sono misurati sulle due macchine.
 
-È la terza tappa della v0.2. Branch `m9`.
+È la terza tappa della v0.2 e chiude la release **v0.1.3**. Branch `m9`.
 
-**Decisioni da prendere prima di M9**, con la raccomandazione:
+**Decisioni** (prese il 16 dicembre 2026, tranne dove è scritta una raccomandazione):
 
 - **Livello di prova.** Uno script del progetto, `content/scenes/make_test_level.py`, genera un glTF di più stanze con porte, aperture tra le stanze, luci e i dati di celle e portali.
+  - **Stile sci-fi:** corridoi e stanze con pannelli, porte scorrevoli, luci a strisce ed emissive, metalli e vetri, che serviranno anche ai trasparenti di M9.4. Lo script genera anche le texture, come `content/textures/make_textures.py`.
+  - **Riusabile:** stanze, corridoi, porte e luci sono pezzi che lo script combina, utili anche alle prove e alle demo che verranno (fisica in M10, audio in M11, editor in M13).
   - Ha parametri per il numero delle stanze e delle luci, anche centinaia, per le prove di carico.
   - Il contenuto è nostro (MIT): nessuna licenza da controllare. Nel repository va lo script; il file generato solo se resta piccolo, come i dati dei test.
-  - Alternative: un livello costruito da noi in Blender; uno scaricato, con la licenza da verificare.
 - **Celle e portali nel glTF:**
   - un nodo `cell.<nome>` è una cella: una mesh a forma di box, o di un altro volume convesso, che non si disegna;
   - un nodo `portal.<cellaA>.<cellaB>` è un portale: un quadrilatero, che non si disegna.
   - La convenzione vale anche per i livelli fatti in Blender.
 - **Dove sta la visibilità:** in `scene`, che tiene il grafo delle celle. La sandbox copia nella `RenderView` solo le istanze e le luci delle celle visibili. Il frustum culling di M6.1 resta in `render`.
-- **Trasparenti nella v0.2.** Il documento sui sottosistemi non li assegna a nessuna release. Però oggi i materiali `BLEND` della stanza (quadri, cornici, lampade) si disegnano come maschere, e con le luci clustered un pass forward costa poco: da confermare.
+- **Trasparenti nella v0.1.3:** sì (M9.4). Oggi i materiali `BLEND` della stanza (quadri, cornici, lampade) si disegnano come maschere, e con le luci clustered un pass forward costa poco.
 
 ### M9.1 · Livello di più stanze, celle e portali
 
 **Stato:** da fare
 
-**Obiettivo.** Lo script genera il livello di prova. `scene` ha il grafo delle celle: celle e portali, la cella di ogni istanza, di ogni luce e della camera. Il disegno di debug mostra celle e portali.
+**Obiettivo.** Lo script genera il livello di prova sci-fi. `scene` ha il grafo delle celle: celle e portali, la cella di ogni istanza, di ogni luce e della camera. Il disegno di debug mostra celle e portali.
 
 **Leggi prima:**
 
@@ -4209,7 +4328,7 @@ Criterio della tappa:
 
 —
 
-### M9.4 · Pass dei trasparenti (chiude M9)
+### M9.4 · Pass dei trasparenti (chiude M9 e la v0.1.3)
 
 **Stato:** da fare
 
@@ -4247,10 +4366,11 @@ Criterio della tappa:
 
 **Fatto quando:**
 
-- quadri, cornici e lampade della stanza si disegnano trasparenti;
-- il livello è misurato con molte stanze e molte luci.
+- quadri, cornici e lampade della stanza, e i vetri del livello sci-fi, si disegnano trasparenti;
+- il livello è misurato con molte stanze e molte luci, sulle due macchine (la 610M a 1920 × 1080);
+- la versione in `CMakeLists.txt` è `0.1.3`.
 
-Il branch `m9` è pronto per l'unione, che va chiesta.
+Il branch `m9` è pronto per l'unione e per il tag `v0.1.3`, che vanno chiesti.
 
 **Documenti:**
 
@@ -4265,46 +4385,101 @@ Il branch `m9` è pronto per l'unione, che va chiesta.
 
 ---
 
-## M10 · Passo fisso, input ad azioni e fisica
+## M10 · ECS, passo fisso, input ad azioni e fisica
 
-Criterio della tappa: nella stanza di prova e nel livello di più stanze si cammina in prima persona, con tastiera e mouse o con un gamepad.
+Criterio della tappa: la scena è un ECS, e nella stanza di prova e nel livello di più stanze si cammina in prima o in terza persona, con tastiera e mouse o con un gamepad.
 
 - Non si attraversano muri e mobili.
 - Si salgono i gradini.
 - Si spingono alcuni oggetti.
 - Logica e fisica avanzano a passo fisso, con i loro millisecondi nel pannello.
 
-È la quarta tappa della v0.2. Branch `m10`.
+È la quarta tappa della v0.2. Branch `m10`. La release v0.2.0 si chiude con M11.
 
-**Decisioni da prendere prima di M10** (tabella delle decisioni in cima al piano):
+Decisioni prese il 16 dicembre 2026 (tabella delle decisioni in cima al piano):
 
-- l'approvazione di Jolt;
-- prima o terza persona (D2);
-- il modello delle entità (D4);
-- le forme di collisione.
+- **Modello delle entità (D4):** un ECS scritto da noi, da subito (M10.1). La scena diventa l'ECS.
+- **Prima o terza persona (D2):** entrambe, con un interruttore. Si costruisce un engine, non un gioco: controller e camera sono riusabili, e anche il contenuto delle prove deve esserlo.
+- **Jolt:** si chiede al progetto quando si arriva a M10.4, prima di cominciarla.
+- Da decidere ancora: le forme di collisione, prima di M10.4.
 
 Moduli nuovi, come propone il documento sui sottosistemi:
 
 - **`physics`:** Jolt dietro un'API nostra; usa `core`, `math` e `assets`.
-- **`game`:** ciclo a passo fisso, azioni e personaggio; copia i dati tra scena, fisica, audio e `RenderView`; usa tutti i moduli. Prende il posto di ciò che oggi fa la sandbox, come la copia della scena.
+- **`game`:** ciclo a passo fisso, azioni e personaggio, i componenti di gioco e i loro sistemi; copia i dati tra l'ECS, la fisica, l'audio e la `RenderView`; usa tutti i moduli. Prende il posto di ciò che oggi fa la sandbox, come la copia della scena.
 
-### M10.1 · Modulo game e passo fisso
+### M10.1 · ECS: la scena diventa un mondo di entità
 
 **Stato:** da fare
 
-**Obiettivo.** Nasce `game`. La logica, e da M10.3 la fisica, avanzano a passo fisso. Ciò che si muove viene disegnato con una trasformazione interpolata tra gli ultimi due passi, così il movimento resta fluido a ogni frame rate.
+**Obiettivo.** `scene` diventa un ECS scritto da noi. Un'entità è un handle; i componenti stanno in array compatti per tipo; le query scorrono le entità che hanno certi componenti, e i sistemi le eseguono nei lavori del job system. Trasformazione, genitore, mesh, luce e camera diventano componenti, e la gerarchia è un sistema che calcola le trasformazioni nel mondo. La sandbox mostra la stanza come prima.
+
+**Leggi prima:**
+
+- `engine/scene/include/kay/scene/Scene.h` e la scheda [scene](Docs/Moduli/scene.md);
+- `sandbox/src/SceneView.cpp`: la copia nella `RenderView`;
+- `engine/core/include/kay/core/Handle.h` e `JobSystem.h` (M7.1);
+- M7.4 (allocazioni nel frame).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Dove:** il nucleo (entità, archivio dei componenti, query, comandi differiti) sta in `scene`, perché la scena diventa l'ECS e `game` sta sopra. `game` registra i suoi componenti (corpo fisico, personaggio, emettitore audio) e i suoi sistemi.
+- **Entità:** handle generazionali di 32 + 32 bit, come gli `Handle` di `core`; un handle di un'entità distrutta non vale più.
+- **Archivio:** un array compatto per tipo di componente (*sparse set*), con l'indice dall'entità alla posizione e ritorno. Più semplice degli archetipi, aggiungere e togliere componenti costa poco, e le query su un componente scorrono memoria contigua. Gli archetipi si valutano se le misure lo chiedono.
+- **Tipi dei componenti:** registrati dal programma all'avvio, con un ID per tipo, senza RTTI e senza stato globale: il registro lo possiede il `World`.
+- **Query e sistemi:** `world.each<Transform, MeshInstance>(fn)`, e `parallelEach` che divide la query in lavori. Un sistema dichiara cosa legge e cosa scrive, e il programma lo esegue nell'ordine che gli dà; un pianificatore automatico arriva solo se serve.
+- **Modifiche strutturali** (creare, distruggere, aggiungere, togliere) durante una query: in un buffer di comandi, applicato alla fine del sistema.
+- **Gerarchia:** componente `Parent` e un sistema che aggiorna le `WorldTransform` dei soli rami cambiati, come fanno oggi i flag di modifica dei nodi.
+- **Compatibilità:** `addAsset` crea entità al posto dei nodi; la copia nella `RenderView` diventa una query; i test di `scene` di oggi passano sull'ECS.
+- **Niente allocazioni nel frame** a regime (M7.4): gli array crescono solo quando si aggiungono entità.
+
+**Lavoro**
+
+- [ ] `scene`: `World`, entità, archivio, query, comandi differiti, gerarchia.
+- [ ] `addAsset` e la copia nella `RenderView` sull'ECS.
+- [ ] Sandbox e finestra "Scene" sull'ECS; il pannello mostra entità e componenti.
+
+**Test**
+
+- Creare e distruggere entità; handle vecchi rifiutati.
+- Aggiungere e togliere componenti; le query vedono le entità giuste.
+- Modifiche durante una query, applicate alla fine.
+- `parallelEach` visita ogni entità una volta, anche con ThreadSanitizer.
+- La gerarchia: trasformazioni nel mondo come oggi, anche dopo aver spostato un genitore.
+- 100.000 entità create e distrutte senza allocazioni nel frame a regime.
+- La stanza caricata sull'ECS dà la stessa `RenderView` di prima.
+
+**Fatto quando:** test verdi; la sandbox mostra la stanza e le sfere come prima; costo delle query e della gerarchia misurato sulle due CPU.
+
+**Documenti:**
+
+- scheda `scene.md`;
+- ARCHITECTURE.md §3 (`scene`), §8 e §9.
+
+**Commit:** `M10.1: ECS, la scena diventa un mondo di entità`
+
+**Note di lavoro**
+
+—
+
+
+### M10.2 · Modulo game e passo fisso
+
+**Stato:** da fare
+
+**Obiettivo.** Nasce `game`. La logica, e da M10.4 la fisica, avanzano a passo fisso. Ciò che si muove viene disegnato con una trasformazione interpolata tra gli ultimi due passi, così il movimento resta fluido a ogni frame rate.
 
 **Leggi prima:**
 
 - `sandbox/src/main.cpp`: il ciclo principale e il movimento della camera;
 - `sandbox/src/SceneView.cpp`;
-- `engine/scene/include/kay/scene/Scene.h`;
+- l'ECS di M10.1;
 - ARCHITECTURE.md §3.
 
 **Decisioni da prendere**, con la raccomandazione:
 
 - **`game::FixedStepClock`:** un accumulatore con passo di 1/60 s, al più 4 passi per frame, e un valore `alpha` per l'interpolazione. Oltre i 4 passi il gioco rallenta, invece di cadere in una spirale di frame sempre più lenti.
-- **Interpolazione:** `game` tiene lo stato precedente e quello attuale dei nodi che si muovono, e scrive nella scena la trasformazione interpolata prima della copia nella `RenderView`. La copia conserva anche la trasformazione interpolata del frame prima, per la velocity (M6.4).
+- **Interpolazione:** `game` tiene, in un componente, lo stato precedente e quello attuale delle entità che si muovono, e scrive la trasformazione interpolata prima della copia nella `RenderView`. La copia conserva anche la trasformazione interpolata del frame prima, per la velocity (M6.4).
 - **Il ciclo della sandbox diventa:** eventi → passi fissi → interpolazione → frame. La copia della scena e il movimento della camera passano in `game`.
 - **Sezione "Game" del pannello:** pausa, velocità del tempo e avanzamento di un passo alla volta, per il debug; i millisecondi dei passi.
 
@@ -4329,13 +4504,13 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - schede `Docs/Moduli/README.md` e `sandbox.md`;
 - ARCHITECTURE.md §3, §8 e §9.
 
-**Commit:** `M10.1: modulo game e passo fisso`
+**Commit:** `M10.2: modulo game e passo fisso`
 
 **Note di lavoro**
 
 —
 
-### M10.2 · Gamepad e input ad azioni
+### M10.3 · Gamepad e input ad azioni
 
 **Stato:** da fare
 
@@ -4344,7 +4519,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 **Leggi prima:**
 
 - `engine/platform/include/kay/platform/Input.h` e `engine/platform/src/Input.cpp`;
-- M10.1;
+- M10.2;
 - M8.1: JSON e impostazioni salvate.
 
 **Decisioni da prendere**, con la raccomandazione:
@@ -4384,15 +4559,17 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - ARCHITECTURE.md §8 e §9;
 - README.md (comandi).
 
-**Commit:** `M10.2: gamepad e input ad azioni`
+**Commit:** `M10.3: gamepad e input ad azioni`
 
 **Note di lavoro**
 
 —
 
-### M10.3 · Fisica con Jolt
+### M10.4 · Fisica con Jolt
 
 **Stato:** da fare
+
+**Prima di cominciare** si avvisa il progetto e si chiede l'approvazione di Jolt (richiesta del 16 dicembre 2026).
 
 **Obiettivo.** Nasce `physics`, sopra Jolt: un mondo con i corpi statici della stanza e del livello, cotti dal cooker, e le query del gameplay (raggio, sweep, sovrapposizione). Il disegno di debug mostra le forme.
 
@@ -4421,7 +4598,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - [ ] Jolt in `KayDependencies.cmake`.
 - [ ] Il modulo `physics`.
 - [ ] Cooker: le forme di collisione.
-- [ ] `game`: crea i corpi dai nodi della scena.
+- [ ] `game`: il componente del corpo fisico e il sistema che copia tra Jolt e l'ECS.
 
 **Test**, in un mondo con un pavimento e un box:
 
@@ -4439,25 +4616,29 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - schede `cook.md` e `game.md`;
 - ARCHITECTURE.md §2 (Jolt), §3, §8 e §9.
 
-**Commit:** `M10.3: fisica con Jolt`
+**Commit:** `M10.4: fisica con Jolt`
 
 **Note di lavoro**
 
 —
 
-### M10.4 · Controller del personaggio e oggetti dinamici (chiude M10)
+### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 
 **Stato:** da fare
 
-**Obiettivo.** Si cammina nei livelli con il `CharacterVirtual` di Jolt: muri, gradini, pendenze, salto e accovacciamento. La camera in prima persona sta all'altezza degli occhi. Alcuni oggetti si spingono e cadono. Un tasto riporta alla camera libera.
+**Obiettivo.** Si cammina nei livelli con il `CharacterVirtual` di Jolt: muri, gradini, pendenze, salto e accovacciamento. La camera è in prima persona, all'altezza degli occhi, o in terza persona, dietro il personaggio, e un'azione passa dall'una all'altra. Alcuni oggetti si spingono e cadono. Un tasto riporta alla camera libera. Personaggio, camere e oggetti sono componenti riusabili da qualunque gioco.
 
-**Leggi prima:** M10.1–M10.3.
+**Leggi prima:** M10.1–M10.4.
 
 **Decisioni da prendere**, con la raccomandazione:
 
 - **Personaggio:** una capsula di 1,8 m, occhi a 1,65 m, gradini fino a 0,3 m, pendenze fino a 45°; da regolare provando. Velocità di camminata e di corsa da regolare allo stesso modo.
-- **Camera:** niente oscillazione della testa; il campo visivo è un'impostazione, anche per chi soffre la nausea da movimento.
-- **Oggetti dinamici:** alcune scatole e sedie, con involucri convessi, disegnate con le trasformazioni interpolate di M10.1.
+- **Camere:** componenti di `game` separati dal personaggio, così un gioco usa l'una, l'altra o entrambe.
+  - Prima persona: niente oscillazione della testa.
+  - Terza persona: la camera segue il personaggio a una distanza e a un'altezza regolabili, con uno sweep di una sfera contro i muri per non attraversarli, e torna indietro con dolcezza.
+  - Per entrambe il campo visivo è un'impostazione, anche per chi soffre la nausea da movimento.
+- **Personaggio visibile in terza persona:** una capsula, o un modello semplice generato, finché non arriva l'animazione (v0.6).
+- **Oggetti dinamici:** alcune scatole e sedie, con involucri convessi, disegnate con le trasformazioni interpolate di M10.2.
 - **Eventi per l'audio di M11:**
   - i passi, a ogni tratto di cammino, con il materiale fisico del pavimento;
   - gli urti, dai contatti sopra una soglia d'impulso.
@@ -4465,8 +4646,8 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Lavoro**
 
-- [ ] `game`: il personaggio, la camera in prima persona e il passaggio alla camera libera.
-- [ ] Oggetti dinamici nella stanza e nel livello.
+- [ ] `game`: il personaggio, le camere in prima e in terza persona, il passaggio dall'una all'altra e alla camera libera.
+- [ ] Oggetti dinamici nella stanza e nel livello, con i pezzi riusabili del livello di M9.1.
 - [ ] Gli eventi dei passi e degli urti.
 
 **Test**, in un mondo del test:
@@ -4476,12 +4657,13 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - sale una pendenza di 30° e scivola su una di 60°;
 - cadendo da un bordo, atterra;
 - spingendo una scatola dinamica, la sposta;
-- a 30 e a 144 fps il risultato è lo stesso.
+- a 30 e a 144 fps il risultato è lo stesso;
+- la camera in terza persona dietro un muro si avvicina al personaggio invece di attraversarlo.
 
 **Fatto quando:**
 
-- si cammina a mano nella stanza e nel livello, con tastiera e mouse e con un gamepad;
-- logica e fisica restano nei budget di partenza (2 + 2 ms sulla Ryzen 7 2700, 4 + 4 ms sulla 7520U).
+- si cammina a mano nella stanza e nel livello, in prima e in terza persona, con tastiera e mouse e con un gamepad;
+- logica e fisica restano nei budget di partenza (2 + 2 ms sulla Ryzen 7 2700, 2,7 + 2,7 ms sulla 7520U).
 
 Il branch `m10` è pronto per l'unione, che va chiesta.
 
@@ -4491,7 +4673,7 @@ Il branch `m10` è pronto per l'unione, che va chiesta.
 - ARCHITECTURE.md §8 e §9;
 - README.md (comandi).
 
-**Commit:** `M10.4: controller del personaggio e oggetti dinamici`
+**Commit:** `M10.5: personaggio in prima e in terza persona, oggetti dinamici`
 
 **Note di lavoro**
 
@@ -4510,7 +4692,7 @@ Criterio della tappa:
 
 Con M11 si chiude la **v0.2**. Branch `m11`.
 
-**Decisioni da prendere prima di M11** (tabella delle decisioni in cima al piano):
+**Decisioni da prendere prima di M11** (tabella delle decisioni in cima al piano). Il 16 dicembre 2026 il progetto ha chiesto di sceglierle all'inizio della tappa, come per Jolt: le sotto-tappe qui sotto seguono la raccomandazione, e cambiano se la scelta è un'altra.
 
 - l'audio (D9), l'uscita audio (D10) e i formati (D11);
 - i suoni di prova;
@@ -4629,11 +4811,11 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 **Obiettivo.**
 
-- Suoni 3D attaccati ai nodi della scena, con l'ascoltatore sulla camera.
+- Suoni 3D attaccati alle entità, con un componente emettitore, e l'ascoltatore sulla camera.
 - Musica e ambienti in streaming.
-- I suoni del gioco: i passi del personaggio e gli urti degli oggetti (M10.4), più una sorgente in loop nella stanza.
+- I suoni del gioco: i passi del personaggio e gli urti degli oggetti (M10.5), più una sorgente in loop nella stanza.
 
-**Leggi prima:** M10.4 (eventi dei passi e degli urti), M11.2, `engine/game/` (M10).
+**Leggi prima:** M10.5 (eventi dei passi e degli urti), M11.2, `engine/game/` (M10).
 
 **Decisioni da prendere**, con la raccomandazione:
 
@@ -4644,12 +4826,13 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 - **Chiusura della v0.2:**
   - misure di tutti i sistemi sulle due macchine: millisecondi di CPU per sistema contro i budget, memoria di sistema, memoria video, tempi di caricamento;
   - la documentazione;
+  - la versione `0.2.0` in `CMakeLists.txt`;
   - l'unione a `main` e il tag `v0.2.0`, entrambi da chiedere.
 
 **Lavoro**
 
 - [ ] `audio`: ascoltatore, emettitori e streaming.
-- [ ] `game`: il collegamento con la scena e gli eventi di M10.4.
+- [ ] `game`: il collegamento con la scena e gli eventi di M10.5.
 - [ ] Suoni nella stanza e nel livello.
 
 **Test**, leggendo il risultato del mixer:
@@ -4950,7 +5133,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Obiettivo.** Play copia il livello in un mondo di gioco, dove gira il modulo `game` di M10. Stop scarta il mondo di gioco e torna all'editor.
 
-**Leggi prima:** M10.1–M10.4 (`game`, passo fisso, fisica, controller); M12.3 (più mondi aperti insieme).
+**Leggi prima:** M10.1–M10.5 (ECS, `game`, passo fisso, fisica, controller); M12.3 (più mondi aperti insieme).
 
 **Decisioni da prendere**, con la raccomandazione:
 
@@ -4968,7 +5151,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 - Dopo Play e Stop il livello dell'editor è identico a prima.
 - Nel mondo di gioco un corpo dinamico cade; nel mondo dell'editor no.
 
-**Fatto quando:** dall'editor si cammina nella stanza con il controller di M10.4 e si torna a modificarla.
+**Fatto quando:** dall'editor si cammina nella stanza con il controller di M10.5 e si torna a modificarla.
 
 **Documenti:** schede `editor.md` e `game.md`; ARCHITECTURE.md §6, §7 e §9; README.md.
 
@@ -5821,7 +6004,7 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 Le tappe da M20 a M39 seguono il calendario del documento sui sottosistemi (§7) e le fasi 2 e 3 della roadmap del README.
 
-- **Sono una proposta.** Contenuto e ordine dipendono da decisioni da prendere prima della v0.5: D2 (tipo di gioco), D3 (multiplayer), D4 (entità), D14 (scripting), D15 (interfaccia), D16 (lingue), D24 (modding).
+- **Sono una proposta.** Contenuto e ordine dipendono da decisioni da prendere prima della v0.5: D2 (tipo di gioco), D3 (multiplayer), D14 (scripting), D15 (interfaccia), D16 (lingue), D24 (modding).
 - **Per questo le sotto-tappe hanno solo obiettivo e criterio.** Prima della v0.5, una sessione di pianificazione le porta al formato di M5–M19 (letture, decisioni, test, documenti) e corregge numeri e ordine. Lo stato di tutte è "proposta".
 - **La fase 2 del renderer** è distribuita in quattro tappe alternate al gameplay, una per release: M24, M28, M32 e M33. **La fase 3** è in M36. Upscaler e preset di qualità, che il README mette nella fase 3, sono anticipati alla v0.4 (M17), perché la macchina minima ne ha bisogno.
 - **Se D3 dice sì al multiplayer,** prima di M20 si aggiunge una tappa di rete (trasporto, replicazione, predizione): cambia gameplay, fisica e animazione.
@@ -5832,13 +6015,13 @@ Le tappe da M20 a M39 seguono il calendario del documento sui sottosistemi (§7)
 
 Criterio: un piccolo livello usa entità, eventi e trigger scritti in una libreria di gameplay, che si ricompila e si ricarica senza chiudere il gioco.
 
-Decisioni prima della tappa: D4, D14, D24. Dipendenze: nessuna; Luau solo se D14 lo sceglie.
+Decisioni prima della tappa: D14, D24. D4 è decisa dal 16 dicembre 2026: un ECS nostro, che nasce in M10.1. Dipendenze: nessuna; Luau solo se D14 lo sceglie.
 
-### M20.1 · Modello delle entità
+### M20.1 · Entità di gioco e prefab
 
-- **Obiettivo:** le entità di gioco secondo D4. Con la raccomandazione (A), l'entità è il nodo della scena, e `game` tiene i componenti di gioco in array propri, descritti dalla reflection (M12.1).
-- **Lavoro:** creazione e distruzione differite alla fine del passo; componenti di base (mesh, corpo fisico, emettitore audio, luce); riferimenti stabili con handle generazionali.
-- **Fatto quando:** un test crea e distrugge migliaia di entità senza allocazioni nel frame (M7.4); D4 è scritta in ARCHITECTURE.md §8.
+- **Obiettivo:** i componenti di gioco dell'ECS di M10.1 descritti dalla reflection (M12.1), così si salvano, si modificano nell'editor e si copiano; prefab, cioè gruppi di entità riusabili con le loro modifiche.
+- **Lavoro:** componenti di base completi (mesh, corpo fisico, emettitore audio, luce, trigger); prefab con override; riferimenti tra entità che sopravvivono a salvataggio e caricamento.
+- **Fatto quando:** un livello di prova usa prefab con override; un test crea e distrugge migliaia di entità da prefab senza allocazioni nel frame (M7.4).
 
 ### M20.2 · Stati di gioco, eventi e trigger
 
@@ -6031,7 +6214,7 @@ Criterio: un livello si costruisce tutto nell'editor, con prefab, celle e portal
 
 ### M29.1 · Prefab
 
-- **Obiettivo:** prefab annidati, con proprietà sovrascrivibili. La scelta D4 si rivaluta qui: flecs ha i prefab già pronti.
+- **Obiettivo:** prefab annidati, costruiti e modificati nell'editor, sopra i prefab di M20.1 e il nostro ECS (D4, decisa il 16 dicembre 2026).
 - **Fatto quando:** cambiare un prefab aggiorna le sue istanze, tranne le proprietà sovrascritte.
 
 ### M29.2 · Celle, portali, zone audio e volumi

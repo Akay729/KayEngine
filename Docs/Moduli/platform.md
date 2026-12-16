@@ -165,7 +165,7 @@ if (build && build->poll())
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Gamepad | M10.2 | SDL3 li gestisce già: manca l'API in `Input` |
+| Gamepad | M10.3 | SDL3 li gestisce già: manca l'API in `Input` |
 | Appunti del sistema | Quando servono | ImGui oggi copia e incolla solo al suo interno; con SDL bastano `SDL_GetClipboardText` e `SDL_SetClipboardText` |
 | Composizione del testo (IME) | Non pianificato | Il testo composto arriva già in `text()`, ma senza mostrare la composizione in corso, che serve per esempio al giapponese |
 | Più finestre | Non pianificato | `pumpEvents` lavora con una finestra |

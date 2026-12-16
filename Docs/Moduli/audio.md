@@ -1,6 +1,6 @@
 # Audio
 
-> **Stato: assente.** Non c'è ancora codice: finora il progetto si è occupato solo della grafica. L'audio arriva nella v0.2, con la tappa M11 e la libreria miniaudio, che va ancora approvata.
+> **Stato: assente.** Non c'è ancora codice: finora il progetto si è occupato solo della grafica. L'audio arriva nella v0.2, con la tappa M11. La libreria si sceglie all'inizio della tappa, come ha chiesto il progetto il 16 dicembre 2026; il piano raccomanda miniaudio.
 
 | | |
 | --- | --- |
@@ -32,7 +32,7 @@ Riverbero per stanza, occlusione e suono che passa dai portali arrivano dopo, ne
 
 ## Da decidere
 
-Prima di M11, con le raccomandazioni del piano:
+All'inizio di M11, con le raccomandazioni del piano:
 
 - la strada: miniaudio con l'audio delle stanze scritto da noi (raccomandata), Steam Audio in più, oppure un middleware come FMOD o Wwise;
 - l'uscita: miniaudio direttamente verso il sistema (raccomandata) o attraverso SDL;

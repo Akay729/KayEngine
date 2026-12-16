@@ -20,7 +20,7 @@ Descrive il mondo del gioco:
 
 A ogni frame il programma copia da `scene` ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci), e la passa a [render](render.md), che non conosce `scene`. Così il renderer si può provare da solo, e in futuro potrà girare su un altro thread.
 
-`scene` non conosce nemmeno `platform`: tasti e mouse li traduce il programma (vedi sotto). Gli oggetti stanno in semplici array con handle (`HandlePool` di [core](core.md)): niente ECS, come deciso in ARCHITECTURE.md §8. Il documento sui sottosistemi dell'engine, fuori dal repository, lascia aperta la scelta di un ECS (flecs, EnTT o uno proprio): grazie alla `RenderView`, un ECS potrà prendere il posto di questo modulo senza cambiare `render`.
+`scene` non conosce nemmeno `platform`: tasti e mouse li traduce il programma (vedi sotto). Gli oggetti stanno in semplici array con handle (`HandlePool` di [core](core.md)): niente ECS, per ora. Il 16 dicembre 2026 il progetto ha deciso che in M10.1 la scena diventa un ECS scritto da noi (ARCHITECTURE.md §8): grazie alla `RenderView`, `render` non cambia.
 
 ## Cosa fa già
 
@@ -158,3 +158,4 @@ kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame prece
 | Traslazione, rotazione e scala separate | Con l'editor | Oggi la trasformazione locale è una matrice, come nei nodi glTF che la danno così |
 | Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`) |
 | Portali e celle | M9 | Le stanze che non si vedono vengono scartate prima del rendering |
+| ECS | M10.1 | Deciso il 16 dicembre 2026: la scena diventa un ECS scritto da noi. Entità con handle, componenti in array compatti per tipo (trasformazione, genitore, mesh, luce, camera), query eseguite nei lavori del job system, gerarchia come sistema. Il nucleo sta qui; `game` aggiunge i suoi componenti |
