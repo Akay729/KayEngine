@@ -332,6 +332,29 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
     }
 
+    // How the frame smooths the jagged edges; the TAA's sharpening.
+    if (ImGui::BeginCombo("Antialiasing", toString(settings.antiAliasing).data()))
+    {
+        for (const AntiAliasing antiAliasing : kAntiAliasings)
+        {
+            const bool selected = antiAliasing == settings.antiAliasing;
+            if (ImGui::Selectable(toString(antiAliasing).data(), selected))
+            {
+                settings.antiAliasing = antiAliasing;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (settings.antiAliasing == AntiAliasing::Taa)
+    {
+        ImGui::SliderFloat("Sharpness", &settings.taa.sharpness, 0.0f, TaaSettings::kMaxSharpness, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp);
+    }
+
     // What the pass "GBuffer" leaves out because the camera does not see it.
     ImGui::Checkbox("Frustum culling", &settings.frustumCulling);
     ImGui::SameLine();

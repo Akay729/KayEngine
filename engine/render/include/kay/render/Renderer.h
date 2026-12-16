@@ -134,6 +134,9 @@ public:
     [[nodiscard]] std::optional<math::Mat4> shadowClipFromWorld() const;
     // The parts the last addFrame drew into the shadow map; 0 without one.
     [[nodiscard]] u32 shadowDrawCount() const;
+    // How many frames the image of the last addFrame blends, with the TAA (TaaPass::historyFrames): 1 when
+    // its history has just started over. 0 when the frame had no TAA.
+    [[nodiscard]] u32 taaHistoryFrames() const;
     // About the last addFrame: the lights of the view, and those the pass "Lighting" used: at most
     // LightingPass::kMaxLights, none when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;

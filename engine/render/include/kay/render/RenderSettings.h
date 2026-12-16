@@ -226,6 +226,33 @@ inline constexpr std::array kTonemappers = {Tonemapper::PbrNeutral, Tonemapper::
 // command line ("pbr-neutral"); nullopt for any other text.
 [[nodiscard]] std::optional<Tonemapper> tonemapperFromString(std::string_view name);
 
+// How the frame smooths the jagged edges of what it draws. M6.6 adds the MSAA, M16 FXAA and SMAA.
+enum class AntiAliasing : u8
+{
+    None, // one sample per pixel and no filter: for debugging and for the tests that compare exact pixels
+    Taa,  // the temporal antialiasing (TaaPass): every frame a different point of each pixel, blended over
+          // time
+};
+
+// Every AntiAliasing, in the order of the enum: for menus and for parsing.
+inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa};
+
+// "None", "TAA".
+[[nodiscard]] std::string_view toString(AntiAliasing antiAliasing);
+// The antialiasing whose toString is `name`, ignoring case ("taa"); nullopt for any other text.
+[[nodiscard]] std::optional<AntiAliasing> antiAliasingFromString(std::string_view name);
+
+// The settings of the temporal antialiasing (AntiAliasing::Taa). A value outside its range is brought back
+// into it.
+struct TaaSettings
+{
+    static constexpr f32 kMaxSharpness = 1.0f;
+
+    // How much the pass "Tonemap" sharpens the image the TAA has blended, from 0 (not at all) to
+    // kMaxSharpness: it gives back some of the detail that blending the frames softens.
+    f32 sharpness = 0.25f;
+};
+
 // A pass that can be turned off (RenderSettings::declarePass).
 struct PassSwitch
 {
@@ -270,9 +297,14 @@ struct RenderSettings
     // Stops the frustum of the culling where the camera is, while the camera goes on: from outside, one sees
     // what is left of the scene.
     bool freezeCulling = false;
-    // Moves the projection by a fraction of a pixel every frame (jitterOffset in FrameConstantsBuffer.h),
-    // for the TAA, and computes the velocity with it. Off by default: without the TAA the image would shake.
-    // Ignored while a view of the G-buffer is shown, which stays still.
+    // How the frame smooths the jagged edges. The TAA is the default; it is off while a view of the G-buffer
+    // is shown.
+    AntiAliasing antiAliasing = AntiAliasing::Taa;
+    TaaSettings taa;
+    // Moves the projection by a fraction of a pixel every frame (jitterOffset in FrameConstantsBuffer.h) and
+    // computes the velocity, even without the TAA, which does both by itself: without it the image shakes,
+    // and the tests use it to see the frames the TAA blends. Ignored while a view of the G-buffer is shown,
+    // which stays still.
     bool jitter = false;
     // What the frame shows: its image, a target of the G-buffer or the ambient occlusion.
     GBufferView gbufferView = GBufferView::Final;

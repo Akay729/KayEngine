@@ -32,6 +32,7 @@ add_executable(kay-tests
     render/RenderGraphTests.cpp
     render/RendererTests.cpp
     render/ShadowTests.cpp
+    render/TaaTests.cpp
     render/VelocityTests.cpp
     render/RenderSettingsTests.cpp
     render/SphereGridTests.cpp

@@ -104,6 +104,7 @@ using kay::platform::WindowDesc;
 using kay::render::AmbientOcclusionPass;
 using kay::render::AmbientOcclusionQuality;
 using kay::render::AmbientOcclusionSettings;
+using kay::render::AntiAliasing;
 using kay::render::DebugPanel;
 using kay::render::ExposureMode;
 using kay::render::ExposureReading;
@@ -132,9 +133,9 @@ using kay::scene::FlyCameraInput;
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
     "                   [--no-interface] [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL]\n"
-    "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--no-culling]\n"
-    "                   [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]] [--debug-draw LIST]\n"
-    "                   [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
+    "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
+    "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
+    "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
@@ -176,6 +177,8 @@ constexpr const char* kUsage =
     "  --tonemapper NAME\n"
     "                  the curve that brings the bright colors within those of the screen: pbr-neutral\n"
     "                  (default), aces or none; the debug panel changes it too\n"
+    "  --aa NAME       the antialiasing: taa (default), the temporal one, which blends each frame with\n"
+    "                  the ones before, or none, for the raw image; the debug panel changes it too\n"
     "  --no-culling    draw what is outside the view of the camera too, to measure what leaving it out\n"
     "                  saves: the image is the same; the debug panel changes it too\n"
     "  --camera X,Y,Z[,YAW,PITCH]\n"
@@ -208,11 +211,11 @@ constexpr const char* kUsage =
     "Shift to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and\n"
     "the keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The\n"
     "debug panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of\n"
-    "the G-buffer, the frustum culling, the exposure and the tonemapping, the emitted and the ambient\n"
-    "light with its occlusion, and turns the passes \"GBuffer\", \"AmbientOcclusion\" and \"Lighting\"\n"
-    "off; the window Scene, at the top right, changes the lights and saves them. F5 rebuilds the shaders\n"
-    "with the build folder the sandbox comes from and reloads the pipelines whose SPIR-V has changed; the\n"
-    "panel shows the compiler's errors.\n";
+    "the G-buffer, the frustum culling, the exposure and the tonemapping, the antialiasing, the emitted\n"
+    "and the ambient light with its occlusion, and turns the passes \"GBuffer\", \"AmbientOcclusion\" and\n"
+    "\"Lighting\" off; the window Scene, at the top right, changes the lights and saves them. F5 rebuilds\n"
+    "the shaders with the build folder the sandbox comes from and reloads the pipelines whose SPIR-V has\n"
+    "changed; the panel shows the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -274,7 +277,8 @@ struct Options
     std::optional<ExposureMode> exposureMode;
     f32 ev100 = ExposureSettings{}.ev100; // for ExposureMode::Manual
     Tonemapper tonemapper = RenderSettings{}.tonemapper;
-    bool frustumCulling = true; // --no-culling
+    AntiAliasing antiAliasing = RenderSettings{}.antiAliasing; // --aa
+    bool frustumCulling = true;                                // --no-culling
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
@@ -707,6 +711,23 @@ template <usize Size>
             options.tonemapper = *tonemapper;
             continue;
         }
+        if (argument == "--aa")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --aa needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::optional<AntiAliasing> antiAliasing = kay::render::antiAliasingFromString(argv[i]);
+            if (!antiAliasing)
+            {
+                std::fprintf(stderr, "kay-sandbox: invalid antialiasing '%s': give taa or none\n", argv[i]);
+                return std::nullopt;
+            }
+            options.antiAliasing = *antiAliasing;
+            continue;
+        }
         if (argument == "--frames")
         {
             if (i + 1 >= argc)
@@ -1056,6 +1077,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         options.exposureMode.value_or(setup->fromFile ? ExposureMode::Automatic : ExposureMode::Camera);
     settings.exposure.ev100 = options.ev100;
     settings.tonemapper = options.tonemapper;
+    settings.antiAliasing = options.antiAliasing;
     settings.frustumCulling = options.frustumCulling;
     settings.emissiveScale = setup->fromFile ? kSceneEmissiveScale : 1.0f;
 

@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
@@ -277,11 +278,23 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
         pass.cpuMilliseconds = 0.0;
     }
 
+    // An imported texture that has never been in a state, just created, goes into its import state before the
+    // passes, with its contents undefined; any other must already be in it.
+    std::vector<rhi::TextureBarrier> freshImports;
     for (const TextureEntry& texture : m_textures)
     {
-        KAY_ASSERT_MSG(!texture.imported.isValid() ||
-                           commands.textureState(texture.imported) == texture.importState,
-                       "{} is not in the state it was imported in", texture.name);
+        if (!texture.imported.isValid())
+        {
+            continue;
+        }
+        const std::optional<rhi::TextureState> state = commands.textureState(texture.imported);
+        if (!state)
+        {
+            freshImports.push_back(rhi::TextureBarrier{texture.imported, texture.importState, true});
+            continue;
+        }
+        KAY_ASSERT_MSG(*state == texture.importState, "{} is not in the state it was imported in",
+                       texture.name);
     }
     // All the temporary textures first: when one is missing, nothing has been recorded yet.
     pool.beginExecution();
@@ -305,6 +318,10 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
             pool.endExecution();
             return false;
         }
+    }
+    if (!freshImports.empty())
+    {
+        commands.barriers(freshImports);
     }
 
     for (Pass& pass : m_passes)

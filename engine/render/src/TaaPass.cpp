@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MIT
+#include "kay/render/TaaPass.h"
+
+#include <algorithm>
+#include <limits>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "GpuTypes.h"
+#include "kay/core/Assert.h"
+#include "kay/core/Log.h"
+#include "kay/rhi/CommandList.h"
+
+namespace kay::render
+{
+
+std::optional<TaaPass> TaaPass::create(rhi::Device& device, const TaaPassDesc& desc)
+{
+    rhi::GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.shader = desc.shader;
+    pipelineDesc.shaderPath = desc.shaderPath;
+    pipelineDesc.colorFormats = {kHistoryFormat};
+    pipelineDesc.cullMode = rhi::CullMode::None;
+    pipelineDesc.debugName = kName;
+    const rhi::PipelineHandle pipeline = device.createGraphicsPipeline(pipelineDesc);
+    if (!pipeline)
+    {
+        return std::nullopt; // the device has logged why
+    }
+    return TaaPass(device, pipeline, desc.extraUsage);
+}
+
+TaaPass::TaaPass(rhi::Device& device, rhi::PipelineHandle pipeline, rhi::TextureUsage extraUsage)
+    : m_device(&device), m_pipeline(pipeline), m_extraUsage(extraUsage)
+{
+}
+
+void TaaPass::destroyHistory()
+{
+    for (rhi::TextureHandle& texture : m_history)
+    {
+        m_device->destroyTexture(texture); // an invalid handle is ignored
+        texture = {};
+    }
+    m_size = {0, 0};
+}
+
+void TaaPass::destroy()
+{
+    if (m_pipeline)
+    {
+        destroyHistory();
+        m_device->destroyPipeline(m_pipeline);
+        m_pipeline = {};
+    }
+}
+
+TaaPass::~TaaPass()
+{
+    destroy();
+}
+
+TaaPass::TaaPass(TaaPass&& other) noexcept
+    : m_device(other.m_device), m_pipeline(std::exchange(other.m_pipeline, rhi::PipelineHandle{})),
+      m_extraUsage(other.m_extraUsage), m_history(std::exchange(other.m_history, {})),
+      m_size(std::exchange(other.m_size, {0, 0})), m_read(other.m_read),
+      m_frames(std::exchange(other.m_frames, 0))
+{
+}
+
+TaaPass& TaaPass::operator=(TaaPass&& other) noexcept
+{
+    if (this != &other)
+    {
+        destroy();
+        m_device = other.m_device;
+        m_pipeline = std::exchange(other.m_pipeline, rhi::PipelineHandle{});
+        m_extraUsage = other.m_extraUsage;
+        m_history = std::exchange(other.m_history, {});
+        m_size = std::exchange(other.m_size, {0, 0});
+        m_read = other.m_read;
+        m_frames = std::exchange(other.m_frames, 0);
+    }
+    return *this;
+}
+
+bool TaaPass::createHistory(platform::Extent2D size)
+{
+    destroyHistory();
+    rhi::TextureDesc desc;
+    desc.width = size.width;
+    desc.height = size.height;
+    desc.format = kHistoryFormat;
+    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled | m_extraUsage;
+    for (u32 i = 0; i < 2; ++i)
+    {
+        desc.debugName = "TAA history " + std::to_string(i);
+        m_history[i] = m_device->createTexture(desc);
+        if (!m_history[i])
+        {
+            logError("TAA: cannot create the history of {}x{} pixels", size.width, size.height);
+            destroyHistory();
+            return false;
+        }
+    }
+    m_size = size;
+    m_read = 0;
+    return true;
+}
+
+void TaaPass::reset()
+{
+    m_frames = 0;
+}
+
+u32 TaaPass::historyFrames() const
+{
+    return m_frames;
+}
+
+GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
+{
+    KAY_ASSERT_MSG(m_pipeline, "TaaPass::addPass on a moved-from pass");
+    KAY_ASSERT_MSG(params.current.isValid() && params.velocity.isValid() && params.depth.isValid(),
+                   "TaaPass::addPass needs hdr, the velocity and the depth");
+    if (params.size != m_size || !m_history[0])
+    {
+        // A new size: the history starts over. The new images are not in a state yet; the first frame does
+        // not read the history, and its writing gives the image one.
+        if (!createHistory(params.size))
+        {
+            m_frames = 0;
+            return {};
+        }
+        m_frames = 0;
+    }
+    if (params.resetHistory)
+    {
+        m_frames = 0;
+    }
+    m_frames = std::min(m_frames + 1, std::numeric_limits<u32>::max() - 1);
+    const bool hasHistory = m_frames > 1;
+    const u32 write = m_read ^ 1u;
+
+    TaaPushConstants constants;
+    constants.frame = params.frameConstants;
+    constants.exposure = params.exposure;
+    // The first frames are averaged evenly, then each one counts kCurrentWeight: the image converges fast
+    // after a start and stays steady afterwards.
+    constants.currentWeight = std::max(1.0f / static_cast<f32>(m_frames), kCurrentWeight);
+    // The image written in this frame comes back as the history of the next one: the graph leaves it, like
+    // the history, readable by shaders.
+    const GraphTexture output =
+        graph.importTexture(m_history[write], rhi::TextureState::ShaderRead, "TAA image");
+    GraphTexture history;
+    if (hasHistory)
+    {
+        history = graph.importTexture(m_history[m_read], rhi::TextureState::ShaderRead, "TAA history");
+    }
+    PassBuilder pass = graph.addPass(kName);
+    pass.read(params.current);
+    pass.read(params.velocity);
+    pass.read(params.depth);
+    if (hasHistory)
+    {
+        pass.read(history);
+    }
+    // Every pixel is written: the old contents are not needed.
+    pass.colorAttachment(output, rhi::LoadOp::DontCare)
+        .execute(
+            [device = m_device, &graph, current = params.current, velocity = params.velocity,
+             depth = params.depth, history, constants,
+             pipeline = m_pipeline](rhi::CommandList& commands) mutable
+            {
+                constants.currentTexture = device->textureIndex(graph.texture(current));
+                constants.velocityTexture = device->textureIndex(graph.texture(velocity));
+                constants.depthTexture = device->textureIndex(graph.texture(depth));
+                // Without a history the shader does not read it: any valid index will do.
+                constants.historyTexture = history.isValid() ? device->textureIndex(graph.texture(history))
+                                                             : constants.currentTexture;
+                commands.bindPipeline(pipeline);
+                commands.pushConstants(constants);
+                commands.draw(3);
+            });
+    m_read = write;
+    return output;
+}
+
+} // namespace kay::render

@@ -15,8 +15,9 @@ import common.bindless;
 import common.exposure;
 import common.tonemap;
 
-// Scalar layout, 28 bytes: automaticExposure at 0, sourceTexture at 8, exposure at 12, tonemapper at 16,
-// dithering at 20, overlayTexture at 24. Mirrored by TonemapPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 32 bytes: automaticExposure at 0, sourceTexture at 8, exposure at 12, tonemapper at 16,
+// dithering at 20, overlayTexture at 24, sharpness at 28. Mirrored by TonemapPushConstants in
+// engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     // Its `exposure` multiplies the image: render::ExposurePass's, or one that holds a 1. Never null: llvmpipe
@@ -29,6 +30,7 @@ struct PushConstants
     // Device::textureIndex of the image of the pass "DebugDraw", whose colors are already those of the screen,
     // or kNoTexture.
     uint overlayTexture;
+    float sharpness; // render::TonemapParams::sharpness: 0 for none
 };
 
 [[vk::push_constant]]
@@ -57,12 +59,35 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
     return output;
 }
 
+// Sharpens the image the TAA has blended (render::TonemapParams::sharpness): the color moves away from the
+// average of its four neighbors, one texel of the source away, but not beyond the darkest and the brightest of
+// the five, which would draw halos along the edges.
+float3 sharpen(float3 center, float2 uv)
+{
+    uint width = 0;
+    uint height = 0;
+    gTextures[NonUniformResourceIndex(pushConstants.sourceTexture)].GetDimensions(width, height);
+    let texel = 1.0 / float2(float(width), float(height));
+    let north = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv - float2(0.0, texel.y)).rgb;
+    let south = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv + float2(0.0, texel.y)).rgb;
+    let west = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv - float2(texel.x, 0.0)).rgb;
+    let east = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv + float2(texel.x, 0.0)).rgb;
+    let lowest = min(center, min(min(north, south), min(west, east)));
+    let highest = max(center, max(max(north, south), max(west, east)));
+    let neighbors = 0.25 * (north + south + west + east);
+    return clamp(center + pushConstants.sharpness * (center - neighbors), lowest, highest);
+}
+
 // The bilinear filter stretches the image; at the same size every pixel lands on a texel center and gets that
 // texel unchanged. The result is linear; an *_SRGB backbuffer encodes it on write.
 [shader("fragment")]
 float4 psMain(VertexOutput input) : SV_Target0
 {
-    let source = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, input.uv).rgb;
+    var source = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, input.uv).rgb;
+    if (pushConstants.sharpness > 0.0)
+    {
+        source = sharpen(source, input.uv);
+    }
     var color = applyTonemapper(pushConstants.tonemapper, source * input.exposure);
     if (pushConstants.dithering != 0)
     {

@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: MIT
+// The temporal antialiasing (render::TaaPass), through render::Renderer. A cube one meter wide, white and
+// rough, lit only by the uniform ambient light, in front of the camera: its silhouette is the only edge of
+// the image. The tests read back the image the TAA writes, which is the one the frame shows, before the
+// exposure. The exposure of the screen is low (EV100 6), so the weights of the TAA, which depend on how
+// bright a color is on the screen, are almost the same for every color, and its blending stays close to a
+// plain average.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <optional>
+#include <vector>
+
+#include "doctest/doctest.h"
+#include "kay/assets/Mesh.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/Types.h"
+#include "kay/math/Math.h"
+#include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/FrameConstantsBuffer.h"
+#include "kay/render/GpuAssets.h"
+#include "kay/render/RenderGraph.h"
+#include "kay/render/RenderSettings.h"
+#include "kay/render/RenderView.h"
+#include "kay/render/Renderer.h"
+#include "kay/render/TexturePool.h"
+#include "kay/rhi/CommandList.h"
+#include "kay/rhi/Device.h"
+
+#ifndef KAY_SHADER_DIR
+#    error "KAY_SHADER_DIR must name the compiled engine shaders (defined in tests/CMakeLists.txt)"
+#endif
+
+namespace
+{
+
+using kay::f32;
+using kay::f64;
+using kay::u16;
+using kay::u32;
+using kay::usize;
+using kay::math::Mat4;
+using kay::math::Vec3;
+using kay::math::Vec4;
+using kay::render::AntiAliasing;
+using kay::render::ExposureMode;
+using kay::render::FrameResult;
+using kay::render::GBufferView;
+using kay::render::GpuAssets;
+using kay::render::GraphTexture;
+using kay::render::Renderer;
+using kay::render::RenderGraph;
+using kay::render::RenderSettings;
+using kay::render::RenderView;
+using kay::render::TexturePool;
+using kay::render::Tonemapper;
+using kay::rhi::CommandList;
+using kay::rhi::Device;
+using kay::rhi::Format;
+using kay::rhi::TextureHandle;
+using kay::rhi::TextureState;
+using kay::rhi::TextureUsage;
+
+constexpr u32 kSize = 128;
+constexpr Format kOutputFormat = Format::Rgba8Srgb;
+
+// One cube one meter wide, white and rough.
+[[nodiscard]] kay::assets::SceneAsset cubeAsset()
+{
+    const kay::assets::Mesh cube = kay::assets::makeCube(1.0f);
+    kay::assets::SceneAsset asset;
+    kay::assets::SceneMesh& mesh = asset.meshes.emplace_back();
+    mesh.name = "test: cube";
+    mesh.vertices = cube.vertices;
+    mesh.indices.assign(cube.indices.begin(), cube.indices.end());
+    kay::assets::MeshPart part;
+    part.indexCount = static_cast<u32>(mesh.indices.size());
+    part.material = 0;
+    mesh.parts.push_back(part);
+    kay::assets::computeBounds(mesh);
+    kay::assets::Material& material = asset.materials.emplace_back();
+    material.baseColorFactor = {0.8f, 0.8f, 0.8f, 1.0f};
+    material.metallicFactor = 0.0f;
+    material.roughnessFactor = 1.0f;
+    return asset;
+}
+
+// What a frame shows, before the exposure: the luminance of each pixel, row by row from the top, and the
+// bytes as the GPU wrote them.
+struct Image
+{
+    std::vector<f32> luminance;
+    std::vector<std::byte> bytes;
+    u32 width = 0;
+    u32 height = 0;
+};
+
+struct TaaFixture
+{
+    std::optional<Device> device;
+    std::optional<GpuAssets> assets;
+    TextureHandle output;
+    std::optional<Renderer> renderer;
+    RenderView view;
+    RenderSettings settings;
+    u32 cube = 0;
+
+    TaaFixture()
+    {
+        kay::rhi::DeviceDesc deviceDesc;
+        deviceDesc.applicationName = "kay-tests";
+        device = Device::create(deviceDesc);
+        REQUIRE(device.has_value());
+        assets.emplace(*device);
+        const std::optional<u32> mesh = assets->addAsset(cubeAsset());
+        REQUIRE(mesh.has_value());
+        cube = *mesh;
+        kay::rhi::TextureDesc outputDesc;
+        outputDesc.width = kSize;
+        outputDesc.height = kSize;
+        outputDesc.format = kOutputFormat;
+        outputDesc.usage = TextureUsage::ColorAttachment | TextureUsage::CopySource;
+        outputDesc.debugName = "test: output";
+        output = device->createTexture(outputDesc);
+        REQUIRE(output.isValid());
+        kay::render::RendererDesc desc;
+        desc.shaderFolder = KAY_SHADER_DIR;
+        desc.outputFormat = kOutputFormat;
+        desc.extraUsage = TextureUsage::CopySource;
+        renderer = Renderer::create(*device, desc);
+        REQUIRE(renderer.has_value());
+        renderer->declarePasses(settings);
+        settings.ambientLuminance = 1.0f;
+        settings.exposure.mode = ExposureMode::Manual;
+        settings.exposure.ev100 = 6.0f;
+        settings.tonemapper = Tonemapper::None;
+        settings.dithering = false;
+        settings.setPassEnabled(kay::render::AmbientOcclusionPass::kName, false);
+        settings.antiAliasing = AntiAliasing::Taa;
+
+        view.camera.position = Vec3(0.0f, 0.0f, 3.0f);
+        view.camera.view = kay::math::lookAt(view.camera.position, Vec3(0.0f), Vec3(0.0f, 1.0f, 0.0f));
+        view.camera.nearPlane = 0.1f;
+        view.camera.ev100 = 6.0f;
+        view.camera.projection = kay::math::perspectiveReverseZ(kay::math::radians(60.0f), 1.0f, 0.1f);
+        // Turned, so that its edges cross the rows and the columns of pixels at an angle.
+        const Mat4 turned =
+            glm::rotate(glm::rotate(Mat4(1.0f), kay::math::radians(25.0f), Vec3(0.0f, 0.0f, 1.0f)),
+                        kay::math::radians(20.0f), Vec3(1.0f, 0.0f, 0.0f));
+        view.instances.push_back(kay::render::RenderInstance{cube, turned});
+    }
+
+    // Draws a frame and reads back the image it shows.
+    [[nodiscard]] Image draw()
+    {
+        TexturePool pool(*device);
+        RenderGraph graph;
+        const GraphTexture target =
+            graph.importTexture(output, TextureState::ColorAttachment, "test: output");
+        const std::optional<FrameResult> frame =
+            renderer->addFrame(graph, {target, {kSize, kSize}}, view, *assets, settings);
+        REQUIRE(frame.has_value());
+        bool executed = false;
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(output, TextureState::ColorAttachment);
+                executed = graph.execute(pool, commands);
+            }));
+        REQUIRE(executed);
+        Image image;
+        image.width = frame->imageSize.width;
+        image.height = frame->imageSize.height;
+        const usize pixels = usize{image.width} * image.height;
+        std::optional<std::vector<std::byte>> bytes = device->readTexture(graph.texture(frame->image), 0);
+        REQUIRE(bytes.has_value());
+        REQUIRE(bytes->size() == pixels * 4 * sizeof(u16));
+        image.luminance.resize(pixels);
+        for (usize pixel = 0; pixel < pixels; ++pixel)
+        {
+            std::array<f32, 3> color{};
+            for (usize channel = 0; channel < 3; ++channel)
+            {
+                u16 half = 0;
+                std::memcpy(&half, bytes->data() + (pixel * 4 + channel) * sizeof(half), sizeof(half));
+                color[channel] = kay::math::halfToFloat(half);
+            }
+            image.luminance[pixel] = 0.2126f * color[0] + 0.7152f * color[1] + 0.0722f * color[2];
+        }
+        image.bytes = std::move(*bytes);
+        CHECK(device->validationMessageCount() == 0u);
+        return image;
+    }
+
+    // The pixel where the camera sees `point`.
+    [[nodiscard]] std::array<f32, 2> pixelOf(const Vec3& point) const
+    {
+        const Vec4 clip = view.camera.projection * view.camera.view * Vec4(point, 1.0f);
+        return {(0.5f + 0.5f * clip.x / clip.w) * static_cast<f32>(kSize),
+                (0.5f - 0.5f * clip.y / clip.w) * static_cast<f32>(kSize)};
+    }
+};
+
+// The mean of |a - b| over the pixels.
+[[nodiscard]] f32 meanDifference(const std::vector<f32>& a, const std::vector<f32>& b)
+{
+    REQUIRE(a.size() == b.size());
+    f64 sum = 0.0;
+    for (usize i = 0; i < a.size(); ++i)
+    {
+        sum += static_cast<f64>(std::abs(a[i] - b[i]));
+    }
+    return static_cast<f32>(sum / static_cast<f64>(a.size()));
+}
+
+} // namespace
+
+TEST_CASE("render::Taa: a still scene converges to the average of the jittered frames")
+{
+    TaaFixture fixture;
+    // The reference: the frames with the jitter and without the TAA, averaged. The jitter has
+    // kJitterSampleCount positions, so more frames would only repeat them.
+    fixture.settings.antiAliasing = AntiAliasing::None;
+    fixture.settings.jitter = true;
+    std::vector<f32> reference(usize{kSize} * kSize, 0.0f);
+    for (u32 frame = 0; frame < kay::render::kJitterSampleCount; ++frame)
+    {
+        const Image image = fixture.draw();
+        for (usize i = 0; i < reference.size(); ++i)
+        {
+            reference[i] += image.luminance[i] / static_cast<f32>(kay::render::kJitterSampleCount);
+        }
+    }
+    // Without the jitter: the edges are jagged, each pixel all cube or all background.
+    fixture.settings.jitter = false;
+    const Image jagged = fixture.draw();
+    CHECK(fixture.renderer->taaHistoryFrames() == 0u);
+    // With the TAA, after 32 frames.
+    fixture.settings.antiAliasing = AntiAliasing::Taa;
+    Image antialiased;
+    for (u32 frame = 0; frame < 32; ++frame)
+    {
+        antialiased = fixture.draw();
+    }
+    CHECK(fixture.renderer->taaHistoryFrames() == 32u);
+
+    // The cube is about 0.8 cd/m² bright: the jagged image differs from the reference along the silhouette.
+    const f32 center = reference[(kSize / 2) * kSize + kSize / 2];
+    CAPTURE(center);
+    CHECK(center > 0.5f);
+    const f32 jaggedError = meanDifference(jagged.luminance, reference);
+    const f32 antialiasedError = meanDifference(antialiased.luminance, reference);
+    CAPTURE(jaggedError);
+    CAPTURE(antialiasedError);
+    CHECK(jaggedError > 1e-3f);
+    // The TAA comes close to the average: it blends the last frames with weights that are not all the same,
+    // and it brings the history within the colors around each pixel.
+    CHECK(antialiasedError < 0.3f * jaggedError);
+    // Away from the silhouette nothing changes: the middle of the cube and the background.
+    CHECK(antialiased.luminance[(kSize / 2) * kSize + kSize / 2] == doctest::Approx(center).epsilon(0.01));
+    CHECK(antialiased.luminance[0] == doctest::Approx(0.0f));
+}
+
+TEST_CASE("render::Taa: a cube that moves over a still background leaves no trail")
+{
+    TaaFixture fixture;
+    fixture.view.background = Vec3(0.2f);
+    // A cube half a meter wide, square to the camera, moving right by 4 cm a frame: about 1.5 pixels.
+    const f32 step = 0.04f;
+    const auto placed = [](f32 x)
+    {
+        return glm::scale(glm::translate(Mat4(1.0f), Vec3(x, 0.0f, 0.0f)), Vec3(0.5f));
+    };
+    f32 x = -0.8f;
+    fixture.view.instances[0] = kay::render::RenderInstance{fixture.cube, placed(x)};
+    Image image;
+    for (u32 frame = 0; frame < 24; ++frame)
+    {
+        image = fixture.draw();
+        fixture.view.instances[0] = kay::render::RenderInstance{fixture.cube, placed(x + step), placed(x)};
+        x += step;
+    }
+    image = fixture.draw();
+    // The last frame drew the cube at `x`.
+    const std::array<f32, 2> middle = fixture.pixelOf(Vec3(x, 0.0f, 0.25f));
+    const f32 cubeLight =
+        image.luminance[static_cast<usize>(middle[1]) * kSize + static_cast<usize>(middle[0])];
+    const f32 background = 0.2f;
+    CAPTURE(cubeLight);
+    CHECK(cubeLight > background + 0.3f);
+
+    // The pixels the cube covered in the last 10 frames and has left, more than 3 pixels behind its edge: the
+    // background, as if the cube had never been there. The rows away from the top and bottom edges. The edge
+    // the camera sees is the one of the front face, at z = 0.25.
+    const std::array<f32, 2> edge = fixture.pixelOf(Vec3(x - 0.25f, 0.0f, 0.25f));
+    const std::array<f32, 2> before = fixture.pixelOf(Vec3(x - 0.25f - 10.0f * step, 0.0f, 0.25f));
+    const auto top = static_cast<usize>(fixture.pixelOf(Vec3(x, 0.15f, 0.25f))[1]);
+    const auto bottom = static_cast<usize>(fixture.pixelOf(Vec3(x, -0.15f, 0.25f))[1]);
+    const auto first = static_cast<usize>(std::max(before[0], 0.0f));
+    const auto last = static_cast<usize>(edge[0] - 3.0f);
+    REQUIRE(first + 5 < last);
+    f32 worst = 0.0f;
+    for (usize row = top; row <= bottom; ++row)
+    {
+        for (usize column = first; column <= last; ++column)
+        {
+            worst = std::max(worst, std::abs(image.luminance[row * kSize + column] - background));
+        }
+    }
+    CAPTURE(first);
+    CAPTURE(last);
+    CAPTURE(worst);
+    CHECK(worst < 0.05f * (cubeLight - background));
+}
+
+TEST_CASE("render::Taa: turned off, the frame is the same as before it was turned on")
+{
+    TaaFixture fixture;
+    fixture.settings.antiAliasing = AntiAliasing::None;
+    const Image before = fixture.draw();
+    fixture.settings.antiAliasing = AntiAliasing::Taa;
+    for (u32 frame = 0; frame < 5; ++frame)
+    {
+        static_cast<void>(fixture.draw());
+    }
+    CHECK(fixture.renderer->taaHistoryFrames() == 5u);
+    fixture.settings.antiAliasing = AntiAliasing::None;
+    const Image after = fixture.draw();
+    CHECK(fixture.renderer->taaHistoryFrames() == 0u);
+    CHECK(after.bytes == before.bytes);
+}
+
+TEST_CASE("render::Taa: a new size, a cut, a view or the TAA turned off start the history over")
+{
+    TaaFixture fixture;
+    const auto frames = [&fixture]
+    {
+        static_cast<void>(fixture.draw());
+        return fixture.renderer->taaHistoryFrames();
+    };
+    CHECK(frames() == 1u);
+    CHECK(frames() == 2u);
+    CHECK(frames() == 3u);
+    SUBCASE("a smaller 3D image")
+    {
+        fixture.settings.resolutionScale = 0.5f;
+        CHECK(frames() == 1u);
+        CHECK(frames() == 2u);
+        fixture.settings.resolutionScale = 1.0f;
+        CHECK(frames() == 1u);
+    }
+    SUBCASE("a cut of the camera")
+    {
+        fixture.view.cameraCut = true;
+        CHECK(frames() == 1u);
+        fixture.view.cameraCut = false;
+        CHECK(frames() == 2u);
+    }
+    SUBCASE("a view of the G-buffer, which goes without the TAA")
+    {
+        fixture.settings.gbufferView = GBufferView::Depth;
+        CHECK(frames() == 0u);
+        fixture.settings.gbufferView = GBufferView::Final;
+        CHECK(frames() == 1u);
+    }
+    SUBCASE("the TAA turned off and on again")
+    {
+        fixture.settings.antiAliasing = AntiAliasing::None;
+        CHECK(frames() == 0u);
+        fixture.settings.antiAliasing = AntiAliasing::Taa;
+        CHECK(frames() == 1u);
+    }
+}

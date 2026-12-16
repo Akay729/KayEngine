@@ -295,14 +295,35 @@ struct TonemapPushConstants
     u32 tonemapper = kTonemapperNone;
     u32 dithering = 0;               // 1: on
     u32 overlayTexture = kNoTexture; // of the image of the debug drawing, laid over the result
-    u32 unused = 0;                  // the padding, written so that no byte pushed is left undefined
+    f32 sharpness = 0.0f;            // TonemapParams::sharpness: 0 for none
 };
 static_assert(sizeof(TonemapPushConstants) == 32, "must match PushConstants in shaders/tonemap.slang");
 static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, tonemapper) == 16 &&
                   offsetof(TonemapPushConstants, dithering) == 20 &&
-                  offsetof(TonemapPushConstants, overlayTexture) == 24,
+                  offsetof(TonemapPushConstants, overlayTexture) == 24 &&
+                  offsetof(TonemapPushConstants, sharpness) == 28,
               "must match PushConstants in shaders/tonemap.slang");
+
+// PushConstants in shaders/taa.slang: 32 bytes.
+struct TaaPushConstants
+{
+    u64 frame = 0;            // FrameConstantsBuffer::write
+    u32 currentTexture = 0;   // Device::textureIndex of hdr
+    u32 historyTexture = 0;   // of the image the pass wrote in the frame before
+    u32 velocityTexture = 0;  // of the velocity of the pass "GBuffer"
+    u32 depthTexture = 0;     // of the depth of the G-buffer
+    f32 exposure = 1.0f;      // about that of the frame before: how bright a color is on the screen
+    f32 currentWeight = 1.0f; // how much the current frame counts: 1 without a history
+};
+static_assert(sizeof(TaaPushConstants) == 32, "must match PushConstants in shaders/taa.slang");
+static_assert(offsetof(TaaPushConstants, currentTexture) == 8 &&
+                  offsetof(TaaPushConstants, historyTexture) == 12 &&
+                  offsetof(TaaPushConstants, velocityTexture) == 16 &&
+                  offsetof(TaaPushConstants, depthTexture) == 20 &&
+                  offsetof(TaaPushConstants, exposure) == 24 &&
+                  offsetof(TaaPushConstants, currentWeight) == 28,
+              "must match PushConstants in shaders/taa.slang");
 
 // DebugLine in debug_draw.slang: 28 bytes, one line of a DebugDraw.
 struct GpuDebugLine

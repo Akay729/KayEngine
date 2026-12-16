@@ -164,6 +164,24 @@ std::optional<Tonemapper> tonemapperFromString(std::string_view name)
     return fromString(kTonemappers, name);
 }
 
+std::string_view toString(AntiAliasing antiAliasing)
+{
+    switch (antiAliasing)
+    {
+        case AntiAliasing::None:
+            return "None";
+        case AntiAliasing::Taa:
+            return "TAA";
+    }
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
+std::optional<AntiAliasing> antiAliasingFromString(std::string_view name)
+{
+    return fromString(kAntiAliasings, name);
+}
+
 void RenderSettings::declarePass(std::string_view name)
 {
     const bool declared = std::any_of(passes.begin(), passes.end(),

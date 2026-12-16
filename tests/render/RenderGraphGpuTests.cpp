@@ -239,6 +239,60 @@ TEST_CASE("render::RenderGraph: a compute pass, a copy and a rectangle drawn ove
     checkNoMessages(*device);
 }
 
+TEST_CASE("render::RenderGraph: an imported texture without a state enters it before the passes")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readTestShader("graph_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const GraphPipelines pipelines = createPipelines(*device, shader);
+    REQUIRE(pipelines.rect.isValid());
+    // Like the history of the TAA: created during a frame, imported as readable by shaders, written whole.
+    const TextureHandle created = device->createTexture(
+        TextureDesc{kSize, kSize, 1, Format::Rgba8Unorm,
+                    TextureUsage::ColorAttachment | TextureUsage::Sampled | TextureUsage::CopySource,
+                    "test: new texture"});
+    REQUIRE(created.isValid());
+
+    TexturePool pool(*device);
+    RenderGraph graph;
+    const GraphTexture texture = graph.importTexture(created, TextureState::ShaderRead, "test: new texture");
+    graph.addPass("Rectangle")
+        .colorAttachment(texture, LoadOp::DontCare)
+        .execute(
+            [&](CommandList& commands)
+            {
+                GraphConstants constants;
+                constants.color = kRectColor;
+                commands.bindPipeline(pipelines.rect);
+                commands.pushConstants(constants);
+                commands.draw(6);
+            });
+    bool executed = false;
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            CHECK_FALSE(commands.textureState(created).has_value());
+            executed = graph.execute(pool, commands);
+            CHECK(commands.textureState(created) == TextureState::ShaderRead);
+        }));
+    REQUIRE(executed);
+
+    const std::optional<std::vector<std::byte>> pixels = device->readTexture(created, 0);
+    REQUIRE(pixels.has_value());
+    REQUIRE(pixels->size() == usize{kSize} * kSize * 4);
+    u32 wrongPixels = 0;
+    for (usize offset = 0; offset < pixels->size(); offset += 4)
+    {
+        const Rgba8 actual{std::to_integer<u8>((*pixels)[offset]), std::to_integer<u8>((*pixels)[offset + 1]),
+                           std::to_integer<u8>((*pixels)[offset + 2]),
+                           std::to_integer<u8>((*pixels)[offset + 3])};
+        wrongPixels += actual == kRectPixel ? 0u : 1u;
+    }
+    CHECK(wrongPixels == 0u);
+    checkNoMessages(*device);
+}
+
 TEST_CASE("render::TexturePool reuses textures between executions and destroys the idle ones")
 {
     std::optional<Device> device = createTestDevice();

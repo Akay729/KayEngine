@@ -145,6 +145,8 @@ struct Pixel
     settings.ambientLuminance = 0.0f;
     settings.exposure.mode = kay::render::ExposureMode::Manual;
     settings.tonemapper = kay::render::Tonemapper::None;
+    // Exact pixels: without the jitter and the blending of the TAA.
+    settings.antiAliasing = kay::render::AntiAliasing::None;
 
     TexturePool pool(*device);
     RenderGraph graph;

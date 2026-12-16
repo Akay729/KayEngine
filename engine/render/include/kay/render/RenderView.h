@@ -77,6 +77,10 @@ struct RenderView
     // The time since the frame before this one, in seconds: the automatic exposure adapts by it. 0 stops the
     // adaptation.
     f32 deltaSeconds = 0.0f;
+    // The camera has jumped since the frame before, to another place or another scene: what the frames before
+    // showed has nothing to do with this one, and the TAA forgets its history. Leave
+    // camera.previousClipFromWorld empty too.
+    bool cameraCut = false;
 
     void clear()
     {
@@ -85,6 +89,7 @@ struct RenderView
         lights.clear();
         background = math::Vec3(0.0f);
         deltaSeconds = 0.0f;
+        cameraCut = false;
     }
 };
 

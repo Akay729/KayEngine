@@ -109,7 +109,8 @@ public:
     // frames. `state` is the state it is in when the graph executes (CommandList::textureState), and the
     // graph leaves it in that state at the end. In a state that can be written (ColorAttachment,
     // DepthAttachment, Storage) the work before the graph may have written it, so its first use waits for
-    // that work.
+    // that work. A texture just created, which has never been in a state, goes into `state` before the
+    // passes, with its contents undefined: its first use should be a write.
     [[nodiscard]] GraphTexture importTexture(rhi::TextureHandle texture, rhi::TextureState state,
                                              std::string_view name);
     // Declares a temporary texture, with one mip level. Its contents are undefined until a pass writes them:

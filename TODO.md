@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 16 dicembre 2026 (M6.4 chiusa; la prossima è M6.5).
+Ultimo aggiornamento: 16 dicembre 2026 (M6.5 chiusa; la prossima è M6.6).
 
 ## Come si usa
 
@@ -63,7 +63,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M6.2 Disegno di debug | fatto |
 | | M6.3 Ombra della luce spot | fatto |
 | | M6.4 Jitter e velocity buffer | fatto |
-| | M6.5 TAA | da fare |
+| | M6.5 TAA | fatto |
 | | M6.6 MSAA | da fare |
 | | M6.7 Istruzioni di build e v0.1 | da fare |
 | M7 | M7.1 Job system | da fare |
@@ -2863,7 +2863,7 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 ### M6.5 · TAA
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Il pass "TAA" fonde il frame corrente con la storia riproiettata: toglie le seghettature dei bordi e il tremolio dei riflessi. È il primo antialiasing dell'engine e quello di default. Nasce il selettore dell'antialiasing, che le tecniche successive riempiono man mano.
 
@@ -2897,9 +2897,9 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Lavoro**
 
-- [ ] `shaders/taa.slang` e il pass "TAA" nel `Renderer`, con la sua storia.
-- [ ] `RenderSettings`: `antiAliasing` e nitidezza; la scelta nel pannello; `--aa` nella sandbox.
-- [ ] Il segnale del taglio di camera nella `RenderView`.
+- [x] `shaders/taa.slang` e il pass "TAA" nel `Renderer`, con la sua storia.
+- [x] `RenderSettings`: `antiAliasing` e nitidezza; la scelta nel pannello; `--aa` nella sandbox.
+- [x] Il segnale del taglio di camera nella `RenderView`.
 
 **Test**
 
@@ -2923,7 +2923,55 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Note di lavoro**
 
-—
+Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - `RenderSettings::antiAliasing` ha i valori `AntiAliasing::None` e `Taa` (`kAntiAliasings`, `toString`, `antiAliasingFromString`); il default è `Taa`. `TaaSettings::sharpness` vale 0,25, da 0 a 1. Nel pannello, "Antialiasing" e, con la TAA, "Sharpness"; nella sandbox, `--aa taa|none`.
+  - Con la TAA il frame usa il jitter e la velocity da sé; `RenderSettings::jitter` resta per i test, che guardano i frame grezzi. Una vista del G-buffer spegne la TAA, come già il jitter.
+  - Il pass "TAA" (`TaaPass`, `shaders/taa.slang`): intorno 3 × 3, velocity del pixel più vicino alla camera, storia letta con Catmull-Rom in 5 letture e riportata verso il centro del box media ± 1 deviazione, in YCoCg, su colori compressi con 1/(1 + luminanza × esposizione). Il frame nuovo pesa il più grande tra 1/n e 0,1, con n i frame dalla ripartenza.
+  - L'esposizione dei pesi è quella con cui "Tonemap" ha portato a schermo il frame prima, compensazione compresa; al primo frame, quella della camera.
+  - La storia sono due immagini `Rgba16Float` del `TaaPass`, che si scambiano a ogni frame. Quella scritta è l'immagine del frame (`FrameResult::image`), e "Exposure" misura lei.
+  - La storia riparte con una dimensione nuova, con `RenderView::cameraCut` (nuovo) e dopo i frame senza TAA o con una vista (`TaaPass::reset`).
+  - Lo sharpening sta in "Tonemap", le cui push constant passano da 28 a 32 byte, e c'è solo nei frame in cui la TAA ha girato.
+  - Bias delle mipmap: 0, perché la TAA lavora alla risoluzione dell'immagine 3D; quello negativo arriverà con M16.4.
+  - La TAA non ha una casella nella tabella dei pass del pannello: la spegne il selettore. Il suo tempo compare nella tabella come quello degli altri pass.
+- **Cambiato rispetto al piano:**
+  - Il render graph porta nello stato dichiarato le texture importate che non ne hanno ancora uno, con una barriera che ne scarta il contenuto: la storia nasce dentro il frame, dove `submitImmediate` non si può chiamare. Prima era un assert.
+  - Il test di convergenza confronta con la media degli 8 frame con il jitter, non di 64: gli 8 punti si ripetono, quindi 64 frame danno la stessa media.
+  - Il cambio di scena: la sandbox non cambia scena mentre gira; un programma che lo fa accende `cameraCut`.
+- **Fuori dal piano:**
+  - `Renderer::taaHistoryFrames()`, per i test;
+  - i test che confrontano pixel esatti (renderer, ombra, velocity, sfere) spengono la TAA;
+  - la guida della sandbox nomina l'antialiasing tra ciò che il pannello cambia; [sandbox.md](Docs/Moduli/sandbox.md) elenca tutti gli shader del `Renderer` e conta le texture con la TAA; lo stato del [README](README.md) arriva a M6.5.
+- **Misure sulla RTX 4060:** stanza di prova, `release`, senza vsync e senza pannello, 1200 frame, mediana di due prove concordi, `--camera 1.5,1.6,2.0,41,-12 --exposure 4.3`: `--aa taa` contro `--aa none`.
+
+  | | 1280×720 | 2560×1440 |
+  | --- | --- | --- |
+  | "TAA" | 0,067 ms | 0,308 ms |
+  | "Tonemap", senza e con lo sharpening | 0,015 → 0,028 ms | 0,070 → 0,112 ms |
+  | "GBuffer", senza e con la velocity | 0,223 → 0,273 ms | 0,518 → 0,645 ms |
+  | Frame della GPU, senza e con la TAA | 0,556 → 0,688 ms (+0,13) | 2,05 → 2,55 ms (+0,50) |
+  | Memoria video in più | 18,8 MiB | 75 MiB |
+
+  - La CPU registra il pass in 0,003–0,004 ms.
+  - **Sulla Radeon 610M non è ancora misurato.**
+  - Come ridurre il costo è in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#il-pass-della-taa).
+- **Test:** 5 casi nuovi, 4 in `tests/render/TaaTests.cpp`, con un cubo bianco su sfondo nero o grigio, e uno del render graph.
+  - Con la camera ferma, dopo 32 frame l'immagine della TAA differisce dalla media degli 8 frame con il jitter per meno del 30% di quanto ne differisce quella senza antialiasing (misurato l'8%, sulla RTX 4060 e su llvmpipe); il centro del cubo e lo sfondo non cambiano.
+  - Un cubo che si muove di 1,5 pixel per frame su uno sfondo grigio non lascia scie: oltre 3 pixel dietro il suo bordo i pixel differiscono dallo sfondo per meno del 5% del contrasto (misurato lo 0,03%).
+  - Spenta dopo 5 frame, l'immagine è identica byte per byte a quella di prima di accenderla, e `taaHistoryFrames()` torna a 0.
+  - `taaHistoryFrames()` conta 1, 2, 3 e torna a 1 con una scala nuova, un taglio della camera, una vista del G-buffer (0 mentre è mostrata) e la TAA spenta e riaccesa, senza messaggi di validation.
+  - `tests/render/RenderGraphGpuTests.cpp`, 1 caso: una texture appena creata, importata in `ShaderRead` e scritta da un pass, entra nel suo stato senza messaggi di validation e ha i pixel giusti.
+  - Il test di F5 conta una pipeline in più, quella della TAA (27).
+- **Verifica:**
+  - build `debug`, `profile` e `release` senza warning;
+  - `ctest` verde in ogni preset, con finestre `offscreen` e su llvmpipe; in `debug` anche con finestre Wayland, in una sessione virtuale di KWin (con `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`), e con ASan e UBSan, senza segnalazioni;
+  - sandbox `debug` senza messaggi di validation sulla RTX 4060, in una sessione virtuale: la stanza con la TAA a camera ferma e con `--camera-move 0.01,0,0,0.2`, con l'esposizione automatica, con `--resolution 50` e con `--view velocity`; il cubo e le sfere;
+  - la cattura della stanza con `--aa none --shadow "Ceiling spot"` è identica byte per byte a quella di M6.4;
+  - nelle catture con la TAA i bordi dei libri, del paralume e della poltrona vicina non hanno più scalini e i fili del lampadario, spezzati senza antialiasing, sono continui; con la camera in movimento non ci sono scie, e la luminosità media non cambia (89,7 su 255 con e senza).
+- **Resta da fare a mano:** la stanza esplorata con mouse e tastiera, con la TAA, per cercare scie e tremolii in un movimento libero; il selettore e la nitidezza dal pannello; le misure sulla Radeon 610M, con `--aa taa` e `--aa none` a 1280×720.
+
+277 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M6.6 · MSAA
 
@@ -3007,7 +3055,7 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Note di lavoro**
 
-—
+- Non ancora iniziata. Verificato il 16 dicembre 2026, prima di partire: con slangc 2026.24 un array `Texture2DMS<float4>` dichiarato sullo stesso binding 0 di `gTextures` dà il warning E39001 (*explicit binding overlap*), che la build tratta come errore; su un binding a parte del set 0, per esempio il 4, compila e passa `spirv-val`. Le texture a più campioni vanno quindi in un binding loro, la seconda strada prevista qui sopra.
 
 ### M6.7 · Istruzioni di build e v0.1 (chiude M6)
 

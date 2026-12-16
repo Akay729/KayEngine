@@ -149,6 +149,8 @@ struct VelocityFixture
         settings.exposure.mode = ExposureMode::Manual;
         settings.tonemapper = Tonemapper::None;
         settings.dithering = false;
+        // The jitter only where a test asks for it, without the TAA.
+        settings.antiAliasing = kay::render::AntiAliasing::None;
         settings.setPassEnabled(kay::render::AmbientOcclusionPass::kName, false);
 
         view.camera.position = Vec3(0.0f, 5.0f, 5.0f);

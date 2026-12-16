@@ -45,6 +45,8 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 | "GBuffer" | 0,50 | 0,18 | 6,0–6,8, senza culling |
 | "Shadow", con la spot del soffitto (M6.3) | 0,20 | 0,19 | da misurare |
 | "GBuffer" con la velocity (M6.4), in più | 0,10 | 0,04 | da misurare |
+| "TAA" (M6.5) | 0,31 | 0,067 | da misurare |
+| "Tonemap" con lo sharpening della TAA (M6.5), in più | 0,04 | 0,013 | da misurare |
 | Occlusione ambientale, due pass | 0,92 | 0,19 | 4,7–5,0 |
 | "Lighting", sei luci | 0,51 | 0,13 | 3,0–3,1 |
 | "Exposure" | 0,05 | 0,02 | 0,19–0,24 |
@@ -55,14 +57,15 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 - I numeri della 610M sono di M5.5, prima del culling e con il portatile a batteria, che costa fino al 10% in più. Vanno rifatti con M6.1.
 - "Shadow" c'è solo quando una luce fa ombra (`--shadow "Ceiling spot"`): misurato il 16 dicembre con la shadow map a 2048, e non contato in "Tutta la GPU". Il suo costo non dipende dalla camera.
 - La velocity c'è solo con la TAA (M6.5) o con la vista `Velocity`: misurata il 16 dicembre, e anche lei non contata in "Tutta la GPU".
-- Le due macchine sono dentro il budget (16,6 e 33 ms), ma mancano ancora antialiasing, luce indiretta e riflessi.
+- La TAA è l'antialiasing di default da M6.5: "TAA", lo sharpening e la velocity, misurati il 16 dicembre con `--aa taa` contro `--aa none`, aggiungono al frame della GPU 0,13 ms a 1280×720 e 0,50 a 2560×1440, e non sono contati in "Tutta la GPU".
+- Le due macchine sono dentro il budget (16,6 e 33 ms), ma mancano ancora l'MSAA, la luce indiretta e i riflessi.
 
 ## Le voci in ordine di importanza
 
 | Voce | Cosa migliora | Guadagno atteso | Lavoro | Quando |
 | --- | --- | --- | --- | --- |
 | [Livelli di dettaglio](#livelli-di-dettaglio-delle-mesh) | "GBuffer", poi "Shadow" | Metà del pass o più | Medio | M8.2 |
-| [Occlusione ambientale](#occlusione-ambientale) | I due pass del GTAO, i più cari su entrambe le GPU | Da un terzo a due terzi | Da piccolo a medio | Ora il primo passo, poi M6.5 |
+| [Occlusione ambientale](#occlusione-ambientale) | I due pass del GTAO, i più cari su entrambe le GPU | Da un terzo a due terzi | Da piccolo a medio | Il primo passo quando si vuole; il quarto, con la TAA, si può fare da M6.5 |
 | [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 0,19 ms sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.4 |
 | [Texture compresse](#texture-compresse) | Memoria video, banda | 90 MiB su 206 | Medio, già pianificato | M8.3 |
 | [Ordine dei disegni](#ordine-dei-disegni) | "GBuffer" | Dall'1 al 18% del pass, misurato | Piccolo | Quando si vuole |
@@ -70,7 +73,8 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 | [Ordine degli indici](#ordine-degli-indici) | "GBuffer", poi "Shadow" | Dal 5 al 10% del pass, misurato | Piccolo | M8.2 |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | Poco nella stanza, molto in un livello | Medio, già pianificato | M9.3 |
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | Da misurare; sulla RTX 4060 niente | Piccolo | Se la 610M lo chiede |
-| [Velocity di ciò che sta fermo](#la-velocity-di-ciò-che-sta-fermo) | "GBuffer" con la TAA | Quasi tutta la velocity: 0,04–0,10 ms sulla RTX 4060 | Medio | Dopo M6.5, se la 610M lo chiede |
+| [Velocity di ciò che sta fermo](#la-velocity-di-ciò-che-sta-fermo) | "GBuffer" con la TAA | Quasi tutta la velocity: 0,04–0,10 ms sulla RTX 4060 | Medio | Se la 610M lo chiede |
+| [Il pass della TAA](#il-pass-della-taa) | "TAA" | Da misurare: una parte del pass, che costa 0,07–0,31 ms sulla RTX 4060 | Da piccolo a medio | Se la 610M lo chiede |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda della 610M | 30 MiB su 206 | Medio | M8.2 |
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
@@ -261,6 +265,22 @@ L'ordine classico, dal punto più vicino, qui peggiora: i box di pavimento, pare
 2. Non conviene invece mettere la velocity nei canali liberi di `material`: 8 bit per componente non bastano a una velocity precisa al decimo di pixel.
 
 **Guadagno.** Con la prima soluzione, nella stanza ferma, quasi tutto il costo della velocity: 0,04–0,10 ms per frame sulla RTX 4060 (misurato: è il costo del target), di più sulla 610M. **Come controllarlo:** l'immagine della TAA resta la stessa con la camera ferma e in movimento, e i test di `render::Velocity` passano.
+
+## TAA
+
+### Il pass della TAA
+
+**Oggi.** Il pass "TAA" (M6.5) è un triangolo a schermo intero. Per ogni pixel legge 9 colori di `hdr` e 9 profondità, con 18 `Load`, una velocity e la storia con 5 letture bilineari (Catmull-Rom); comprime e porta in YCoCg 10 colori, e scrive 8 byte. Misurato il 16 dicembre 2026 sulla RTX 4060, nella stanza: 0,067 ms a 1280×720 e 0,308 a 2560×1440, cioè 4,6 volte con 4 volte i pixel. Le due immagini della storia occupano 14,7 MiB a 1280×720 e 59 MiB a 2560×1440. Sulla 610M non è ancora misurato.
+
+**Soluzioni:**
+
+1. **Un compute shader con la memoria del gruppo:** ogni gruppo di 8 × 8 pixel legge una volta sola il suo riquadro più un pixel di bordo, colori già compressi in YCoCg e profondità, nella memoria condivisa, e ogni pixel prende da lì i suoi nove vicini: le letture da `hdr` e dalla profondità passano da 9 a circa 1,6 per pixel ciascuna (100 texel per 64 pixel), e così le conversioni dei colori. Scrive la storia con una storage image (`Rgba16Float` è già nel set bindless). È la soluzione che rende di più.
+2. **La profondità con `GatherRed`:** quattro letture invece di nove per cercare il pixel più vicino, se la prima soluzione non si fa.
+3. **La storia a 4 byte per pixel** (`B10G11R11_UFLOAT`, senza alpha, che la TAA non usa): metà della memoria e della banda della storia. Va controllato che le sfumature scure non cambino colore, con 6 bit di mantissa sul blu, e che il formato sia attachment di colore sulle GPU minime; `rhi` dovrebbe aggiungerlo.
+4. **La storia con una lettura bilineare sola** invece del Catmull-Rom, solo nel preset delle GPU deboli (M17.3): quattro letture in meno, al prezzo di un'immagine più morbida, che lo sharpening recupera in parte.
+5. **Calcoli a 16 bit** (`half`), dove la GPU ha `shaderFloat16` veloce: la 610M (RDNA 2) fa due operazioni a 16 bit al posto di una a 32; le GTX 10 no, quindi serve una variante dello shader.
+
+**Guadagno.** Da misurare. La prima soluzione toglie quasi tutte le letture ripetute, che a 1440p sono la parte più grande del pass; la terza dimezza la banda della storia, che conta sulla 610M, dove la memoria è condivisa con la CPU. **Come controllarlo:** i test di `render::Taa` passano con le stesse soglie, e la cattura della stanza con la TAA cambia di pochissimo (la differenza media sotto 1 su 255).
 
 ## Memoria
 

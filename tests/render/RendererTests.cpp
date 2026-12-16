@@ -197,6 +197,8 @@ struct RendererFixture
         settings.exposure.ev100 = kNeutralEv100;
         settings.tonemapper = Tonemapper::None;
         settings.dithering = false;
+        // Exact pixels: without the jitter and the blending of the TAA.
+        settings.antiAliasing = kay::render::AntiAliasing::None;
     }
 };
 
@@ -988,7 +990,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
     for (const char* name : {"gbuffer.spv", "ambient_occlusion.spv", "lighting.spv", "gbuffer_view.spv",
-                             "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv"})
+                             "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -1004,10 +1006,10 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     REQUIRE(renderer.has_value());
 
     // The twelve pipelines of "GBuffer", six without the velocity and six with it, the six of "Shadow", the
-    // two of the ambient occlusion, the two of "Exposure" and those of "Lighting", "GBufferView", "Tonemap"
-    // and "DebugDraw": none has changed.
+    // two of the ambient occlusion, the two of "Exposure" and those of "Lighting", "GBufferView", "Tonemap",
+    // "DebugDraw" and "TAA": none has changed.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 26);
+    CHECK(result.checked == 27);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1015,7 +1017,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 26);
+    CHECK(result.checked == 27);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

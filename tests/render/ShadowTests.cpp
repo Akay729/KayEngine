@@ -153,6 +153,8 @@ struct ShadowFixture
         settings.exposure.ev100 = kNeutralEv100;
         settings.tonemapper = Tonemapper::None;
         settings.dithering = false;
+        // Exact pixels: without the jitter and the blending of the TAA.
+        settings.antiAliasing = kay::render::AntiAliasing::None;
         settings.setPassEnabled(kay::render::AmbientOcclusionPass::kName, false);
 
         view.camera.position = Vec3(0.0f, 5.0f, 5.0f);

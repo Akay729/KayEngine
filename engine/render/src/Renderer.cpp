@@ -27,6 +27,7 @@
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/LightingPass.h"
 #include "kay/render/ShadowPass.h"
+#include "kay/render/TaaPass.h"
 #include "kay/render/TonemapPass.h"
 
 namespace kay::render
@@ -54,7 +55,11 @@ struct Renderer::Impl
     std::optional<TonemapPass> capturePass; // with RendererDesc::capture: the same for kCaptureFormat
     std::optional<DebugDrawPass> debugDrawPass;
     std::optional<ShadowPass> shadowPass;
+    std::optional<TaaPass> taaPass;
     u32 frameNumber = 0;
+    // The exposure that brought the last image to the screen, for the weights of the TAA in the next frame;
+    // nullopt before the first one.
+    std::optional<f32> lastExposure;
     // The frustum the parts are compared with, and the matrix it comes from: the camera's, or the one it had
     // when RenderSettings::freezeCulling was turned on.
     std::optional<math::Frustum> cullingFrustum;
@@ -80,6 +85,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path tonemapPath = desc.shaderFolder / "tonemap.spv";
     const std::filesystem::path debugDrawPath = desc.shaderFolder / "debug_draw.spv";
     const std::filesystem::path shadowPath = desc.shaderFolder / "shadow.spv";
+    const std::filesystem::path taaPath = desc.shaderFolder / "taa.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
@@ -88,8 +94,9 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> tonemapShader = readBinaryFile(tonemapPath);
     const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
+    const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
     if (!gbufferShader || !ambientOcclusionShader || !lightingShader || !gbufferViewShader ||
-        !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader)
+        !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader || !taaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -138,9 +145,14 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     shadowDesc.shader = *shadowShader;
     shadowDesc.shaderPath = shadowPath;
     impl->shadowPass = ShadowPass::create(device, shadowDesc);
+    TaaPassDesc taaDesc;
+    taaDesc.shader = *taaShader;
+    taaDesc.shaderPath = taaPath;
+    taaDesc.extraUsage = desc.extraUsage;
+    impl->taaPass = TaaPass::create(device, taaDesc);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass || !impl->lightingPass ||
         !impl->gbufferViewPass || !impl->exposurePass || !impl->tonemapPass ||
-        (desc.capture && !impl->capturePass) || !impl->debugDrawPass || !impl->shadowPass)
+        (desc.capture && !impl->capturePass) || !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass)
     {
         return std::nullopt; // the device has logged why
     }
@@ -173,9 +185,10 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     FrameResult result;
     result.imageSize = settings.sceneExtent(output.size);
     // The jitter moves the image by a fraction of a pixel every frame, for the TAA; a view of the G-buffer
-    // stays still. The velocity is computed with it, and for its own view.
+    // stays still, without the TAA. The velocity is computed with the jitter, and for its own view.
     const bool viewShown = settings.gbufferView != GBufferView::Final;
-    const bool jitter = settings.jitter && !viewShown;
+    const bool taa = settings.antiAliasing == AntiAliasing::Taa && !viewShown;
+    const bool jitter = (settings.jitter || taa) && !viewShown;
     const bool velocity = jitter || settings.gbufferView == GBufferView::Velocity;
     result.jitter = jitter ? jitterOffset(impl.frameNumber) : math::Vec2(0.0f);
     const u64 frameConstants =
@@ -264,11 +277,35 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.shadedLightCount = impl.lightingPass->lightCount();
     }
 
-    // The image the frame shows: hdr, exposed and tonemapped, or a target of the G-buffer or the ambient
-    // occlusion as the pass "GBufferView" draws them, which is already what the screen must show.
+    // The temporal antialiasing blends hdr with the frames before. Frames without it leave its history stale.
+    result.image = gbuffer.hdr;
+    bool antialiased = false;
+    if (taa)
+    {
+        TaaParams taaParams;
+        taaParams.current = gbuffer.hdr;
+        taaParams.velocity = gbuffer.velocity;
+        taaParams.depth = gbuffer.depth;
+        taaParams.size = result.imageSize;
+        taaParams.frameConstants = frameConstants;
+        taaParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
+        taaParams.resetHistory = view.cameraCut;
+        const GraphTexture image = impl.taaPass->addPass(graph, taaParams);
+        if (image.isValid())
+        {
+            result.image = image;
+            antialiased = true;
+        }
+    }
+    else
+    {
+        impl.taaPass->reset();
+    }
+
+    // The image the frame shows: hdr or the TAA's, exposed and tonemapped, or a target of the G-buffer or the
+    // ambient occlusion as the pass "GBufferView" draws them, which is already what the screen must show.
     TonemapParams tonemapParams;
     impl.exposure.reset();
-    result.image = gbuffer.hdr;
     if (settings.gbufferView != GBufferView::Final)
     {
         GBufferViewParams viewParams;
@@ -286,14 +323,15 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     {
         tonemapParams.tonemapper = settings.tonemapper;
         tonemapParams.dithering = settings.dithering;
+        tonemapParams.sharpness = antialiased ? settings.taa.sharpness : 0.0f;
         const ExposureSettings& exposure = settings.exposure;
         // The compensation, in every mode: one EV more doubles the image.
         tonemapParams.exposure = std::exp2(std::clamp(
             exposure.compensation, -ExposureSettings::kMaxCompensation, ExposureSettings::kMaxCompensation));
         if (exposure.mode == ExposureMode::Automatic)
         {
-            tonemapParams.automaticExposure =
-                impl.exposurePass->addPass(graph, gbuffer.hdr, result.imageSize, exposure, view.deltaSeconds);
+            tonemapParams.automaticExposure = impl.exposurePass->addPass(
+                graph, result.image, result.imageSize, exposure, view.deltaSeconds);
             impl.exposure = impl.exposurePass->reading();
         }
         else
@@ -303,6 +341,16 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
                            ExposureSettings::kMinEv100, ExposureSettings::kMaxEv100);
             tonemapParams.exposure *= exposureFromEv100(ev100);
             impl.exposure = ExposureReading{ev100, ev100, 0};
+        }
+        // For the weights of the TAA in the next frame: the whole exposure of this one, the automatic one as
+        // the GPU worked it out some frames ago.
+        if (exposure.mode != ExposureMode::Automatic)
+        {
+            impl.lastExposure = tonemapParams.exposure;
+        }
+        else if (impl.exposure)
+        {
+            impl.lastExposure = tonemapParams.exposure * exposureFromEv100(impl.exposure->ev100);
         }
     }
     if (tonemapParams.automaticExposure == 0)
@@ -367,6 +415,12 @@ std::optional<math::Mat4> Renderer::shadowClipFromWorld() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->shadowClipFromWorld;
+}
+
+u32 Renderer::taaHistoryFrames() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->taaPass->historyFrames();
 }
 
 u32 Renderer::shadowDrawCount() const

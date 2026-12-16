@@ -39,6 +39,10 @@ struct TonemapParams
     Tonemapper tonemapper = Tonemapper::None;
     // Noise of half a step of 8 bits (RenderSettings::dithering).
     bool dithering = false;
+    // How much the image is sharpened before the exposure, from 0 (not at all) to TaaSettings::kMaxSharpness:
+    // each color moves away from the average of its four neighbors, but not beyond the darkest and the
+    // brightest of the five. For the image the TAA has blended.
+    f32 sharpness = 0.0f;
     // The image of the pass "DebugDraw" (DebugDrawPass::addPass), laid over the result as it is, after the
     // curve and the dithering, and stretched like `source`. Invalid for none.
     GraphTexture overlay;
