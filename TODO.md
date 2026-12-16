@@ -2455,7 +2455,7 @@ Criterio della tappa (ARCHITECTURE.md §6): da un clone pulito si compila e si e
 
 Branch `m6`, come per M5.
 
-> **Il branch `m6` del portatile è superato.** Sulla macchina con la Radeon 610M c'è un `m6` locale, arrivato a M6.3 e mai pubblicato. Il 15 dicembre 2026 il progetto ha deciso di rifare la tappa da M6.1, e il branch pubblicato è questo. Su quella macchina il vecchio va rinominato prima di scaricare il nuovo (`git branch -m m6 m6-portatile`) e non va pubblicato con lo stesso nome. Anche il suo `Docs/ottimizzazioni.md`, che git lì ignora, va copiato altrove prima, altrimenti viene sovrascritto senza avvisi; poi le sue misure si uniscono a quelle del file pubblicato.
+> **Il branch `m6` del portatile è superato.** Sulla macchina con la Radeon 610M c'era un `m6` locale, mai pubblicato. Il 15 dicembre 2026 il progetto ha deciso di rifare la tappa da M6.1, e il branch pubblicato è questo. Il 16 dicembre il vecchio è diventato `m6-portatile`, solo locale, e il suo `Docs/ottimizzazioni.md` è stato unito a quello pubblicato (note di lavoro di M6.5).
 
 **Decisioni prese prima di M6**, il 15 dicembre 2026 (ARCHITECTURE.md §8):
 
@@ -2546,7 +2546,7 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
   - Il culling costa 0,008–0,010 ms di CPU, 0,006–0,007 dei quali servono comunque a preparare le parti. La registrazione di "GBuffer" scende da 0,033 ms (140 parti) a 0,019 (22).
   - Un secondo test sugli assi del box non serve: su 300 camere a caso toglierebbe 0,2 parti su 42.
-  - **Sulla Radeon 610M il culling non è ancora misurato.**
+  - **Sulla Radeon 610M**, misurato il 16 dicembre 2026 (note di lavoro di M6.5): "GBuffer" scende da 6,05–6,38 a 3,25–3,49 ms dalla vista iniziale (−46%), da 5,75–5,99 a 2,23–2,31 dalla parete (−61%) e da 8,01–8,05 a 7,59–7,66 dall'angolo (−5%). Il frame della GPU scende da 14,3–14,9 a 11,2–11,7 ms dalla vista iniziale e da 14,7–15,1 a 10,4–10,5 dalla parete. Il culling costa 0,035–0,044 ms di CPU.
 - **Ottimizzazioni:** su richiesta del progetto quelle possibili sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), con costi e soluzioni. Nessuna, tranne il culling, è applicata.
 - **Trappola trovata:** le misure in una sessione virtuale grande quanto la finestra erano a 2560×1412, per la barra del titolo di KWin. Lo schermo virtuale deve essere più grande.
 - **Test:** 12 casi nuovi. Le catture della stanza da 9 viste, con e senza culling, sono uguali. 13 difetti messi apposta nel codice, tutti scoperti.
@@ -2640,7 +2640,7 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
   | CPU del frame, in più | 0,08–0,10 ms | 0,08–0,11 ms |
 
   - La CPU in più è quasi tutta delle forme che la sandbox calcola a ogni frame. Memoria video: 3,9 MiB in più a 1280×720, solo con delle linee.
-  - **Sulla Radeon 610M non è ancora misurato.**
+  - **Sulla Radeon 610M**, il 16 dicembre 2026 a 1280×720, dalla vista iniziale: "DebugDraw" 0,058–0,068 ms, "Tonemap" 0,16–0,22 ms in più per la sovrapposizione, CPU del frame 0,13–0,16 ms in più, memoria video 3,9 MiB in più.
 - **Test:** 13 casi nuovi.
   - `tests/render/DebugDrawTests.cpp`, 8 casi senza GPU: le linee di ogni forma, gli spigoli del box portato da una matrice, le misure di sfera e cono, gli angoli del frustum, la durata, il limite, più thread insieme, le etichette disegnate da ImGui.
   - `RendererTests.cpp`, 2 casi sulla GPU: una linea davanti al cubo lo copre con il suo colore esatto, una dietro è nascosta dove c'è il cubo e si vede sullo sfondo, una appoggiata alla faccia del cubo si vede; il pass c'è solo con delle linee, e spento il frame è identico byte per byte a quello senza.
@@ -2751,7 +2751,7 @@ Fatta il 15 e 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
   | GPU del frame, senza e con l'ombra a 2048 | 0,55 e 0,74 ms | 2,03 e 2,24 ms |
 
   - Il pass disegna 36 parti delle 140 della stanza; la sua CPU vale 0,009–0,010 ms. Memoria video in più: 16 MiB a 2048, 4 a 1024, 1 a 512.
-  - **Sulla Radeon 610M non è ancora misurato.**
+  - **Sulla Radeon 610M**, il 16 dicembre 2026 a 1280×720, dalla stessa camera, con `--aa none`: "Shadow" 2,64–2,79 ms a 2048, 1,38–1,45 a 1024 e 1,02–1,05 a 512; "Lighting" 3,00–3,05 ms senza ombra, 3,33–3,39 con il PCF 3 × 3 a 2048, 3,03–3,15 con un confronto a 2048, 3,02–3,13 con il PCF a 1024 o a 512; frame della GPU da 11,7–12,0 ms senza ombra a 15,1–15,5 con la mappa a 2048 e a 13,5–13,6 con quella a 1024. La CPU del pass vale 0,018–0,019 ms. Lì pesa la risoluzione più della geometria.
 - **Test:** 9 casi nuovi.
   - `tests/rhi/DrawTests.cpp`, 2 casi: `setDepthBias` sposta la profondità scritta; il sampler di confronto dà la parte dei texel in cui il punto è illuminato.
   - `tests/render/ShadowTests.cpp`, 4 casi sulla GPU, con un pavimento, un cubo sospeso e una spot dall'alto: il pavimento sotto il cubo è in ombra e i bordi cadono dove dice la geometria, entro 2 pixel, con i due filtri; niente acne con la luce a 60° dalla normale; con il pass spento, senza luce scelta o con una puntiforme nessun pixel è in ombra; la vista "Shadow map" mostra la distanza giusta.
@@ -2844,7 +2844,7 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
   | Memoria video in più | 3,7 MiB | 15 MiB |
 
   - La CPU del pass non cambia (0,025 ms). Senza jitter e senza la vista "Velocity" il pass costa come in M6.3.
-  - **Sulla Radeon 610M non è ancora misurato.**
+  - **Sulla Radeon 610M**, il 16 dicembre 2026 a 1280×720: "GBuffer" 3,69–3,80 ms senza velocity e 4,27–4,36 con (+0,57 ms, +15%), con 3,8 MiB di memoria video in più.
 - **Test:** 9 casi nuovi.
   - `tests/render/VelocityTests.cpp`, 6 casi: gli 8 punti del jitter, diversi, dentro il pixel, che si ripetono; `jitterProjection` sposta i punti a tre profondità del numero di pixel chiesto, senza cambiarne la profondità. Sulla GPU, con il `Renderer` e un pavimento con un cubo sospeso: con camera e scena ferme e il jitter acceso la velocity è 0 in ogni pixel per 3 frame, mentre il jitter cambia; senza jitter, o con un'altra vista, non c'è; con la camera spostata la velocity di oltre 1000 pixel del pavimento coincide con quella calcolata sulla CPU per il centro del pixel, entro il 2%; un cubo spostato di 0,2 m ha la sua velocity sulla faccia di sopra e il pavimento 0; la vista "Velocity" mostra grigio medio il pavimento, più rosso il cubo, nero lo sfondo, senza jitter.
   - `tests/render/RendererTests.cpp`: il test del layout delle costanti del frame legge sulla GPU anche le due matrici nuove e il jitter, con e senza jitter.
@@ -2954,7 +2954,7 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
   | Memoria video in più | 18,8 MiB | 75 MiB |
 
   - La CPU registra il pass in 0,003–0,004 ms.
-  - **Sulla Radeon 610M non è ancora misurato.**
+  - **Sulla Radeon 610M**, il 16 dicembre 2026 a 1280×720: "TAA" 3,27–3,42 ms, cioè 50 volte la RTX 4060, mentre gli altri pass lì costano da 15 a 23 volte tanto; "Tonemap" da 0,26–0,28 a 0,53–0,55 ms; "GBuffer" da 3,64–3,71 a 4,41–4,62 ms; frame della GPU da 11,5–11,9 a 16,2–16,3 ms (+4,5); memoria video 18,8 MiB in più. È la voce da guardare per prima in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#il-pass-della-taa).
   - Come ridurre il costo è in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#il-pass-della-taa).
 - **Test:** 5 casi nuovi, 4 in `tests/render/TaaTests.cpp`, con un cubo bianco su sfondo nero o grigio, e uno del render graph.
   - Con la camera ferma, dopo 32 frame l'immagine della TAA differisce dalla media degli 8 frame con il jitter per meno del 30% di quanto ne differisce quella senza antialiasing (misurato l'8%, sulla RTX 4060 e su llvmpipe); il centro del cubo e lo sfondo non cambiano.
@@ -2969,9 +2969,31 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
   - sandbox `debug` senza messaggi di validation sulla RTX 4060, in una sessione virtuale: la stanza con la TAA a camera ferma e con `--camera-move 0.01,0,0,0.2`, con l'esposizione automatica, con `--resolution 50` e con `--view velocity`; il cubo e le sfere;
   - la cattura della stanza con `--aa none --shadow "Ceiling spot"` è identica byte per byte a quella di M6.4;
   - nelle catture con la TAA i bordi dei libri, del paralume e della poltrona vicina non hanno più scalini e i fili del lampadario, spezzati senza antialiasing, sono continui; con la camera in movimento non ci sono scie, e la luminosità media non cambia (89,7 su 255 con e senza).
-- **Resta da fare a mano:** la stanza esplorata con mouse e tastiera, con la TAA, per cercare scie e tremolii in un movimento libero; il selettore e la nitidezza dal pannello; le misure sulla Radeon 610M, con `--aa taa` e `--aa none` a 1280×720.
+- **Resta da fare a mano:** la stanza esplorata con mouse e tastiera, con la TAA, per cercare scie e tremolii in un movimento libero; il selettore e la nitidezza dal pannello.
 
 277 casi di test nella suite, più 7 che cambiano l'ambiente.
+
+**Verifica di M6.1–M6.5 sulla Radeon 610M**, il 16 dicembre 2026, sul portatile (Ryzen 5 7520U, RADV con Mesa 26.2.8), prima di M6.6:
+
+- Il vecchio `m6` del portatile è ora il branch locale `m6-portatile`, mai pubblicato. Il suo promemoria delle ottimizzazioni è unito a [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md): la scomposizione del costo dell'occlusione ambientale, le soluzioni nel dettaglio, alcune voci nuove e le fonti.
+- **Misure:** stanza di prova, `release`, finestra Wayland 1280×720, senza vsync e senza pannello, 1200 frame, tre prove alternate con l'alimentatore collegato: 17 configurazioni, 51 prove, tutte uscite con codice 0. Le cifre sono nelle note di ogni sotto-tappa qui sopra e in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#dove-va-il-tempo-oggi).
+  - Con tutto acceso, la TAA e l'ombra della spot a 2048, dalla vista iniziale: frame della GPU 19,4–19,6 ms, cioè 50 fps, CPU 0,52–0,53 ms, 245,7 MiB di memoria video. I pass più cari sono l'occlusione ambientale (4,8 ms), "GBuffer" (4,5), "TAA" (3,5), "Lighting" (3,2) e "Shadow" (2,7).
+  - Sulla 610M "TAA" costa 50 volte quanto sulla RTX 4060, gli altri pass da 15 a 23 volte: è la prima voce da guardare quando il progetto deciderà di ottimizzare.
+- **Corretto:** nella sandbox le etichette delle luci restavano visibili con il pass "DebugDraw" spento dal pannello, mentre le linee sparivano. Ora `drawDebugLabels` si chiama solo con il pass acceso.
+- **Test:** 3 casi nuovi, che premono i controlli attraverso ImGui come farebbe il mouse (`ImGui::ActivateItemByID`; per una lista, la voce del suo popup aperto), ognuno con un suo contesto di ImGui.
+  - `tests/render/DebugPanelTests.cpp`: "Frustum culling" e "Freeze its view", disabilitata senza culling; il selettore "Antialiasing"; risoluzione e filtro dell'ombra. Ogni controllo cambia solo l'impostazione che nomina.
+  - `tests/sandbox/DebugShapesTests.cpp`: la sezione "Debug" parte chiusa; aperta, ogni casella accende e spegne solo la sua forma.
+  - `tests/sandbox/SceneWindowTests.cpp`: la casella "Casts the shadow" fa della spot scelta la sola che fa ombra; scegliendone un'altra la prima smette, una seconda pressione la spegne, e una luce puntiforme non ha la casella.
+  - 16 difetti messi apposta nel pannello, nella sezione e nella finestra: tutti scoperti.
+- **Verifica:**
+  - build `debug`, `profile` e `release` e con ASan e UBSan senza warning;
+  - `ctest` verde in ogni preset, con finestre `offscreen` (sulla 610M) e su llvmpipe; in `debug` anche con finestre Wayland;
+  - sandbox `debug` senza messaggi di validation su Wayland: il cubo, con e senza TAA, le sfere, la stanza con `--shadow "Ceiling spot"`, con `--shadow-map 512-single`, con `--debug-draw all` e `boxes,lights`, con `--camera-move`, con `--resolution 50`, con le viste `velocity`, `shadow-map` e `depth`, con `--no-culling`, e le catture con e senza TAA;
+  - `--shadow` con una luce che non c'è esce con codice 1; `--shadow` vuoto, `--shadow-map 300`, `--aa msaa`, `--debug-draw boxes,nothing` e `--view nothing` con codice 2;
+  - su X11 la sandbox resta ferma in `SDL_CreateWindow`: è il problema della sessione di "Problemi noti" in ARCHITECTURE.md §9, già visto il 14 dicembre; da riprovare dopo un nuovo accesso.
+- **Resta da fare a mano:** le prove con mouse e tastiera elencate in ogni sotto-tappa, anche sulla 610M. I test nuovi controllano che i controlli cambino le impostazioni giuste, non come appaiono.
+
+280 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M6.6 · MSAA
 

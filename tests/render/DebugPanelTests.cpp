@@ -11,6 +11,7 @@
 
 #include <doctest/doctest.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "kay/core/File.h"
 #include "kay/core/Time.h"
@@ -73,6 +74,69 @@ void checkNoMessages(const Device& device)
     CHECK(device.loaderMessageCount() == 0u);
     CHECK(device.memoryBudgetOverruns() == 0u);
 }
+
+// ImGui without a renderer, with the panel open: nothing displays its frames, and its controls are pressed by
+// their ID, as the mouse would.
+class PanelFixture
+{
+public:
+    explicit PanelFixture(const Device& device) : m_device(device)
+    {
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = ImVec2(1280.0f, 720.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // the fonts need no texture here
+        frame();
+        frame();
+    }
+    ~PanelFixture() { ImGui::DestroyContext(); }
+    PanelFixture(const PanelFixture&) = delete;
+    PanelFixture& operator=(const PanelFixture&) = delete;
+
+    // Presses a box of the panel.
+    void press(const char* control)
+    {
+        ImGui::ActivateItemByID(window()->GetID(control));
+        frame();
+        frame();
+    }
+
+    // Opens a list of the panel and picks one of its lines, as the mouse would.
+    void choose(const char* combo, const char* line)
+    {
+        ImGui::ActivateItemByID(window()->GetID(combo));
+        frame();
+        // The list is a popup window of its own, named after its depth.
+        ImGuiWindow* const popup = ImGui::FindWindowByName("##Combo_00");
+        REQUIRE(popup != nullptr);
+        REQUIRE(popup->Active);
+        ImGui::ActivateItemByID(popup->GetID(line));
+        frame();
+        frame();
+    }
+
+    RenderSettings settings;
+
+private:
+    [[nodiscard]] static ImGuiWindow* window()
+    {
+        ImGuiWindow* const panel = ImGui::FindWindowByName(DebugPanel::kWindowName);
+        REQUIRE(panel != nullptr);
+        return panel;
+    }
+
+    void frame()
+    {
+        ImGui::NewFrame();
+        m_panel.draw(m_device, settings);
+        ImGui::EndFrame();
+    }
+
+    const Device& m_device;
+    DebugPanel m_panel;
+};
 
 } // namespace
 
@@ -179,6 +243,57 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     CHECK(settings.emissiveScale == 1.0f);
     CHECK(settings.isPassEnabled("Cube"));
     CHECK(panel.figures().timedFrames == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("render::DebugPanel: its boxes and lists change the settings they name, and only those")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    PanelFixture panel(*device);
+    RenderSettings& settings = panel.settings;
+    REQUIRE(settings.frustumCulling);
+    REQUIRE_FALSE(settings.freezeCulling);
+    REQUIRE((settings.antiAliasing == kay::render::AntiAliasing::Taa));
+
+    SUBCASE("the frustum culling, and its frozen view")
+    {
+        panel.press("Freeze its view");
+        CHECK(settings.freezeCulling);
+        CHECK(settings.frustumCulling);
+        panel.press("Frustum culling");
+        CHECK_FALSE(settings.frustumCulling);
+        // Without culling there is no view to freeze: the box is off, and keeps what it had.
+        panel.press("Freeze its view");
+        CHECK(settings.freezeCulling);
+        panel.press("Frustum culling");
+        CHECK(settings.frustumCulling);
+        panel.press("Freeze its view");
+        CHECK_FALSE(settings.freezeCulling);
+    }
+    SUBCASE("the antialiasing")
+    {
+        panel.choose("Antialiasing", "None");
+        CHECK((settings.antiAliasing == kay::render::AntiAliasing::None));
+        panel.choose("Antialiasing", "TAA");
+        CHECK((settings.antiAliasing == kay::render::AntiAliasing::Taa));
+    }
+    SUBCASE("the resolution and the filter of the shadow")
+    {
+        REQUIRE(settings.shadow.side() == 2048u);
+        REQUIRE((settings.shadow.filter == kay::render::ShadowFilter::Pcf3x3));
+        panel.choose("Resolution##shadow", "1024 x 1024");
+        CHECK(settings.shadow.side() == 1024u);
+        panel.choose("Filter", "Single");
+        CHECK((settings.shadow.filter == kay::render::ShadowFilter::Single));
+        panel.choose("Resolution##shadow", "512 x 512");
+        CHECK(settings.shadow.side() == 512u);
+        panel.choose("Filter", "PCF 3x3");
+        CHECK((settings.shadow.filter == kay::render::ShadowFilter::Pcf3x3));
+        // The other settings stay as they were.
+        CHECK(settings.frustumCulling);
+        CHECK((settings.antiAliasing == kay::render::AntiAliasing::Taa));
+    }
     checkNoMessages(*device);
 }
 

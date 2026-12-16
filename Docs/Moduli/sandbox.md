@@ -124,7 +124,7 @@ La sezione "Debug" del pannello, o `--debug-draw`, sceglie cosa disegnare sopra 
 
 - **"Boxes of the parts"** (`boxes`): il box nel mondo di ogni parte delle mesh, quello che il frustum culling confronta con l'inquadratura. Verde se il pass "GBuffer" disegna la parte, rosso se il culling la lascia fuori. Con il culling attivo e libero i rossi sono fuori dall'immagine: si vedono fermando l'inquadratura ("Freeze its view") e spostandosi.
 - **"Frustum of the culling"** (`culling`): ciò che vede la camera fermata da "Freeze its view", fino a 15 m, in azzurro. Senza quella casella non si disegna: il frustum della camera libera è il bordo dell'immagine.
-- **"Lights"** (`lights`): ogni luce del colore della sua luce, portato al più chiaro. Una piccola sfera dove sta una luce puntiforme o spot; la sfera della portata, se la luce ne ha una; il cono esterno di una spot, lungo quanto la portata o 1,5 m; una freccia di 1,5 m lungo una luce direzionale. Con l'interfaccia visibile, accanto a ogni luce c'è il suo nome. Se una spot fa ombra, anche il frustum della sua shadow map, in giallo, lungo 3 m.
+- **"Lights"** (`lights`): ogni luce del colore della sua luce, portato al più chiaro. Una piccola sfera dove sta una luce puntiforme o spot; la sfera della portata, se la luce ne ha una; il cono esterno di una spot, lungo quanto la portata o 1,5 m; una freccia di 1,5 m lungo una luce direzionale. Con l'interfaccia visibile, accanto a ogni luce c'è il suo nome; l'interruttore "DebugDraw" del pannello spegne anche i nomi, insieme alle linee. Se una spot fa ombra, anche il frustum della sua shadow map, in giallo, lungo 3 m.
 
 ### La finestra "Scene"
 

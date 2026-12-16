@@ -548,7 +548,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060, con la sandbox `release` e la stanz
 - A 1280×720 la GPU passa, per l'intero frame, da 0,69 a 0,53 ms dal divano. A risoluzioni alte si risparmia la stessa geometria, ma i pixel pesano di più.
 - La CPU elenca le parti e sceglie quelle visibili in 0,01 ms, di cui circa 0,003 per i test del frustum. Quasi li recupera da sola, perché registra meno disegni.
 - In media, su 300 camere a caso nella stanza, restano 42 parti su 140 e il 29% dei triangoli (calcolato).
-- Sulla Radeon 610M il pass costava 6,0–6,8 ms a 1280×720 prima del culling, quasi tutti di geometria: il risparmio, da misurare, dovrebbe essere più grande in proporzione.
+- Sulla Radeon 610M (16 dicembre 2026, 1280×720, tre prove alternate): 6,05–6,38 → 3,25–3,49 ms dal divano (−46%), 5,75–5,99 → 2,23–2,31 dalla parete (−61%), 8,01–8,05 → 7,59–7,66 dall'angolo (−5%). Il frame della GPU scende da 14,3–14,9 a 11,2–11,7 ms dal divano. Lì il culling costa 0,035–0,044 ms di CPU.
 
 ## Il G-buffer
 
@@ -634,7 +634,7 @@ Misurato sulla RTX 4060 (build release, la stanza dalla camera `1.5,1.6,2.0,41,-
 
 - Il tempo della CPU del pass non cambia (0,025 ms).
 - Il costo viene dal quinto target da scrivere, 4 byte per pixel, e dalle due moltiplicazioni per matrice in più per vertice, su 1,15 milioni di triangoli.
-- **Sulla Radeon 610M non è ancora misurato.** Lì la banda della memoria pesa di più: va misurato con `--view velocity` e `--view depth` a 1280×720.
+- Sulla Radeon 610M (16 dicembre 2026, 1280×720, tre prove alternate): "GBuffer" 3,69–3,80 ms senza velocity e 4,27–4,36 con, cioè +0,57 ms (+15%), con 3,8 MiB in più.
 - Come ridurlo, se servirà, è in [ottimizzazioni](../ottimizzazioni.md#la-velocity-di-ciò-che-sta-fermo).
 
 ## L'antialiasing temporale
@@ -684,7 +684,7 @@ Misurato sulla RTX 4060 (build release, la stanza dalla camera `1.5,1.6,2.0,41,-
 - La CPU registra il pass in 0,003–0,004 ms.
 - La memoria sono le due immagini della storia, 8 byte per pixel ciascuna, e la velocity, 4.
 - Il pass legge per ogni pixel 9 colori, 9 profondità, una velocity e 5 volte la storia: a 1440p, con 4 volte i pixel, costa 4,6 volte quanto a 720p.
-- **Sulla Radeon 610M non è ancora misurato:** va misurato con `--aa taa` e `--aa none` a 1280×720. Lì la banda della memoria conta di più.
+- Sulla Radeon 610M (16 dicembre 2026, 1280×720, tre prove alternate): "TAA" 3,27–3,42 ms, "Tonemap" +0,27 ms per lo sharpening, "GBuffer" +0,8 ms per la velocity e il jitter; il frame della GPU passa da 11,5–11,9 a 16,2–16,3 ms (+4,5), con 18,8 MiB in più. Il pass costa lì 50 volte quanto sulla RTX 4060, mentre gli altri pass da 15 a 23 volte tanto: va guardato prima degli altri.
 - Come ridurlo è in [ottimizzazioni](../ottimizzazioni.md#taa).
 
 ## L'ombra della spot
@@ -744,7 +744,7 @@ Misurato il 16 dicembre 2026 sulla RTX 4060, nella stanza di prova con `--shadow
 - Il costo di "Shadow" è quasi tutto di geometria: da 2048 a 512 texel per lato scende solo da 0,186 a 0,108 ms. Disegna 36 parti delle 140 della stanza, sempre le stesse, perché il frustum della luce non segue la camera.
 - Il filtro si paga solo nei pixel che la spot illumina: sulla RTX 4060 è quasi gratis.
 - La CPU del pass "Shadow" vale 0,009–0,010 ms; quella del frame sale di circa 0,013 ms.
-- **Sulla Radeon 610M non è ancora misurato.** Lì risoluzione e filtro possono contare di più: va misurata anche con `--shadow-map 1024` e `--shadow-map 1024-single`.
+- Sulla Radeon 610M (16 dicembre 2026, 1280×720, tre prove alternate, `--aa none`): "Shadow" 2,64–2,79 ms a 2048, 1,38–1,45 a 1024 e 1,02–1,05 a 512; "Lighting" 3,00–3,05 ms senza ombra, 3,33–3,39 con il PCF 3 × 3 a 2048, 3,03–3,15 con un confronto a 2048, 3,02–3,13 con il PCF a 1024 o a 512. Il frame della GPU passa da 11,7–12,0 a 15,1–15,5 ms con la mappa a 2048 e a 13,5–13,6 con quella a 1024. Lì pesa la risoluzione: a 1024 "Shadow" costa la metà e il filtro quasi niente.
 - Le ottimizzazioni possibili sono in [Docs/ottimizzazioni.md](../ottimizzazioni.md#ombra).
 
 ## L'occlusione ambientale
@@ -1006,7 +1006,7 @@ Misurato il 15 dicembre 2026 sulla Radeon 610M, con la sandbox `release` e la st
 - "Exposure" conta un pixel ogni quattro: contarli tutti costava 0,54 ms e dava lo stesso EV100; farlo con le atomiche dirette sul buffer, senza la memoria del gruppo, 1,8.
 - La CPU registra i due pass in 0,01 ms. I buffer sono pochi kilobyte.
 - Sulla RTX 4060, con la stanza illuminata dalle sue lampade (build di M5.5): "Exposure" 0,016 ms a 1280×720 e 0,048 a 2560×1366; "Tonemap" 0,015 e 0,048 con PBR Neutral, 0,018 e 0,059 con ACES.
-- Lo sharpening dopo la TAA (M6.5), sulla RTX 4060: "Tonemap" passa da 0,015 a 0,028 ms a 1280×720 e da 0,070 a 0,112 a 2560×1440. Sulla Radeon 610M è da misurare.
+- Lo sharpening dopo la TAA (M6.5), sulla RTX 4060: "Tonemap" passa da 0,015 a 0,028 ms a 1280×720 e da 0,070 a 0,112 a 2560×1440. Sulla Radeon 610M da 0,26–0,28 a 0,53–0,55 ms a 1280×720.
 
 ## La vista del G-buffer
 
@@ -1091,7 +1091,7 @@ imgui->addPass(graph, backbuffer);
 
 ### Le etichette
 
-`drawDebugLabels(labels, camera)` disegna i testi con ImGui, sei pixel a destra del loro punto, nella lista di disegno dello sfondo: le finestre di ImGui li coprono, le linee della scena no. Un punto dietro la camera, più vicino del suo piano vicino o molto fuori dall'immagine non ha etichetta. Va chiamata nel frame di ImGui, dopo `addFrame`, che porta le etichette al frame, e prima di `ImGuiRenderer::addPass`; senza l'interfaccia non si vedono.
+`drawDebugLabels(labels, camera)` disegna i testi con ImGui, sei pixel a destra del loro punto, nella lista di disegno dello sfondo: le finestre di ImGui li coprono, le linee della scena no. Un punto dietro la camera, più vicino del suo piano vicino o molto fuori dall'immagine non ha etichetta. Va chiamata nel frame di ImGui, dopo `addFrame`, che porta le etichette al frame, e prima di `ImGuiRenderer::addPass`; senza l'interfaccia non si vedono. La sandbox la chiama solo mentre il pass "DebugDraw" è acceso, così l'interruttore del pannello spegne anche le etichette.
 
 ### Costo del disegno di debug
 
@@ -1106,6 +1106,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060, con la sandbox `release` e la stanz
 - Quasi tutto il tempo della CPU va nella sandbox, che a ogni frame calcola le forme: i cerchi delle sfere con seni e coseni, e i box. Il pass registra i suoi comandi in 0,006 ms.
 - L'immagine del pass aggiunge 3,9 MiB di memoria video a 1280×720, solo nei frame con delle linee.
 - Senza linee non c'è nulla da pagare: né il pass, né l'immagine, né la lettura in "Tonemap".
+- Sulla Radeon 610M (16 dicembre 2026, 1280×720, dal divano): "DebugDraw" 0,058–0,068 ms, ma "Tonemap" 0,16–0,22 ms in più per l'immagine sovrapposta, e la CPU del frame 0,13–0,16 ms in più. Come ridurre la sovrapposizione è in [ottimizzazioni](../ottimizzazioni.md#la-sovrapposizione-del-disegno-di-debug).
 
 ## RenderView
 

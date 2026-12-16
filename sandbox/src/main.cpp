@@ -58,6 +58,7 @@
 #include "kay/platform/Window.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/DebugDraw.h"
+#include "kay/render/DebugDrawPass.h"
 #include "kay/render/DebugPanel.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
@@ -105,6 +106,7 @@ using kay::render::AmbientOcclusionPass;
 using kay::render::AmbientOcclusionQuality;
 using kay::render::AmbientOcclusionSettings;
 using kay::render::AntiAliasing;
+using kay::render::DebugDrawPass;
 using kay::render::DebugPanel;
 using kay::render::ExposureMode;
 using kay::render::ExposureReading;
@@ -1381,8 +1383,11 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             }
             if (interfaceShown)
             {
-                // The names of the lights, behind the windows.
-                kay::render::drawDebugLabels(debugDraw.labels(), renderView.camera);
+                // The names of the lights, behind the windows; with the lines, which the panel can turn off.
+                if (settings.isPassEnabled(DebugDrawPass::kName))
+                {
+                    kay::render::drawDebugLabels(debugDraw.labels(), renderView.camera);
+                }
                 imgui->addPass(graph, backbuffer);
             }
             CommandList commands = device->commandList();

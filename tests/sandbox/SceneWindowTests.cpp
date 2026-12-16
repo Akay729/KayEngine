@@ -222,3 +222,32 @@ TEST_CASE("sandbox::SceneWindow: lights are added where the camera is, moved, de
     lights = kay::sandbox::placedLights(scene);
     CHECK((lights[0].light.name == "Light 1" || lights[1].light.name == "Light 1"));
 }
+
+TEST_CASE("sandbox::SceneWindow: the box of a spot light makes it cast the shadow, and only it")
+{
+    Scene scene;
+    const LightHandle first = addLight(scene, "First", LightType::Spot, 900.0f, {0.0f, -1.0f, 0.0f});
+    const LightHandle second = addLight(scene, "Second", LightType::Spot, 400.0f, {0.0f, -1.0f, 0.0f});
+    const LightHandle bulb = addLight(scene, "Bulb", LightType::Point, 64.0f, {0.0f, 0.0f, -1.0f});
+    WindowFixture window(scene);
+    const auto shadows = [&]
+    {
+        return std::array<bool, 3>{scene.light(first).castsShadow, scene.light(second).castsShadow,
+                                   scene.light(bulb).castsShadow};
+    };
+    REQUIRE((shadows() == std::array<bool, 3>{false, false, false}));
+
+    window.select(first, "First  (Spot, 900 cd)");
+    window.press("Casts the shadow");
+    CHECK((shadows() == std::array<bool, 3>{true, false, false}));
+    // Choosing another one lets the first go.
+    window.select(second, "Second  (Spot, 400 cd)");
+    window.press("Casts the shadow");
+    CHECK((shadows() == std::array<bool, 3>{false, true, false}));
+    window.press("Casts the shadow");
+    CHECK((shadows() == std::array<bool, 3>{false, false, false}));
+    // A point light has no such box.
+    window.select(bulb, "Bulb  (Point, 64 cd)");
+    window.press("Casts the shadow");
+    CHECK((shadows() == std::array<bool, 3>{false, false, false}));
+}

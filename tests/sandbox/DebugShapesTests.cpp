@@ -6,6 +6,8 @@
 #include <vector>
 
 #include <doctest/doctest.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 
 #include "DebugShapes.h"
 #include "kay/assets/Mesh.h"
@@ -148,4 +150,50 @@ TEST_CASE("sandbox::addPartBoxes colors the boxes by the frustum of the culling"
     CHECK(colors(std::nullopt) ==
           std::vector<kay::render::DebugColor>{kay::render::kDebugGreen, kay::render::kDebugGreen});
     assets.reset();
+}
+
+TEST_CASE("sandbox::drawDebugShapesSection: its boxes turn each shape on and off, in a closed section")
+{
+    // ImGui without a renderer: its controls are pressed by their ID, as the mouse would.
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(1280.0f, 720.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // the fonts need no texture here
+    constexpr const char* kWindow = "Panel";
+    DebugShapes shapes;
+    const auto frame = [&shapes]
+    {
+        ImGui::NewFrame();
+        ImGui::Begin(kWindow);
+        kay::sandbox::drawDebugShapesSection(shapes);
+        ImGui::End();
+        ImGui::EndFrame();
+    };
+    const auto press = [&frame](const char* control)
+    {
+        ImGui::ActivateItemByID(ImGui::FindWindowByName(kWindow)->GetID(control));
+        frame();
+        frame();
+    };
+    frame();
+    frame();
+
+    // The section starts closed: its boxes are not there to press.
+    press("Boxes of the parts");
+    CHECK((shapes == DebugShapes{}));
+    press("Debug");
+    press("Boxes of the parts");
+    CHECK((shapes == DebugShapes{true, false, false}));
+    press("Frustum of the culling");
+    CHECK((shapes == DebugShapes{true, true, false}));
+    press("Lights");
+    CHECK((shapes == DebugShapes{true, true, true}));
+    press("Boxes of the parts");
+    press("Frustum of the culling");
+    CHECK((shapes == DebugShapes{false, false, true}));
+    press("Lights");
+    CHECK((shapes == DebugShapes{}));
+    ImGui::DestroyContext();
 }
