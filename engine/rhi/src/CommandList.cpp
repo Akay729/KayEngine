@@ -130,6 +130,8 @@ void Device::Impl::checkDraw() const
                        pipeline->colorFormats == recording.colorFormats &&
                        pipeline->depthFormat == recording.depthFormat,
                    "draw with a pipeline made for other target formats than the rendering's");
+    KAY_ASSERT_MSG(!pipeline->depthBias || recording.depthBiasSet,
+                   "draw with a depthBias pipeline: call setDepthBias after binding it");
 }
 
 void CommandList::barriers(std::span<const TextureBarrier> textures)
@@ -423,6 +425,22 @@ void CommandList::bindPipeline(PipelineHandle pipeline)
         setBound = true;
     }
     impl.recording.pipeline = pipeline;
+    if (record->bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS && !record->depthBias)
+    {
+        impl.recording.depthBiasSet = false;
+    }
+}
+
+void CommandList::setDepthBias(f32 constantFactor, f32 slopeFactor)
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    const PipelineRecord* pipeline = impl.pipelines.get(impl.recording.pipeline);
+    KAY_ASSERT_MSG(pipeline != nullptr && pipeline->depthBias,
+                   "setDepthBias without a pipeline made with depthBias bound");
+    // No clamp: depthBiasClamp is an optional feature.
+    vkCmdSetDepthBias(commands, constantFactor, 0.0f, slopeFactor);
+    impl.recording.depthBiasSet = true;
 }
 
 void CommandList::pushConstantBytes(std::span<const std::byte> data, u32 offset)

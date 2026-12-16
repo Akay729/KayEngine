@@ -26,6 +26,7 @@
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/LightingPass.h"
+#include "kay/render/ShadowPass.h"
 #include "kay/render/TonemapPass.h"
 
 namespace kay::render
@@ -52,12 +53,15 @@ struct Renderer::Impl
     std::optional<TonemapPass> tonemapPass;
     std::optional<TonemapPass> capturePass; // with RendererDesc::capture: the same for kCaptureFormat
     std::optional<DebugDrawPass> debugDrawPass;
+    std::optional<ShadowPass> shadowPass;
     u32 frameNumber = 0;
     // The frustum the parts are compared with, and the matrix it comes from: the camera's, or the one it had
     // when RenderSettings::freezeCulling was turned on.
     std::optional<math::Frustum> cullingFrustum;
     std::optional<math::Mat4> cullingClipFromWorld;
     f64 cullingMilliseconds = 0.0;
+    // About the last addFrame: the view and projection of the shadow map, if a light cast a shadow.
+    std::optional<math::Mat4> shadowClipFromWorld;
     // About the last addFrame: the lights of the view, those the pass "Lighting" used, and the exposure.
     u32 lightCount = 0;
     u32 shadedLightCount = 0;
@@ -75,6 +79,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path exposurePath = desc.shaderFolder / "exposure.spv";
     const std::filesystem::path tonemapPath = desc.shaderFolder / "tonemap.spv";
     const std::filesystem::path debugDrawPath = desc.shaderFolder / "debug_draw.spv";
+    const std::filesystem::path shadowPath = desc.shaderFolder / "shadow.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
@@ -82,8 +87,9 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> exposureShader = readBinaryFile(exposurePath);
     const std::optional<std::vector<std::byte>> tonemapShader = readBinaryFile(tonemapPath);
     const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
+    const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     if (!gbufferShader || !ambientOcclusionShader || !lightingShader || !gbufferViewShader ||
-        !exposureShader || !tonemapShader || !debugDrawShader)
+        !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -128,9 +134,13 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     debugDrawDesc.shader = *debugDrawShader;
     debugDrawDesc.shaderPath = debugDrawPath;
     impl->debugDrawPass = DebugDrawPass::create(device, debugDrawDesc);
+    ShadowPassDesc shadowDesc;
+    shadowDesc.shader = *shadowShader;
+    shadowDesc.shaderPath = shadowPath;
+    impl->shadowPass = ShadowPass::create(device, shadowDesc);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass || !impl->lightingPass ||
         !impl->gbufferViewPass || !impl->exposurePass || !impl->tonemapPass ||
-        (desc.capture && !impl->capturePass) || !impl->debugDrawPass)
+        (desc.capture && !impl->capturePass) || !impl->debugDrawPass || !impl->shadowPass)
     {
         return std::nullopt; // the device has logged why
     }
@@ -148,6 +158,7 @@ Renderer& Renderer::operator=(Renderer&& other) noexcept = default;
 void Renderer::declarePasses(RenderSettings& settings) const
 {
     settings.declarePass(GBufferPass::kName);
+    settings.declarePass(ShadowPass::kName);
     settings.declarePass(AmbientOcclusionPass::kName);
     settings.declarePass(LightingPass::kName);
     settings.declarePass(DebugDrawPass::kName);
@@ -188,6 +199,37 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     }
     impl.gbufferPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets, gbufferParams);
     impl.cullingMilliseconds = cullingStopwatch.elapsedMilliseconds();
+    // The shadow of the first spot light that casts one among those the pass "Lighting" uses: the depth seen
+    // from the light, which "Lighting" compares with the points of the image and the view "Shadow map"
+    // shows. Only when one of them needs it.
+    impl.shadowClipFromWorld.reset();
+    std::optional<ShadowMap> shadowMap;
+    const bool shadowNeeded =
+        settings.isPassEnabled(LightingPass::kName) || settings.gbufferView == GBufferView::ShadowMap;
+    if (settings.isPassEnabled(ShadowPass::kName) && shadowNeeded)
+    {
+        const usize usable = std::min<usize>(view.lights.size(), LightingPass::kMaxLights);
+        for (usize i = 0; i < usable; ++i)
+        {
+            const RenderLight& light = view.lights[i];
+            if (!light.castsShadow || light.type != assets::LightType::Spot)
+            {
+                continue;
+            }
+            const ShadowCamera camera = shadowCamera(light);
+            ShadowMap map;
+            map.texture = impl.shadowPass->addPass(graph, *impl.geometry, assets, camera, settings.shadow);
+            map.light = static_cast<u32>(i);
+            map.clipFromWorld = camera.clipFromWorld;
+            map.halfAngle = camera.halfAngle;
+            map.side = settings.shadow.side();
+            map.filter = settings.shadow.filter;
+            map.normalOffset = settings.shadow.normalOffset;
+            shadowMap = map;
+            impl.shadowClipFromWorld = camera.clipFromWorld;
+            break;
+        }
+    }
 
     // How much of the ambient light reaches each pixel. Turned off, both of its passes are: the texture stays
     // invalid, and only the occlusion of the materials' maps darkens the ambient light.
@@ -209,6 +251,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
             std::clamp(settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance);
         lightingParams.ambientOcclusion = ambientOcclusion;
         lightingParams.multipleBounces = settings.ambientOcclusion.multipleBounces;
+        lightingParams.shadow = shadowMap;
         impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
         impl.shadedLightCount = impl.lightingPass->lightCount();
     }
@@ -224,6 +267,10 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         viewParams.view = settings.gbufferView;
         viewParams.depthRange = settings.depthViewRange;
         viewParams.ambientOcclusion = ambientOcclusion;
+        if (shadowMap)
+        {
+            viewParams.shadowMap = shadowMap->texture;
+        }
         viewParams.extraUsage = impl.extraUsage;
         result.image = impl.gbufferViewPass->addPass(graph, gbuffer, frameConstants, viewParams);
     }
@@ -306,6 +353,18 @@ std::optional<math::Mat4> Renderer::cullingClipFromWorld() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->cullingClipFromWorld;
+}
+
+std::optional<math::Mat4> Renderer::shadowClipFromWorld() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->shadowClipFromWorld;
+}
+
+u32 Renderer::shadowDrawCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->shadowClipFromWorld ? m_impl->shadowPass->drawCount() : 0;
 }
 
 u32 Renderer::lightCount() const

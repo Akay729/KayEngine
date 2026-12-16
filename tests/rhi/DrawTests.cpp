@@ -108,6 +108,15 @@ struct FullscreenConstants
 };
 static_assert(sizeof(FullscreenConstants) == 4);
 
+// Mirror of the push constants of tests/shaders/shadow_compare_test.slang: 16 bytes, scalar layout.
+struct CompareConstants
+{
+    u32 texture = 0;
+    f32 depth = 0.0f;
+    std::array<f32, 2> offset{0.0f, 0.0f};
+};
+static_assert(sizeof(CompareConstants) == 16);
+
 // Mirror of the push constants of tests/shaders/buffer_test.slang: 20 bytes, and 4 of padding here.
 struct StepConstants
 {
@@ -224,7 +233,7 @@ template <typename Expected>
 
 [[nodiscard]] PipelineHandle createRectPipeline(Device& device, const std::vector<std::byte>& shader,
                                                 Format colorFormat, CullMode cullMode, bool depth,
-                                                BlendMode blend = BlendMode::Opaque)
+                                                BlendMode blend = BlendMode::Opaque, bool depthBias = false)
 {
     GraphicsPipelineDesc desc;
     desc.shader = shader;
@@ -238,6 +247,7 @@ template <typename Expected>
         desc.depthFormat = Format::D32Float;
         desc.depthTest = true;
         desc.depthWrite = true;
+        desc.depthBias = depthBias;
     }
     desc.debugName = "test: rectangle";
     return device.createGraphicsPipeline(desc);
@@ -446,6 +456,179 @@ TEST_CASE("rhi::CommandList: with reversed Z the nearer rectangle wins in any or
         wrongDepths += value == 0.75f ? 0u : 1u;
     }
     CHECK(wrongDepths == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: setDepthBias moves the depth that a pipeline with depthBias writes")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureHandle color =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment, "test: color target");
+    const TextureHandle depth =
+        createTexture(*device, Format::D32Float, TextureUsage::DepthAttachment | TextureUsage::CopySource,
+                      "test: depth target");
+    const PipelineHandle plain =
+        createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Back, true);
+    const PipelineHandle biased = createRectPipeline(*device, shader, Format::Rgba8Unorm, CullMode::Back,
+                                                     true, BlendMode::Opaque, true);
+    REQUIRE(color.isValid());
+    REQUIRE(depth.isValid());
+    REQUIRE(plain.isValid());
+    REQUIRE(biased.isValid());
+
+    // The same depth, 0.5, on both halves: the left one moved away from the camera by 1000 steps of the
+    // format, the right one not, although it is drawn after the bias is set.
+    RectConstants left;
+    left.color = {1.0f, 1.0f, 1.0f, 1.0f};
+    left.rect = {-1.0f, -1.0f, 0.0f, 1.0f};
+    left.depth = 0.5f;
+    RectConstants right = left;
+    right.rect = {0.0f, -1.0f, 1.0f, 1.0f};
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(color, TextureState::ColorAttachment);
+            commands.transition(depth, TextureState::DepthAttachment);
+            beginRendering(commands, color, depth);
+            commands.bindPipeline(biased);
+            commands.setDepthBias(-1000.0f, 0.0f);
+            drawRect(commands, left);
+            commands.bindPipeline(plain);
+            drawRect(commands, right);
+            commands.endRendering();
+        }));
+
+    const std::optional<std::vector<std::byte>> depths = device->readTexture(depth, 0);
+    REQUIRE(depths.has_value());
+    REQUIRE(depths->size() == usize{kTargetSize} * kTargetSize * sizeof(f32));
+    const auto depthAt = [&depths](u32 x, u32 y)
+    {
+        f32 value = 0.0f;
+        std::memcpy(&value, depths->data() + (usize{y} * kTargetSize + x) * sizeof(f32), sizeof(value));
+        return value;
+    };
+    // Near 0.5 a step of a 32-bit float is 2^-24: 1000 of them are about 6e-5.
+    for (const u32 y : {0u, kTargetSize / 2, kTargetSize - 1})
+    {
+        CAPTURE(y);
+        const f32 biasedDepth = depthAt(kTargetSize / 4, y);
+        CHECK(biasedDepth < 0.5f - 3e-5f);
+        CHECK(biasedDepth > 0.5f - 2e-4f);
+        CHECK(depthAt(kTargetSize * 3 / 4, y) == 0.5f);
+    }
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: the shadow sampler gives the fraction of texels that a depth is as near as")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> rectShader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    const std::vector<std::byte> compareShader = readShader(KAY_TEST_SHADER_DIR, "shadow_compare_test.spv");
+    REQUIRE_FALSE(rectShader.empty());
+    REQUIRE_FALSE(compareShader.empty());
+    const TextureHandle unused = createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment,
+                                               "test: color of the depth drawing");
+    const TextureHandle depth = createTexture(
+        *device, Format::D32Float, TextureUsage::DepthAttachment | TextureUsage::Sampled, "test: depth");
+    const TextureHandle result =
+        createTexture(*device, Format::Rgba8Unorm, TextureUsage::ColorAttachment | TextureUsage::CopySource,
+                      "test: comparisons");
+    const PipelineHandle rectPipeline =
+        createRectPipeline(*device, rectShader, Format::Rgba8Unorm, CullMode::Back, true);
+    GraphicsPipelineDesc compareDesc;
+    compareDesc.shader = compareShader;
+    compareDesc.vertexEntryPoint = "vsFullscreen";
+    compareDesc.fragmentEntryPoint = "psCompare";
+    compareDesc.colorFormats = {Format::Rgba8Unorm};
+    compareDesc.cullMode = CullMode::None;
+    compareDesc.debugName = "test: compare";
+    const PipelineHandle comparePipeline = device->createGraphicsPipeline(compareDesc);
+    REQUIRE(unused.isValid());
+    REQUIRE(depth.isValid());
+    REQUIRE(result.isValid());
+    REQUIRE(rectPipeline.isValid());
+    REQUIRE(comparePipeline.isValid());
+
+    // The depth texture: 0.25 on the left half, 0.75 on the right one (nearer with reversed Z).
+    RectConstants rightHalf;
+    rightHalf.color = {1.0f, 1.0f, 1.0f, 1.0f};
+    rightHalf.rect = {0.0f, -1.0f, 1.0f, 1.0f};
+    rightHalf.depth = 0.75f;
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(unused, TextureState::ColorAttachment);
+            commands.transition(depth, TextureState::DepthAttachment);
+            RenderingDesc rendering;
+            rendering.colorTargets[0] = ColorTarget{unused, LoadOp::Clear, kClearColor};
+            rendering.depthTarget = DepthTarget{depth, LoadOp::Clear, 0.25f};
+            commands.beginRendering(rendering);
+            commands.bindPipeline(rectPipeline);
+            drawRect(commands, rightHalf);
+            commands.endRendering();
+            commands.transition(depth, TextureState::ShaderRead);
+        }));
+
+    struct Case
+    {
+        const char* name;
+        f32 depth;
+        f32 offset; // in texels, along x
+        // The red expected in column x, the same on every row.
+        u8 (*expected)(u32 x);
+    };
+    constexpr u32 kHalf = kTargetSize / 2;
+    const std::array<Case, 5> cases = {{
+        {"between the two depths: only the far half passes", 0.5f, 0.0f,
+         [](u32 x) -> u8 { return x < kHalf ? 255 : 0; }},
+        {"nearer than both: everything passes", 0.8f, 0.0f, [](u32) -> u8 { return 255; }},
+        {"farther than both: nothing passes", 0.1f, 0.0f, [](u32) -> u8 { return 0; }},
+        // Halfway between two texels each sample weighs both: half of it passes where they differ, also in
+        // the last column, whose right texel is outside the texture, at the far plane.
+        {"half a texel to the right: bilinear weights", 0.5f, 0.5f,
+         [](u32 x) -> u8 { return x == kHalf - 1 || x == kTargetSize - 1 ? 128 : (x < kHalf ? 255 : 0); }},
+        {"outside the texture: the far plane, which every depth passes", 0.1f, f32{kTargetSize},
+         [](u32) -> u8 { return 255; }},
+    }};
+    for (const Case& testCase : cases)
+    {
+        CAPTURE(testCase.name);
+        CompareConstants constants;
+        constants.texture = device->textureIndex(depth);
+        constants.depth = testCase.depth;
+        constants.offset = {testCase.offset / f32{kTargetSize}, 0.0f};
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(result, TextureState::ColorAttachment);
+                beginRendering(commands, result);
+                commands.bindPipeline(comparePipeline);
+                commands.pushConstants(constants);
+                commands.draw(3);
+                commands.endRendering();
+            }));
+        const std::optional<std::vector<std::byte>> pixels = device->readTexture(result, 0);
+        REQUIRE(pixels.has_value());
+        // Within one step of 8 bits: half of the weight can round either way.
+        u32 wrong = 0;
+        std::string firstWrong;
+        for (u32 y = 0; y < kTargetSize; ++y)
+        {
+            for (u32 x = 0; x < kTargetSize; ++x)
+            {
+                if (!near(pixelAt(*pixels, x, y), Rgba8{testCase.expected(x), 0, 0, 255}) && wrong++ == 0)
+                {
+                    firstWrong = std::to_string(x) + "," + std::to_string(y);
+                }
+            }
+        }
+        CAPTURE(firstWrong);
+        CHECK(wrong == 0u);
+    }
     checkNoMessages(*device);
 }
 

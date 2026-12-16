@@ -448,6 +448,8 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
     // Counter-clockwise on screen, Y up: the viewport's negative height keeps glTF's winding.
     rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rasterization.lineWidth = 1.0f;
+    // The amount is dynamic state, set by CommandList::setDepthBias.
+    rasterization.depthBiasEnable = desc.depthBias ? VK_TRUE : VK_FALSE;
     VkPipelineMultisampleStateCreateInfo multisample{};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -489,11 +491,12 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
     colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     colorBlend.attachmentCount = colorCount;
     colorBlend.pAttachments = blendAttachments.data();
-    constexpr std::array<VkDynamicState, 2> kDynamicStates = {VK_DYNAMIC_STATE_VIEWPORT,
-                                                              VK_DYNAMIC_STATE_SCISSOR};
+    constexpr std::array<VkDynamicState, 3> kDynamicStates = {
+        VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_DEPTH_BIAS};
     VkPipelineDynamicStateCreateInfo dynamicState{};
     dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamicState.dynamicStateCount = static_cast<u32>(kDynamicStates.size());
+    // The depth bias is dynamic only in pipelines that use it.
+    dynamicState.dynamicStateCount = desc.depthBias ? 3u : 2u;
     dynamicState.pDynamicStates = kDynamicStates.data();
 
     VkGraphicsPipelineCreateInfo info{};
@@ -580,6 +583,7 @@ PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
         record.colorFormats[i] = toVkFormat(desc.colorFormats[i]);
     }
     record.depthFormat = toVkFormat(desc.depthFormat);
+    record.depthBias = desc.depthBias;
     record.source = makeSource(desc);
     return impl.pipelines.emplace(std::move(record));
 }

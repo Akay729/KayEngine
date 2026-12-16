@@ -21,6 +21,9 @@ namespace kay::render
 namespace
 {
 
+// Where the GpuShadow starts in a buffer of the lights, after kMaxLights of them.
+constexpr usize kShadowOffset = LightingPass::kMaxLights * sizeof(GpuLight);
+
 // A RenderLight as shaders/lighting.slang reads it: the range and the cones become the factors of the
 // falloffs of common/brdf.slang (distanceAttenuation, spotAttenuation).
 [[nodiscard]] GpuLight gpuLight(const RenderLight& light)
@@ -58,8 +61,8 @@ struct LightingPass::Impl
 {
     rhi::Device* device = nullptr;
     rhi::PipelineHandle pipeline;
-    // Each frame in flight has its buffer of kMaxLights lights: addPass writes the one of the frame that
-    // finished kFramesInFlight frames ago.
+    // Each frame in flight has its buffer of kMaxLights lights, then the GpuShadow: addPass writes the one of
+    // the frame that finished kFramesInFlight frames ago.
     std::array<rhi::BufferHandle, rhi::kFramesInFlight> buffers{};
     u32 nextBuffer = 0;
     u32 lightCount = 0;
@@ -97,7 +100,7 @@ std::optional<LightingPass> LightingPass::create(rhi::Device& device, const Ligh
     for (rhi::BufferHandle& buffer : impl->buffers)
     {
         rhi::BufferDesc bufferDesc;
-        bufferDesc.size = kMaxLights * sizeof(GpuLight);
+        bufferDesc.size = kShadowOffset + sizeof(GpuShadow);
         bufferDesc.memory = rhi::MemoryType::Upload;
         bufferDesc.debugName = "Lights";
         buffer = device.createBuffer(bufferDesc);
@@ -169,12 +172,34 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
     {
         pass.read(params.ambientOcclusion);
     }
+    // The shadow map's texture index is known only when the graph executes: the lambda writes it.
+    std::optional<ShadowMap> shadow;
+    GpuShadow gpuShadow;
+    if (params.shadow && params.shadow->texture && params.shadow->light < impl.lightCount)
+    {
+        shadow = params.shadow;
+        pass.read(shadow->texture);
+        const f32 side = static_cast<f32>(std::max(shadow->side, 1u));
+        gpuShadow.shadowFromWorld = shadow->clipFromWorld;
+        gpuShadow.filter = static_cast<u32>(shadow->filter);
+        // One texel at one meter from the light, along its axis: the size of the image there over the texels.
+        gpuShadow.normalOffset = std::clamp(shadow->normalOffset, 0.0f, ShadowSettings::kMaxNormalOffset) *
+                                 2.0f * std::tan(shadow->halfAngle) / side;
+        gpuShadow.texelSize = 1.0f / side;
+        constants.shadow = constants.lights + kShadowOffset;
+        constants.shadowLight = shadow->light;
+    }
     // hdr keeps the emitted light and the background: the pass adds to them.
     pass.colorAttachment(targets.hdr, rhi::LoadOp::Load)
         .execute(
             [device = impl.device, &graph, targets, ambientOcclusion = params.ambientOcclusion, constants,
-             pipeline = impl.pipeline](rhi::CommandList& commands) mutable
+             pipeline = impl.pipeline, shadow, gpuShadow, memory](rhi::CommandList& commands) mutable
             {
+                if (shadow)
+                {
+                    gpuShadow.shadowMap = device->textureIndex(graph.texture(shadow->texture));
+                    std::memcpy(memory.data() + kShadowOffset, &gpuShadow, sizeof(gpuShadow));
+                }
                 constants.albedo = device->textureIndex(graph.texture(targets.albedo));
                 constants.normal = device->textureIndex(graph.texture(targets.normal));
                 constants.material = device->textureIndex(graph.texture(targets.material));

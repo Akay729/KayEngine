@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -144,6 +145,43 @@ TEST_CASE("sandbox::addLight and placedLights: a light on a root node of its own
     checkNear(toVec3(lights[0].direction), Vec3(0.0f, -1.0f, 0.0f));
     checkNear(toVec3(lights[1].direction), Vec3(0.6f, 0.0f, 0.8f));
     CHECK((lights[2].light.type == LightType::Point));
+}
+
+TEST_CASE("sandbox::chooseShadowLight: one spot light at most casts the shadow, by handle or by name")
+{
+    Scene scene;
+    std::vector<LightHandle> handles;
+    for (const auto& [name, type] :
+         {std::pair{"A", LightType::Spot}, std::pair{"B", LightType::Spot}, std::pair{"C", LightType::Point}})
+    {
+        PlacedLight placed;
+        placed.light.name = name;
+        placed.light.type = type;
+        placed.light.castsShadow = type == LightType::Point; // from a file written by hand
+        placed.direction = {0.0f, -1.0f, 0.0f};
+        handles.push_back(kay::sandbox::addLight(scene, placed));
+    }
+    const auto casting = [&]
+    {
+        std::vector<bool> casts;
+        for (const LightHandle handle : handles)
+        {
+            casts.push_back(scene.light(handle).castsShadow);
+        }
+        return casts;
+    };
+
+    CHECK(kay::sandbox::chooseShadowLight(scene, "B"));
+    CHECK(casting() == std::vector<bool>{false, true, false});
+    // A point light casts no shadow, and a name that is not there: nothing changes.
+    CHECK_FALSE(kay::sandbox::chooseShadowLight(scene, "C"));
+    CHECK_FALSE(kay::sandbox::chooseShadowLight(scene, "Missing"));
+    CHECK_FALSE(kay::sandbox::chooseShadowLight(scene, ""));
+    CHECK(casting() == std::vector<bool>{false, true, false});
+    kay::sandbox::chooseShadowLight(scene, handles[0]);
+    CHECK(casting() == std::vector<bool>{true, false, false});
+    kay::sandbox::chooseShadowLight(scene, LightHandle{});
+    CHECK(casting() == std::vector<bool>{false, false, false});
 }
 
 TEST_CASE(

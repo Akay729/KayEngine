@@ -21,6 +21,11 @@ public SamplerState gSamplers[];
 [[vk::image_format("rgba16f")]]
 public RWTexture2D<float4> gStorageTexturesRgba16f[];
 
+// Binding 3: the fixed comparison samplers, indexed by the kComparisonSampler* constants below. A binding of
+// their own: Slang does not let two declarations of different types share one.
+[[vk::binding(3, 0)]]
+public SamplerComparisonState gComparisonSamplers[];
+
 // A texture index that names no texture: a material slot without one, or a texture a pass does without.
 public static const uint kNoTexture = 0xFFFFFFFF;
 
@@ -30,8 +35,20 @@ public static const uint kSamplerLinearClamp = 1;   // trilinear, clamped to the
 public static const uint kSamplerNearestRepeat = 2; // pixel art, lookup tables
 public static const uint kSamplerNearestClamp = 3;  // one texel of a render target
 
+// Indices of the fixed comparison samplers in gComparisonSamplers (kComparisonSampler* in Bindless.h).
+public static const uint kComparisonSamplerShadow = 0; // shadow maps: bilinear, far plane outside the texture
+
 // Samples texture `textureIndex` with fixed sampler `samplerIndex`.
 public float4 sampleTexture(uint textureIndex, uint samplerIndex, float2 uv)
 {
     return gTextures[NonUniformResourceIndex(textureIndex)].Sample(gSamplers[samplerIndex], uv);
+}
+
+// Compares `depth` with the texels of depth texture `textureIndex` around `uv`, through the shadow sampler: the
+// fraction of the 2 x 2 texels, weighted as in bilinear filtering, that `depth` is nearer than or as near as
+// (reversed Z). Outside the texture every depth passes. Reads mip level 0, so it works in any control flow.
+public float compareDepth(uint textureIndex, float2 uv, float depth)
+{
+    return gTextures[NonUniformResourceIndex(textureIndex)].SampleCmpLevelZero(
+        gComparisonSamplers[kComparisonSamplerShadow], uv, depth);
 }

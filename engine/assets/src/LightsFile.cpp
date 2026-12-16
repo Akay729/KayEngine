@@ -164,6 +164,10 @@ bool saveLights(std::span<const PlacedLight> lights, const std::filesystem::path
                            ", \"spot\": {{\"innerConeAngle\": {}, \"outerConeAngle\": {}}}",
                            light.innerConeAngle, light.outerConeAngle);
         }
+        if (light.castsShadow)
+        {
+            punctual += ", \"extras\": {\"castsShadow\": true}";
+        }
         punctual += '}';
     }
 

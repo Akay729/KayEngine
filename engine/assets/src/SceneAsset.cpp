@@ -555,6 +555,35 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
     }
 }
 
+// Whether the JSON text `extras` has `"key": true`. A plain search, enough for the files saveLights writes
+// and for a flag added by hand: a key of the same name in a nested object counts too.
+[[nodiscard]] bool extrasFlag(std::string_view extras, std::string_view key)
+{
+    const std::string quoted = std::format("\"{}\"", key);
+    const auto isSpace = [](char c)
+    {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    };
+    for (usize at = extras.find(quoted); at != std::string_view::npos; at = extras.find(quoted, at + 1))
+    {
+        usize i = at + quoted.size();
+        while (i < extras.size() && isSpace(extras[i]))
+        {
+            ++i;
+        }
+        if (i < extras.size() && extras[i] == ':')
+        {
+            ++i;
+            while (i < extras.size() && isSpace(extras[i]))
+            {
+                ++i;
+            }
+            return extras.substr(i, 4) == "true";
+        }
+    }
+    return false;
+}
+
 [[nodiscard]] Light convertLight(const cgltf_light& source, std::string name)
 {
     Light light;
@@ -578,6 +607,7 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
     light.range = source.range;
     light.innerConeAngle = source.spot_inner_cone_angle;
     light.outerConeAngle = source.spot_outer_cone_angle;
+    light.castsShadow = source.extras.data != nullptr && extrasFlag(source.extras.data, "castsShadow");
     return light;
 }
 

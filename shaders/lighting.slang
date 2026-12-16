@@ -4,7 +4,8 @@
 // of common/brdf.slang. Additive blending sums it onto the emitted light that the G-buffer pass wrote. Where
 // nothing was drawn (depth 0, the far plane at infinity) it adds nothing. Two occlusions darken the ambient
 // light, and only that: the one of the material's map and the one computed every frame
-// (shaders/ambient_occlusion.slang). The lights will have their shadows.
+// (shaders/ambient_occlusion.slang). One spot light can cast a shadow, through the shadow map that the pass
+// "Shadow" draws (shaders/shadow.slang).
 
 import common.bindless;
 import common.brdf;
@@ -29,9 +30,27 @@ struct Light
     uint type;             // 48: kLight*
 };
 
-// Scalar layout, 48 bytes: frame at 0, lights at 8, lightCount at 16, albedo at 20, normal at 24, material
-// at 28, depth at 32, ambientOcclusion at 36, ambientLuminance at 40, multipleBounces at 44. Mirrored by
-// LightingPushConstants in engine/render/src/GpuTypes.h.
+// Values of Shadow::filter (render::ShadowFilter).
+static const uint kShadowFilterPcf3x3 = 0;
+static const uint kShadowFilterSingle = 1;
+
+// Value of PushConstants::shadowLight when no light casts a shadow.
+static const uint kNoShadow = 0xFFFFFFFF;
+
+// Scalar layout, 80 bytes. Mirrored by GpuShadow in engine/render/src/GpuTypes.h: the shadow map of the light
+// that casts the shadow.
+struct Shadow
+{
+    float4x4 shadowFromWorld; // 0: the light's view and projection, with which the shadow map was drawn
+    uint shadowMap;           // 64: Device::textureIndex of the shadow map
+    uint filter;              // 68: kShadowFilter*
+    float normalOffset;       // 72: meters along the normal for each meter of distance from the light
+    float texelSize;          // 76: one texel of the shadow map, in texture coordinates
+};
+
+// Scalar layout, 64 bytes: frame at 0, lights at 8, lightCount at 16, albedo at 20, normal at 24, material
+// at 28, depth at 32, ambientOcclusion at 36, ambientLuminance at 40, multipleBounces at 44, shadow at 48,
+// shadowLight at 56. Mirrored by LightingPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame;  // the constants of the frame that drew the G-buffer: camera and image size
@@ -44,6 +63,9 @@ struct PushConstants
     uint ambientOcclusion;  // Device::textureIndex of the filtered ambient occlusion, or kNoTexture for none
     float ambientLuminance; // cd/m², the same in every direction
     uint multipleBounces;   // 1: the occluded surfaces get the light that bounces around them
+    Shadow* shadow;         // read only when shadowLight names a light
+    uint shadowLight;       // the light that casts the shadow, into lights; kNoShadow for none
+    uint unused;
 };
 
 [[vk::push_constant]]
@@ -69,8 +91,42 @@ struct GBufferSample
     float metallic;
 };
 
-// The light of one light that a sample sends toward the camera, seen as `view`.
-float3 directRadiance(BrdfMaterial material, BrdfView view, Light light, GBufferSample sample)
+// How much of the light of the light that casts the shadow reaches a sample: 1 lit, 0 in shadow, in between
+// on the edges, which the filter softens. Points outside the shadow map are lit.
+float shadowFactor(GBufferSample sample, Light light)
+{
+    let shadow = pushConstants.shadow;
+    // The point moved along its normal by about one texel of the shadow map at its distance from the light:
+    // a surface at a grazing angle to the light does not shadow itself (acne).
+    let distance = max(dot(sample.position - light.position, light.direction), 0.0);
+    let position = sample.position + sample.normal * (shadow->normalOffset * distance);
+    let clip = mul(shadow->shadowFromWorld, float4(position, 1.0));
+    if (clip.w <= 0.0)
+    {
+        return 1.0; // behind the light, which does not reach it anyway
+    }
+    let ndc = clip.xyz / clip.w;
+    // The viewport is flipped: row 0 of the shadow map is +1 in normalized device coordinates.
+    let uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (shadow->filter == kShadowFilterSingle)
+    {
+        return compareDepth(shadow->shadowMap, uv, ndc.z);
+    }
+    // 3 x 3 samples one texel apart, each weighing the 2 x 2 texels around it.
+    var lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+    {
+        for (int x = -1; x <= 1; ++x)
+        {
+            lit += compareDepth(shadow->shadowMap, uv + float2(float(x), float(y)) * shadow->texelSize, ndc.z);
+        }
+    }
+    return lit / 9.0;
+}
+
+// The light of one light that a sample sends toward the camera, seen as `view`; `shadowed` for the light that
+// casts the shadow.
+float3 directRadiance(BrdfMaterial material, BrdfView view, Light light, GBufferSample sample, bool shadowed)
 {
     float3 toLight;
     float attenuation = 1.0;
@@ -91,6 +147,14 @@ float3 directRadiance(BrdfMaterial material, BrdfView view, Light light, GBuffer
     {
         return float3(0.0); // behind the surface, beyond the range or outside the cone
     }
+    if (shadowed)
+    {
+        attenuation *= shadowFactor(sample, light);
+        if (attenuation <= 0.0)
+        {
+            return float3(0.0);
+        }
+    }
     return evaluateBrdf(material, view, toLight) * light.intensity * (attenuation * nDotL);
 }
 
@@ -107,7 +171,7 @@ float3 shadeSample(GBufferSample sample, float3 cameraPosition)
                                    sample.occlusion, pushConstants.multipleBounces != 0);
     for (uint i = 0; i < pushConstants.lightCount; ++i)
     {
-        radiance += directRadiance(material, view, pushConstants.lights[i], sample);
+        radiance += directRadiance(material, view, pushConstants.lights[i], sample, i == pushConstants.shadowLight);
     }
     return radiance;
 }

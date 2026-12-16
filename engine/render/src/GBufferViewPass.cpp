@@ -6,6 +6,7 @@
 
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
+#include "kay/render/ShadowPass.h"
 #include "kay/rhi/CommandList.h"
 
 namespace kay::render
@@ -79,16 +80,22 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     constants.frame = frameConstants;
     constants.view = static_cast<u32>(params.view);
     constants.depthRange = params.depthRange;
+    constants.shadowNearPlane = kShadowNearPlane;
     PassBuilder pass = graph.addPass(kName);
     pass.read(targets.albedo).read(targets.normal).read(targets.material).read(targets.depth);
     if (params.ambientOcclusion)
     {
         pass.read(params.ambientOcclusion);
     }
+    if (params.shadowMap)
+    {
+        pass.read(params.shadowMap);
+    }
     // Every pixel is drawn: the old contents are not needed.
     pass.colorAttachment(image, rhi::LoadOp::DontCare)
         .execute(
-            [device = m_device, &graph, targets, ambientOcclusion = params.ambientOcclusion, constants,
+            [device = m_device, &graph, targets, ambientOcclusion = params.ambientOcclusion,
+             shadowMap = params.shadowMap, constants,
              pipeline = m_pipeline](rhi::CommandList& commands) mutable
             {
                 constants.albedo = device->textureIndex(graph.texture(targets.albedo));
@@ -98,6 +105,10 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
                 if (ambientOcclusion)
                 {
                     constants.ambientOcclusion = device->textureIndex(graph.texture(ambientOcclusion));
+                }
+                if (shadowMap)
+                {
+                    constants.shadowMap = device->textureIndex(graph.texture(shadowMap));
                 }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);

@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace kay::sandbox
 {
@@ -83,6 +86,36 @@ std::vector<assets::PlacedLight> placedLights(const scene::Scene& scene)
     scene.forEachLight([&lights](scene::LightHandle, const assets::Light& light, const math::Mat4& world)
                        { lights.push_back(placedLight(light, world)); });
     return lights;
+}
+
+void chooseShadowLight(scene::Scene& scene, scene::LightHandle light)
+{
+    std::vector<scene::LightHandle> lights;
+    scene.forEachLight([&lights](scene::LightHandle handle, const assets::Light&, const math::Mat4&)
+                       { lights.push_back(handle); });
+    for (const scene::LightHandle handle : lights)
+    {
+        scene.light(handle).castsShadow = handle == light;
+    }
+}
+
+bool chooseShadowLight(scene::Scene& scene, std::string_view name)
+{
+    std::optional<scene::LightHandle> chosen;
+    scene.forEachLight(
+        [&chosen, name](scene::LightHandle handle, const assets::Light& light, const math::Mat4&)
+        {
+            if (!chosen && light.type == assets::LightType::Spot && light.name == name)
+            {
+                chosen = handle;
+            }
+        });
+    if (!chosen)
+    {
+        return false;
+    }
+    chooseShadowLight(scene, *chosen);
+    return true;
 }
 
 scene::LightHandle addLight(scene::Scene& scene, const assets::PlacedLight& light)

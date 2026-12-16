@@ -39,14 +39,19 @@ enum class GBufferView : u8
     Roughness,        // gray
     Metallic,         // gray
     Depth, // distance along the camera's axis, gray: black at the camera, white at depthViewRange and beyond
+    // The shadow map, stretched over the image: the distances the light sees, gray as for Depth. White when
+    // no light casts a shadow.
+    ShadowMap,
 };
 
 // Every GBufferView, in the order of the enum: for menus and for parsing.
 inline constexpr std::array kGBufferViews = {
-    GBufferView::Final,  GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
-    GBufferView::Normal, GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth};
+    GBufferView::Final,    GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
+    GBufferView::Normal,   GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
+    GBufferView::ShadowMap};
 
-// "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth".
+// "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth",
+// "Shadow map".
 [[nodiscard]] std::string_view toString(GBufferView view);
 // The view whose toString is `name`, ignoring case and with a hyphen in place of a space, as on a command
 // line ("map-occlusion"); nullopt for any other text.
@@ -95,6 +100,57 @@ struct AmbientOcclusionSettings
     // The pass "Lighting" gives back to the occluded surfaces the light that bounces among those around them:
     // light materials get lighter corners. For the occlusion of the maps too.
     bool multipleBounces = true;
+};
+
+// How the pass "Lighting" reads the shadow map: each sample compares the depth with the 2 x 2 texels around
+// it, which softens the edge of the shadow over about one texel.
+enum class ShadowFilter : u8
+{
+    Pcf3x3, // 9 samples one texel apart: an edge about three texels wide, soft
+    Single, // 1 sample: cheaper, an edge one texel wide, for the weakest GPUs
+};
+
+// Every ShadowFilter, in the order of the enum: for menus and for parsing.
+inline constexpr std::array kShadowFilters = {ShadowFilter::Pcf3x3, ShadowFilter::Single};
+
+// "PCF 3x3", "Single".
+[[nodiscard]] std::string_view toString(ShadowFilter filter);
+
+// The filter whose toString is `name`, ignoring case and with a hyphen in place of a space; nullopt for any
+// other text.
+[[nodiscard]] std::optional<ShadowFilter> shadowFilterFromString(std::string_view name);
+
+// The shadow of the spot light that casts it (RenderLight::castsShadow): the pass "Shadow" draws the depth
+// of the scene seen from the light, and the pass "Lighting" compares the points of the image with it. Its
+// switch is the one of the pass "Shadow" (RenderSettings::isPassEnabled): turned off, the light lights
+// everything it reaches. Values outside their ranges are brought back into them.
+struct ShadowSettings
+{
+    // The sides the shadow map can have, in texels.
+    static constexpr std::array<u32, 3> kResolutions = {512, 1024, 2048};
+    // Largest value of each bias.
+    static constexpr f32 kMaxDepthBias = 100000.0f;
+    static constexpr f32 kMaxSlopeBias = 10.0f;
+    static constexpr f32 kMaxNormalOffset = 10.0f;
+
+    // The side of the shadow map, one of kResolutions: the nearest one is used. More texels give sharper
+    // shadows, at a cost in memory (4 bytes a texel) and in the time of the pass "Shadow".
+    u32 resolution = 2048;
+    ShadowFilter filter = ShadowFilter::Pcf3x3;
+    // The three remedies against acne, the false shadows a surface casts on itself, each from 0 to its
+    // maximum. Too much of them detaches the shadows from the objects that cast them (peter panning).
+    // Moves the depths of the shadow map away from the light, in steps of its 32-bit floats: as a fraction of
+    // the distance, about depthBias / 8 million.
+    f32 depthBias = 2000.0f;
+    // Moves them away more where a surface is seen at a grazing angle from the light, times the slope of
+    // its depth.
+    f32 slopeBias = 2.0f;
+    // Moves the points of the image toward the light along their normal, in texels of the shadow map at
+    // their distance.
+    f32 normalOffset = 1.5f;
+
+    // The side of the shadow map: the value of kResolutions nearest to `resolution`.
+    [[nodiscard]] u32 side() const;
 };
 
 // Where the exposure of the frame comes from: how much of the light of the scene the image takes in. It is an
@@ -219,6 +275,7 @@ struct RenderSettings
     // on its walls in the evening: much more would hide the pools of light around them.
     f32 ambientLuminance = 5.0f;
     AmbientOcclusionSettings ambientOcclusion;
+    ShadowSettings shadow;
     // Multiplies the light that the materials emit, between 0 and kMaxEmissiveScale. At 1, the default, an
     // emissive color of 1 is 1 cd/m², the unit of glTF. Many files are made for programs without an exposure,
     // where 1 is the white of the screen: next to lamps in candela their lights look off, and need more.

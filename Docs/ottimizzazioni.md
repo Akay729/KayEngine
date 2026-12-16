@@ -2,13 +2,13 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 15 dicembre 2026, con M6.1.
+Ultimo aggiornamento: 16 dicembre 2026, con M6.3.
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
 - [Dove va il tempo oggi](#dove-va-il-tempo-oggi)
 - [Le voci in ordine di importanza](#le-voci-in-ordine-di-importanza)
-- [Geometria](#geometria), [Pixel](#pixel), [Memoria](#memoria), [CPU](#cpu), [Caricamento](#caricamento), [Sviluppo](#sviluppo)
+- [Geometria](#geometria), [Pixel](#pixel), [Ombra](#ombra), [Memoria](#memoria), [CPU](#cpu), [Caricamento](#caricamento), [Sviluppo](#sviluppo)
 - [Già fatte](#già-fatte) e [Provate e scartate](#provate-e-scartate)
 
 ## Come si usa
@@ -43,6 +43,7 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 | Pass | RTX 4060, 2560×1440 | RTX 4060, 1280×720 | Radeon 610M, 1280×720 |
 | --- | --- | --- | --- |
 | "GBuffer" | 0,50 | 0,18 | 6,0–6,8, senza culling |
+| "Shadow", con la spot del soffitto (M6.3) | 0,20 | 0,19 | da misurare |
 | Occlusione ambientale, due pass | 0,92 | 0,19 | 4,7–5,0 |
 | "Lighting", sei luci | 0,51 | 0,13 | 3,0–3,1 |
 | "Exposure" | 0,05 | 0,02 | 0,19–0,24 |
@@ -51,7 +52,8 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 | CPU | 0,14 | 0,11 | 0,49 |
 
 - I numeri della 610M sono di M5.5, prima del culling e con il portatile a batteria, che costa fino al 10% in più. Vanno rifatti con M6.1.
-- Le due macchine sono dentro il budget (16,6 e 33 ms), ma mancano ancora ombre, antialiasing, luce indiretta e riflessi.
+- "Shadow" c'è solo quando una luce fa ombra (`--shadow "Ceiling spot"`): misurato il 16 dicembre con la shadow map a 2048, e non contato in "Tutta la GPU". Il suo costo non dipende dalla camera.
+- Le due macchine sono dentro il budget (16,6 e 33 ms), ma mancano ancora antialiasing, luce indiretta e riflessi.
 
 ## Le voci in ordine di importanza
 
@@ -59,11 +61,13 @@ Misurato il 15 dicembre 2026 nella stanza, dal divano, con le sue sei luci e le 
 | --- | --- | --- | --- | --- |
 | [Livelli di dettaglio](#livelli-di-dettaglio-delle-mesh) | "GBuffer", poi "Shadow" | Metà del pass o più | Medio | M8.2 |
 | [Occlusione ambientale](#occlusione-ambientale) | I due pass del GTAO, i più cari su entrambe le GPU | Da un terzo a due terzi | Da piccolo a medio | Ora il primo passo, poi M6.5 |
+| [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 0,19 ms sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.4 |
 | [Texture compresse](#texture-compresse) | Memoria video, banda | 90 MiB su 206 | Medio, già pianificato | M8.3 |
 | [Ordine dei disegni](#ordine-dei-disegni) | "GBuffer" | Dall'1 al 18% del pass, misurato | Piccolo | Quando si vuole |
 | [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Dal 10 al 14% del pass, misurato | Piccolo | M8.2 |
 | [Ordine degli indici](#ordine-degli-indici) | "GBuffer", poi "Shadow" | Dal 5 al 10% del pass, misurato | Piccolo | M8.2 |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | Poco nella stanza, molto in un livello | Medio, già pianificato | M9.3 |
+| [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | Da misurare; sulla RTX 4060 niente | Piccolo | Se la 610M lo chiede |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda della 610M | 30 MiB su 206 | Medio | M8.2 |
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
@@ -217,6 +221,30 @@ L'ordine classico, dal punto più vicino, qui peggiora: i box di pavimento, pare
 **Soluzioni.** Costanti di specializzazione: una pipeline per combinazione, scelta per parte. Le combinazioni usate davvero dalla stanza sono poche.
 
 **Guadagno.** Da misurare sulla 610M. I rami sono uguali per tutto il disegno e di solito costano poco.
+
+## Ombra
+
+### La shadow map ridisegnata a ogni frame
+
+**Oggi.** Il pass "Shadow" ridisegna la shadow map a ogni frame, anche quando la luce e gli oggetti che vede stanno fermi, come sempre nella stanza. Misurato il 16 dicembre 2026 sulla RTX 4060 con la spot del soffitto: 0,186 ms a 2048 × 2048, 0,118 a 1024 e 0,108 a 512, cioè un quarto del frame della GPU a 1280×720. È quasi tutto geometria: 36 parti, con i vertici interi. Sulla 610M non è ancora misurato.
+
+**Soluzioni**, nell'ordine consigliato:
+
+1. **Ridisegnarla solo quando serve:** la shadow map diventa una texture che resta tra i frame, invece di una temporanea del grafo, e si ridisegna solo quando cambiano la luce, le impostazioni dell'ombra o un'istanza dentro il suo frustum. Nella stanza ferma il pass non costa più nulla. Serve che la `RenderView` dica quali istanze si sono mosse: `scene` ha già i flag di modifica, ma `render` non li vede.
+2. **Separare ciò che sta fermo da ciò che si muove**, quando arriveranno gli oggetti dinamici (M10.4): una shadow map degli oggetti fermi, ridisegnata di rado, e sopra, a ogni frame, solo quelli che si muovono.
+3. **Vertici di sola posizione** per i pass di profondità: il vertex shader leggerebbe 12 byte per vertice invece di 48 (vedi [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli)).
+4. Valgono anche qui le voci della geometria: [livelli di dettaglio](#livelli-di-dettaglio-delle-mesh), [ordine degli indici](#ordine-degli-indici), [materiali a doppia faccia](#materiali-a-doppia-faccia).
+
+**Guadagno.** Con la prima soluzione, nella stanza ferma, tutto il pass: 0,19 ms per frame sulla RTX 4060 (misurato: è il costo del pass), di più sulla 610M. **Come controllarlo:** la cattura con l'ombra resta identica byte per byte, e una luce spostata dalla finestra "Scene" porta con sé l'ombra nello stesso frame.
+
+### Il filtro dell'ombra
+
+**Oggi.** Il PCF 3 × 3 fa 9 confronti per pixel, solo dove la spot arriva. Sulla RTX 4060 costa quasi niente: aggiunge a "Lighting" 0,002–0,003 ms a 1280×720 e 0,007–0,012 a 2560×1440, contro 0,001–0,002 e 0,003–0,004 del confronto singolo (misurato il 16 dicembre 2026). Sulla 610M va misurato.
+
+**Soluzioni**, se la 610M lo chiede:
+
+1. **Meno confronti per la stessa area:** quattro confronti bilineari, con posizioni e pesi calcolati, danno un filtro di area simile a quella del 3 × 3 (la tecnica è descritta da Ignacio Castaño per The Witness). L'immagine cambia un poco e va guardata. Guadagno stimato: metà del costo del filtro.
+2. **Il confronto singolo come default delle GPU deboli**, con i preset (M17.3).
 
 ## Memoria
 

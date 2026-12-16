@@ -11,4 +11,5 @@ kay_add_shaders(kay-shaders
         gbuffer_view.slang
         imgui.slang
         lighting.slang
+        shadow.slang
         tonemap.slang)

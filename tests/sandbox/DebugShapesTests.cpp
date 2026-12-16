@@ -86,6 +86,25 @@ TEST_CASE("sandbox::addLightShapes draws every light with its shape and its name
     CHECK(glm::length(arrow.to - arrow.from - Vec3(0.0f, 0.0f, -kay::sandbox::kLightShapeLength)) < 1e-5f);
 }
 
+TEST_CASE("sandbox::addDebugShapes draws the frustum of the shadow map with the lights")
+{
+    kay::sandbox::DebugShapesFrame frame;
+    frame.shadowClipFromWorld = kay::math::perspectiveReverseZ(kay::math::radians(90.0f), 1.0f, 0.05f);
+    const auto lines = [&](const DebugShapes& shapes)
+    {
+        DebugDraw draw;
+        kay::sandbox::addDebugShapes(draw, shapes, frame);
+        draw.beginFrame(0.0f);
+        return std::vector<DebugLine>(draw.lines().begin(), draw.lines().end());
+    };
+    const std::vector<DebugLine> shadow = lines(DebugShapes{false, false, true});
+    REQUIRE(shadow.size() == 12u);
+    CHECK(shadow[0].color == kay::render::kDebugYellow);
+    CHECK(lines(DebugShapes{true, true, false}).empty());
+    frame.shadowClipFromWorld.reset(); // no light casts the shadow
+    CHECK(lines(DebugShapes{false, false, true}).empty());
+}
+
 TEST_CASE("sandbox::addPartBoxes colors the boxes by the frustum of the culling")
 {
     kay::rhi::DeviceDesc deviceDesc;

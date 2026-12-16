@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 15 dicembre 2026 (M6.2 chiusa; la prossima è M6.3).
+Ultimo aggiornamento: 16 dicembre 2026 (M6.3 chiusa; la prossima è M6.4).
 
 ## Come si usa
 
@@ -61,7 +61,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M5.5 Griglia di sfere e luci della stanza | fatto |
 | M6 | M6.1 Volumi e frustum culling | fatto |
 | | M6.2 Disegno di debug | fatto |
-| | M6.3 Ombra della luce spot | da fare |
+| | M6.3 Ombra della luce spot | fatto |
 | | M6.4 Jitter e velocity buffer | da fare |
 | | M6.5 TAA | da fare |
 | | M6.6 MSAA | da fare |
@@ -2657,7 +2657,7 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 ### M6.3 · Ombra della luce spot
 
-**Stato:** da fare
+**Stato:** fatto
 
 **Obiettivo.** Il pass "Shadow" disegna la profondità della scena, vista dalla spot che fa ombra, in una shadow map. Il pass "Lighting" la usa con un filtro PCF. Risoluzione, filtro e bias si regolano nel pannello.
 
@@ -2691,13 +2691,13 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Lavoro**
 
-- [ ] `rhi`: il sampler di confronto e il bias di profondità.
-- [ ] `render`:
+- [x] `rhi`: il sampler di confronto e il bias di profondità.
+- [x] `render`:
   - il pass "Shadow", con lo shader `shaders/shadow.slang`;
   - l'ombra nel pass "Lighting";
   - `RenderLight::castsShadow`;
   - le impostazioni e la vista di debug.
-- [ ] Sandbox: la scelta a mano della luce che fa ombra, nella finestra "Scene"; il suo frustum nel disegno di debug.
+- [x] Sandbox: la scelta a mano della luce che fa ombra, nella finestra "Scene"; il suo frustum nel disegno di debug.
 
 **Test**, sulla GPU, con una scena del test: un pavimento, un cubo sospeso e una spot dall'alto.
 
@@ -2721,7 +2721,52 @@ Fatta il 15 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Note di lavoro**
 
-—
+Fatta il 15 e 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
+
+- **Decisioni prese:** le raccomandazioni del piano, con questi dettagli.
+  - La camera della luce (`render::shadowCamera`): mezzo angolo pari al cono esterno più 0,02 rad, tra 0,02 rad e 80° (`kMaxShadowHalfAngle`); il vettore "su" è (0, 1, 0), oppure (1, 0, 0) se la luce guarda quasi in verticale; il piano vicino è a 5 cm (`kShadowNearPlane`).
+  - Il sampler di confronto sta al binding 3 del set bindless (`kBindlessComparisonSamplersBinding`), non tra i sampler fissi del binding 1: Slang rifiuta due dichiarazioni sullo stesso binding (E39001). Fuori dalla texture vale profondità 0, quindi lì il punto è illuminato.
+  - Il bias è uno stato dinamico: `GraphicsPipelineDesc::depthBias` e `CommandList::setDepthBias(costante, pendenza)`. Un assert controlla che sia stato dato prima di disegnare; legare una pipeline senza bias lo dimentica, come in Vulkan.
+  - Default: shadow map 2048, PCF 3 × 3, bias costante 2000, bias sulla pendenza 2, offset lungo la normale 1,5 texel. Con tutti e tre a zero il test dell'acne fallisce su ogni pixel illuminato.
+  - L'offset lungo la normale si conta in texel della shadow map alla distanza del punto dalla luce, lungo il suo asse: lo stesso valore funziona vicino e lontano.
+  - Una sola luce: la prima spot con `castsShadow` tra le 32 che "Lighting" usa. La sandbox ne tiene accesa al massimo una (`chooseShadowLight`).
+  - "Shadow" c'è solo se "Lighting" è acceso o la vista è "Shadow map".
+- **Cambiato rispetto al piano:**
+  - **"Shadow" gira dopo "GBuffer"**, non prima come nella tabella di ARCHITECTURE.md §5. Il risultato è lo stesso, e così `FrameGeometry::update` prepara le parti una volta sola per i due pass. Anche nel pannello "Shadow" viene dopo "GBuffer".
+  - `castsShadow` sta in `assets::Light`, e `loadGltf` lo legge dagli `extras` di qualsiasi glTF, non solo dai file delle luci.
+- **Fuori dal piano:**
+  - `shaders/common/mesh.slang`: `Vertex` e `Instance` escono da `gbuffer.slang`, perché servono anche a `shadow.slang`;
+  - `--shadow-map LATO[-single]`, per misurare risoluzioni e filtri da riga di comando;
+  - il numero delle parti della shadow map nel pannello ("Shadow map parts") e nel log di `--frames` (`Renderer::shadowDrawCount`).
+- **Misure sulla RTX 4060:** stanza di prova, `release`, senza vsync e senza pannello, 1200 frame, mediana di due prove, `--shadow "Ceiling spot"`, con la camera rivolta alla zona che la spot illumina (`--camera 1.5,1.6,2.0,41,-12`):
+
+  | | 1280×720 | 2560×1440 |
+  | --- | --- | --- |
+  | "Shadow" a 2048 | 0,186 ms | 0,198–0,199 ms |
+  | "Shadow" a 1024 | 0,118–0,119 ms | |
+  | "Shadow" a 512 | 0,108 ms | |
+  | "Lighting" senza ombra | 0,130–0,131 ms | 0,525–0,526 ms |
+  | "Lighting", PCF 3 × 3 | 0,133 ms | 0,532–0,538 ms |
+  | "Lighting", un confronto | 0,132 ms | 0,528–0,530 ms |
+  | GPU del frame, senza e con l'ombra a 2048 | 0,55 e 0,74 ms | 2,03 e 2,24 ms |
+
+  - Il pass disegna 36 parti delle 140 della stanza; la sua CPU vale 0,009–0,010 ms. Memoria video in più: 16 MiB a 2048, 4 a 1024, 1 a 512.
+  - **Sulla Radeon 610M non è ancora misurato.**
+- **Test:** 9 casi nuovi.
+  - `tests/rhi/DrawTests.cpp`, 2 casi: `setDepthBias` sposta la profondità scritta; il sampler di confronto dà la parte dei texel in cui il punto è illuminato.
+  - `tests/render/ShadowTests.cpp`, 4 casi sulla GPU, con un pavimento, un cubo sospeso e una spot dall'alto: il pavimento sotto il cubo è in ombra e i bordi cadono dove dice la geometria, entro 2 pixel, con i due filtri; niente acne con la luce a 60° dalla normale; con il pass spento, senza luce scelta o con una puntiforme nessun pixel è in ombra; la vista "Shadow map" mostra la distanza giusta.
+  - `tests/assets/LightsFileTests.cpp`, 1 caso: `castsShadow` letto dagli `extras`, con spazi diversi, falso, sotto un'altra chiave e senza `extras`. In più il flag fa il giro di `saveLights` e `loadGltf` e compare nel testo atteso.
+  - `tests/sandbox/SceneLightsTests.cpp`, 1 caso: `chooseShadowLight` per nome e per handle, solo con le spot, una luce alla volta.
+  - `tests/sandbox/DebugShapesTests.cpp`, 1 caso: il frustum giallo della shadow map insieme alle luci.
+- **Verifica:**
+  - build `debug`, `profile` e `release` senza warning;
+  - `ctest` verde in ogni preset, con finestre `offscreen` e su llvmpipe; in `debug` anche con finestre Wayland, in una sessione virtuale di KWin (con `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`), e con ASan e UBSan;
+  - sandbox `debug` senza messaggi di validation sulla RTX 4060, in una sessione virtuale: la stanza con `--shadow "Ceiling spot"` nella vista finale, con `--view shadow-map` e con `--debug-draw lights`; su llvmpipe la stanza con `--shadow "Ceiling spot" --debug-draw all`;
+  - `--shadow` con un nome che la scena non ha esce con codice 1, con un nome vuoto con codice 2; `--shadow-map` con un lato sbagliato esce con codice 2;
+  - nelle catture le sedie, il tavolino, il divano e il lampadario fanno ombra sul tappeto, senza acne e con le ombre attaccate alle gambe degli oggetti; la differenza con l'ombra spenta sta solo dentro il cono della spot; la vista "Shadow map" mostra la stanza vista dalla spot; il frustum giallo racchiude il cono.
+- **Resta da fare a mano:** la sezione "Shadow" del pannello e la casella "Casts the shadow" della finestra "Scene", con il mouse; poi "Save lights" e un nuovo avvio, che deve partire con la stessa luce.
+
+263 casi di test nella suite, più 7 che cambiano l'ambiente.
 
 ### M6.4 · Jitter e velocity buffer
 

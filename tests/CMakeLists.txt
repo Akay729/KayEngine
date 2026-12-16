@@ -31,6 +31,7 @@ add_executable(kay-tests
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
     render/RendererTests.cpp
+    render/ShadowTests.cpp
     render/RenderSettingsTests.cpp
     render/SphereGridTests.cpp
     render/TimingAveragesTests.cpp
@@ -76,8 +77,8 @@ kay_add_shaders(kay-test-shaders
     SOURCES shaders/brdf_test.slang shaders/buffer_test.slang shaders/draw_test.slang
             shaders/frame_test.slang shaders/fullscreen_test.slang shaders/gbuffer_fill_test.slang
             shaders/graph_test.slang shaders/mesh_test.slang shaders/reload_green.slang
-            shaders/reload_red.slang shaders/sampling_test.slang shaders/texel_read_test.slang
-            shaders/timer_test.slang shaders/tonemap_test.slang)
+            shaders/reload_red.slang shaders/sampling_test.slang shaders/shadow_compare_test.slang
+            shaders/texel_read_test.slang shaders/timer_test.slang shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
 # subfolders hold the test files, and of cmake, the program the platform::Process tests run.

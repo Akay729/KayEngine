@@ -85,6 +85,7 @@ render::RenderLight renderLight(const assets::Light& light, const math::Mat4& wo
     out.range = light.range;
     out.innerConeAngle = light.innerConeAngle;
     out.outerConeAngle = light.outerConeAngle;
+    out.castsShadow = light.castsShadow;
     return out;
 }
 

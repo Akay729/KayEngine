@@ -106,6 +106,9 @@ struct Light
     // Spot lights: angles from the axis, in radians, where the light starts to fade and where it ends.
     f32 innerConeAngle = 0.0f;
     f32 outerConeAngle = 0.785398163f; // pi / 4
+    // Casts a shadow: KayEngine's own flag, which glTF does not have. It is kept in the light's extras, the
+    // place glTF leaves to programs, as {"castsShadow": true} (saveLights writes it).
+    bool castsShadow = false;
 };
 
 // A node of the scene: a transform, and what it places.

@@ -12,6 +12,7 @@ namespace kay::rhi
 inline constexpr u32 kBindlessTexturesBinding = 0;        // sampled textures, indexed by Device::textureIndex
 inline constexpr u32 kBindlessSamplersBinding = 1;        // the fixed samplers below
 inline constexpr u32 kBindlessStorageTexturesBinding = 2; // storage textures, indexed by Device::textureIndex
+inline constexpr u32 kBindlessComparisonSamplersBinding = 3; // the fixed comparison samplers below
 
 // Most textures the bindless arrays can hold; a device with lower limits holds fewer.
 inline constexpr u32 kMaxBindlessTextures = 16384;
@@ -24,6 +25,15 @@ inline constexpr u32 kSamplerLinearClamp = 1;   // full-screen passes: trilinear
 inline constexpr u32 kSamplerNearestRepeat = 2; // pixel art, lookup tables
 inline constexpr u32 kSamplerNearestClamp = 3;  // reading one texel of a render target
 inline constexpr u32 kSamplerCount = 4;
+
+// Indices of the fixed comparison samplers, a binding of their own because shaders declare them with another
+// type (SamplerComparisonState). Sampling a depth texture with one compares a depth with the texels instead
+// of reading them, and returns the fraction of the texels that pass. kComparisonSamplerShadow: shadow maps.
+// Bilinear, so one sample weighs 2 x 2 texels; passes where the depth is greater than or equal to the
+// texel's, nearer with reversed Z; outside the texture the texels are at the far plane (0), so every depth
+// passes there. One mip level.
+inline constexpr u32 kComparisonSamplerShadow = 0;
+inline constexpr u32 kComparisonSamplerCount = 1;
 
 // Size of the push constant block of the single pipeline layout: the minimum Vulkan guarantees.
 inline constexpr u32 kPushConstantSize = 128;

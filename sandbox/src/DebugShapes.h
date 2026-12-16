@@ -34,6 +34,8 @@ struct DebugShapes
 // or the length of a directional light's arrow when the light has no range. In meters.
 inline constexpr f32 kCullingFrustumLength = 15.0f;
 inline constexpr f32 kLightShapeLength = 1.5f;
+// How far the frustum of the shadow map reaches along the light's axis, in meters.
+inline constexpr f32 kShadowFrustumLength = 3.0f;
 
 // The value of --debug-draw: names separated by commas, among boxes, culling and lights, or all. nullopt for
 // anything else.
@@ -50,6 +52,8 @@ struct DebugShapesFrame
     const scene::Scene* scene = nullptr;
     std::optional<math::Mat4> cullingClipFromWorld;
     bool frozen = false;
+    // render::Renderer::shadowClipFromWorld: with the lights, the frustum of the shadow map, in yellow.
+    std::optional<math::Mat4> shadowClipFromWorld;
 };
 
 // Adds to `draw`, for one frame, the shapes that `shapes` asks for.

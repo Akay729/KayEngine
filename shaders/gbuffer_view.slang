@@ -17,10 +17,11 @@ static const uint kViewNormal = 4;
 static const uint kViewRoughness = 5;
 static const uint kViewMetallic = 6;
 static const uint kViewDepth = 7;
+static const uint kViewShadowMap = 8;
 
-// Scalar layout, 36 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
-// ambientOcclusion at 24, view at 28, depthRange at 32. Mirrored by GBufferViewPushConstants in
-// engine/render/src/GpuTypes.h.
+// Scalar layout, 44 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
+// ambientOcclusion at 24, view at 28, depthRange at 32, shadowMap at 36, shadowNearPlane at 40. Mirrored by
+// GBufferViewPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: its near plane
@@ -30,7 +31,9 @@ struct PushConstants
     uint depth;
     uint ambientOcclusion; // the same of the filtered ambient occlusion, or kNoTexture when it is turned off
     uint view;             // kView*
-    float depthRange;      // distance shown white by kViewDepth, in meters
+    float depthRange;      // distance shown white by kViewDepth and kViewShadowMap, in meters
+    uint shadowMap;        // Device::textureIndex of the shadow map, or kNoTexture when there is none
+    float shadowNearPlane; // the near plane of the light's projection, in meters
 };
 
 [[vk::push_constant]]
@@ -64,6 +67,21 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
         // Reversed Z with the far plane at infinity (math::perspectiveReverseZ). Where nothing was drawn
         // the depth is 0, the distance infinite, and the pixel white.
         let distance = depth > 0.0 ? pushConstants.frame->nearPlane / depth : pushConstants.depthRange;
+        return shown(float3(distance / pushConstants.depthRange));
+    }
+    if (pushConstants.view == kViewShadowMap)
+    {
+        // The distances the light sees, along its axis, stretched over the image and gray as in kViewDepth.
+        // Without a shadow map, white: nothing casts a shadow.
+        if (pushConstants.shadowMap == kNoTexture)
+        {
+            return shown(float3(1.0));
+        }
+        let uv = position.xy / float2(pushConstants.frame->sceneSize);
+        let shadowDepth =
+            gTextures[pushConstants.shadowMap].SampleLevel(gSamplers[kSamplerNearestClamp], uv, 0.0).r;
+        let distance =
+            shadowDepth > 0.0 ? pushConstants.shadowNearPlane / shadowDepth : pushConstants.depthRange;
         return shown(float3(distance / pushConstants.depthRange));
     }
     if (depth == 0.0)

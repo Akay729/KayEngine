@@ -44,6 +44,9 @@ struct RenderLight
     f32 range = 0.0f;                        // meters; 0 means no limit
     f32 innerConeAngle = 0.0f; // spot lights: radians from the axis where the light starts to fade
     f32 outerConeAngle = math::kPi / 4.0f; // and where it ends
+    // Casts a shadow, through a shadow map (ShadowPass). Only a spot light can, and only one per frame: the
+    // first such spot among the lights LightingPass uses. Off by default: the program chooses the light.
+    bool castsShadow = false;
 };
 
 // Everything render draws in a frame, copied out of the program's scene: render does not know scene

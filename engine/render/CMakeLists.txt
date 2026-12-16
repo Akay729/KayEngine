@@ -22,6 +22,7 @@ target_sources(kay-render
         src/RenderGraph.cpp
         src/Renderer.cpp
         src/RenderSettings.cpp
+        src/ShadowPass.cpp
         src/TexturePool.cpp
         src/TimingAverages.cpp
         src/TonemapPass.cpp
@@ -45,6 +46,7 @@ target_sources(kay-render
             include/kay/render/Renderer.h
             include/kay/render/RenderSettings.h
             include/kay/render/RenderView.h
+            include/kay/render/ShadowPass.h
             include/kay/render/TexturePool.h
             include/kay/render/TimingAverages.h
             include/kay/render/TonemapPass.h)

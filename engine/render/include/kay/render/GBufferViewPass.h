@@ -37,6 +37,9 @@ struct GBufferViewParams
     // The image GBufferView::AmbientOcclusion shows, as AmbientOcclusionPass returns it. Invalid, the
     // default, when the frame does not compute it: the view is then white, nothing being occluded.
     GraphTexture ambientOcclusion;
+    // The shadow map GBufferView::ShadowMap shows, as ShadowPass returns it. Invalid, the default, when no
+    // light casts a shadow: the view is then white.
+    GraphTexture shadowMap;
     // Added to the usages of the image the pass draws, for example CopySource to read it back.
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
 };

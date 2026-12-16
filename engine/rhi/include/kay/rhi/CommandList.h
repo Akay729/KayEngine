@@ -123,6 +123,12 @@ public:
 
     // Binds a pipeline and, with it, the bindless descriptor set.
     void bindPipeline(PipelineHandle pipeline);
+    // The depth bias of the draws that follow, with pipelines made with depthBias: each fragment's depth
+    // moves by `constantFactor` times the smallest difference the depth format resolves at that depth, plus
+    // `slopeFactor` times the depth slope of its triangle, in depth per pixel. With reversed Z, negative
+    // factors move it away from the camera, as a shadow map wants. It lasts until the next setDepthBias, or
+    // until a pipeline without depthBias is bound.
+    void setDepthBias(f32 constantFactor, f32 slopeFactor);
     // Writes push constants, read by every stage: offset and size are multiples of 4 and stay within
     // kPushConstantSize bytes.
     void pushConstantBytes(std::span<const std::byte> data, u32 offset = 0);

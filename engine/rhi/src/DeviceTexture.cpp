@@ -246,9 +246,10 @@ bool Device::Impl::createBindlessResources()
     storageTextureCapacity =
         std::min({kMaxBindlessStorageTextures, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages,
                   properties12.maxDescriptorSetUpdateAfterBindStorageImages});
-    const u64 resources = u64{textureCapacity} + storageTextureCapacity + kSamplerCount;
+    constexpr u32 kAllSamplers = kSamplerCount + kComparisonSamplerCount;
+    const u64 resources = u64{textureCapacity} + storageTextureCapacity + kAllSamplers;
     if (resources > properties12.maxPerStageUpdateAfterBindResources ||
-        kSamplerCount > properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
+        kAllSamplers > properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
     {
         logError("The GPU cannot hold the bindless descriptor set ({} descriptors per stage, at most {})",
                  resources, properties12.maxPerStageUpdateAfterBindResources);
@@ -260,14 +261,16 @@ bool Device::Impl::createBindlessResources()
     constexpr VkDescriptorBindingFlags kBindingFlags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
                                                        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
                                                        VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
-    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
     bindings[0] = {kBindlessTexturesBinding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity,
                    VK_SHADER_STAGE_ALL, nullptr};
     bindings[1] = {kBindlessSamplersBinding, VK_DESCRIPTOR_TYPE_SAMPLER, kSamplerCount, VK_SHADER_STAGE_ALL,
                    nullptr};
     bindings[2] = {kBindlessStorageTexturesBinding, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storageTextureCapacity,
                    VK_SHADER_STAGE_ALL, nullptr};
-    const std::array<VkDescriptorBindingFlags, 3> bindingFlags = {kBindingFlags, kBindingFlags,
+    bindings[3] = {kBindlessComparisonSamplersBinding, VK_DESCRIPTOR_TYPE_SAMPLER, kComparisonSamplerCount,
+                   VK_SHADER_STAGE_ALL, nullptr};
+    const std::array<VkDescriptorBindingFlags, 4> bindingFlags = {kBindingFlags, kBindingFlags, kBindingFlags,
                                                                   kBindingFlags};
     VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
     flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
@@ -287,7 +290,7 @@ bool Device::Impl::createBindlessResources()
 
     const std::array<VkDescriptorPoolSize, 3> poolSizes = {{
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity},
-        {VK_DESCRIPTOR_TYPE_SAMPLER, kSamplerCount},
+        {VK_DESCRIPTOR_TYPE_SAMPLER, kAllSamplers},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storageTextureCapacity},
     }};
     VkDescriptorPoolCreateInfo poolInfo{};
@@ -323,7 +326,16 @@ bool Device::Impl::createBindlessResources()
         {
             return false;
         }
-        writeSamplerDescriptor(i, samplers[i]);
+        writeSamplerDescriptor(kBindlessSamplersBinding, i, samplers[i]);
+    }
+    for (u32 i = 0; i < kComparisonSamplerCount; ++i)
+    {
+        comparisonSamplers[i] = createComparisonSampler(i);
+        if (comparisonSamplers[i] == VK_NULL_HANDLE)
+        {
+            return false;
+        }
+        writeSamplerDescriptor(kBindlessComparisonSamplersBinding, i, comparisonSamplers[i]);
     }
 
     // The engine's only pipeline layout (ARCHITECTURE.md §4).
@@ -348,8 +360,11 @@ bool Device::Impl::createBindlessResources()
     setDebugName(VK_OBJECT_TYPE_DESCRIPTOR_SET, std::bit_cast<u64>(bindlessSet), "Bindless set");
     setDebugName(VK_OBJECT_TYPE_PIPELINE_LAYOUT, std::bit_cast<u64>(pipelineLayout),
                  "Engine pipeline layout");
-    logDebug("Bindless arrays: {} textures, {} storage textures, {} samplers (anisotropy {} of {})",
-             textureCapacity, storageTextureCapacity, kSamplerCount, anisotropy, maxAnisotropy);
+    logDebug(
+        "Bindless arrays: {} textures, {} storage textures, {} samplers (anisotropy {} of {}), {} comparison "
+        "samplers",
+        textureCapacity, storageTextureCapacity, kSamplerCount, anisotropy, maxAnisotropy,
+        kComparisonSamplerCount);
     return true;
 }
 
@@ -380,14 +395,42 @@ VkSampler Device::Impl::createSampler(u32 index, u32 samplerAnisotropy) const
     return sampler;
 }
 
-void Device::Impl::writeSamplerDescriptor(u32 index, VkSampler sampler) const
+VkSampler Device::Impl::createComparisonSampler(u32 index) const
+{
+    KAY_ASSERT(index == kComparisonSamplerShadow);
+    VkSamplerCreateInfo samplerInfo{};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    // Linear filtering of the comparison results: each sample weighs the 2 x 2 texels around it.
+    samplerInfo.magFilter = VK_FILTER_LINEAR;
+    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    // Depth 0 is the far plane with reversed Z: outside the shadow map nothing casts a shadow.
+    samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+    samplerInfo.compareEnable = VK_TRUE;
+    // Passes where the depth compared is nearer than or as near as the texel's: D_ref >= D_texel.
+    samplerInfo.compareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    samplerInfo.minLod = 0.0f;
+    samplerInfo.maxLod = 0.0f;
+    VkSampler sampler = VK_NULL_HANDLE;
+    if (!succeeded(vkCreateSampler(device.device, &samplerInfo, nullptr, &sampler), "vkCreateSampler"))
+    {
+        return VK_NULL_HANDLE;
+    }
+    setDebugName(VK_OBJECT_TYPE_SAMPLER, std::bit_cast<u64>(sampler), "Comparison sampler: shadow");
+    return sampler;
+}
+
+void Device::Impl::writeSamplerDescriptor(u32 binding, u32 index, VkSampler sampler) const
 {
     VkDescriptorImageInfo samplerInfo{};
     samplerInfo.sampler = sampler;
     VkWriteDescriptorSet samplerWrite{};
     samplerWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     samplerWrite.dstSet = bindlessSet;
-    samplerWrite.dstBinding = kBindlessSamplersBinding;
+    samplerWrite.dstBinding = binding;
     samplerWrite.dstArrayElement = index;
     samplerWrite.descriptorCount = 1;
     samplerWrite.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
@@ -400,6 +443,11 @@ void Device::Impl::destroyBindlessResources()
     // Destroying a null handle is a no-op, so a partly created set needs no special case.
     vkDestroyPipelineLayout(device.device, pipelineLayout, nullptr);
     for (VkSampler& sampler : samplers)
+    {
+        vkDestroySampler(device.device, sampler, nullptr);
+        sampler = VK_NULL_HANDLE;
+    }
+    for (VkSampler& sampler : comparisonSamplers)
     {
         vkDestroySampler(device.device, sampler, nullptr);
         sampler = VK_NULL_HANDLE;
@@ -783,7 +831,7 @@ void Device::setAnisotropy(u32 anisotropy)
     {
         return;
     }
-    impl.writeSamplerDescriptor(kSamplerLinearRepeat, sampler);
+    impl.writeSamplerDescriptor(kBindlessSamplersBinding, kSamplerLinearRepeat, sampler);
     vkDestroySampler(impl.device.device, impl.samplers[kSamplerLinearRepeat], nullptr);
     impl.samplers[kSamplerLinearRepeat] = sampler;
     logDebug("Anisotropy: {} (was {})", clamped, impl.anisotropy);

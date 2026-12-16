@@ -12,6 +12,7 @@
 #include "kay/render/GBufferPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderView.h"
+#include "kay/render/ShadowPass.h"
 #include "kay/rhi/Device.h"
 
 namespace kay::render
@@ -38,6 +39,9 @@ struct LightingParams
     // The occluded surfaces get back the light that bounces among the surfaces around them, more the lighter
     // they are (AmbientOcclusionSettings::multipleBounces).
     bool multipleBounces = false;
+    // The shadow map of the light that casts the shadow, as ShadowPass draws it. Empty, the default, or with
+    // a light beyond the first kMaxLights: no light casts a shadow.
+    std::optional<ShadowMap> shadow;
 };
 
 // The pass "Lighting": adds to hdr the light that the surfaces of the G-buffer reflect toward the camera,
@@ -48,7 +52,10 @@ struct LightingParams
 // and projection (the constants of the frame). Two occlusions darken the ambient light, and only that: the
 // one of the material's map, in the alpha of albedo, and the one AmbientOcclusionPass computes. The darker of
 // the two counts, for the diffuse part as it is or with the bounces, for the specular part through the fit of
-// Lagarde and de Rousiers (shaders/common/brdf.slang). Created after the Device and destroyed before it.
+// Lagarde and de Rousiers (shaders/common/brdf.slang). The light that casts the shadow is dimmed where its
+// shadow map (params.shadow) is nearer to it than the point, through rhi's shadow sampler and the filter of
+// ShadowSettings; the point moves first along its normal by the normal offset, against acne. Created after
+// the Device and destroyed before it.
 class LightingPass
 {
 public:

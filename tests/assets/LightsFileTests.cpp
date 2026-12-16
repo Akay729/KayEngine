@@ -5,7 +5,9 @@
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -72,6 +74,7 @@ TEST_CASE("assets::saveLights: the lights are read back as they were")
     lights.back().light.intensity = 1.5e6f;
     lights.back().light.innerConeAngle = 0.3f;
     lights.back().light.outerConeAngle = 0.7f;
+    lights.back().light.castsShadow = true;
     // Every axis, and directions close to +Z, the one half a turn away from where a light shines by default.
     for (const Vector3& direction :
          {Vector3{1.0f, 0.0f, 0.0f}, Vector3{-1.0f, 0.0f, 0.0f}, Vector3{0.0f, 1.0f, 0.0f},
@@ -104,6 +107,7 @@ TEST_CASE("assets::saveLights: the lights are read back as they were")
         CHECK(actual.color == expected.color);
         CHECK(actual.intensity == expected.intensity);
         CHECK(actual.range == expected.range);
+        CHECK(actual.castsShadow == expected.castsShadow);
         if (expected.type == LightType::Spot)
         {
             CHECK(actual.innerConeAngle == expected.innerConeAngle);
@@ -142,6 +146,7 @@ TEST_CASE("assets::saveLights: one line for each light, short numbers, no lists 
     lights.back().light.range = 20.0f;
     lights.back().light.innerConeAngle = 0.25f;
     lights.back().light.outerConeAngle = 0.4f;
+    lights.back().light.castsShadow = true;
     REQUIRE(kay::assets::saveLights(lights, file));
     const std::optional<std::string> text = kay::readTextFile(file);
     REQUIRE(text.has_value());
@@ -158,7 +163,7 @@ TEST_CASE("assets::saveLights: one line for each light, short numbers, no lists 
     "KHR_lights_punctual": {
       "lights": [
         {"name": "Lamp", "type": "point", "color": [1, 0.78, 0.55], "intensity": 64},
-        {"name": "Spot", "type": "spot", "color": [1, 1, 1], "intensity": 800, "range": 20, "spot": {"innerConeAngle": 0.25, "outerConeAngle": 0.4}}
+        {"name": "Spot", "type": "spot", "color": [1, 1, 1], "intensity": 800, "range": 20, "spot": {"innerConeAngle": 0.25, "outerConeAngle": 0.4}, "extras": {"castsShadow": true}}
       ]
     }
   }
@@ -170,6 +175,43 @@ TEST_CASE("assets::saveLights: one line for each light, short numbers, no lists 
     REQUIRE(empty.has_value());
     CHECK(empty->nodes.empty());
     CHECK(empty->lights.empty());
+}
+
+TEST_CASE("assets::loadGltf: a light casts the shadow only when its extras say castsShadow true")
+{
+    // The flag as saveLights writes it, with other spaces, false, under another key, and without extras.
+    constexpr std::string_view kText = R"({
+    "asset": {"version": "2.0"},
+    "extensionsUsed": ["KHR_lights_punctual"],
+    "extensions": {"KHR_lights_punctual": {"lights": [
+        {"name": "A", "type": "spot", "extras": {"castsShadow": true}},
+        {"name": "B", "type": "spot", "extras": {"note": "x", "castsShadow"
+            :
+            true}},
+        {"name": "C", "type": "spot", "extras": {"castsShadow": false}},
+        {"name": "D", "type": "spot", "extras": {"shadow": true, "note": "castsShadow"}},
+        {"name": "E", "type": "point"}]}},
+    "nodes": [
+        {"extensions": {"KHR_lights_punctual": {"light": 0}}},
+        {"extensions": {"KHR_lights_punctual": {"light": 1}}},
+        {"extensions": {"KHR_lights_punctual": {"light": 2}}},
+        {"extensions": {"KHR_lights_punctual": {"light": 3}}},
+        {"extensions": {"KHR_lights_punctual": {"light": 4}}}],
+    "scenes": [{"nodes": [0, 1, 2, 3, 4]}],
+    "scene": 0
+})";
+    const ScratchDirectory scratch("kay-lights");
+    const std::filesystem::path file = scratch.path() / "flags.gltf";
+    REQUIRE(kay::writeBinaryFile(file, std::as_bytes(std::span(kText))));
+    const std::optional<SceneAsset> loaded = kay::assets::loadGltf(file);
+    REQUIRE(loaded.has_value());
+    REQUIRE(loaded->lights.size() == 5);
+    std::vector<bool> casts;
+    for (const Light& light : loaded->lights)
+    {
+        casts.push_back(light.castsShadow);
+    }
+    CHECK(casts == std::vector<bool>{true, true, false, false, false});
 }
 
 TEST_CASE("assets::saveLights: a light that cannot be written leaves the previous file as it was")

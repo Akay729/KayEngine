@@ -134,6 +134,7 @@ struct PipelineRecord
     std::array<VkFormat, kMaxColorTargets> colorFormats{};
     u32 colorCount = 0;
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    bool depthBias = false; // its depth bias is dynamic state, set by CommandList::setDepthBias
     // Only for a pipeline created with a shader file (shaderPath); null: never reloaded.
     std::unique_ptr<PipelineSource> source;
 };
@@ -153,6 +154,9 @@ struct CommandRecording
     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     PipelineHandle pipeline; // the last one bound
     bool indexBufferBound = false;
+    // setDepthBias was called, and no pipeline without depthBias has been bound since: as in Vulkan, binding
+    // one makes the depth bias undefined.
+    bool depthBiasSet = false;
     // The bindless set is bound once per command buffer for each bind point.
     bool graphicsSetBound = false;
     bool computeSetBound = false;
@@ -268,8 +272,12 @@ struct Device::Impl
     // Creates fixed sampler `index` (kSampler* of Bindless.h); `anisotropy` is used only by the anisotropic
     // one. Logs and returns VK_NULL_HANDLE on failure.
     [[nodiscard]] VkSampler createSampler(u32 index, u32 anisotropy) const;
-    // Writes `sampler` into element `index` of the samplers binding. No frame in flight may use it.
-    void writeSamplerDescriptor(u32 index, VkSampler sampler) const;
+    // Creates fixed comparison sampler `index` (kComparisonSampler* of Bindless.h). Logs and returns
+    // VK_NULL_HANDLE on failure.
+    [[nodiscard]] VkSampler createComparisonSampler(u32 index) const;
+    // Writes `sampler` into element `index` of `binding`, one of the two sampler bindings. No frame in flight
+    // may use it.
+    void writeSamplerDescriptor(u32 binding, u32 index, VkSampler sampler) const;
     // Destroys every texture still alive; called by destroyMemoryResources before the allocator goes.
     void destroyAllTextures();
     // The record of a texture that has not been destroyed, or nullptr.
@@ -381,6 +389,7 @@ struct Device::Impl
     // constants visible to every stage.
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
     std::array<VkSampler, kSamplerCount> samplers{};
+    std::array<VkSampler, kComparisonSamplerCount> comparisonSamplers{};
     u32 anisotropy = 1;    // of kSamplerLinearRepeat, between 1 and maxAnisotropy
     u32 maxAnisotropy = 1; // the GPU's limit
     // Lengths of the bindless arrays: kMaxBindless*, lowered to the device's limits.

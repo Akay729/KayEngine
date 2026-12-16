@@ -16,6 +16,7 @@
 #include "kay/core/Assert.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/RenderGraph.h"
+#include "kay/render/ShadowPass.h"
 
 namespace kay::render
 {
@@ -374,6 +375,51 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     ImGui::Checkbox("Half resolution", &occlusion.halfResolution);
     ImGui::EndDisabled();
     ImGui::Checkbox("Multiple bounces", &occlusion.multipleBounces);
+
+    // The shadow of the spot light chosen to cast it; its switch is in the table of the passes.
+    ShadowSettings& shadow = settings.shadow;
+    ImGui::SeparatorText("Shadow");
+    ImGui::BeginDisabled(!settings.isPassEnabled(ShadowPass::kName));
+    const std::string side = std::format("{0} x {0}", shadow.side());
+    if (ImGui::BeginCombo("Resolution##shadow", side.c_str()))
+    {
+        for (const u32 resolution : ShadowSettings::kResolutions)
+        {
+            const bool selected = resolution == shadow.side();
+            if (ImGui::Selectable(std::format("{0} x {0}", resolution).c_str(), selected))
+            {
+                shadow.resolution = resolution;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::BeginCombo("Filter", toString(shadow.filter).data()))
+    {
+        for (const ShadowFilter filter : kShadowFilters)
+        {
+            const bool selected = filter == shadow.filter;
+            if (ImGui::Selectable(toString(filter).data(), selected))
+            {
+                shadow.filter = filter;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SliderFloat("Depth bias", &shadow.depthBias, 0.0f, ShadowSettings::kMaxDepthBias, "%.0f",
+                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Slope bias", &shadow.slopeBias, 0.0f, ShadowSettings::kMaxSlopeBias, "%.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Normal offset", &shadow.normalOffset, 0.0f, ShadowSettings::kMaxNormalOffset,
+                       "%.2f texels", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::EndDisabled();
 }
 
 void DebugPanel::drawExposure(RenderSettings& settings, const std::optional<ExposureReading>& exposure)

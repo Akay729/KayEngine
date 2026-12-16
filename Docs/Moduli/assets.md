@@ -147,7 +147,7 @@ Ogni fattore moltiplica la sua texture; una texture assente (`kNoIndex`) lascia 
 
 **Immagini** (`SceneImage`): `name` (quello dell'immagine nel glTF, o il nome del file) e `image`, un'`Image` come quelle di `loadImage`. Il colore di base e l'emissivo sono sRGB, le altre texture lineari: un'immagine del file usata nei due modi compare due volte. Un'immagine che non si carica (file mancante, formato non PNG né JPEG) dà un errore nel log, e le texture che la usano restano vuote: la scena si carica comunque.
 
-**Luci** (`Light`): `name`, `type` (`Directional`, `Point`, `Spot`), `color` (RGB lineare), `intensity` (candele per le luci puntiformi e spot, lux per quelle direzionali), `range` (in metri; 0 vuol dire nessun limite) e, per gli spot, `innerConeAngle` e `outerConeAngle`, in radianti dall'asse.
+**Luci** (`Light`): `name`, `type` (`Directional`, `Point`, `Spot`), `color` (RGB lineare), `intensity` (candele per le luci puntiformi e spot, lux per quelle direzionali), `range` (in metri; 0 vuol dire nessun limite) e, per gli spot, `innerConeAngle` e `outerConeAngle`, in radianti dall'asse. `castsShadow` (M6.3) dice se la luce fa ombra: glTF non lo prevede, quindi è un dato di KayEngine, letto da `"extras": {"castsShadow": true}` della luce, il posto che glTF lascia ai programmi. Senza, o con un altro valore, è falso.
 
 I nomi e i percorsi delle immagini si leggono come testo anche quando il JSON li scrive con le sue sequenze (`\"`, `\u00e8`): fino a M5.4 restavano com'erano nel file.
 
@@ -176,6 +176,7 @@ if (!kay::assets::saveLights(lights, "stanza.lights.gltf"))
 Una `PlacedLight` è una luce (`Light`) con la sua posizione e, per le direzionali e le spot, la direzione (`direction`, di qualsiasi lunghezza tranne 0) in cui illumina.
 
 - Il file è un `.gltf` di solo testo: un nodo per luce, con nome, posizione e rotazione, e le luci in `KHR_lights_punctual`. Qualsiasi programma che legge quell'estensione lo apre; `loadGltf` ne rilegge le luci uguali, con le direzioni esatte entro pochi milionesimi di radiante.
+- Una luce con `castsShadow` porta in fondo alla sua riga `"extras": {"castsShadow": true}`, e `loadGltf` lo rilegge.
 - Ogni luce ha la sua riga, e i numeri hanno solo le cifre che servono: il file si legge, si corregge a mano e si confronta con `git diff`. Salvarlo di nuovo senza aver cambiato niente dà gli stessi byte.
 - Il file cambia tutto in una volta (`replaceBinaryFile` di [core](core.md#file)). Se un valore non è un numero, manca una direzione o il disco è pieno, resta quello di prima.
 - Lo scrive codice nostro, non `cgltf_write`, che fa parte di cgltf: quello copia i nomi senza proteggere le virgolette e dà a ogni numero nove cifre (`0.779999971` per 0,78).

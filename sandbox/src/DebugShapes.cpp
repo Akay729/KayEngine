@@ -135,6 +135,10 @@ void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const De
     {
         addLightShapes(draw, *frame.scene);
     }
+    if (shapes.lights && frame.shadowClipFromWorld)
+    {
+        draw.frustum(*frame.shadowClipFromWorld, kShadowFrustumLength, render::kDebugYellow);
+    }
 }
 
 void drawDebugShapesSection(DebugShapes& shapes)

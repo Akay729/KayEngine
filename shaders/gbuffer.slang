@@ -7,25 +7,7 @@
 import common.bindless;
 import common.frame;
 import common.gbuffer;
-
-// kay::assets::MeshVertex: 48 bytes, scalar layout.
-struct Vertex
-{
-    float3 position;
-    float3 normal;
-    float2 uv;
-    float4 tangent; // xyz along u; w the handedness, 0 when the mesh has no tangents
-};
-
-// Scalar layout, 100 bytes. Mirrored by GpuInstance in engine/render/src/GpuTypes.h.
-struct Instance
-{
-    float4x4 worldFromObject;
-    float3x3 normalFromObject; // math::normalMatrix(worldFromObject)
-};
-
-// Bit of PushConstants::flags: the instance's transform mirrors the mesh (negative determinant).
-static const uint kInstanceMirrored = 1;
+import common.mesh;
 
 // Scalar layout, 48 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
 // material at 36, flags at 40, emissiveScale at 44. Mirrored by GBufferPushConstants in

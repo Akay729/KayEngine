@@ -6,6 +6,7 @@
 #include <format>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <imgui.h>
 
@@ -207,6 +208,17 @@ void SceneWindow::drawSelectedLight(scene::Scene& scene)
             light.outerConeAngle = math::radians(outer);
             light.innerConeAngle = math::radians(std::min(inner, outer - kMinConeGap));
             changed = true;
+        }
+        // One light at most casts the shadow: choosing one lets the others go.
+        bool castsShadow = light.castsShadow;
+        if (ImGui::Checkbox("Casts the shadow", &castsShadow))
+        {
+            chooseShadowLight(scene, castsShadow ? m_selected : scene::LightHandle{});
+            changed = true;
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        {
+            ImGui::SetTooltip("Only one spot light casts a shadow. \"Save lights\" remembers which.");
         }
     }
 

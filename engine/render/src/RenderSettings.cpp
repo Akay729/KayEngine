@@ -58,6 +58,8 @@ std::string_view toString(GBufferView view)
             return "Metallic";
         case GBufferView::Depth:
             return "Depth";
+        case GBufferView::ShadowMap:
+            return "Shadow map";
     }
     KAY_UNREACHABLE();
     return "Unknown";
@@ -66,6 +68,41 @@ std::string_view toString(GBufferView view)
 std::optional<GBufferView> gbufferViewFromString(std::string_view name)
 {
     return fromString(kGBufferViews, name);
+}
+
+std::string_view toString(ShadowFilter filter)
+{
+    switch (filter)
+    {
+        case ShadowFilter::Pcf3x3:
+            return "PCF 3x3";
+        case ShadowFilter::Single:
+            return "Single";
+    }
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
+std::optional<ShadowFilter> shadowFilterFromString(std::string_view name)
+{
+    return fromString(kShadowFilters, name);
+}
+
+u32 ShadowSettings::side() const
+{
+    const auto distance = [this](u32 candidate)
+    {
+        return candidate > resolution ? candidate - resolution : resolution - candidate;
+    };
+    u32 nearest = kResolutions[0];
+    for (const u32 candidate : kResolutions)
+    {
+        if (distance(candidate) < distance(nearest))
+        {
+            nearest = candidate;
+        }
+    }
+    return nearest;
 }
 
 std::string_view toString(AmbientOcclusionQuality quality)

@@ -91,6 +91,10 @@ struct GraphicsPipelineDesc
     bool depthWrite = false;
     // Nearer is greater with reversed Z, so the default keeps the nearest surface.
     CompareOp depthCompare = CompareOp::GreaterOrEqual;
+    // Depth bias, for shadow maps: each fragment's depth, tested and written, moves by the amount that
+    // CommandList::setDepthBias sets, so a pass can change it every frame without rebuilding the pipeline.
+    // Draws with such a pipeline need a setDepthBias first.
+    bool depthBias = false;
     std::string debugName; // shown by RenderDoc and in validation messages
 };
 

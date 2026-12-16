@@ -116,6 +116,8 @@ using kay::render::ImGuiRenderer;
 using kay::render::Renderer;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
+using kay::render::ShadowFilter;
+using kay::render::ShadowSettings;
 using kay::render::TexturePool;
 using kay::render::Tonemapper;
 using kay::rhi::CommandList;
@@ -130,7 +132,8 @@ constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
     "                   [--no-interface] [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL]\n"
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--no-culling]\n"
-    "                   [--camera X,Y,Z[,YAW,PITCH]] [--debug-draw LIST] [--window WIDTHxHEIGHT]\n"
+    "                   [--camera X,Y,Z[,YAW,PITCH]] [--debug-draw LIST] [--shadow NAME]\n"
+    "                   [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--capture FILE] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
@@ -183,6 +186,11 @@ constexpr const char* kUsage =
     "                  draw these shapes over the image, names separated by commas: boxes (of the parts\n"
     "                  of the meshes: green drawn, red left out by the culling), culling (the frustum of\n"
     "                  the culling, while it is frozen), lights, or all; the debug panel changes them too\n"
+    "  --shadow NAME   the spot light named NAME casts the shadow, in place of the one the file of the\n"
+    "                  lights names; the window \"Scene\" chooses it too. Exit code 1 if there is none\n"
+    "  --shadow-map SIZE\n"
+    "                  side of the shadow map: 512, 1024 or 2048 (default), with -single after it to filter\n"
+    "                  it with one sample instead of 3x3 (1024-single); the debug panel changes it too\n"
     "  --window WIDTHxHEIGHT\n"
     "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
@@ -256,9 +264,12 @@ struct Options
     Tonemapper tonemapper = RenderSettings{}.tonemapper;
     bool frustumCulling = true; // --no-culling
     std::optional<CameraStart> camera;
-    kay::sandbox::DebugShapes debugShapes; // --debug-draw
-    u32 circleLights = 0;                  // --lights: 0 for none
-    u32 windowWidth = 1280;                // --window, in window coordinates
+    kay::sandbox::DebugShapes debugShapes;  // --debug-draw
+    std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
+    u32 shadowResolution = ShadowSettings{}.resolution; // --shadow-map
+    ShadowFilter shadowFilter = ShadowSettings{}.filter;
+    u32 circleLights = 0;   // --lights: 0 for none
+    u32 windowWidth = 1280; // --window, in window coordinates
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
     bool showHelp = false;
@@ -360,6 +371,46 @@ struct Options
             }
             ++i;
             options.debugShapes = *shapes;
+            continue;
+        }
+        if (argument == "--shadow")
+        {
+            if (i + 1 >= argc || argv[i + 1][0] == '\0')
+            {
+                std::fputs("kay-sandbox: --shadow needs the name of a spot light\n", stderr);
+                return std::nullopt;
+            }
+            options.shadowLight = argv[++i];
+            continue;
+        }
+        if (argument == "--shadow-map")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --shadow-map needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            std::string_view size = argv[i];
+            constexpr std::string_view kSingle = "-single";
+            const bool single = size.ends_with(kSingle);
+            if (single)
+            {
+                size.remove_suffix(kSingle.size());
+            }
+            const std::optional<u64> side = parseCount(size);
+            if (!side ||
+                std::ranges::find(ShadowSettings::kResolutions, *side) == ShadowSettings::kResolutions.end())
+            {
+                std::fprintf(
+                    stderr,
+                    "kay-sandbox: invalid shadow map '%s': give 512, 1024 or 2048, with -single after "
+                    "it for the filter with one sample\n",
+                    argv[i]);
+                return std::nullopt;
+            }
+            options.shadowResolution = static_cast<u32>(*side);
+            options.shadowFilter = single ? ShadowFilter::Single : ShadowFilter::Pcf3x3;
             continue;
         }
         if (argument == "--camera")
@@ -996,6 +1047,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     settings.setPassEnabled(AmbientOcclusionPass::kName, options.ambientOcclusion);
     settings.ambientOcclusion.quality = options.ambientOcclusionQuality;
     settings.ambientOcclusion.halfResolution = options.ambientOcclusionHalf;
+    settings.shadow.resolution = options.shadowResolution;
+    settings.shadow.filter = options.shadowFilter;
     // The frame's passes, rebuilt every frame, and their temporary textures (the G-buffer), kept between
     // frames. The pool is declared after the device, so it goes first.
     RenderGraph graph;
@@ -1057,6 +1110,11 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         {
             kay::sandbox::addLight(scene, light);
         }
+    }
+    if (options.shadowLight && !kay::sandbox::chooseShadowLight(scene, *options.shadowLight))
+    {
+        kay::logError("--shadow: the scene has no spot light named '{}'", *options.shadowLight);
+        return 1;
     }
     if (kay::sandbox::addFallbackLight(scene))
     {
@@ -1169,10 +1227,15 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                     ImGui::TextUnformatted(sceneLabel.c_str());
                     ImGui::Text("Camera %s", cameraArgument(camera).c_str());
                     // Of the previous frame: the parts of the meshes drawn and those out of view, and the
-                    // time to tell them apart; the lights of the scene, and those the pass "Lighting" used.
+                    // time to tell them apart; the lights of the scene, and those the pass "Lighting" used;
+                    // the parts drawn into the shadow map, when a light casts it.
                     ImGui::Text("Parts %u, culled %u in %.3f ms", renderer->drawCount(),
                                 renderer->culledCount(), renderer->cullingMilliseconds());
                     ImGui::Text("Lights %u, shaded %u", renderer->lightCount(), renderer->shadedLightCount());
+                    if (renderer->shadowClipFromWorld())
+                    {
+                        ImGui::Text("Shadow map parts %u", renderer->shadowDrawCount());
+                    }
                     shaderReloader.drawPanelSection();
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
@@ -1215,6 +1278,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                                                       ? *renderer->cullingClipFromWorld()
                                                       : renderView.camera.projection * renderView.camera.view;
             }
+            // The shadow map of the last frame: the same light, unless it has just changed.
+            debugFrame.shadowClipFromWorld = renderer->shadowClipFromWorld();
             kay::sandbox::addDebugShapes(debugDraw, debugShapes, debugFrame);
             const std::optional<kay::render::FrameResult> frame = renderer->addFrame(
                 graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw);
@@ -1296,8 +1361,9 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
     logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->frameRateLimit(),
                        device->gpuTimersSupported());
-    kay::logInfo("Last frame: {} parts drawn, {} culled, from --camera {}", renderer->drawCount(),
-                 renderer->culledCount(), cameraArgument(camera));
+    kay::logInfo("Last frame: {} parts drawn, {} culled, {} into the shadow map, from --camera {}",
+                 renderer->drawCount(), renderer->culledCount(), renderer->shadowDrawCount(),
+                 cameraArgument(camera));
     if (const std::optional<ExposureReading> exposure = renderer->exposure())
     {
         kay::logInfo("Exposure: {}, EV100 {:.2f} at exit", kay::render::toString(settings.exposure.mode),

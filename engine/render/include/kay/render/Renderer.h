@@ -124,6 +124,11 @@ public:
     // camera of the view, or the one RenderSettings::freezeCulling holds, to draw it with DebugDraw::frustum.
     // nullopt before the first frame.
     [[nodiscard]] std::optional<math::Mat4> cullingClipFromWorld() const;
+    // The view and projection of the shadow map the last addFrame drew (ShadowCamera::clipFromWorld), to draw
+    // its frustum; nullopt when no light cast a shadow.
+    [[nodiscard]] std::optional<math::Mat4> shadowClipFromWorld() const;
+    // The parts the last addFrame drew into the shadow map; 0 without one.
+    [[nodiscard]] u32 shadowDrawCount() const;
     // About the last addFrame: the lights of the view, and those the pass "Lighting" used: at most
     // LightingPass::kMaxLights, none when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;

@@ -1,6 +1,6 @@
 # rhi
 
-> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha, come chiede ImGui, o li somma, come il pass di illuminazione, e limita i disegni a un rettangolo (scissor). Il vsync, l'anisotropia e il limite agli fps si cambiano mentre il programma gira, e le pipeline si ricostruiscono quando il loro file SPIR-V cambia (`reloadShaders`, per F5).
+> **Stato: parziale.** Crea il device Vulkan con la validation, gestisce la swapchain e i frame in volo, alloca la memoria della GPU, crea buffer che gli shader leggono tramite indirizzo e texture che leggono dal descriptor set globale (bindless). Crea pipeline grafiche e compute, con una cache su disco, e registra i comandi di disegno con la `CommandList`, con barriere precise ed etichette di debug per RenderDoc. Misura quanto lavorano la CPU e la GPU in ogni frame, anche per parti con un nome (timer della GPU). Fonde i colori con l'alpha, come chiede ImGui, o li somma, come il pass di illuminazione, e limita i disegni a un rettangolo (scissor). Da M6.3 ha il sampler di confronto delle shadow map e il bias di profondità delle pipeline. Il vsync, l'anisotropia e il limite agli fps si cambiano mentre il programma gira, e le pipeline si ricostruiscono quando il loro file SPIR-V cambia (`reloadShaders`, per F5).
 
 | | |
 | --- | --- |
@@ -24,7 +24,7 @@
 - **Distruzione differita:** un buffer, una texture o una pipeline distrutti restano in memoria finché la GPU non ha finito i frame che possono usarli, e i comandi di `submitImmediate` se la distruzione arriva lì dentro.
 - **Memoria video:** `memoryStats()` dice quanta ne usa l'engine e qual è il budget, quello del driver o uno simulato con `KAY_VRAM_BUDGET_MB` per provare i limiti della GPU minima.
 - **Texture:** 2D, con mipmap, nei formati della v0.1; si caricano un livello alla volta, sempre attraverso il buffer di staging, e si rileggono.
-- **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
+- **Bindless:** un solo descriptor set per tutto l'engine, con tutte le texture, quattro sampler fissi, il sampler di confronto delle ombre (M6.3) e le texture storage. Gli shader trovano una texture con il suo indice. Anche il pipeline layout è uno solo, per tutte le pipeline: il set globale più 128 byte di push constant.
 - **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer. Una pipeline che ricorda il suo file si ricostruisce, sotto lo stesso handle, quando il file cambia.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
 - **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture; `bufferBarriers` (M5.4) è quella dei buffer che gli shader scrivono. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo).
@@ -234,13 +234,14 @@ Gli usi si combinano con `|`. Chiedi solo quelli che servono: su alcune GPU un u
 
 ### Il descriptor set globale
 
-Il device crea un solo descriptor set, con tre binding (`kay/rhi/Bindless.h`, specchiato in `shaders/common/bindless.slang`):
+Il device crea un solo descriptor set, con quattro binding (`kay/rhi/Bindless.h`, specchiato in `shaders/common/bindless.slang`):
 
 | Binding | Contenuto | Capienza |
 | --- | --- | --- |
 | 0 | Texture campionate, all'indice `textureIndex` | 16384 |
 | 1 | Sampler fissi | 4 |
 | 2 | Texture storage, all'indice `textureIndex` | 4096 |
+| 3 | Sampler di confronto (M6.3) | 1 |
 
 | Sampler | Filtro | Bordi | Uso |
 | --- | --- | --- | --- |
@@ -248,6 +249,12 @@ Il device crea un solo descriptor set, con tre binding (`kay/rhi/Bindless.h`, sp
 | `kSamplerLinearClamp` (1) | Trilineare | Bloccati | Pass a schermo intero |
 | `kSamplerNearestRepeat` (2) | Nearest | Ripetuti | Pixel art, tabelle |
 | `kSamplerNearestClamp` (3) | Nearest | Bloccati | Un texel di un render target |
+
+#### Sampler di confronto
+
+Al binding 3 c'è `kComparisonSamplerShadow` (0), il sampler delle shadow map (M6.3). Non restituisce il valore dei texel ma il risultato di un confronto: per ognuno dei 4 texel attorno al punto, 1 se la profondità data è maggiore o uguale a quella memorizzata (`GREATER_OR_EQUAL`, perché con la Z invertita più grande vuol dire più vicino), 0 altrimenti, e interpola i quattro risultati come un filtro bilineare. Fuori dalla texture il bordo vale profondità 0, cioè l'infinito: il punto risulta illuminato. Niente mipmap. Negli shader lo usa `compareDepth(textureIndex, uv, profondità)` di `bindless.slang`.
+
+Sta in un binding suo, e non tra i sampler fissi, perché Slang rifiuta due dichiarazioni di tipo diverso sullo stesso binding.
 
 Le capienze si riducono ai limiti della GPU, se sono più bassi (non succede su nessuna GPU supportata); l'anisotropia anche, fino al limite della GPU (`maxAnisotropy()`). Gli indici degli handle sono gli indici bindless, quindi le texture vive insieme non possono superare la capienza: oltre, `createTexture` fallisce con un messaggio.
 
@@ -288,6 +295,7 @@ if (!pipeline)
 | `cullMode` | `Back` | Triangoli scartati: `None`, `Back`, `Front`. Sono davanti quelli in senso antiorario sullo schermo, come in glTF |
 | `depthTest`, `depthWrite` | `false` | Test e scrittura della profondità; vogliono un `depthFormat` |
 | `depthCompare` | `GreaterOrEqual` | Con la Z invertita la superficie più vicina ha la profondità maggiore |
+| `depthBias` | `false` | La pipeline sposta la profondità che scrive del bias che `CommandList::setDepthBias` dà, contro l'acne delle shadow map ([vedi sotto](#bias-di-profondità)) |
 | `blend` | `Opaque` | `Opaque`: il colore nuovo sostituisce quello del target. `Alpha`: lo fonde con l'alpha "dritta" (non premoltiplicata), come la vuole ImGui. `Additive`: lo somma, come il pass "Lighting" di [render](render.md#lilluminazione) fa con la luce di ogni superficie. Vale per tutti i target di colore |
 | `debugName` | vuoto | Nome per RenderDoc e per i messaggi |
 
@@ -299,6 +307,10 @@ if (!pipeline)
 - Prima di passare lo SPIR-V al driver, `rhi` controlla che sia un modulo SPIR-V e che contenga gli entry point, dello stadio giusto. Se qualcosa non va, o se la descrizione è incoerente (per esempio un formato di profondità tra quelli di colore), scrive il motivo nel log e restituisce un handle non valido.
 - `destroyPipeline(pipeline)` funziona come `destroyBuffer`: l'handle scade subito, la pipeline se ne va quando la GPU ha finito i frame che possono usarla.
 - Il log, a livello debug, dice quanto è durata ogni creazione.
+
+#### Bias di profondità
+
+M6.3. Una pipeline con `depthBias` vuole, dopo `bindPipeline` e prima di disegnare, `commands.setDepthBias(costante, pendenza)`. La profondità di ogni triangolo si sposta di `costante` volte la più piccola differenza che il formato distingue a quella profondità, più `pendenza` volte quanto la profondità cambia lungo il triangolo in un pixel; non c'è limite al bias. Con la Z invertita, per allontanare la profondità dalla luce i due fattori vanno negativi. Legare una pipeline senza `depthBias` dimentica il bias, come in Vulkan: va ridato dopo il prossimo `bindPipeline`. Un assert controlla che ci sia.
 
 ### Ricaricare gli shader
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Private to render: the C++ mirrors of what the shaders read from buffers and push constants, in the scalar
 // layout: shaders/common/exposure.slang, shaders/common/frame.slang, shaders/common/gbuffer.slang,
-// shaders/common/tonemap.slang, shaders/gbuffer.slang, shaders/gbuffer_view.slang,
-// shaders/ambient_occlusion.slang, shaders/lighting.slang, shaders/exposure.slang, shaders/tonemap.slang and
-// shaders/debug_draw.slang.
+// shaders/common/mesh.slang, shaders/common/tonemap.slang, shaders/gbuffer.slang, shaders/gbuffer_view.slang,
+// shaders/shadow.slang, shaders/ambient_occlusion.slang, shaders/lighting.slang, shaders/exposure.slang,
+// shaders/tonemap.slang and shaders/debug_draw.slang.
 // Change both sides together: the asserts below catch a size or an offset that moved on this side only.
 #pragma once
 
@@ -73,13 +73,13 @@ static_assert(offsetof(GpuMaterial, emissive) == 16 && offsetof(GpuMaterial, alp
                   offsetof(GpuMaterial, baseColorTexture) == 48 && offsetof(GpuMaterial, flags) == 68,
               "must match Material in shaders/common/gbuffer.slang");
 
-// Instance in gbuffer.slang: 100 bytes, the frame's data of one RenderInstance.
+// Instance in common/mesh.slang: 100 bytes, the frame's data of one RenderInstance.
 struct GpuInstance
 {
     math::Mat4 worldFromObject{1.0f};
     math::Mat3 normalFromObject{1.0f}; // math::normalMatrix(worldFromObject)
 };
-static_assert(sizeof(GpuInstance) == 100, "must match Instance in shaders/gbuffer.slang");
+static_assert(sizeof(GpuInstance) == 100, "must match Instance in shaders/common/mesh.slang");
 
 // PushConstants in gbuffer.slang: 48 bytes.
 struct GBufferPushConstants
@@ -100,7 +100,21 @@ static_assert(offsetof(GBufferPushConstants, instances) == 8 &&
                   offsetof(GBufferPushConstants, emissiveScale) == 44,
               "must match PushConstants in shaders/gbuffer.slang");
 
-// PushConstants in gbuffer_view.slang: 36 bytes, and 4 more that the alignment of the u64 adds here.
+// PushConstants in shadow.slang: 96 bytes.
+struct ShadowPushConstants
+{
+    math::Mat4 shadowFromWorld{1.0f}; // the light's view and projection
+    u64 instances = 0;                // Device::bufferAddress of this frame's GpuInstance array
+    u64 vertices = 0;                 // of the mesh's vertex buffer
+    u64 materials = 0;                // of GpuAssets' GpuMaterial table
+    u32 instance = 0;
+    u32 material = 0;
+};
+static_assert(sizeof(ShadowPushConstants) == 96, "must match PushConstants in shaders/shadow.slang");
+static_assert(offsetof(ShadowPushConstants, instances) == 64 && offsetof(ShadowPushConstants, instance) == 88,
+              "must match PushConstants in shaders/shadow.slang");
+
+// PushConstants in gbuffer_view.slang: 44 bytes, and 4 more that the alignment of the u64 adds here.
 struct GBufferViewPushConstants
 {
     u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
@@ -111,14 +125,18 @@ struct GBufferViewPushConstants
     u32 ambientOcclusion = kNoTexture; // of the filtered ambient occlusion, if it is computed
     u32 view = 0;                      // GBufferView
     f32 depthRange = 0.0f;
-    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
+    u32 shadowMap = kNoTexture; // of the shadow map, if there is one
+    f32 shadowNearPlane = 0.0f; // of the light's projection, in meters
+    u32 unused = 0;             // the padding, written so that no byte pushed is left undefined
 };
-static_assert(sizeof(GBufferViewPushConstants) == 40,
+static_assert(sizeof(GBufferViewPushConstants) == 48,
               "must match PushConstants in shaders/gbuffer_view.slang");
 static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, ambientOcclusion) == 24 &&
                   offsetof(GBufferViewPushConstants, view) == 28 &&
-                  offsetof(GBufferViewPushConstants, depthRange) == 32,
+                  offsetof(GBufferViewPushConstants, depthRange) == 32 &&
+                  offsetof(GBufferViewPushConstants, shadowMap) == 36 &&
+                  offsetof(GBufferViewPushConstants, shadowNearPlane) == 40,
               "must match PushConstants in shaders/gbuffer_view.slang");
 
 // PushConstants in ambient_occlusion.slang: 40 bytes, the same for its two passes.
@@ -164,7 +182,23 @@ static_assert(offsetof(GpuLight, direction) == 16 && offsetof(GpuLight, intensit
                   offsetof(GpuLight, spotOffset) == 44 && offsetof(GpuLight, type) == 48,
               "must match Light in shaders/lighting.slang");
 
-// PushConstants in lighting.slang: 48 bytes.
+// Shadow in lighting.slang: 80 bytes, the shadow map of the light that casts the shadow.
+struct GpuShadow
+{
+    math::Mat4 shadowFromWorld{1.0f}; // the light's view and projection, with which the map was drawn
+    u32 shadowMap = kNoTexture;       // Device::textureIndex
+    u32 filter = 0;                   // ShadowFilter
+    f32 normalOffset = 0.0f;          // meters along the normal for each meter of distance from the light
+    f32 texelSize = 0.0f;             // one texel, in texture coordinates
+};
+static_assert(sizeof(GpuShadow) == 80, "must match Shadow in shaders/lighting.slang");
+static_assert(offsetof(GpuShadow, shadowMap) == 64 && offsetof(GpuShadow, texelSize) == 76,
+              "must match Shadow in shaders/lighting.slang");
+
+// LightingPushConstants::shadowLight when no light casts a shadow.
+inline constexpr u32 kNoShadow = 0xFFFF'FFFFu;
+
+// PushConstants in lighting.slang: 64 bytes.
 struct LightingPushConstants
 {
     u64 frame = 0;      // Device::bufferAddress of this frame's FrameConstants
@@ -177,13 +211,18 @@ struct LightingPushConstants
     u32 ambientOcclusion = kNoTexture; // the same of the filtered ambient occlusion, if it is computed
     f32 ambientLuminance = 0.0f;       // cd/m²
     u32 multipleBounces = 0;           // 1: multiBounceOcclusion in common/brdf.slang
+    u64 shadow = 0;                    // Device::bufferAddress of this frame's GpuShadow
+    u32 shadowLight = kNoShadow;       // the light that casts the shadow, into the lights
+    u32 unused = 0;                    // the padding, written so that no byte pushed is left undefined
 };
-static_assert(sizeof(LightingPushConstants) == 48, "must match PushConstants in shaders/lighting.slang");
+static_assert(sizeof(LightingPushConstants) == 64, "must match PushConstants in shaders/lighting.slang");
 static_assert(offsetof(LightingPushConstants, lightCount) == 16 &&
                   offsetof(LightingPushConstants, depth) == 32 &&
                   offsetof(LightingPushConstants, ambientOcclusion) == 36 &&
                   offsetof(LightingPushConstants, ambientLuminance) == 40 &&
-                  offsetof(LightingPushConstants, multipleBounces) == 44,
+                  offsetof(LightingPushConstants, multipleBounces) == 44 &&
+                  offsetof(LightingPushConstants, shadow) == 48 &&
+                  offsetof(LightingPushConstants, shadowLight) == 56,
               "must match PushConstants in shaders/lighting.slang");
 
 // exposure.slang: the side, in pixels, of the part of the image that one group of csHistogram covers (16
