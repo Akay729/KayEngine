@@ -11,9 +11,11 @@
 #   Dear ImGui      the debug interface, built into kay-imgui
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
-# kay-glm, kay-imgui and doctest::doctest.
+# kay-glm, kay-imgui and doctest::doctest. Each library built into the programs copies its license texts into
+# bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
+include(KayLicenses)
 
 # SDL build options. They matter only when SDL3 is built from source; normal variables override SDL's
 # option()s.
@@ -36,6 +38,8 @@ if(SDL3_FOUND)
     set(KAY_SDL3_SOURCE "system")
 else()
     set(KAY_SDL3_SOURCE "fetched")
+    # The library built here goes into bin/ with the programs, and its license with it.
+    kay_add_license(NAME SDL3 VERSION 3.4.20 TERMS "zlib" SOURCE_DIR "${sdl3_SOURCE_DIR}" FILES LICENSE.txt)
 endif()
 
 # Vulkan. The three archives come from the same SDK release (1.4.363), so headers, volk's function list and
@@ -50,6 +54,8 @@ FetchContent_Declare(VulkanHeaders
     SYSTEM
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(VulkanHeaders)
+kay_add_license(NAME Vulkan-Headers VERSION 1.4.363 TERMS "Apache-2.0 OR MIT"
+    SOURCE_DIR "${vulkanheaders_SOURCE_DIR}" FILES LICENSE.md LICENSES/Apache-2.0.txt LICENSES/MIT.txt)
 
 # volk would look for Vulkan headers on its own (FindVulkan, $VULKAN_SDK) and could pick a different version:
 # it gets the pinned headers through Vulkan::Headers instead.
@@ -61,6 +67,7 @@ FetchContent_Declare(volk
     SYSTEM
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(volk)
+kay_add_license(NAME volk VERSION 1.4.363.0 TERMS "MIT" SOURCE_DIR "${volk_SOURCE_DIR}" FILES LICENSE.md)
 target_link_libraries(volk PUBLIC Vulkan::Headers)
 
 # vk-bootstrap finds the Vulkan::Headers target declared above.
@@ -72,6 +79,8 @@ FetchContent_Declare(vkbootstrap
     SYSTEM
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(vkbootstrap)
+kay_add_license(NAME vk-bootstrap VERSION 1.4.363 TERMS "MIT"
+    SOURCE_DIR "${vkbootstrap_SOURCE_DIR}" FILES LICENSE.txt)
 
 # Vulkan Memory Allocator, header only: its implementation is compiled once, in engine/rhi/src/VmaUsage.cpp.
 # It gets the Vulkan headers and the function pointers from volk (vmaImportVulkanFunctionsFromVolk).
@@ -82,6 +91,8 @@ FetchContent_Declare(VulkanMemoryAllocator
     SYSTEM
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(VulkanMemoryAllocator)
+kay_add_license(NAME VulkanMemoryAllocator VERSION 3.5.0 TERMS "MIT"
+    SOURCE_DIR "${vulkanmemoryallocator_SOURCE_DIR}" FILES LICENSE.txt)
 
 # stb_image, header only and without a CMake project: kay-stb only adds its directory as a system include, so
 # its warnings do not reach the build. The implementation is compiled once, in engine/assets/src/StbImage.cpp.
@@ -90,6 +101,8 @@ FetchContent_Declare(stb
     URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(stb)
+kay_add_license(NAME stb VERSION "commit 6b5799b" TERMS "MIT OR Unlicense (public domain)"
+    SOURCE_DIR "${stb_SOURCE_DIR}" FILES LICENSE)
 add_library(kay-stb INTERFACE)
 target_include_directories(kay-stb SYSTEM INTERFACE "${stb_SOURCE_DIR}")
 
@@ -100,6 +113,7 @@ FetchContent_Declare(cgltf
     URL_HASH SHA256=84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(cgltf)
+kay_add_license(NAME cgltf VERSION 1.15 TERMS "MIT" SOURCE_DIR "${cgltf_SOURCE_DIR}" FILES LICENSE)
 add_library(kay-cgltf INTERFACE)
 target_include_directories(kay-cgltf SYSTEM INTERFACE "${cgltf_SOURCE_DIR}")
 
@@ -112,6 +126,8 @@ FetchContent_Declare(glm
     SOURCE_SUBDIR kay-no-cmake-project
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(glm)
+kay_add_license(NAME GLM VERSION 1.0.3 TERMS "The Happy Bunny License OR MIT"
+    SOURCE_DIR "${glm_SOURCE_DIR}" FILES copying.txt)
 add_library(kay-glm INTERFACE)
 target_include_directories(kay-glm SYSTEM INTERFACE "${glm_SOURCE_DIR}")
 # Depth from 0 to 1, as in Vulkan; no implicit conversions between vector types (vec4 to vec3, double to
@@ -128,6 +144,11 @@ FetchContent_Declare(imgui
     URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(imgui)
+kay_add_license(NAME imgui VERSION 1.93.1 TERMS "MIT" SOURCE_DIR "${imgui_SOURCE_DIR}" FILES LICENSE.txt
+    NOTES
+        "Dear ImGui embeds two fonts under the same MIT text (see imgui_draw.cpp):"
+        "ProggyClean, Copyright (c) 2004, 2005 Tristan Grimmer,"
+        "ProggyForever, Copyright (c) 2026 Disco Hello, Copyright (c) 2019,2023 Tristan Grimmer.")
 add_library(kay-imgui STATIC
     "${imgui_SOURCE_DIR}/imgui.cpp"
     "${imgui_SOURCE_DIR}/imgui_demo.cpp"
@@ -152,3 +173,5 @@ if(KAY_BUILD_TESTS)
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(doctest)
 endif()
+
+kay_write_license_index()

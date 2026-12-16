@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT
+// Generated at every build by cmake/KayVersion.cmake from engine/core/src/Version.cpp.in: edit the template.
+#include "kay/core/Version.h"
+
+namespace kay
+{
+Version engineVersion()
+{
+    return Version{@KAY_VERSION_MAJOR@, @KAY_VERSION_MINOR@, @KAY_VERSION_PATCH@};
+}
+
+std::string_view versionString()
+{
+    return "@KAY_VERSION_MAJOR@.@KAY_VERSION_MINOR@.@KAY_VERSION_PATCH@";
+}
+
+std::string_view buildCommit()
+{
+    return "@KAY_BUILD_COMMIT@";
+}
+} // namespace kay

@@ -5,6 +5,7 @@ add_library(kay::core ALIAS kay-core)
 target_sources(kay-core
     PRIVATE
         src/Log.cpp
+        src/LogFile.cpp
         src/Assert.cpp
         src/Environment.cpp
         src/File.cpp
@@ -19,16 +20,38 @@ target_sources(kay-core
             include/kay/core/File.h
             include/kay/core/Handle.h
             include/kay/core/Log.h
+            include/kay/core/LogFile.h
             include/kay/core/Time.h
-            include/kay/core/Types.h)
+            include/kay/core/Types.h
+            include/kay/core/Version.h)
 
 target_compile_features(kay-core PUBLIC cxx_std_20)
 target_compile_definitions(kay-core
     PUBLIC
         # Asserts stay on in Debug and RelWithDebInfo (profile builds), off in Release and MinSizeRel.
-        "KAY_ASSERTS_ENABLED=$<IF:$<CONFIG:Release,MinSizeRel>,0,1>"
-        # The escaped quotes make the macro a string literal: KAY_VERSION_STRING="0.0.1".
-        "KAY_VERSION_STRING=\"${PROJECT_VERSION}\"")
+        "KAY_ASSERTS_ENABLED=$<IF:$<CONFIG:Release,MinSizeRel>,0,1>")
+
+# kay/core/Version.h: the version and the git commit go into a generated source file, rewritten at every build
+# by cmake/KayVersion.cmake only when they change. A generated header would instead recompile every file that
+# includes it at each commit; this way one file recompiles and the programs relink.
+find_package(Git QUIET)
+set(_kayVersionSource "${CMAKE_CURRENT_BINARY_DIR}/generated/Version.cpp")
+add_custom_target(kay-version
+    COMMAND "${CMAKE_COMMAND}"
+        "-DKAY_VERSION_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/src/Version.cpp.in"
+        "-DKAY_VERSION_OUTPUT=${_kayVersionSource}"
+        "-DKAY_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}"
+        "-DKAY_VERSION_MINOR=${PROJECT_VERSION_MINOR}"
+        "-DKAY_VERSION_PATCH=${PROJECT_VERSION_PATCH}"
+        "-DKAY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DKAY_GIT_EXECUTABLE=${GIT_EXECUTABLE}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/KayVersion.cmake"
+    BYPRODUCTS "${_kayVersionSource}"
+    COMMENT "Reading the version and the git commit"
+    VERBATIM)
+target_sources(kay-core PRIVATE "${_kayVersionSource}")
+add_dependencies(kay-core kay-version)
+unset(_kayVersionSource)
 
 # The logger uses std::mutex. -pthread is preferred where the C library does not already provide threads.
 set(THREADS_PREFER_PTHREAD_FLAG ON)

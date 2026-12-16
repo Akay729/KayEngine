@@ -2,6 +2,7 @@
 #pragma once
 
 #include <format>
+#include <string>
 #include <string_view>
 
 #include "kay/core/Types.h"
@@ -30,6 +31,10 @@ struct LogRecord
     f64 timeSeconds;          // seconds since the logger started (first use)
     std::string_view message; // valid only during the sink call
 };
+
+/// The text of a record as the stderr output shows it, without colors and without the final newline, such as
+/// "[    1.234] [info ] Device created".
+[[nodiscard]] std::string formatLogLine(const LogRecord& record);
 
 /// Sinks are called one at a time, under the logger mutex. A sink may log (that nested message goes to stderr
 /// only) and may add or remove sinks. It must not wait for another thread that logs, and must not throw

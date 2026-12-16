@@ -1,6 +1,6 @@
 # core
 
-> **Stato: pronto.** Tipi, log, assert, handle, file, tempo e variabili d'ambiente funzionano e sono coperti da test. Il job system arriva nella v0.2.
+> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente e versione funzionano e sono coperti da test. Il job system arriva nella v0.2.
 
 | | |
 | --- | --- |
@@ -19,14 +19,14 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | --- | --- |
 | `Types.h` | Tipi a larghezza fissa: `i8`…`i64`, `u8`…`u64`, `f32`, `f64`, `usize` |
 | `Log.h` | Messaggi con livello e formato controllato in compilazione; destinazioni personalizzate |
+| `LogFile.h` | Copia del log in un file, che tiene quello precedente come `.old` |
 | `Assert.h` | `KAY_ASSERT`, `KAY_ASSERT_MSG`, `KAY_VERIFY`, `KAY_UNREACHABLE`, `kay::panic` |
 | `Handle.h` | Handle generazionali a 32 bit e il contenitore `HandlePool` |
 | `File.h` | Lettura e scrittura di file interi, senza eccezioni |
 | `Time.h` | Orologio monotono e `Stopwatch` |
 | `Environment.h` | Lettura delle variabili d'ambiente |
+| `Version.h` | Versione dell'engine e commit git della build |
 | `Config.h` | Macro di piattaforma (`KAY_PLATFORM_LINUX`, `KAY_PLATFORM_WINDOWS`), di compilatore e degli assert |
-
-Il target definisce anche `KAY_VERSION_STRING`, oggi `"0.0.1"`.
 
 ## Come si usa
 
@@ -71,6 +71,24 @@ Regole per le destinazioni:
 - `record.message` vale solo durante la chiamata: copialo se ti serve dopo;
 - possono scrivere nel log (quel messaggio va solo su stderr) e aggiungere o togliere destinazioni;
 - non devono aspettare un altro thread che scrive nel log, né lanciare eccezioni.
+
+`kay::formatLogLine(record)` dà la riga come la scrive stderr, senza colori e senza l'a capo finale.
+
+### Log su file
+
+```cpp
+#include "kay/core/LogFile.h"
+
+// Prima di tutto il resto, così il file riceve ogni riga.
+std::optional<kay::LogFile> logFile = kay::LogFile::open(*userData / "gioco.log");
+```
+
+- Finché l'oggetto vive, ogni messaggio del log finisce anche nel file, una riga per messaggio, come su stderr ma senza colori. La prima riga dice quando il file è stato aperto, in UTC.
+- Ogni riga viene scritta subito su disco: se il programma si chiude male, il file arriva fino all'ultimo messaggio.
+- Il file che c'era prende il nome con `.old` in fondo (`LogFile::previousPath`), al posto del `.old` precedente: dopo un crash il log della volta prima resta da mandare.
+- Se la cartella non esiste o il file non si apre, `open` scrive un errore e restituisce `std::nullopt`; il programma può andare avanti senza.
+- Usa una delle 8 destinazioni del log. Due programmi che aprono lo stesso file scrivono due file, ma quello del primo finisce con il nome `.old`.
+- La sandbox lo apre in `kay-sandbox.log`, nella cartella dei dati utente ([platform](platform.md)).
 
 ### Assert ed errori
 
@@ -170,6 +188,20 @@ const bool allowed = kay::environmentFlag("KAY_ALLOW_NO_VALIDATION"); // true so
 - `environmentVariable(nome)` restituisce `std::nullopt` se la variabile non esiste; una variabile vuota dà una stringa vuota.
 - `environmentFlag(nome)` è `true` solo con il valore `1`: `0`, `true` o una variabile vuota danno `false`.
 - Le variabili d'ambiente lette dall'engine sono elencate nelle schede dei moduli che le usano, per esempio [rhi](rhi.md#variabili-dambiente).
+
+### Versione
+
+```cpp
+#include "kay/core/Version.h"
+
+kay::logInfo("KayEngine {}, commit {}", kay::versionString(), kay::buildCommit()); // 0.1.0, 35f2b06
+const kay::Version version = kay::engineVersion(); // {0, 1, 0}
+```
+
+- La versione è quella di `project()` nel `CMakeLists.txt` principale.
+- `buildCommit()` è il commit da cui viene la build, con le prime 7 cifre come le scrive git, seguito da `-dirty` se c'erano file modificati non ancora nel commit; `unknown` se i sorgenti non sono un clone git o git manca.
+- CMake legge il commit a ogni build, non solo quando configura, e scrive un file sorgente generato (`build/<preset>/engine/core/generated/Version.cpp`, dal modello `engine/core/src/Version.cpp.in`) solo quando cambia. Un header generato farebbe ricompilare a ogni commit tutti i file che lo includono: così si ricompila un file e i programmi vengono ricollegati.
+- La sandbox lo scrive nella prima riga del log e con `--version`.
 
 ## Regole
 

@@ -10,8 +10,10 @@ add_executable(kay-tests
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/LogTests.cpp
+    core/LogFileTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
+    core/VersionTests.cpp
     math/BoundsTests.cpp
     math/MathTests.cpp
     platform/InputTests.cpp
@@ -84,12 +86,14 @@ kay_add_shaders(kay-test-shaders
             shaders/texel_read_test.slang shaders/timer_test.slang shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
-# subfolders hold the test files, and of cmake, the program the platform::Process tests run.
+# subfolders hold the test files, and of cmake, the program the platform::Process tests run; the version of
+# project(), which kay/core/Version.h must give.
 target_compile_definitions(kay-tests PRIVATE
     "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
     "KAY_TEST_SHADER_DIR=\"${kay_test_shader_dir}\""
     "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-    "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\"")
+    "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\""
+    "KAY_TEST_PROJECT_VERSION=\"${PROJECT_VERSION}\"")
 add_dependencies(kay-tests kay-shaders kay-test-shaders)
 
 add_test(NAME kay-tests COMMAND kay-tests)

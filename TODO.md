@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 16 dicembre 2026 (M6.6 chiusa; la prossima è M6.7).
+Ultimo aggiornamento: 16 dicembre 2026 (M6.7 chiusa, e con lei M6 e la v0.1; la prossima è M7, dopo le sue decisioni).
 
 ## Come si usa
 
@@ -65,7 +65,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M6.4 Jitter e velocity buffer | fatto |
 | | M6.5 TAA | fatto |
 | | M6.6 MSAA | fatto |
-| | M6.7 Istruzioni di build e v0.1 | da fare |
+| | M6.7 Istruzioni di build e v0.1 | fatto |
 | M7 | M7.1 Job system | da fare |
 | | M7.2 Caricamento in parallelo | da fare |
 | | M7.3 Tracy e storico dei frame | da fare |
@@ -3170,7 +3170,7 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 ### M6.7 · Istruzioni di build e v0.1 (chiude M6)
 
-**Stato:** da fare
+**Stato:** fatto (16 dicembre 2026), salvo la prova a mano e le misure sulla RTX 4060, che restano a una persona
 
 **Obiettivo.** Chi clona il repository compila, prova e lancia la sandbox con la stanza seguendo solo il README: sulle due macchine e in un container Fedora vuoto. Le misure della v0.1 sono scritte. È la release **v0.1**.
 
@@ -3192,11 +3192,11 @@ Fatta il 16 dicembre 2026, sul branch `m6`, sulla macchina con la RTX 4060.
 
 **Lavoro**
 
-- [ ] Prova da zero e correzioni del README.
-- [ ] Log su file, versione e `--version`.
-- [ ] Elenco delle licenze: uno script CMake copia i file di licenza delle dipendenze in `bin/licenses/`, così ogni build porta con sé i testi che MIT, zlib e BSD chiedono.
-- [ ] Tabella delle misure della v0.1, sulla RTX 4060 a 2560 × 1440 e sulla Radeon 610M a 1280 × 720: ogni pass, anche con la TAA e con l'MSAA a 2 e 4 campioni, memoria video, tempi di caricamento.
-- [ ] Prova a mano.
+- [x] Prova da zero e correzioni del README.
+- [x] Log su file, versione e `--version`.
+- [x] Elenco delle licenze: uno script CMake copia i file di licenza delle dipendenze in `bin/licenses/`, così ogni build porta con sé i testi che MIT, zlib e BSD chiedono.
+- [x] Tabella delle misure della v0.1, sulla RTX 4060 a 2560 × 1440 e sulla Radeon 610M a 1280 × 720: ogni pass, anche con la TAA e con l'MSAA a 2 e 4 campioni, memoria video, tempi di caricamento. Fatta sulla Radeon 610M; la RTX 4060 resta a una persona.
+- [ ] Prova a mano: l'elenco è in fondo alle note di lavoro, per una persona.
 
 **Test:**
 
@@ -3222,7 +3222,71 @@ L'unione di `m6` a `main` e il tag `v0.1.0` vanno chiesti.
 
 **Note di lavoro**
 
-—
+Fatta il 16 dicembre 2026 sulla Radeon 610M, salvo la prova a mano e le misure sulla RTX 4060, che restano a una persona (elenco qui sotto).
+
+Decisioni prese (dette al progetto):
+
+- **Versione 0.1.0**, in `project()`. `kay/core/Version.h` è un header scritto a mano con `engineVersion()`, `versionString()` e `buildCommit()`; CMake genera a ogni build solo il file sorgente con i valori (`cmake/KayVersion.cmake`, dal modello `engine/core/src/Version.cpp.in`), e lo riscrive solo quando cambia. Il piano diceva un header generato: a ogni commit avrebbe fatto ricompilare tutto ciò che lo include, così invece si ricompila un file e si ricollegano i programmi. Il commit è quello della build, non della configurazione, con `-dirty` se ci sono file modificati; `unknown` senza git o se la cartella dell'engine non è la radice del clone, per non prendere il commit di un altro progetto. Sparisce la macro `KAY_VERSION_STRING`.
+- **Log su file in `core`**: `kay::LogFile`, perché servirà anche al gioco. Una destinazione del log che scrive ogni riga come stderr senza colori (`kay::formatLogLine`, nuova) e la manda subito su disco, con una prima riga che dice quando il file è stato aperto, in UTC. Il file che c'era diventa `.old`. La sandbox lo apre in `kay-sandbox.log` nella cartella dei dati utente prima di creare la piattaforma, con il nuovo `Platform::userDataPath(desc)` statico, così il file ha anche versione, commit e le righe di SDL.
+- **Licenze**: `cmake/KayLicenses.cmake` con `kay_add_license`, chiamata accanto a ogni dipendenza in `cmake/KayDependencies.cmake`, copia i testi in `bin/licenses/<nome>/` quando CMake configura e scrive un indice, `bin/licenses/README.txt`, con versione e licenza di ognuna e i font di Dear ImGui. Un file mancante ferma la configurazione, così un aggiornamento che sposta una licenza si nota. SDL3 solo quando è compilato dalla build; doctest no, perché non finisce nei programmi. Il parametro della licenza si chiama `TERMS`: `LICENSE` si confondeva con il file che si chiama così.
+- **Prova da zero** in un container `fedora:44` vuoto (podman), con i soli comandi del README e il clone del repository locale con le modifiche al posto di GitHub.
+
+Cosa ha trovato la prova da zero, tutto corretto nel README:
+
+- mancava il comando `git clone`, e git non era tra i pacchetti: l'immagine di Fedora non lo ha;
+- Slang si scaricava a mano dal browser: ora `curl` con il controllo dello SHA256, provato nel container;
+- nella sezione della stanza `cmake --build --preset release` falliva, perché nessun passo prima configurava il preset `release`: ora c'è `cmake --preset release`;
+- senza GPU serve `mesa-vulkan-drivers`, per llvmpipe, e serve caricare solo llvmpipe: il driver PowerVR e gli altri driver Mesa delle schede vere, senza `/dev/dri`, scrivono errori e avvisi che hanno fatto fallire 133 casi di test su 297 ("Problemi noti" di ARCHITECTURE.md §9). Con `export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json` le 10 voci di ctest passano;
+- con 8 GB di RAM o meno conviene `CMAKE_BUILD_PARALLEL_LEVEL=2`, usato nel container.
+
+Nel container, con le correzioni: build `debug` senza warning, ctest 10 voci su 10 su llvmpipe; poi i passi della stanza: lo script ha controllato e tenuto il file (scaricarlo a 80 KB/s avrebbe richiesto un'ora, quindi è stato copiato nel container a metà del download; lo scaricamento stesso è quello provato in M4.4), `cmake --preset release` e la build `release` senza warning, la sandbox con la stanza su llvmpipe per 10 frame (codice 0, 249 MiB di memoria video), `--version`, `bin/licenses/` e il file di log. Un primo tentativo della configurazione `release` si era fermato scaricando Vulkan-Headers ("Stream error in the HTTP/2 framing layer"), perché il container era stato messo in pausa durante il download: ripetuto, è passato.
+
+Misure della v0.1 sulla Radeon 610M, in ARCHITECTURE.md §9: la stanza a 1280 × 720, la migliore di tre prove alternate di 600 frame per riga, perché sulla macchina carica le altre prove sono più lente fino al 30%. Frame della GPU: 11,9 ms senza antialiasing, 15,1 con la TAA, 17,3 con l'MSAA a 2 campioni, 22,8 a 4, 18,4 con la TAA e l'ombra a 2048, 15,1 con la TAA e il pannello (ImGui 0,08 ms). Memoria video da 210,6 a 295,8 MiB, RAM al massimo 420 MiB, lettura della stanza 2,2–2,4 s, copia sulla GPU 0,15–0,54 s. Una prima serie, non alternata, dava i primi due casi più lenti del 20%: è stata scartata.
+
+Test: 297 casi nella suite, più 7 che cambiano l'ambiente. Nuovi: il log su file (le righe arrivano e il file è completo mentre è aperto, il file precedente diventa `.old` e il terzo avvio sostituisce il primo, un `LogFile` spostato continua a scrivere, una cartella che non c'è dà un errore), la versione uguale a quella di `project()` (macro `KAY_TEST_PROJECT_VERSION` dei test) e la forma del commit; il test di `userDataPath` prova anche la versione statica.
+
+Verifica sulla Radeon 610M, con le modifiche:
+
+- un clone nuovo in `build/clean-clone/` con `CMAKE_BUILD_PARALLEL_LEVEL=2 cmake --workflow --preset debug`: build senza warning, ctest 10 voci su 10, anche con `SDL_VIDEO_DRIVER=wayland`; `--version` dà il commit del clone;
+- nella cartella di lavoro build `release`, `profile` e con ASan senza warning, ctest 10 voci su 10 in ognuna;
+- sei avvii della sandbox `debug` del clone su Wayland con la validation, tutti con codice 0 e senza messaggi: il cubo, le sfere con l'MSAA, la stanza con la TAA, con l'MSAA a 4 campioni, con la vista `msaa-edges` e con l'ombra, il disegno di debug e la camera in movimento;
+- due avvii della `release`: `kay-sandbox.log` ha le stesse righe di stderr, e il secondo avvio ha lasciato il primo in `kay-sandbox.log.old`; una seconda build senza modifiche non ricompila nulla, perché il file della versione non cambia.
+
+**Prova a mano della v0.1**, da fare su ciascuna macchina, su Wayland, con la build `release` e la stanza; per ogni voce, la macchina e la data. Sulla RTX 4060 la finestra a 2560 × 1440 (`--window 2560x1440`), sulla 610M a 1280 × 720.
+
+Avvio e uscita:
+
+- [ ] `kay-sandbox --version` scrive `0.1.0` e il commit.
+- [ ] `kay-sandbox --scene shapespark-example-room.glb` apre la stanza; il titolo mostra fps, CPU e GPU; Esc chiude. In `~/.local/share/KayEngine/KayEngine Sandbox/` c'è `kay-sandbox.log`, e dopo un secondo avvio anche `kay-sandbox.log.old`.
+- [ ] La finestra si ridimensiona, si riduce a icona e torna, passa da un monitor all'altro (sul desktop: 144 e 75 Hz, con il vsync gli fps seguono il monitor): nessun errore nel log.
+
+Movimento:
+
+- [ ] Tasto destro e mouse girano la camera, W A S D e Q E la muovono, Shift accelera; lasciato il tasto destro, il cursore torna libero. Nel pannello i tasti scrivono nei campi di testo e non muovono la camera.
+
+Pannello (F1 lo nasconde e lo mostra):
+
+- [ ] Vsync, limite agli fps (un numero e "Display"), anisotropia, risoluzione dal 25 al 100%.
+- [ ] Gli interruttori dei pass "GBuffer", "Shadow", "AmbientOcclusion" e "Lighting": spenti, l'immagine cambia come ci si aspetta; riaccesi, torna com'era.
+- [ ] "View": ogni vista del G-buffer; con l'MSAA anche "MSAA edges", che segna i bordi degli oggetti e non le diagonali dei triangoli.
+- [ ] Antialiasing: "None"; "TAA" con "Sharpness", senza tremolio sugli oggetti lontani a camera ferma e senza scie muovendosi; "MSAA" con i campioni che la GPU offre e "Every sample", con i bordi morbidi e la memoria del G-buffer scritta sotto.
+- [ ] Luce ambiente; occlusione ambientale, con qualità e mezza risoluzione; ombra, con risoluzione, filtro e bias; esposizione automatica, della camera e fissa; le tre curve di tonemapping.
+- [ ] Sezione "Debug": i box delle parti, verdi e rossi, il frustum fermo, le luci con il nome.
+
+Finestra "Scene":
+
+- [ ] Cambiare colore e intensità di una luce; "Casts the shadow" su "Ceiling spot", con l'ombra che compare; "Save lights" scrive `content/scenes/shapespark-example-room.lights.gltf`, e al riavvio le luci sono quelle salvate. Alla fine `git checkout content/scenes/` rimette il file com'era.
+
+F5:
+
+- [ ] Cambiare uno shader, per esempio un colore in `shaders/tonemap.slang`, e premere F5 (o il pulsante del pannello): dal frame dopo l'immagine cambia. Con un errore di sintassi il riquadro degli errori lo mostra e l'immagine resta quella di prima. Alla fine `git checkout shaders/`.
+
+Solo sulla RTX 4060:
+
+- [ ] La tabella delle misure della v0.1 a 2560 × 1440, come quella della 610M qui sopra: `--frames 600 --no-vsync --no-interface --camera 1.5,1.6,2.0,41,-12 --exposure 4.3 --window 2560x1440` con `--aa none`, `taa`, `msaa2`, `msaa4` e `msaa8`, poi con `--shadow "Ceiling spot"` e con il pannello. I numeri vanno in ARCHITECTURE.md §9 e nella scheda di [render](Docs/Moduli/render.md).
+- [ ] `vulkaninfo | grep standardSampleLocations` (pacchetto `vulkan-tools`) dice `true`: i bordi dell'MSAA usano le posizioni standard dei campioni.
+- [ ] `SDL_VIDEO_DRIVER=x11 ctest --preset debug` dopo un nuovo login (ARCHITECTURE.md §9, "Problemi noti").
+- [ ] Il README alla lettera, da un clone nuovo.
 
 ---
 

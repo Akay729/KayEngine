@@ -6,9 +6,7 @@
 #include <string>
 #include <string_view>
 
-#ifndef KAY_VERSION_STRING
-#    error "KAY_VERSION_STRING is defined by the kay::core CMake target: link against kay::core"
-#endif
+#include "kay/core/Version.h"
 
 namespace kay::platform
 {
@@ -23,7 +21,7 @@ struct PlatformDesc
     // digits and spaces.
     std::string organization = "KayEngine";
     std::string appName = "KayEngine";
-    std::string appVersion = KAY_VERSION_STRING;
+    std::string appVersion{versionString()};
     std::string appIdentifier = "kayengine";
     // SDL video driver, e.g. "offscreen" to run without a display (tests). Empty: SDL picks one. The
     // SDL_VIDEO_DRIVER environment variable takes precedence either way.
@@ -53,6 +51,9 @@ public:
     // %APPDATA%\<organization>\<appName>\ on Windows (SDL_GetPrefPath). Created on the first call; nullopt
     // (logged) when it cannot be.
     [[nodiscard]] std::optional<std::filesystem::path> userDataPath() const;
+    // The same folder for the organization and appName of `desc`, also before create(): for example to open a
+    // log file before anything is logged (kay::LogFile).
+    [[nodiscard]] static std::optional<std::filesystem::path> userDataPath(const PlatformDesc& desc);
     // Name of the active SDL video driver, e.g. "wayland", "x11" or "windows".
     [[nodiscard]] std::string_view videoDriver() const;
 

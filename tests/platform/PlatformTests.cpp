@@ -79,14 +79,22 @@ TEST_CASE("platform::Platform: userDataPath is a folder under XDG_DATA_HOME" * d
     desc.organization = "KayEngine Tests";
     desc.appName = "User Data";
     desc.videoDriver = "offscreen";
+    const std::filesystem::path expected = std::filesystem::path(*dataHome) / "KayEngine Tests" / "User Data";
+
+    // Before create(): the folder for a log file opened first.
+    const std::optional<std::filesystem::path> early = kay::platform::Platform::userDataPath(desc);
+    REQUIRE(early.has_value());
+    std::error_code error;
+    CHECK(std::filesystem::is_directory(*early, error));
+    CHECK(std::filesystem::equivalent(*early, expected, error));
+    CHECK_FALSE(error);
+
     std::optional<kay::platform::Platform> platform = kay::platform::Platform::create(desc);
     REQUIRE(platform.has_value());
 
     const std::optional<std::filesystem::path> path = platform->userDataPath();
     REQUIRE(path.has_value());
-    std::error_code error;
     CHECK(std::filesystem::is_directory(*path, error));
-    CHECK(std::filesystem::equivalent(
-        *path, std::filesystem::path(*dataHome) / "KayEngine Tests" / "User Data", error));
+    CHECK(std::filesystem::equivalent(*path, expected, error));
     CHECK_FALSE(error);
 }

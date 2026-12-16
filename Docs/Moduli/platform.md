@@ -54,7 +54,7 @@ Assegna i campi uno per uno, come qui: con `-Wextra` un inizializzatore designat
 | Campo di `PlatformDesc` | Default | Significato |
 | --- | --- | --- |
 | `organization` | `"KayEngine"` | Chi pubblica l'applicazione: con `appName` dà il nome alla cartella dei dati utente |
-| `appName`, `appVersion` | `"KayEngine"`, la versione dell'engine | Nome e versione dell'applicazione |
+| `appName`, `appVersion` | `"KayEngine"`, la versione dell'engine (`kay::versionString()`) | Nome e versione dell'applicazione |
 | `appIdentifier` | `"kayengine"` | Identificativo con cui il desktop riconosce l'applicazione |
 | `videoDriver` | vuoto | Driver video di SDL. Vuoto: sceglie SDL; `"offscreen"`: niente display. La variabile d'ambiente `SDL_VIDEO_DRIVER` ha sempre la precedenza |
 
@@ -113,6 +113,8 @@ if (const std::optional<std::filesystem::path> folder = platform->userDataPath()
 ```
 
 `userDataPath()` è la cartella in cui l'applicazione salva i suoi file: cache, impostazioni, salvataggi. Il percorso viene da `organization` e `appName` (`SDL_GetPrefPath`): su Linux `$XDG_DATA_HOME/<organization>/<appName>/`, di solito `~/.local/share/...`; su Windows `%APPDATA%\<organization>\<appName>\`. La cartella si crea alla prima chiamata; se non si può creare, il motivo finisce nel log e il risultato è `nullopt`, e l'applicazione può continuare senza salvare nulla. Accanto all'eseguibile non si scrive: in un'installazione vera quella cartella può essere di sola lettura.
+
+`Platform::userDataPath(desc)`, statica, dà la stessa cartella per l'`organization` e l'`appName` di un `PlatformDesc` anche prima di `create`: la sandbox la usa per aprire il [log su file](core.md#log-su-file) prima di ogni altra cosa, così il file riceve anche le righe di `create`.
 
 ### Tastiera e mouse
 

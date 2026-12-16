@@ -49,8 +49,10 @@
 #include "kay/assets/LightsFile.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/LogFile.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/core/Version.h"
 #include "kay/math/Math.h"
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
@@ -139,7 +141,7 @@ constexpr const char* kUsage =
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
-    "                   [--capture FILE] [--help]\n"
+    "                   [--capture FILE] [--version] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -211,6 +213,7 @@ constexpr const char* kUsage =
     "  --capture FILE  at exit, write the last frame as the window shows it, without the interface, to FILE\n"
     "                  as a binary PPM. The background then keeps one color, so that captures can be\n"
     "                  compared\n"
+    "  --version       show the version and the git commit of the build, and exit\n"
     "  --help          show this help and exit\n"
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up,\n"
@@ -297,6 +300,7 @@ struct Options
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
     bool showHelp = false;
+    bool showVersion = false;
 };
 
 // Parses a non-negative decimal integer; the whole text must be the number.
@@ -389,6 +393,11 @@ template <usize Size>
         if (argument == "--help")
         {
             options.showHelp = true;
+            return options;
+        }
+        if (argument == "--version")
+        {
+            options.showVersion = true;
             return options;
         }
         if (argument == "--no-vsync")
@@ -1041,11 +1050,24 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
 
 [[nodiscard]] int runSandbox(const Options& options)
 {
-    kay::logInfo("KayEngine {} sandbox", KAY_VERSION_STRING);
-
     PlatformDesc platformDesc;
     platformDesc.appName = "KayEngine Sandbox";
     platformDesc.appIdentifier = "kayengine.sandbox";
+    // The log goes to a file in the user data folder too, opened first so that it gets every line. The file
+    // of the previous run stays beside it as kay-sandbox.log.old: whoever tries the sandbox on another
+    // machine can send both.
+    const std::optional<std::filesystem::path> userData = Platform::userDataPath(platformDesc);
+    std::optional<kay::LogFile> logFile;
+    if (userData)
+    {
+        logFile = kay::LogFile::open(*userData / "kay-sandbox.log");
+    }
+    kay::logInfo("KayEngine {} sandbox, commit {}", kay::versionString(), kay::buildCommit());
+    if (logFile)
+    {
+        kay::logInfo("Log file: {}", kay::toUtf8String(logFile->path()));
+    }
+
     std::optional<Platform> platform = Platform::create(platformDesc);
     if (!platform)
     {
@@ -1106,7 +1128,6 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     deviceDesc.vsync = settings.vsync;
     deviceDesc.anisotropy = settings.anisotropy;
     deviceDesc.frameRateLimit = settings.frameRateLimitFor(window->displayRefreshRate());
-    const std::optional<std::filesystem::path> userData = platform->userDataPath();
     if (userData)
     {
         deviceDesc.pipelineCachePath = *userData / "pipeline-cache.bin";
@@ -1546,6 +1567,13 @@ int main(int argc, char** argv)
     if (options->showHelp)
     {
         std::fputs(kUsage, stdout);
+        return 0;
+    }
+    if (options->showVersion)
+    {
+        const std::string version =
+            std::format("kay-sandbox {} ({})\n", kay::versionString(), kay::buildCommit());
+        std::fputs(version.c_str(), stdout);
         return 0;
     }
     return runSandbox(*options);

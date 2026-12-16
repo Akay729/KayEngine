@@ -304,11 +304,19 @@ const std::filesystem::path& Platform::basePath() const
 
 std::optional<std::filesystem::path> Platform::userDataPath() const
 {
-    // UTF-8 and owned by the caller, unlike SDL_GetBasePath's.
-    char* const utf8Path = SDL_GetPrefPath(m_organization.c_str(), m_appName.c_str());
+    PlatformDesc desc;
+    desc.organization = m_organization;
+    desc.appName = m_appName;
+    return userDataPath(desc);
+}
+
+std::optional<std::filesystem::path> Platform::userDataPath(const PlatformDesc& desc)
+{
+    // UTF-8 and owned by the caller, unlike SDL_GetBasePath's. SDL_GetPrefPath does not need SDL_Init.
+    char* const utf8Path = SDL_GetPrefPath(desc.organization.c_str(), desc.appName.c_str());
     if (utf8Path == nullptr)
     {
-        logError("Cannot create the user data folder for {}/{}: {}", m_organization, m_appName,
+        logError("Cannot create the user data folder for {}/{}: {}", desc.organization, desc.appName,
                  SDL_GetError());
         return std::nullopt;
     }

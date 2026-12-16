@@ -10,7 +10,7 @@
 
 ## Cosa fa
 
-1. Legge `shaders/imgui.spv` e prepara la scena (`sandbox::setUpScene`): il file glTF di `--scene`, con il suo [file delle luci](#il-file-delle-luci) se c'è, la griglia di sfere con `--scene spheres` o, senza `--scene`, il cubo, con `content/textures/checker.png`. La build copia i file accanto all'eseguibile: una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
+1. Apre il [log su file](#file-che-scrive) e scrive versione e commit della build. Poi legge `shaders/imgui.spv` e prepara la scena (`sandbox::setUpScene`): il file glTF di `--scene`, con il suo [file delle luci](#il-file-delle-luci) se c'è, la griglia di sfere con `--scene spheres` o, senza `--scene`, il cubo, con `content/textures/checker.png`. La build copia i file accanto all'eseguibile: una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720, o grande come dice `--window`, e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
 3. Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato. Anche il cubo e le sfere sono `assets::SceneAsset`, come se venissero da un file glTF: il cubo è la mesh di `assets::makeCube`, con la scacchiera come colore di base e un nodo nell'origine. Poi mette le [luci](#le-luci), ognuna su un nodo suo, e libera la copia della scena nella memoria della CPU. Crea il `render::Renderer` ([render](render.md#il-frame-standard)), che legge da `shaders/` gli shader dei suoi pass (`gbuffer.spv`, `shadow.spv`, `ambient_occlusion.spv`, `lighting.spv`, `taa.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv`, `debug_draw.spv`) e dichiara nelle impostazioni gli interruttori dei pass "GBuffer", "Shadow", "AmbientOcclusion", "Lighting" e "DebugDraw"; poi il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
 4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo, ogni istanza con la trasformazione del frame prima), le aggiunge la vista e la proiezione della camera del frame prima (`RenderCamera::previousClipFromWorld`, per la [velocity](render.md#il-jitter-e-la-velocity)), poi disegna la scena sopra uno sfondo che cambia lentamente colore (fermo con `--capture`, così due catture si confrontano): lo mette nella `RenderView` (`background`), insieme al tempo passato dal frame precedente (`deltaSeconds`), che serve all'esposizione automatica. Per il cubo la camera parte da un punto da cui si vedono tre facce; per le sfere, di fronte; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena; con `--camera`, da dove dice l'opzione. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
@@ -74,6 +74,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--camera-move X,Y,Z` o `--camera-move X,Y,Z,YAW` | Sposta la camera di tanto a ogni frame, disegnato o no, in metri lungo gli assi della scena, e la gira di YAW gradi a sinistra. Con `--frames` ogni prova finisce nello stesso punto: serve a catture e misure con la camera in movimento, come la vista `velocity` (con `0,0,0,0.2` il centro dell'immagine si sposta di 2,2 pixel per frame) e la TAA |
 | `--window LARGHEZZAxALTEZZA` | Apre la finestra di quella dimensione, in coordinate della finestra, ogni lato da 320 a 7680 (di default `1280x720`): per esempio `--window 2560x1440` per le misure sulla RTX 4060. Il sistema delle finestre può darne una più piccola: KWin, sul monitor 2560×1440 con il pannello di Plasma, la ferma a 2560×1366. In una [sessione virtuale](#misurare-senza-disturbare-il-desktop) più grande la dà intera |
 | `--capture FILE` | All'uscita scrive in FILE l'ultimo frame come lo mostra la finestra, grande come lei, senza l'interfaccia, in un PPM binario: con l'esposizione e il tonemapping, oppure la vista del G-buffer. Con questa opzione lo sfondo tiene un solo colore, quindi due catture della stessa vista con un'esposizione fissa sono uguali byte per byte. Aggiunge al frame il pass "Capture". Per confrontare macchine e versioni e guardare un cambiamento anche senza display; `magick FILE immagine.png` la converte |
+| `--version` | Scrive versione e commit della build, come `kay-sandbox 0.1.0 (35f2b06)`, ed esce |
 | `--help` | Elenca le opzioni |
 
 | Variabile d'ambiente | Effetto |
@@ -300,14 +301,15 @@ Le crea `sandbox/src/SceneView.cpp`, prima del primo frame:
 
 ## File che scrive
 
-La sandbox salva due file nella cartella dei dati utente (`Platform::userDataPath`), su Linux `~/.local/share/KayEngine/KayEngine Sandbox/`:
+La sandbox salva i suoi file nella cartella dei dati utente (`Platform::userDataPath`), su Linux `~/.local/share/KayEngine/KayEngine Sandbox/`:
 
+- `kay-sandbox.log`, una copia del log ([`kay::LogFile`](core.md#log-su-file)), aperta prima di tutto il resto, così ha anche la versione, il commit e le righe di SDL. Il file della volta prima diventa `kay-sandbox.log.old`. Chi prova la sandbox su un'altra macchina può mandare i due file: dicono GPU, driver, versione, errori e, con `--frames`, i tempi.
 - `pipeline-cache.bin`, la cache delle pipeline. Al secondo avvio la pipeline del cubo si crea in 0,3 ms invece di 30: il log, a livello debug, riporta entrambe le cose.
 - `imgui.ini`, posizione e dimensione delle finestre di ImGui, scritto da ImGui stessa.
 
 Solo quando lo si chiede scrive anche altrove: "Save lights" il [file delle luci](#il-file-delle-luci), `--capture` l'immagine.
 
-I due file della cartella si possono cancellare in ogni momento; se la cartella non si può creare, la sandbox gira senza cache e le finestre di ImGui ripartono ogni volta dalla loro posizione iniziale.
+I file della cartella si possono cancellare in ogni momento; se la cartella non si può creare, la sandbox gira senza log su file e senza cache, e le finestre di ImGui ripartono ogni volta dalla loro posizione iniziale.
 
 ## Un programma minimo
 

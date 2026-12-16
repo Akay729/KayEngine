@@ -93,8 +93,7 @@ void writeToStderr(const LoggerState& state, const LogRecord& record)
     const std::string_view color = state.stderrColors ? ansiColor(record.level) : std::string_view{};
     const std::string_view colorReset = color.empty() ? std::string_view{} : std::string_view{"\x1b[0m"};
     // One fwrite per line, so the line is not interleaved with other output to stderr.
-    const std::string line = std::format("{}[{:9.3f}] [{:<5}] {}{}\n", color, record.timeSeconds,
-                                         toString(record.level), record.message, colorReset);
+    const std::string line = std::format("{}{}{}\n", color, formatLogLine(record), colorReset);
     std::fwrite(line.data(), 1, line.size(), stderr);
     if (record.level == LogLevel::Fatal)
     {
@@ -165,6 +164,11 @@ std::string_view toString(LogLevel level)
             return "off";
     }
     return "unknown";
+}
+
+std::string formatLogLine(const LogRecord& record)
+{
+    return std::format("[{:9.3f}] [{:<5}] {}", record.timeSeconds, toString(record.level), record.message);
 }
 
 void setLogLevel(LogLevel minLevel)
