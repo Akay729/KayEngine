@@ -93,6 +93,9 @@ struct GraphicsPipelineDesc
     Topology topology = Topology::TriangleList;
     CullMode cullMode = CullMode::Back;
     BlendMode blend = BlendMode::Opaque; // for every color target
+    // Bit i: the pipeline leaves color target i as it is, for a fragment shader that writes nothing there:
+    // the target stays in the rendering, as the other pipelines of the same rendering need it.
+    u32 keptColorTargets = 0;
     bool depthTest = false;
     bool depthWrite = false;
     // Nearer is greater with reversed Z, so the default keeps the nearest surface.

@@ -102,10 +102,14 @@ struct AmbientOcclusionSettings
     f32 radius = 0.5f;
     // Exponent of the result, between 0 (no occlusion) and kMaxIntensity: 1 is the computed value.
     f32 intensity = 1.0f;
-    AmbientOcclusionQuality quality = AmbientOcclusionQuality::Medium;
-    // Computes it for one pixel in four; the filter brings it back to the full resolution, following the
-    // edges of the objects. Thin objects can lose their own.
-    bool halfResolution = false;
+    // High at half resolution costs half as much as Medium at full resolution, and is nearer to Ultra
+    // (measured on the Radeon 610M at 1920 x 1080 on 16 December 2026).
+    AmbientOcclusionQuality quality = AmbientOcclusionQuality::High;
+    // Computes it for one pixel in four, those of the surface that covers most of each block of 2 x 2 pixels;
+    // the upsampling brings it back to the full resolution, following the edges of the objects. Details
+    // thinner than two pixels, such as the gap between two doors, keep only the occlusion of the surface
+    // around them.
+    bool halfResolution = true;
     // The pass "Lighting" gives back to the occluded surfaces the light that bounces among those around them:
     // light materials get lighter corners. For the occlusion of the maps too.
     bool multipleBounces = true;

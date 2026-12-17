@@ -5,19 +5,20 @@
 // scene::Scene places them and holds the lights and the camera. Every frame what render draws is copied out
 // of the scene into a render::RenderView (SceneView.h), and render::Renderer adds the standard frame to the
 // render graph, ending in the backbuffer: the pass "GBuffer" draws the RenderView into the G-buffer, at the
-// resolution of the settings; the passes "AmbientOcclusion" and "AmbientOcclusionFilter" compute from it how
-// much of the ambient light reaches each pixel; the pass "Lighting" adds to its hdr target the light of the
-// scene's lights and of a uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass
-// "Tonemap" brings it onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView".
-// The sandbox adds the pass "ImGui", which draws two windows over it. The debug panel shows the frame rate
-// and the CPU and GPU times of the frame and of each pass, the parts of the meshes drawn and culled, the
-// lights, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the frustum
-// culling, the exposure and the tonemapping, the emitted and the ambient light with its occlusion, the passes
-// "GBuffer", "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the
-// scene and saves them into a file beside it (SceneLights.h); a scene without lights gets a directional light
-// from above (SceneView.h). A free camera explores the scene with mouse and keyboard, when ImGui does not
-// want them. The title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads
-// the pipelines without restarting.
+// resolution of the settings; the passes "AmbientOcclusion" and "AmbientOcclusionFilter", at half resolution
+// between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute from it how much of the ambient
+// light reaches each pixel; the pass "Lighting" adds to its hdr target the light of the scene's lights and of
+// a uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass "Tonemap" brings it
+// onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView". The sandbox adds the
+// pass "ImGui", which draws two windows over it. The debug panel shows the frame rate and the CPU and GPU
+// times of the frame and of each pass, the parts of the meshes drawn and culled, the lights, and changes the
+// settings (vsync, anisotropy, resolution, the view of the G-buffer, the frustum culling, the exposure and
+// the tonemapping, the emitted and the ambient light with its occlusion, the passes "GBuffer",
+// "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the scene and
+// saves them into a file beside it (SceneLights.h); a scene without lights gets a directional light from
+// above (SceneView.h). A free camera explores the scene with mouse and keyboard, when ImGui does not want
+// them. The title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the
+// pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -167,9 +168,9 @@ constexpr const char* kUsage =
     "                  velocity or msaa-edges (in red the pixels whose samples the MSAA computes one by\n"
     "                  one); the debug panel changes it too\n"
     "  --ambient-occlusion LEVEL\n"
-    "                  quality of the ambient occlusion: off, low, medium (default), high or ultra, with\n"
-    "                  -half after it to compute it at half resolution (medium-half); the debug panel\n"
-    "                  changes it too\n"
+    "                  quality of the ambient occlusion: off, low, medium, high or ultra, with -half\n"
+    "                  after it to compute it at half resolution (default: high-half); without, at full\n"
+    "                  resolution. The debug panel changes it too\n"
     "  --lights N      put N point lights (1 to 64) around the point where the camera starts, in place of\n"
     "                  those of the scene: they light everything the camera sees there, to measure the pass\n"
     "                  Lighting with as many lights. Without them, a scene with no lights gets a\n"
@@ -281,7 +282,7 @@ struct Options
     GBufferView view = GBufferView::Final;
     bool ambientOcclusion = true; // --ambient-occlusion: false for "off"
     AmbientOcclusionQuality ambientOcclusionQuality = AmbientOcclusionSettings{}.quality;
-    bool ambientOcclusionHalf = false;
+    bool ambientOcclusionHalf = AmbientOcclusionSettings{}.halfResolution;
     // --exposure: without it, Automatic for a scene file and Camera for the cube and the spheres.
     std::optional<ExposureMode> exposureMode;
     f32 ev100 = ExposureSettings{}.ev100; // for ExposureMode::Manual

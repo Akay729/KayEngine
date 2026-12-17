@@ -464,10 +464,13 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
     depthStencil.depthWriteEnable = desc.depthWrite ? VK_TRUE : VK_FALSE;
     depthStencil.depthCompareOp = desc.depthTest ? toVkCompareOp(desc.depthCompare) : VK_COMPARE_OP_ALWAYS;
     std::array<VkPipelineColorBlendAttachmentState, kMaxColorTargets> blendAttachments{};
-    for (VkPipelineColorBlendAttachmentState& attachment : blendAttachments)
+    for (usize target = 0; target < kMaxColorTargets; ++target)
     {
-        attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                                    VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendAttachmentState& attachment = blendAttachments[target];
+        const bool kept = (desc.keptColorTargets >> target & 1u) != 0;
+        attachment.colorWriteMask = kept ? 0u
+                                         : VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                               VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
         switch (desc.blend)
         {
             case BlendMode::Opaque:

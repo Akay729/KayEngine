@@ -213,6 +213,8 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [assets](assets.md#car
 | `Rg16Snorm` | Normali del G-buffer | 4 |
 | `Rg16Float` | Due valori con la virgola, render target: l'occlusione ambientale prima del filtro, con la profondità (M5.3); in M6.4 la velocità per la TAA | 4 |
 | `R8Unorm` | Un valore da 0 a 1, render target: l'occlusione ambientale (M5.3) | 1 |
+| `R16Float` | Un valore con la virgola, render target: l'occlusione ambientale filtrata a mezza risoluzione (M7.0) | 2 |
+| `R32Float` | Un valore con la virgola a piena precisione, render target: la copia della profondità a mezza risoluzione per l'occlusione ambientale (M7.0) | 4 |
 | `D32Float` | Profondità, con la Z invertita | 4 |
 
 | `TextureUsage` | Permette di |
@@ -303,6 +305,7 @@ if (!pipeline)
 | `depthCompare` | `GreaterOrEqual` | Con la Z invertita la superficie più vicina ha la profondità maggiore |
 | `depthBias` | `false` | La pipeline sposta la profondità che scrive del bias che `CommandList::setDepthBias` dà, contro l'acne delle shadow map ([vedi sotto](#bias-di-profondità)) |
 | `blend` | `Opaque` | `Opaque`: il colore nuovo sostituisce quello del target. `Alpha`: lo fonde con l'alpha "dritta" (non premoltiplicata), come la vuole ImGui. `Additive`: lo somma, come il pass "Lighting" di [render](render.md#lilluminazione) fa con la luce di ogni superficie. Vale per tutti i target di colore |
+| `keptColorTargets` | `0` | Un bit per target di colore: la pipeline lascia com'è il target `i` se il bit `i` è acceso (maschera di scrittura vuota), per un fragment shader che lì non scrive nulla. Il target resta nel rendering, perché le altre pipeline dello stesso rendering lo usano: in [render](render.md#il-jitter-e-la-velocity) le parti ferme non scrivono la velocity (M7.0). Chiede la funzione `independentBlend` |
 | `debugName` | vuoto | Nome per RenderDoc e per i messaggi |
 
 - Non c'è vertex input: gli shader leggono i vertici da un buffer, tramite l'indirizzo passato nelle push constant (vedi [shader](shader.md)). Gli indici invece passano dall'index buffer, per il disegno indicizzato.

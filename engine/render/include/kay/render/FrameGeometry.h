@@ -39,7 +39,10 @@ struct FramePart
     u32 mesh = 0;          // into GpuAssets' meshes
     u32 part = 0;          // into the mesh's parts
     bool mirrored = false; // the instance's transform mirrors the mesh
-    math::Aabb bounds;     // in world space; empty when the part has no box
+    // The instance was elsewhere in the frame before (RenderInstance::previousWorld): only such a part needs
+    // its own velocity, for the others the camera's movement is enough.
+    bool moving = false;
+    math::Aabb bounds; // in world space; empty when the part has no box
 };
 
 // What a frame draws, made ready for its passes: the data of the instances of the RenderView, in a buffer

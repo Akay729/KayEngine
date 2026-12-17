@@ -190,11 +190,26 @@ TEST_CASE("render::FrameGeometry: the parts of the instances, grouped by the pip
     checkBounds(parts[2].bounds, Vec3(10.0f, 5.0f, 0.0f), Vec3(11.0f, 6.0f, 0.0f));
     checkBounds(parts[4].bounds, Vec3(-22.0f, 0.0f, 0.0f), Vec3(-20.0f, 1.0f, 0.0f));
 
-    // The next frame starts over.
+    // None of them moved: none had a transform in the frame before.
+    for (const FramePart& part : parts)
+    {
+        CHECK_FALSE(part.moving);
+    }
+
+    // The next frame starts over. The first instance moved since the frame before, the second stayed where it
+    // was.
     view.instances.resize(2);
+    view.instances[0].previousWorld = Mat4(1.0f);
+    view.instances[1].previousWorld = view.instances[1].world;
     REQUIRE(fixture.geometry->update(view, *fixture.assets));
-    CHECK(fixture.geometry->parts().size() == 4);
+    const std::span<const FramePart> next = fixture.geometry->parts();
+    REQUIRE(next.size() == 4);
     CHECK(fixture.geometry->skippedInstances() == 0);
+    for (const FramePart& part : next)
+    {
+        CAPTURE(part.instance);
+        CHECK(part.moving == (part.instance == 0));
+    }
     checkNoMessages(*fixture.device);
 }
 

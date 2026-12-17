@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The ambient occlusion computed every frame from the depth and the normals of the G-buffer
 // (render::AmbientOcclusionPass): how much of the light that arrives from everywhere reaches each point, from 1
-// (nothing in the way) to 0. Two full-screen triangles:
+// (nothing in the way) to 0. Full-screen triangles:
 //
 // - psMain, the pass "AmbientOcclusion": GTAO (Jimenez, Wu, Pesce and Jarabo, "Practical Real-Time Strategies
 //   for Accurate Indirect Occlusion", 2016). Around each pixel it looks at a few slices: planes that contain
@@ -9,7 +9,14 @@
 //   horizon, the highest direction that the surfaces within the radius hide, and integrates in closed form the
 //   light that arrives between the two horizons, weighted by its cosine with the normal.
 // - psFilter, the pass "AmbientOcclusionFilter": removes the noise of the few slices, without mixing surfaces
-//   at different depths, and brings an image at half resolution to the full one.
+//   at different depths, at the resolution of psMain's image.
+//
+// At half resolution two more: psDepth, the pass "AmbientOcclusionDepth", first copies the depth and the
+// normal of the surface of each block of 2 x 2 pixels (blockSurface) into images as small as psMain's. The
+// points psMain looks at are then as close in memory as at full resolution: reading the G-buffer's depth
+// instead, each pixel cost twice as much on the minimum GPU (measured on 16 December 2026). Last,
+// psUpsample, the pass "AmbientOcclusionUpsample", brings the filtered image to the full resolution,
+// following the edges.
 //
 // It sees what the screen shows: a surface outside the image, or hidden behind another, occludes nothing.
 
@@ -19,21 +26,23 @@ import common.gbuffer;
 import common.math;
 
 // Scalar layout, 48 bytes: frame at 0, depth at 8, normal at 12, source at 16, scale at 20, sliceCount at 24,
-// stepCount at 28, radius at 32, intensity at 36, normalSamples at 40. Mirrored by
+// stepCount at 28, radius at 32, intensity at 36, normalSamples at 40, halfDepth at 44. Mirrored by
 // AmbientOcclusionPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: camera and image size
-    uint depth;            // Device::textureIndex of the targets of the G-buffer
-    uint normal;           // psMain
-    uint source;           // psFilter: the same of the image psMain drew
-    uint scale;            // pixels of the G-buffer for each pixel of psMain's image, on each side: 1 or 2
-    uint sliceCount;       // psMain: slices for each pixel
-    uint stepCount;        // psMain: points looked at on each side of a slice
-    float radius;          // psMain: meters; what is farther occludes nothing
-    float intensity;       // psFilter: exponent of the result
-    uint normalSamples;    // psMain: of the normal target; with MSAA it reads sample 0, as the depth has
-    uint unused;
+    uint depth;         // Device::textureIndex of the G-buffer's depth
+    // psMain: of normals as large as its image, the G-buffer's or at half resolution psDepth's; psDepth: of
+    // the G-buffer's.
+    uint normal;
+    uint source;        // psFilter and psUpsample: the image of the pass before
+    uint scale;         // pixels of the G-buffer for each pixel of psMain's image, on each side: 1 or 2
+    uint sliceCount;    // psMain: slices for each pixel
+    uint stepCount;     // psMain: points looked at on each side of a slice
+    float radius;       // psMain: meters; what is farther occludes nothing
+    float intensity;    // psFilter at full resolution and psUpsample: exponent of the result
+    uint normalSamples; // of `normal`: with MSAA psMain and psDepth read sample 0, as the depth has
+    uint halfDepth;     // at half resolution, psMain, psFilter and psUpsample: psDepth's image
 };
 
 [[vk::push_constant]]
@@ -58,9 +67,117 @@ float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
     return float4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// The depth as large as psMain's image, which psMain and psFilter read: the G-buffer's, or at half resolution
+// psDepth's image.
+uint imageDepth()
+{
+    return pushConstants.scale == 1 ? pushConstants.depth : pushConstants.halfDepth;
+}
+
 float loadDepth(int2 texel)
 {
-    return gTextures[pushConstants.depth].Load(int3(texel, 0)).r;
+    return gTextures[imageDepth()].Load(int3(texel, 0)).r;
+}
+
+// Two pixels of a block of 2 x 2 face the same way when their normals are within about 35 degrees.
+static const float kSameDirection = 0.82;
+
+// Two pixels side by side, or across a corner, on the same surface: depths within the tolerance of the filter,
+// and normals that face the same way.
+bool sameSurface(float depthA, float3 normalA, float depthB, float3 normalB)
+{
+    return abs(depthA - depthB) <= max(depthA, depthB) * kDepthTolerance && dot(normalA, normalB) >= kSameDirection;
+}
+
+// At half resolution, the surface that stands for the block of 2 x 2 pixels of the G-buffer at `pixel`, twice
+// psMain's pixel: the one that covers most of its pixels, and of two that cover as many the one that faces the
+// camera more. A groove or the side of a step one pixel wide, such as the gap between two doors, covers at most
+// two pixels of a block, beside the surface it is cut into, which covers the other two and faces the camera:
+// it never stands for one, wherever it falls. Otherwise it would where it crosses the top-left pixel and not
+// elsewhere, and its occlusion, which the upsampling spreads, would draw a row of dark dots along it. Returns
+// the depth of that surface at the top-left pixel, the one psMain computes for, and in `encodedNormal` its
+// normal as the G-buffer holds it (octahedralEncode).
+float blockSurface(uint2 pixel, out float2 encodedNormal)
+{
+    // The four pixels: top left, top right, bottom left, bottom right. Gathers give them in the order (0, 1),
+    // (1, 1), (1, 0), (0, 0); past the edge of the image, they repeat its last pixels.
+    let frame = pushConstants.frame;
+    let size = float2(frame->sceneSize);
+    let nearest = gSamplers[kSamplerNearestClamp];
+    let uv = (float2(pixel) + 1.0) / size;
+    let gathered = gTextures[pushConstants.depth].Gather(nearest, uv);
+    let depths = float4(gathered.w, gathered.z, gathered.x, gathered.y);
+    float2 encoded[4];
+    if (pushConstants.normalSamples > 1)
+    {
+        for (uint i = 0; i < 4; ++i)
+        {
+            let inside = min(pixel + uint2(i & 1, i >> 1), frame->sceneSize - 1);
+            encoded[i] = loadSample(pushConstants.normal, int2(inside), 0, true).xy;
+        }
+    }
+    else
+    {
+        let x = gTextures[pushConstants.normal].GatherRed(nearest, uv);
+        let y = gTextures[pushConstants.normal].GatherGreen(nearest, uv);
+        encoded = { float2(x.w, y.w), float2(x.z, y.z), float2(x.x, y.x), float2(x.y, y.y) };
+    }
+    // The direction toward the camera from the middle of the block, in world space: at depth 0, the far plane
+    // at infinity, the inverse of the projection gives the direction of the ray, with z = -1.
+    let ndc = (float2(pixel) + 1.0) / size * float2(2.0, -2.0) + float2(-1.0, 1.0);
+    let ray = float3(mul(frame->viewFromClip, float4(ndc, 0.0, 1.0)).xy, -1.0);
+    let toCamera = mul((float3x3)frame->worldFromView, -normalize(ray));
+    float3 normals[4];
+    float4 facing;
+    for (uint i = 0; i < 4; ++i)
+    {
+        normals[i] = octahedralDecode(encoded[i]);
+        facing[i] = dot(normals[i], toCamera);
+    }
+    // Which pixels are on the same surface, and how many of the other three are on the surface of each.
+    let tops = sameSurface(depths[0], normals[0], depths[1], normals[1]);
+    let lefts = sameSurface(depths[0], normals[0], depths[2], normals[2]);
+    let fromTopLeft = sameSurface(depths[0], normals[0], depths[3], normals[3]);
+    let fromTopRight = sameSurface(depths[1], normals[1], depths[2], normals[2]);
+    let rights = sameSurface(depths[1], normals[1], depths[3], normals[3]);
+    let bottoms = sameSurface(depths[2], normals[2], depths[3], normals[3]);
+    let counts = uint4(uint(tops) + uint(lefts) + uint(fromTopLeft), uint(tops) + uint(fromTopRight) + uint(rights),
+                       uint(lefts) + uint(fromTopRight) + uint(bottoms),
+                       uint(fromTopLeft) + uint(rights) + uint(bottoms));
+    var chosen = 0u;
+    for (uint i = 1; i < 4; ++i)
+    {
+        if (counts[i] > counts[chosen] || (counts[i] == counts[chosen] && facing[i] > facing[chosen]))
+        {
+            chosen = i;
+        }
+    }
+    // The top-left pixel on that surface is itself.
+    if (chosen == 0 || (chosen == 1 && tops) || (chosen == 2 && lefts) || (chosen == 3 && fromTopLeft))
+    {
+        encodedNormal = encoded[0];
+        return depths[0];
+    }
+    // The other three on one surface: their plane gives its depth at the top-left pixel.
+    if (fromTopRight && rights && bottoms)
+    {
+        encodedNormal = encoded[chosen];
+        return depths[1] + depths[2] - depths[3];
+    }
+    // Otherwise the pixel of that surface nearest to the top-left one stands for it, a pixel off.
+    var standing = chosen;
+    if (chosen == 3)
+    {
+        standing = rights ? 1 : (bottoms ? 2 : 3);
+    }
+    encodedNormal = encoded[standing];
+    return depths[standing];
+}
+
+// The size of the image the pass draws, and of its depth: the G-buffer's, or half of it rounded up.
+float2 imageSize()
+{
+    return float2((pushConstants.frame->sceneSize + pushConstants.scale - 1) / pushConstants.scale);
 }
 
 // The point psMain computes and the plane of its surface, for the points it looks at.
@@ -87,12 +204,15 @@ struct Slice
 // it goes to `open`, the cosine of a horizon that nothing raises.
 float horizonCosine(ShadedPoint point, Slice slice, float pixels, float open)
 {
-    let corner = floor(point.center + slice.direction * pixels); // of the texel there
-    // The texel has the depth of its center, a little beside the slice: what counts is how much it is in
+    // The texel of the depth there, and the center of the pixel of the G-buffer whose depth it holds: at half
+    // resolution, the top-left one of its block.
+    let texel = floor((point.center + slice.direction * pixels) / float(pushConstants.scale));
+    let center = texel * float(pushConstants.scale) + 0.5;
+    // The texel has the depth of that center, a little beside the slice: what counts is how much it is in
     // front of the point's plane, added to the depth of the plane on the slice. The depth of a plane changes
     // linearly across the image, so a plane never hides itself, whatever its slope. Where nothing was drawn
     // the depth is 0 and the surface comes out far beyond the radius.
-    let depth = loadDepth(int2(corner)) - dot(point.depthSlope, corner + 0.5 - point.center) +
+    let depth = loadDepth(int2(texel)) - dot(point.depthSlope, center - point.center) +
                 slice.depthPerPixel * pixels;
     // From the point to the surface, on the two axes of the slice.
     let distance = pushConstants.frame->nearPlane / max(depth, 1e-7);
@@ -144,14 +264,15 @@ float visibleArc(float cosHorizon, float2 normal)
 float2 psMain(float4 position : SV_Position) : SV_Target0
 {
     let pixel = uint2(position.xy);
-    let texel = int2(pixel * pushConstants.scale);
-    let depth = loadDepth(texel);
+    let texel = int2(pixel * pushConstants.scale); // of the G-buffer
+    // From a depth and normals as large as this image: at half resolution, of the surface of the block.
+    let depth = loadDepth(int2(pixel));
     if (depth == 0.0)
     {
         return float2(1.0, 0.0); // nothing drawn here
     }
     let worldNormal =
-        octahedralDecode(loadSample(pushConstants.normal, texel, 0, pushConstants.normalSamples > 1).xy);
+        octahedralDecode(loadSample(pushConstants.normal, int2(pixel), 0, pushConstants.normalSamples > 1).xy);
     let normal = mul((float3x3)pushConstants.frame->viewFromWorld, worldNormal);
 
     // The rays from the camera through the pixels, in view space, up to z = -1: from a pixel to the next they
@@ -244,9 +365,8 @@ float smallerStep(float a, float b)
 // What psFilter needs to weigh the pixels of the source, and its sums.
 struct Window
 {
-    float depth;    // of the pixel
-    float2 slope;   // how the depth changes from a pixel of the source to the next, on the surface of the pixel
-    float2 between; // where the pixel is between two of the source, from 0 to 1
+    float depth;  // of the pixel
+    float2 slope; // how the depth changes from a pixel of the source to the next, on the surface of the pixel
     float sum;
     float weights;
 };
@@ -257,64 +377,115 @@ void addQuad(inout Window window, float4 visibility, float4 depth, float2 offset
 {
     let x = offset.x + float4(0.0, 1.0, 1.0, 0.0);
     let y = offset.y + float4(1.0, 1.0, 0.0, 0.0);
-    // The window: on each axis the four pixels from -1 to 2 weigh 1 - between, 1, 1 and between.
-    let area = saturate(2.0 - abs(x - window.between.x)) * saturate(2.0 - abs(y - window.between.y));
+    // The window: on each axis the four pixels from -1 to 2 weigh 1, 1, 1 and 0.
+    let area = saturate(2.0 - abs(x)) * saturate(2.0 - abs(y));
     // Compared with the depth that the plane of this pixel's surface would have there.
-    let expected =
-        window.depth + window.slope.x * (x - window.between.x) + window.slope.y * (y - window.between.y);
+    let expected = window.depth + window.slope.x * x + window.slope.y * y;
     let weight = area * saturate(1.0 - abs(depth - expected) / (window.depth * kDepthTolerance));
     window.sum += dot(visibility, weight);
     window.weights += dot(weight, float4(1.0));
 }
 
-// Reads with gathers, four texels at a time, because on the minimum GPU the pass costs half as much as one
-// read for each texel: from the G-buffer the depth of the pixel and of its neighbors, from the source a window
-// of 4 x 4 pixels.
+// The depth at `texel` of the depth texture `texture`, `size` texels large, and how it changes from a texel to
+// the next on the surface there: on each axis, the smaller of the differences with the two neighbors, since
+// across an edge the difference is large. The depth of a plane changes linearly across the image (it is the
+// inverse of a distance). At the edges of the image only one neighbor is inside. Two gathers: two blocks of
+// 2 x 2 texels that share the one of `texel`.
+float depthAndSlope(uint texture, float2 texel, float2 size, out float2 slope)
+{
+    let nearest = gSamplers[kSamplerNearestClamp];
+    let before = gTextures[texture].Gather(nearest, texel / size);
+    let after = gTextures[texture].Gather(nearest, (texel + 1.0) / size);
+    let depth = before.y;
+    static const float kNoNeighbor = 1e9;
+    let left = texel.x > 0.0 ? depth - before.x : kNoNeighbor;
+    let right = texel.x < size.x - 1.0 ? after.z - depth : kNoNeighbor;
+    let up = texel.y > 0.0 ? depth - before.z : kNoNeighbor;
+    let down = texel.y < size.y - 1.0 ? after.x - depth : kNoNeighbor;
+    slope = float2(smallerStep(left, right), smallerStep(up, down));
+    return depth;
+}
+
+// The weight of a point of a weighted average below kMinWeight: where none of the points is on the surface of
+// the pixel, as for a thin object that has no pixel of its own at half resolution, nothing occludes it.
+static const float kMinWeight = 1e-4;
+
+// The average of a window of 3 x 3 pixels of the source, which cancels the pattern, at the resolution of
+// psMain's image: the depth is as large. Reads with gathers, four texels at a time, because on the minimum GPU
+// the pass costs half as much as one read for each texel: the depth of the pixel and of its neighbors, and from
+// the source a window of 4 x 4 pixels whose last column and row weigh nothing.
 [shader("fragment")]
 float psFilter(float4 position : SV_Position) : SV_Target0
 {
     let nearest = gSamplers[kSamplerNearestClamp];
     let texel = floor(position.xy);
-    let sceneSize = float2(pushConstants.frame->sceneSize);
-    // Two blocks of 2 x 2 texels that share the one of the pixel.
-    let before = gTextures[pushConstants.depth].Gather(nearest, texel / sceneSize);
-    let after = gTextures[pushConstants.depth].Gather(nearest, (texel + 1.0) / sceneSize);
-    let depth = before.y;
-    if (depth == 0.0)
+    let size = imageSize();
+    Window window;
+    window.depth = depthAndSlope(imageDepth(), texel, size, window.slope);
+    if (window.depth == 0.0)
     {
         return 1.0; // nothing drawn here
     }
-    // How the depth changes from a pixel to the next on this surface: on each axis, the smaller of the
-    // differences with the two neighbors, since across an edge the difference is large. The depth of a plane
-    // changes linearly across the image (it is the inverse of a distance). At the edges of the image only one
-    // neighbor is inside.
-    static const float kNoNeighbor = 1e9;
-    let left = texel.x > 0.0 ? depth - before.x : kNoNeighbor;
-    let right = texel.x < sceneSize.x - 1.0 ? after.z - depth : kNoNeighbor;
-    let up = texel.y > 0.0 ? depth - before.z : kNoNeighbor;
-    let down = texel.y < sceneSize.y - 1.0 ? after.x - depth : kNoNeighbor;
-
-    // The average of a window of 3 x 3 pixels of the source, which cancels the pattern. At half resolution the
-    // odd pixels fall between two of the source: they take the average of the windows around both, so the
-    // image stays smooth.
-    let scale = float(pushConstants.scale);
-    let sourceSize = floor((sceneSize + scale - 1.0) / scale);
-    let base = floor(texel / scale);
-    Window window;
-    window.depth = depth;
-    window.slope = float2(smallerStep(left, right), smallerStep(up, down)) * scale;
-    window.between = texel / scale - base;
     window.sum = 0.0;
     window.weights = 0.0;
     for (int i = 0; i < 4; ++i)
     {
         let corner = float2(float(i & 1), float(i >> 1)) * 2.0; // between the texels of the block
-        let uv = (base + corner) / sourceSize;
+        let uv = (texel + corner) / size;
         addQuad(window, gTextures[pushConstants.source].GatherRed(nearest, uv),
                 gTextures[pushConstants.source].GatherGreen(nearest, uv), corner - 1.0);
     }
-    // At half resolution a thin object can have no pixel of its own in the source: nothing occludes it.
-    static const float kMinWeight = 1e-4;
     let visibility = (window.sum + kMinWeight) / (window.weights + kMinWeight);
     return pow(visibility, pushConstants.intensity);
+}
+
+// What psDepth writes for each block of 2 x 2 pixels of the G-buffer: blockSurface's depth and normal.
+struct BlockSurface
+{
+    float depth : SV_Target0;
+    float2 normal : SV_Target1;
+};
+
+// At half resolution, the first pass: for each block of 2 x 2 pixels of the G-buffer, the depth of its surface
+// at the top-left pixel, the one psMain computes for, and its normal.
+[shader("fragment")]
+BlockSurface psDepth(float4 position : SV_Position)
+{
+    BlockSurface output;
+    output.depth = blockSurface(uint2(position.xy) * 2, output.normal);
+    return output;
+}
+
+// At half resolution, the last pass: each pixel of the G-buffer takes the filtered image of the 2 x 2 pixels
+// of half resolution around it, weighted by how near they are, as a bilinear filter, and by how near their
+// depth is to the plane of its surface, so that it never takes the occlusion of another surface. A pixel at
+// the top-left of its block falls on one of them, and gets it as it is; the others fall between two or four.
+[shader("fragment")]
+float psUpsample(float4 position : SV_Position) : SV_Target0
+{
+    let nearest = gSamplers[kSamplerNearestClamp];
+    let texel = floor(position.xy);
+    var slope: float2;
+    let depth = depthAndSlope(pushConstants.depth, texel, float2(pushConstants.frame->sceneSize), slope);
+    if (depth == 0.0)
+    {
+        return 1.0; // nothing drawn here
+    }
+    // The pixel of half resolution at the top-left of the pixel, and how far the pixel is from it toward the
+    // next one: 0 or 0.5 on each axis.
+    let halfSize = imageSize();
+    let base = floor(texel * 0.5);
+    let between = texel * 0.5 - base;
+    let uv = (base + 1.0) / halfSize; // the corner the four share
+    let visibility = gTextures[pushConstants.source].GatherRed(nearest, uv);
+    let halfDepth = gTextures[pushConstants.halfDepth].GatherRed(nearest, uv);
+    // The gathers' texels come in the order (0, 1), (1, 1), (1, 0), (0, 0) from `base`.
+    let x = float4(0.0, 1.0, 1.0, 0.0);
+    let y = float4(1.0, 1.0, 0.0, 0.0);
+    let area = lerp(1.0 - x, x, between.x) * lerp(1.0 - y, y, between.y);
+    // Each holds the depth, at the pixel of the G-buffer at twice its position, of the surface of its block.
+    let expected = depth + slope.x * (2.0 * (x - between.x)) + slope.y * (2.0 * (y - between.y));
+    let weight = area * saturate(1.0 - abs(halfDepth - expected) / (depth * kDepthTolerance));
+    let average = (dot(visibility, weight) + kMinWeight) / (dot(weight, float4(1.0)) + kMinWeight);
+    return pow(average, pushConstants.intensity);
 }

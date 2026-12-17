@@ -41,6 +41,11 @@ struct TaaParams
     // How far the jitter moved the image of this frame, in pixels (jitterOffset): the pass rebuilds the frame
     // at the centers of the pixels.
     math::Vec2 jitter{0.0f};
+    // From the clip space of this frame, with the jitter, to that of the frame before, without it:
+    // previousClipFromWorld * inverse(clipFromWorld). Where the velocity holds kVelocityFromDepth the pass
+    // computes it with this matrix from the depth. nullopt when the camera has not moved: what stands still
+    // has no velocity, and the pass computes nothing.
+    std::optional<math::Mat4> previousClipFromClip;
     // The exposure that brings the image to the screen, about that of the frame before: the colors are
     // blended with weights that depend on how bright they are there.
     f32 exposure = 1.0f;

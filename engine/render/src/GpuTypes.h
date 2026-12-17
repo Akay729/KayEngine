@@ -157,20 +157,22 @@ static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, samples) == 48,
               "must match PushConstants in shaders/gbuffer_view.slang");
 
-// PushConstants in ambient_occlusion.slang: 48 bytes, the same for its two passes.
+// PushConstants in ambient_occlusion.slang: 48 bytes, the same for all of its passes.
 struct AmbientOcclusionPushConstants
 {
-    u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
-    u32 depth = 0;  // Device::textureIndex of the targets of the G-buffer
-    u32 normal = 0; // the first pass
-    u32 source = 0; // the filter: the same of the image the first pass drew
-    u32 scale = 1;  // pixels of the G-buffer for each pixel of that image, on each side: 1 or 2
+    u64 frame = 0; // Device::bufferAddress of this frame's FrameConstants
+    u32 depth = 0; // Device::textureIndex of the G-buffer's depth
+    // The first pass: of normals as large as its image, the G-buffer's or at half resolution the copy the
+    // pass "AmbientOcclusionDepth" makes; that pass: of the G-buffer's.
+    u32 normal = 0;
+    u32 source = 0; // the filter and the upsampling: the image of the pass before
+    u32 scale = 1;  // pixels of the G-buffer for each pixel of the first pass's image, on each side: 1 or 2
     u32 sliceCount = 0;
     u32 stepCount = 0;
     f32 radius = 0.0f;     // meters
-    f32 intensity = 0.0f;  // the filter
-    u32 normalSamples = 1; // of the normal target: with more than 1 the first pass reads its sample 0
-    u32 unused = 0;
+    f32 intensity = 0.0f;  // the last pass, the filter or the upsampling: exponent of the result
+    u32 normalSamples = 1; // of `normal`: with more than 1 the passes read its sample 0
+    u32 halfDepth = 0;     // at half resolution: the copy of the depth the pass "AmbientOcclusionDepth" makes
 };
 static_assert(sizeof(AmbientOcclusionPushConstants) == 48,
               "must match PushConstants in shaders/ambient_occlusion.slang");
@@ -179,7 +181,8 @@ static_assert(offsetof(AmbientOcclusionPushConstants, depth) == 8 &&
                   offsetof(AmbientOcclusionPushConstants, sliceCount) == 24 &&
                   offsetof(AmbientOcclusionPushConstants, radius) == 32 &&
                   offsetof(AmbientOcclusionPushConstants, intensity) == 36 &&
-                  offsetof(AmbientOcclusionPushConstants, normalSamples) == 40,
+                  offsetof(AmbientOcclusionPushConstants, normalSamples) == 40 &&
+                  offsetof(AmbientOcclusionPushConstants, halfDepth) == 44,
               "must match PushConstants in shaders/ambient_occlusion.slang");
 
 // lighting.slang: the values of Light::type (kLight*), those of assets::LightType.
@@ -336,13 +339,19 @@ struct TaaPushConstants
     f32 exposure = 1.0f;                // about that of the frame before: how bright a color is on the screen
     f32 currentWeight = 1.0f;           // how much the current frame counts: 1 without a history
     std::array<f32, 9> filterWeights{}; // taaFilterWeights of the jitter of this frame
+    // Three rows, of 4 numbers each, that take a point of this frame's clip space to where the history has
+    // it: u, v and w, with uv = (u, v) / w. From TaaParams::previousClipFromClip.
+    std::array<f32, 12> historyFromClip{};
+    u32 cameraMoved = 0; // 0: what stands still has no velocity
+    u32 padding = 0;
 };
-static_assert(sizeof(TaaPushConstants) == 72, "must match PushConstants in shaders/taa.slang");
+static_assert(sizeof(TaaPushConstants) == 128, "must match PushConstants in shaders/taa.slang");
 static_assert(
     offsetof(TaaPushConstants, currentTexture) == 8 && offsetof(TaaPushConstants, historyTexture) == 12 &&
         offsetof(TaaPushConstants, velocityTexture) == 16 && offsetof(TaaPushConstants, depthTexture) == 20 &&
         offsetof(TaaPushConstants, outputTexture) == 24 && offsetof(TaaPushConstants, exposure) == 28 &&
-        offsetof(TaaPushConstants, currentWeight) == 32 && offsetof(TaaPushConstants, filterWeights) == 36,
+        offsetof(TaaPushConstants, currentWeight) == 32 && offsetof(TaaPushConstants, filterWeights) == 36 &&
+        offsetof(TaaPushConstants, historyFromClip) == 72 && offsetof(TaaPushConstants, cameraMoved) == 120,
     "must match PushConstants in shaders/taa.slang");
 
 // DebugLine in debug_draw.slang: 28 bytes, one line of a DebugDraw.

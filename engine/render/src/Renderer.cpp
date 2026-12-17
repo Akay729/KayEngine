@@ -246,6 +246,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     {
         gbufferParams.frustum = impl.cullingFrustum;
     }
+    // The TAA computes from the depth the velocity of what stands still; the view Velocity shows the target.
+    gbufferParams.velocityOfMovingPartsOnly = taa;
     impl.gbufferPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets, gbufferParams);
     impl.cullingMilliseconds = cullingStopwatch.elapsedMilliseconds();
     // The shadow of the first spot light that casts one among those the pass "Lighting" uses: the depth seen
@@ -279,7 +281,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         }
     }
 
-    // How much of the ambient light reaches each pixel. Turned off, both of its passes are: the texture stays
+    // How much of the ambient light reaches each pixel. Turned off, all of its passes are: the texture stays
     // invalid, and only the occlusion of the materials' maps darkens the ambient light.
     GraphTexture ambientOcclusion;
     if (settings.isPassEnabled(AmbientOcclusionPass::kName))
@@ -318,6 +320,18 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         taaParams.size = result.imageSize;
         taaParams.frameConstants = frameConstants;
         taaParams.jitter = result.jitter;
+        // The camera has moved: what stands still has a velocity, which the TAA computes from the depth with
+        // the matrices of FrameConstantsBuffer::write.
+        if (view.camera.previousClipFromWorld &&
+            *view.camera.previousClipFromWorld != view.camera.projection * view.camera.view)
+        {
+            const math::Mat4 projection =
+                result.jitter == math::Vec2(0.0f)
+                    ? view.camera.projection
+                    : jitterProjection(view.camera.projection, result.jitter, result.imageSize);
+            taaParams.previousClipFromClip = *view.camera.previousClipFromWorld *
+                                             glm::inverse(view.camera.view) * glm::inverse(projection);
+        }
         taaParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
         taaParams.resetHistory = view.cameraCut;
         const GraphTexture image = impl.taaPass->addPass(graph, taaParams);

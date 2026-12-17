@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstring>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "doctest/doctest.h"
@@ -315,6 +316,68 @@ TEST_CASE("render::Taa: a cube that moves over a still background leaves no trai
     CAPTURE(last);
     CAPTURE(worst);
     CHECK(worst < 0.05f * (cubeLight - background));
+}
+
+TEST_CASE("render::Taa: a still cube seen from a camera that moves looks as a cube that moves the other way")
+{
+    // With the TAA the parts that do not move write no velocity: the TAA computes it from the depth and the
+    // cameras of the two frames. The camera moving right is the same as the cube moving left in front of a
+    // still camera, which writes its velocity: the frames, and what the TAA makes of them, are the same.
+    constexpr u32 kFrames = 24;
+    constexpr f32 kStep = 0.013f; // about 0.6 pixels a frame, on the front face of the cube
+    const auto moved = [](f32 x)
+    {
+        return glm::translate(Mat4(1.0f), Vec3(x, 0.0f, 0.0f));
+    };
+    Image movingCube;
+    {
+        TaaFixture fixture;
+        const Mat4 turned = fixture.view.instances[0].world;
+        for (u32 frame = 0; frame < kFrames; ++frame)
+        {
+            const f32 x = -kStep * static_cast<f32>(frame);
+            fixture.view.instances[0] = kay::render::RenderInstance{
+                fixture.cube, moved(x) * turned,
+                frame == 0 ? std::nullopt : std::optional<Mat4>(moved(x + kStep) * turned)};
+            movingCube = fixture.draw();
+        }
+        CHECK(fixture.renderer->taaHistoryFrames() == kFrames);
+    }
+    Image movingCamera;
+    {
+        TaaFixture fixture;
+        const Vec3 start = fixture.view.camera.position;
+        const auto clipFromWorld = [&fixture](const Mat4& view)
+        {
+            return fixture.view.camera.projection * view;
+        };
+        Mat4 previous(1.0f);
+        for (u32 frame = 0; frame < kFrames; ++frame)
+        {
+            fixture.view.camera.position = start + Vec3(kStep * static_cast<f32>(frame), 0.0f, 0.0f);
+            fixture.view.camera.view = kay::math::lookAt(
+                fixture.view.camera.position, fixture.view.camera.position - Vec3(0.0f, 0.0f, 1.0f),
+                Vec3(0.0f, 1.0f, 0.0f));
+            fixture.view.camera.previousClipFromWorld =
+                frame == 0 ? std::nullopt : std::optional<Mat4>(previous);
+            previous = clipFromWorld(fixture.view.camera.view);
+            movingCamera = fixture.draw();
+        }
+        CHECK(fixture.renderer->taaHistoryFrames() == kFrames);
+    }
+
+    // The same image, but for the rounding of the depth. With a velocity of 0 where nothing writes it, the
+    // pixels along the edges differ by up to 0.7, about as bright as the cube.
+    f32 worst = 0.0f;
+    for (usize i = 0; i < movingCube.luminance.size(); ++i)
+    {
+        worst = std::max(worst, std::abs(movingCamera.luminance[i] - movingCube.luminance[i]));
+    }
+    const f32 mean = meanDifference(movingCamera.luminance, movingCube.luminance);
+    CAPTURE(mean);
+    CAPTURE(worst);
+    CHECK(mean < 1e-4f);
+    CHECK(worst < 0.02f);
 }
 
 TEST_CASE("render::Taa: a still detail thinner than a pixel does not flicker")

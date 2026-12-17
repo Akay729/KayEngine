@@ -572,7 +572,8 @@ TEST_CASE("render::Renderer: the standard frame of a cube")
         const Pixels view = drawFrame(fixture, nullptr, nullptr, &passes);
         checkPixel(view, kSize / 2, kSize / 2, {204, 204, 204});
         checkPixel(view, 0, 0, {0, 0, 0});
-        CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+        CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusionDepth", "AmbientOcclusion",
+                                                  "AmbientOcclusionFilter", "AmbientOcclusionUpsample",
                                                   "Lighting", "GBufferView", "Tonemap"}));
         CHECK_FALSE(fixture.renderer->exposure().has_value());
     }
@@ -831,7 +832,8 @@ TEST_CASE("render::Renderer: the ambient occlusion dims the ambient light where 
     std::vector<std::byte> image;
     std::vector<std::string> passes;
     const Pixels occluded = drawFrame(fixture, nullptr, &image, &passes);
-    CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+    CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusionDepth", "AmbientOcclusion",
+                                              "AmbientOcclusionFilter", "AmbientOcclusionUpsample",
                                               "Lighting", "Tonemap"}));
     const f32 cornerOccluded = red(image, corner, fixture.view);
     const f32 openOccluded = red(image, open, fixture.view);
@@ -883,7 +885,8 @@ TEST_CASE("render::Renderer: the exposure of the camera and of the settings, wit
         checkPixel(drawFrame(fixture, nullptr, nullptr, &passes), kSize / 2, kSize / 2,
                    finalBytes(kCubeColor, exposure, fixture.settings.tonemapper));
         // Neither mode measures the image.
-        CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+        CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusionDepth", "AmbientOcclusion",
+                                                  "AmbientOcclusionFilter", "AmbientOcclusionUpsample",
                                                   "Lighting", "Tonemap"}));
     };
     // One EV less than the neutral one doubles the image, one more halves it.
@@ -926,7 +929,8 @@ TEST_CASE("render::Renderer: the automatic exposure measures the frame and follo
     fixture.view.background = Vec3(50.0f);
     std::vector<std::string> passes;
     const Pixels first = drawFrame(fixture, nullptr, nullptr, &passes);
-    CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusion", "AmbientOcclusionFilter",
+    CHECK((passes == std::vector<std::string>{"GBuffer", "AmbientOcclusionDepth", "AmbientOcclusion",
+                                              "AmbientOcclusionFilter", "AmbientOcclusionUpsample",
                                               "Lighting", "Exposure", "Tonemap"}));
     // The first frame is already exposed: the middle gray, within the width of a class of the histogram.
     constexpr double kMiddleGray = 0.18;
@@ -1005,12 +1009,14 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     std::optional<Renderer> renderer = Renderer::create(*device, desc);
     REQUIRE(renderer.has_value());
 
-    // The twelve pipelines of "GBuffer", six without the velocity and six with it, the six of "Shadow", the
-    // two of the ambient occlusion, the two of "Exposure", the three of "Lighting" (one sample, and the two
-    // passes of the MSAA) and those of "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed.
+    // The eighteen pipelines of "GBuffer", six without the velocity, six that write it and six that leave it
+    // as it is (for the parts that do not move, with the TAA), the six of "Shadow", the five of the ambient
+    // occlusion (the first pass, the filter at full and at half resolution, the copy of the depth and the
+    // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
+    // MSAA) and those of "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed.
     // Those of "GBuffer" with more samples come with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 29);
+    CHECK(result.checked == 38);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1018,7 +1024,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 29);
+    CHECK(result.checked == 38);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

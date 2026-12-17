@@ -187,6 +187,12 @@ TEST_CASE("rhi::Device: textures of every format and usage can be created")
     const TextureHandle pairs =
         createTexture(*device, 64, 32, 1, Format::Rg16Float,
                       TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: pairs of floats");
+    const TextureHandle halfFloats =
+        createTexture(*device, 64, 32, 1, Format::R16Float,
+                      TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: half floats");
+    const TextureHandle floats =
+        createTexture(*device, 64, 32, 1, Format::R32Float,
+                      TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: floats");
     const TextureHandle storage =
         createTexture(*device, 64, 32, 1, Format::Rgba16Float, TextureUsage::Storage | TextureUsage::Sampled,
                       "test: storage");
@@ -197,15 +203,17 @@ TEST_CASE("rhi::Device: textures of every format and usage can be created")
     REQUIRE(normals.isValid());
     REQUIRE(occlusion.isValid());
     REQUIRE(pairs.isValid());
+    REQUIRE(halfFloats.isValid());
+    REQUIRE(floats.isValid());
     REQUIRE(storage.isValid());
     REQUIRE(data.isValid());
-    CHECK(device->memoryStats().liveTextures == 7u);
+    CHECK(device->memoryStats().liveTextures == 9u);
 
     // Every texture has its own bindless index.
-    std::vector<u32> indices = {device->textureIndex(color),   device->textureIndex(depth),
-                                device->textureIndex(normals), device->textureIndex(occlusion),
-                                device->textureIndex(pairs),   device->textureIndex(storage),
-                                device->textureIndex(data)};
+    std::vector<u32> indices = {
+        device->textureIndex(color),     device->textureIndex(depth),   device->textureIndex(normals),
+        device->textureIndex(occlusion), device->textureIndex(pairs),   device->textureIndex(halfFloats),
+        device->textureIndex(floats),    device->textureIndex(storage), device->textureIndex(data)};
     std::ranges::sort(indices);
     CHECK(std::ranges::adjacent_find(indices) == indices.end());
 

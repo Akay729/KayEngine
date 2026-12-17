@@ -36,7 +36,6 @@
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
-#include "kay/rhi/Pipeline.h"
 #include "kay/rhi/Texture.h"
 
 #ifndef KAY_SHADER_DIR
@@ -67,7 +66,6 @@ using kay::render::TexturePool;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::Format;
-using kay::rhi::PipelineHandle;
 using kay::rhi::TextureHandle;
 using kay::rhi::TextureState;
 using kay::rhi::TextureUsage;
@@ -203,12 +201,13 @@ struct SceneFixture
     }
 };
 
-// The highest quality: what the others approximate.
+// The highest quality, at full resolution: what the others approximate.
 [[nodiscard]] AmbientOcclusionSettings ultra()
 {
     AmbientOcclusionSettings settings;
     settings.radius = kRadius;
     settings.quality = AmbientOcclusionQuality::Ultra;
+    settings.halfResolution = false;
     return settings;
 }
 
@@ -236,28 +235,13 @@ void addFloorAndWall(const SceneFixture& fixture, RenderView& view)
     fixture.addBox(view, Vec3(-10.0f, 0.0f, -0.1f), Vec3(10.0f, 3.0f, 0.0f));
 }
 
-// Mirror of the push constants of shaders/ambient_occlusion.slang: 40 bytes.
-struct FilterConstants
-{
-    u64 frame = 0;
-    u32 depth = 0;
-    u32 normal = 0;
-    u32 source = 0;
-    u32 scale = 1;
-    u32 sliceCount = 0;
-    u32 stepCount = 0;
-    f32 radius = 0.0f;
-    f32 intensity = 1.0f;
-};
-static_assert(sizeof(FilterConstants) == 40 && offsetof(FilterConstants, source) == 16 &&
-              offsetof(FilterConstants, intensity) == 36);
-
-// The filter alone, on a source and a depth that the test makes.
+// The filter alone, through AmbientOcclusionPass::addFilterPasses, on a source and a depth that the test
+// makes: at half resolution the copy of the depth, the filter and the upsampling.
 struct FilterFixture
 {
     std::optional<Device> device;
     std::optional<FrameConstantsBuffer> frameConstants;
-    PipelineHandle pipeline;
+    std::optional<AmbientOcclusionPass> pass;
 
     FilterFixture()
     {
@@ -268,24 +252,11 @@ struct FilterFixture
         frameConstants = FrameConstantsBuffer::create(*device);
         REQUIRE(frameConstants.has_value());
         const std::vector<std::byte> shader = readShader("ambient_occlusion.spv");
-        kay::rhi::GraphicsPipelineDesc pipelineDesc;
-        pipelineDesc.shader = shader;
-        pipelineDesc.fragmentEntryPoint = "psFilter";
-        pipelineDesc.colorFormats = {kay::render::kAmbientOcclusionFormat};
-        pipelineDesc.cullMode = kay::rhi::CullMode::None;
-        pipelineDesc.debugName = "test: filter";
-        pipeline = device->createGraphicsPipeline(pipelineDesc);
-        REQUIRE(pipeline.isValid());
+        kay::render::AmbientOcclusionPassDesc passDesc;
+        passDesc.shader = shader;
+        pass = AmbientOcclusionPass::create(*device, passDesc);
+        REQUIRE(pass.has_value());
     }
-    ~FilterFixture()
-    {
-        if (device)
-        {
-            device->destroyPipeline(pipeline);
-        }
-    }
-    FilterFixture(const FilterFixture&) = delete;
-    FilterFixture& operator=(const FilterFixture&) = delete;
 
     // A width x height texture with what `pixel` gives for each of its pixels.
     template <typename Value>
@@ -325,8 +296,12 @@ struct FilterFixture
                 glm::vec2(static_cast<f32>(source(x, y)) / 255.0f, depth(x * scale, y * scale)));
         };
         const TextureHandle sourceTexture =
-            upload<u32>((width + scale - 1) / scale, (height + scale - 1) / scale, Format::Rg16Float, pair);
+            upload<u32>((width + scale - 1) / scale, (height + scale - 1) / scale,
+                        AmbientOcclusionPass::kNoisyFormat, pair);
         const TextureHandle depthTexture = upload<f32>(width, height, Format::D32Float, depth);
+        // Every pixel faces the same way: the surfaces differ by their depth alone.
+        const TextureHandle normalTexture =
+            upload<u32>(width, height, Format::Rg16Snorm, [](u32, u32) { return 0u; });
         device->flushUploads();
         TexturePool pool(*device);
         RenderGraph graph;
@@ -334,26 +309,14 @@ struct FilterFixture
             graph.importTexture(sourceTexture, TextureState::ShaderRead, "test: source");
         const GraphTexture depthImage =
             graph.importTexture(depthTexture, TextureState::ShaderRead, "test: depth");
-        const GraphTexture filtered =
-            graph.createTexture({width, height, kay::render::kAmbientOcclusionFormat,
-                                 TextureUsage::CopySource, "test: filtered"});
-        FilterConstants constants;
-        constants.frame = frameConstants->write({}, {width, height}, 0);
-        constants.depth = device->textureIndex(depthTexture);
-        constants.source = device->textureIndex(sourceTexture);
-        constants.scale = scale;
-        constants.intensity = intensity;
-        graph.addPass("test: filter")
-            .read(sourceImage)
-            .read(depthImage)
-            .colorAttachment(filtered, kay::rhi::LoadOp::DontCare)
-            .execute(
-                [this, constants](CommandList& commands)
-                {
-                    commands.bindPipeline(pipeline);
-                    commands.pushConstants(constants);
-                    commands.draw(3);
-                });
+        const GraphTexture normalImage =
+            graph.importTexture(normalTexture, TextureState::ShaderRead, "test: normal");
+        AmbientOcclusionSettings settings;
+        settings.halfResolution = scale == 2;
+        settings.intensity = intensity;
+        const GraphTexture filtered = pass->addFilterPasses(
+            graph, depthImage, normalImage, {width, height}, sourceImage,
+            frameConstants->write({}, {width, height}, 0), settings, TextureUsage::CopySource);
         bool executed = false;
         REQUIRE(device->submitImmediate([&](CommandList& commands)
                                         { executed = graph.execute(pool, commands); }));
@@ -361,6 +324,7 @@ struct FilterFixture
         OcclusionImage image = readOcclusion(*device, graph.texture(filtered), width, height);
         device->destroyTexture(sourceTexture);
         device->destroyTexture(depthTexture);
+        device->destroyTexture(normalTexture);
         return image;
     }
 };

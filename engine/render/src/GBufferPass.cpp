@@ -42,9 +42,18 @@ namespace
     return {};
 }
 
-// The pipelines of one sample count, by the number of the PartVariant: without the velocity target, then
-// with it.
-using PipelineSet = std::array<std::array<rhi::PipelineHandle, kPartVariantCount>, 2>;
+// What the pipelines do with the velocity target.
+enum class VelocityMode : u8
+{
+    None,    // there is none
+    Written, // the part writes its velocity
+    Kept,    // the target is there, and the part leaves it as it is
+             // (GBufferPassParams::velocityOfMovingPartsOnly)
+};
+constexpr usize kVelocityModeCount = 3;
+
+// The pipelines of one sample count, by VelocityMode and by the number of the PartVariant.
+using PipelineSet = std::array<std::array<rhi::PipelineHandle, kPartVariantCount>, kVelocityModeCount>;
 
 // The sample counts of the targets, 1, 2, 4 and 8, as indices: 0 to 3.
 constexpr usize kSampleCountCount = 4;
@@ -75,41 +84,65 @@ struct GBufferPass::Impl
     // function records, and how many it left out.
     std::vector<u32> visible;
     u32 culled = 0;
+    // With the velocity of the moving parts only: within each pipeline variant, the parts that move after the
+    // still ones, each in the order of FrameGeometry::parts, so that a variant binds each of its two
+    // pipelines once. Drawing the parts sorted by their distance from the camera was tried in M7.0 and costs
+    // more where the camera turns (Docs/ottimizzazioni.md).
+    void putMovingPartsLast(std::span<const FramePart> parts)
+    {
+        std::stable_sort(visible.begin(), visible.end(),
+                         [parts](u32 a, u32 b)
+                         {
+                             const FramePart& first = parts[a];
+                             const FramePart& second = parts[b];
+                             if (first.variant != second.variant)
+                             {
+                                 return first.variant < second.variant;
+                             }
+                             return !first.moving && second.moving;
+                         });
+    }
 
     // Creates the pipelines of `samples` from `spirv`; false (logged) when one cannot be created.
     bool createPipelines(u32 samples, std::span<const std::byte> spirv)
     {
         PipelineSet& set = pipelines[sampleCountIndex(samples)];
-        for (u32 withVelocity = 0; withVelocity < 2; ++withVelocity)
+        for (usize mode = 0; mode < kVelocityModeCount; ++mode)
         {
+            const bool written = static_cast<VelocityMode>(mode) == VelocityMode::Written;
+            const bool kept = static_cast<VelocityMode>(mode) == VelocityMode::Kept;
             for (u32 index = 0; index < kPartVariantCount; ++index)
             {
                 const PartVariant variant = PartVariant::fromIndex(index);
                 rhi::GraphicsPipelineDesc pipelineDesc;
                 pipelineDesc.shader = spirv;
                 pipelineDesc.shaderPath = shaderPath;
-                pipelineDesc.vertexEntryPoint = withVelocity != 0 ? "vsMainVelocity" : "vsMain";
+                pipelineDesc.vertexEntryPoint = written ? "vsMainVelocity" : "vsMain";
                 // With MSAA the masked materials turn their alpha into coverage instead of discarding.
                 const char* masked = !variant.masked ? "" : (samples > 1 ? "MaskedCoverage" : "Masked");
                 pipelineDesc.fragmentEntryPoint =
-                    std::format("psMain{}{}", masked, withVelocity != 0 ? "Velocity" : "");
+                    std::format("psMain{}{}", masked, written ? "Velocity" : "");
                 pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat,
                                              kGBufferMaterialFormat, kGBufferHdrFormat};
-                if (withVelocity != 0)
+                if (written || kept)
                 {
                     pipelineDesc.colorFormats.push_back(kGBufferVelocityFormat);
+                }
+                if (kept)
+                {
+                    pipelineDesc.keptColorTargets = 1u << 4; // the velocity
                 }
                 pipelineDesc.depthFormat = kGBufferDepthFormat;
                 pipelineDesc.samples = samples;
                 pipelineDesc.depthTest = true;
                 pipelineDesc.depthWrite = true;
                 pipelineDesc.cullMode = variant.cullMode;
-                pipelineDesc.debugName =
-                    std::format("GBuffer, cull {}{}{}{}", cullName(variant.cullMode),
-                                variant.masked ? ", masked" : "", withVelocity != 0 ? ", velocity" : "",
-                                samples > 1 ? std::format(", {} samples", samples) : std::string());
-                set[withVelocity][index] = device->createGraphicsPipeline(pipelineDesc);
-                if (!set[withVelocity][index])
+                pipelineDesc.debugName = std::format(
+                    "GBuffer, cull {}{}{}{}", cullName(variant.cullMode), variant.masked ? ", masked" : "",
+                    written ? ", velocity" : (kept ? ", velocity kept" : ""),
+                    samples > 1 ? std::format(", {} samples", samples) : std::string());
+                set[mode][index] = device->createGraphicsPipeline(pipelineDesc);
+                if (!set[mode][index])
                 {
                     destroy(samples);
                     return false; // createGraphicsPipeline has logged why
@@ -306,9 +339,11 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
         .colorAttachment(hdr, rhi::LoadOp::Clear, background)
         .depthAttachment(depth, rhi::LoadOp::Clear);
     const bool withVelocity = targets.velocity.isValid();
+    const bool movingOnly = withVelocity && params.velocityOfMovingPartsOnly;
     if (withVelocity)
     {
-        pass.colorAttachment(targets.velocity, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
+        const f32 clear = movingOnly ? kVelocityFromDepth : 0.0f;
+        pass.colorAttachment(targets.velocity, rhi::LoadOp::Clear, {clear, clear, 0.0f, 0.0f});
     }
     if (multisampled)
     {
@@ -328,6 +363,10 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     {
         return;
     }
+    if (movingOnly)
+    {
+        impl.putMovingPartsLast(geometry.parts());
+    }
 
     GBufferPushConstants constants;
     constants.frame = frameConstants;
@@ -336,19 +375,25 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     constants.emissiveScale = params.emissiveScale;
     constants.samples = targets.samples;
     pass.execute(
-        [&impl, &geometry, &assets, constants, withVelocity](rhi::CommandList& commands) mutable
+        [&impl, &geometry, &assets, constants, withVelocity, movingOnly](rhi::CommandList& commands) mutable
         {
-            const auto& pipelines = impl.pipelines[sampleCountIndex(constants.samples)][withVelocity ? 1 : 0];
+            const PipelineSet& set = impl.pipelines[sampleCountIndex(constants.samples)];
+            const auto& none = set[static_cast<usize>(VelocityMode::None)];
+            const auto& written = set[static_cast<usize>(VelocityMode::Written)];
+            const auto& kept = set[static_cast<usize>(VelocityMode::Kept)];
             const std::span<const FramePart> parts = geometry.parts();
-            u32 boundVariant = kPartVariantCount;
+            rhi::PipelineHandle bound;
             u32 boundMesh = std::numeric_limits<u32>::max();
             for (const u32 number : impl.visible)
             {
                 const FramePart& part = parts[number];
-                if (part.variant != boundVariant)
+                const rhi::PipelineHandle pipeline =
+                    !withVelocity ? none[part.variant]
+                                  : (movingOnly && !part.moving ? kept[part.variant] : written[part.variant]);
+                if (pipeline != bound)
                 {
-                    commands.bindPipeline(pipelines[part.variant]);
-                    boundVariant = part.variant;
+                    commands.bindPipeline(pipeline);
+                    bound = pipeline;
                 }
                 const GpuMesh& mesh = assets.mesh(part.mesh);
                 if (part.mesh != boundMesh)

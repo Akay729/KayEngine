@@ -16,9 +16,9 @@ import common.bindless;
 import common.exposure;
 import common.frame;
 
-// Scalar layout, 72 bytes: frame at 0, currentTexture at 8, historyTexture at 12, velocityTexture at 16,
-// depthTexture at 20, outputTexture at 24, exposure at 28, currentWeight at 32, filterWeights at 36. Mirrored by
-// TaaPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 128 bytes: frame at 0, currentTexture at 8, historyTexture at 12, velocityTexture at 16,
+// depthTexture at 20, outputTexture at 24, exposure at 28, currentWeight at 32, filterWeights at 36,
+// historyFromClip at 72, cameraMoved at 120. Mirrored by TaaPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // FrameConstantsBuffer::write: the size of the image
@@ -35,6 +35,11 @@ struct PushConstants
     // The weights of the 3 x 3 neighbors, row by row from the top left, that rebuild the current frame at the
     // center of the pixel: the same for every pixel, from the jitter (render::taaFilterWeights).
     float filterWeights[9];
+    // Three rows that take a point of this frame's clip space, with the jitter, to where the history has it
+    // if it stands still: u, v and w, with the texture coordinates (u, v) / w
+    // (TaaParams::previousClipFromClip).
+    float4 historyFromClip[3];
+    uint cameraMoved; // 0: what stands still has no velocity, and historyFromClip is not set
 };
 
 [[vk::push_constant]]
@@ -144,6 +149,37 @@ bool isRidge(float center, float a, float b)
     return toA * toB > 0.0 && min(abs(toA), abs(toB)) > kRidgeContrast * max(center, max(a, b));
 }
 
+// The velocity that the pass "GBuffer" leaves where a surface stands still, and where nothing is drawn
+// (render::kVelocityFromDepth): the pass computes it from the depth (stillVelocity).
+static const float kVelocityFromDepth = -4.0;
+// The velocity of a surface that was behind the camera in the frame before, as the pass "GBuffer" writes it:
+// more than the whole image, so there is no history.
+static const float kNoHistoryVelocity = 2.0;
+
+// The velocity of the surface that stands still at `texel`, at the reversed-Z `depth`: how far the cameras of
+// this frame, without the jitter, and of the frame before see it apart, as the pass "GBuffer" computes it for
+// what moves. The point is in the clip space of the projection with the jitter, which drew the depth; where
+// nothing is drawn the depth is 0 and it is a direction, which the rotation of the camera alone moves. With
+// a still camera exactly 0, as the pass "GBuffer" writes it, so the history is read with a single Load. The
+// rows come from the CPU: on the Radeon 610M three matrices read from the frame constants for every pixel
+// cost 3 ms at 1920 x 1080 (measured on 16 December 2026).
+float2 stillVelocity(int2 texel, float depth, float2 size)
+{
+    if (pushConstants.cameraMoved == 0)
+    {
+        return float2(0.0);
+    }
+    let uv = (float2(texel) + 0.5) / size;
+    let clip = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let w = dot(pushConstants.historyFromClip[2], clip);
+    if (w <= 1e-6)
+    {
+        return float2(kNoHistoryVelocity); // behind the camera of the frame before
+    }
+    let rows = pushConstants.historyFromClip;
+    return uv - float2(dot(rows[0], clip), dot(rows[1], clip)) / w;
+}
+
 // Writes a pixel of the image of the frame, from a color compressed and in YCoCg, with its lock.
 void writeOutput(int2 texel, float3 color, float lock)
 {
@@ -209,7 +245,11 @@ void csMain(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID, uint 
     // Where the surface was in the frame before. Outside the image, or behind the camera then (a velocity of
     // 2), there is no history.
     let nearest = clamp(texel + nearestOffset, int2(0), size - 1);
-    let velocity = gTextures[pushConstants.velocityTexture].Load(int3(nearest, 0)).xy;
+    var velocity = gTextures[pushConstants.velocityTexture].Load(int3(nearest, 0)).xy;
+    if (velocity.x == kVelocityFromDepth)
+    {
+        velocity = stillVelocity(nearest, nearestDepth, float2(size));
+    }
     let previousUv = (float2(texel) + 0.5) / float2(size) - velocity;
     if (any(previousUv < 0.0) || any(previousUv > 1.0))
     {

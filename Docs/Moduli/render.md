@@ -297,8 +297,8 @@ I campi di `AmbientOcclusionSettings`:
 | --- | --- | --- |
 | `radius` | `0.5` | Distanza in metri entro cui una superficie può nascondere la luce ambiente a un punto, da `kMinRadius` (0,05) a `kMaxRadius` (5) |
 | `intensity` | `1.0` | Esponente sul risultato, da 0 (nessuna occlusione) a `kMaxIntensity` (4): 1 è il valore calcolato |
-| `quality` | `AmbientOcclusionQuality::Medium` | Quanti punti guarda attorno a ogni pixel: `Low` 4, `Medium` 8, `High` 18, `Ultra` 54 |
-| `halfResolution` | `false` | La calcola per un pixel su quattro; il filtro la riporta a piena risoluzione seguendo i bordi degli oggetti |
+| `quality` | `AmbientOcclusionQuality::High` | Quanti punti guarda attorno a ogni pixel: `Low` 4, `Medium` 8, `High` 18, `Ultra` 54. Fino a M7.0 il default era `Medium` a piena risoluzione |
+| `halfResolution` | `true` | La calcola per un blocco di 2 × 2 pixel, sulla superficie che ne copre di più, e la riporta a piena risoluzione seguendo i bordi degli oggetti. Alta a mezza risoluzione costa la metà di Media a piena e si avvicina a Ultra più di lei ([L'occlusione ambientale](#locclusione-ambientale)); i dettagli più sottili di due pixel, come la fessura tra due ante, prendono l'occlusione della superficie attorno |
 | `multipleBounces` | `true` | Il pass "Lighting" restituisce alle superfici occluse la luce che rimbalza tra quelle attorno: negli angoli i materiali chiari restano più chiari. Vale anche per l'occlusione della mappa |
 
 I campi di `ShadowSettings`. Un valore fuori dal suo intervallo viene riportato dentro:
@@ -587,11 +587,12 @@ gbufferPass->addPass(graph, gbuffer, constants, geometry, gpuAssets, params);
 | `material` | `Rgba8Unorm` | Rugosità, metallo, modello di shading (0: quello standard), libero |
 | `hdr` | `Rgba16Float` | La luminanza, in cd/m²: quella che la superficie emette, a cui il pass "Lighting" somma quella che riflette ([L'illuminazione](#lilluminazione)) |
 | `depth` | `D32Float` | Profondità, con la Z invertita |
-| `velocity` | `Rg16Float` | Solo se chiesta: di quanto si è mosso il punto di superficie di ogni pixel dal frame prima, in unità di uv (x a destra, y in basso). 0 dove non si disegna nulla ([Il jitter e la velocity](#il-jitter-e-la-velocity)) |
+| `velocity` | `Rg16Float` | Solo se chiesta: di quanto si è mosso il punto di superficie di ogni pixel dal frame prima, in unità di uv (x a destra, y in basso). 0 dove non si disegna nulla; con `velocityOfMovingPartsOnly`, `kVelocityFromDepth` (-4) dove non si disegna nulla e sulle parti ferme ([Il jitter e la velocity](#il-jitter-e-la-velocity)) |
 
 `addPass` aggiunge il pass "GBuffer": pulisce i target (`hdr` al colore di sfondo, la profondità al piano lontano) e disegna le parti della [`FrameGeometry`](#cosa-si-disegna) che `params.frustum` può vedere, con una chiamata di disegno e il materiale di ciascuna, dalla camera delle [costanti del frame](#le-costanti-del-frame). La `FrameGeometry` e le `GpuAssets` devono restare com'erano finché il grafo non è eseguito.
 
-- Le pipeline sono dodici: sei, una per ogni `PartVariant` di `shaders/gbuffer.slang`, e le stesse sei con la velocity. Le varianti: facce dietro scartate; facce davanti scartate, per le istanze la cui matrice specchia la mesh (determinante negativo), che rende orarie le facce visibili; nessuna faccia scartata, per i materiali a doppia faccia. Ognuna esiste opaca e con l'alpha mask, perché `discard` toglierebbe il test di profondità anticipato anche ai materiali opachi. Il pass usa quelle con la velocity quando `GBufferTargets::velocity` è valido.
+- Le pipeline sono diciotto: sei, una per ogni `PartVariant` di `shaders/gbuffer.slang`, le stesse sei che scrivono la velocity e le stesse sei con il target della velocity che lo lasciano com'è (`rhi::GraphicsPipelineDesc::keptColorTargets`). Le varianti: facce dietro scartate; facce davanti scartate, per le istanze la cui matrice specchia la mesh (determinante negativo), che rende orarie le facce visibili; nessuna faccia scartata, per i materiali a doppia faccia. Ognuna esiste opaca e con l'alpha mask, perché `discard` toglierebbe il test di profondità anticipato anche ai materiali opachi. Quando `GBufferTargets::velocity` è valido il pass usa quelle che la scrivono, e con `velocityOfMovingPartsOnly` solo per le parti che si muovono ([Il jitter e la velocity](#il-jitter-e-la-velocity)).
+- **L'ordine dei disegni.** Le parti si disegnano nell'ordine di `FrameGeometry::parts`, raggruppate per pipeline; con `velocityOfMovingPartsOnly`, dentro ogni variante, quelle che si muovono dopo quelle ferme, così ogni pipeline si lega una volta sola. Ordinarle per distanza dalla camera è stato provato in M7.0 e scartato: sulla Radeon 610M la camera che gira costava 1,4–1,8 ms in più in "GBuffer" ([ottimizzazioni](../ottimizzazioni.md#ordine-dei-disegni)).
 - Le normal map si usano solo se la mesh ha le tangenti (`tangent.w` diverso da 0). In un'istanza specchiata si inverte anche l'orientamento dello spazio tangente.
 - `drawCount()` conta le chiamate di disegno dell'ultimo `addPass`, `culledCount()` le parti lasciate fuori.
 - Fino a M5.1 il pass scriveva in `hdr` anche una luce ambiente costante (`GBufferPassParams::ambient` × albedo × occlusione). Da M5.2 la luce ambiente la aggiunge il pass "Lighting", con la BRDF, e il parametro non c'è più (ARCHITECTURE.md §8).
@@ -624,6 +625,7 @@ renderView.instances.push_back(kay::render::RenderInstance{mesh, world, previous
 - **Senza storia.** Un vertice che nel frame prima stava dietro la camera (w ≤ 0) non ha una posizione sullo schermo: la sua velocity vale 2 in x e y, fuori da ogni immagine, e la TAA scarta la storia di quel pixel.
 - **Da dove viene il frame prima.** `RenderCamera::previousClipFromWorld` è la proiezione per la vista del frame prima, senza jitter: `nullopt` vuol dire come questo frame, cioè camera ferma. `RenderInstance::previousWorld` è la trasformazione dell'istanza nel frame prima, `nullopt` per un'istanza che allora non c'era. La sandbox li riempie da `scene::Scene::previousWorldTransform` e dalla camera dell'ultimo frame ([sandbox](sandbox.md)).
 - **Quando si calcola.** Con la TAA, con `RenderSettings::jitter` o per la vista `Velocity`; altrimenti il target non esiste e il pass usa le pipeline senza velocity: con `AntiAliasing::None` non si paga nulla.
+- **Ciò che sta fermo** (M7.0). Con la TAA il pass scrive la velocity solo per le parti che si muovono (`FramePart::moving`: `previousWorld` diverso da `world`), con `GBufferPassParams::velocityOfMovingPartsOnly`. Le altre usano le pipeline che lasciano il target com'è, pulito a `kVelocityFromDepth`, e i loro vertici non calcolano la posizione del frame prima. Dove la trova, la TAA ricava la velocity dalla profondità: per un punto fermo basta la camera. Il `Renderer` dà al pass "TAA" una matrice, calcolata dalla CPU, che porta un punto dello spazio di clip di questo frame, con il jitter, a quello del frame prima (`TaaParams::previousClipFromClip`); con la camera ferma non la dà, e la velocity di ciò che sta fermo è 0, come la scriverebbe il G-buffer. Il risultato è lo stesso: un cubo fermo visto da una camera che si sposta a destra dà la stessa immagine di un cubo che si sposta a sinistra davanti a una camera ferma, che scrive la sua velocity (`tests/render/TaaTests.cpp`). La vista `Velocity` mostra sempre la velocity scritta da tutte le parti, e `FrameResult::velocity` la contiene così come il pass l'ha lasciata.
 - **La prova:** `tests/render/VelocityTests.cpp`. Il jitter: gli 8 punti diversi, dentro il pixel, che si ripetono; la proiezione spostata muove i punti a ogni profondità del numero di pixel chiesto. Sulla GPU, con il `Renderer`: con la camera e la scena ferme e il jitter acceso la velocity è 0 in ogni pixel, frame dopo frame, mentre il jitter cambia; con la camera spostata di 0,1 m la velocity di oltre 1000 pixel del pavimento è quella calcolata sulla CPU per il centro del pixel, entro il 2%; un cubo spostato di 0,2 m ha la velocity del suo movimento e il pavimento 0; la vista `Velocity` mostra grigio medio, rosso dove il cubo si muove a destra, nero lo sfondo, senza jitter.
 
 ### Costo della velocity
@@ -830,10 +832,16 @@ if (settings.isPassEnabled(kay::render::AmbientOcclusionPass::kName))
 params.ambientOcclusion = ambientOcclusion;
 ```
 
-`addPasses` aggiunge due pass, entrambi un triangolo a schermo intero (`shaders/ambient_occlusion.slang`, [shader](shader.md)), e restituisce l'immagine filtrata, grande come il G-buffer:
+`addPasses` aggiunge due pass, a mezza risoluzione quattro, tutti un triangolo a schermo intero (`shaders/ambient_occlusion.slang`, [shader](shader.md)), e restituisce l'immagine filtrata, grande come il G-buffer:
 
 - **"AmbientOcclusion"** (`kName`) guarda attorno a ogni pixel lungo alcune fette dello schermo, da una parte e dall'altra. In ogni fetta trova i due orizzonti, cioè quanto in alto arrivano le superfici entro il raggio, e integra in forma chiusa la luce che passa tra loro, pesata con il coseno. Su una superficie libera il risultato è esattamente 1, qualunque sia la sua inclinazione.
-- **"AmbientOcclusionFilter"** (`kFilterName`) toglie il rumore delle poche fette con una media di 3 × 3 pixel che lascia fuori le superfici a un'altra profondità, applica l'intensità e, a mezza risoluzione, riporta l'immagine a quella piena.
+- **"AmbientOcclusionFilter"** (`kFilterName`) toglie il rumore delle poche fette con una media di 3 × 3 pixel che lascia fuori le superfici a un'altra profondità e applica l'intensità; a mezza risoluzione lavora sull'immagine piccola e l'intensità viene dopo.
+
+A mezza risoluzione (`halfResolution`, il default da M7.0) i pass sono quattro:
+
+- **"AmbientOcclusionDepth"** (`kDepthName`), prima degli altri, sceglie per ogni blocco di 2 × 2 pixel del G-buffer la superficie che lo rappresenta e ne copia profondità e normale in due immagini piccole (`kHalfDepthFormat`, `R32Float`, e `Rg16Snorm`). Due pixel sono sulla stessa superficie se le profondità distano meno del 2% e le normali meno di circa 35°; vince quella che copre più pixel del blocco, e a pari pixel quella più rivolta alla camera. Una fessura o il fianco di un gradino largo un pixel, come lo spazio tra due ante, copre al massimo due pixel del blocco accanto alla superficie in cui è scavato, che copre gli altri due e guarda la camera: non vince mai, ovunque cada. Prima, con il solo pixel in alto a sinistra, vinceva dove lo attraversava e altrove no, e la sua occlusione disegnava una fila di puntini scuri. Se il pixel in alto a sinistra non è sulla superficie scelta, la profondità è quella del piano degli altri tre in quel punto, o di un pixel vicino della superficie. I punti che "AmbientOcclusion" guarda sono così vicini in memoria come a piena risoluzione: leggendo la profondità del G-buffer costava il doppio.
+- **"AmbientOcclusion"** e **"AmbientOcclusionFilter"** lavorano sulle immagini piccole; il filtro scrive in `kHalfFilteredFormat` (`R16Float`), senza l'intensità.
+- **"AmbientOcclusionUpsample"** (`kUpsampleName`) porta l'immagine a piena risoluzione in `kAmbientOcclusionFormat`: ogni pixel prende i 2 × 2 pixel piccoli attorno, pesati come in un filtro bilineare e per quanto la loro profondità è vicina al piano della sua superficie, e applica l'intensità. Fare lo stesso calcolo dentro "Lighting", senza il pass e la sua immagine, è stato provato in M7.0 e scartato: sulla 610M "Lighting" cresceva quanto il pass costava ([ottimizzazioni](../ottimizzazioni.md#provate-e-scartate)).
 
 | Qualità | Fette × passi per lato | Punti per pixel |
 | --- | --- | --- |
@@ -842,7 +850,7 @@ params.ambientOcclusion = ambientOcclusion;
 | `High` | 3 × 3 | 18 |
 | `Ultra` | 9 × 3 | 54, per confrontare le altre |
 
-- La direzione delle fette cambia da un pixel all'altro con uno schema di 3 × 3 pixel, lo stesso in ogni frame: il filtro lo cancella, e un'immagine ferma resta ferma.
+- La direzione delle fette cambia da un pixel all'altro con uno schema di 3 × 3 pixel, lo stesso in ogni frame: il filtro lo cancella, e un'immagine ferma resta ferma. Uno schema che cambia a ogni frame, lasciato da mediare alla TAA, è stato provato in M7.0 e scartato: non toglieva i puntini lungo le fessure e faceva cambiare l'immagine da un frame all'altro il 12% in più.
 - Una superficie copre del tutto fino al 40% del raggio; da lì il suo effetto cala, e al raggio è zero. Un oggetto che si avvicina non fa quindi scattare l'immagine.
 - Dove non c'è nulla (profondità 0) vale 1. Lo stesso dove il raggio, visto da lontano, è più piccolo di un pixel.
 - I valori delle impostazioni fuori dai loro intervalli vengono riportati dentro. `extraUsage` aggiunge usi all'immagine, per esempio `CopySource` per rileggerla.
@@ -851,7 +859,7 @@ params.ambientOcclusion = ambientOcclusion;
 
 - un oggetto fuori dall'immagine, o nascosto dietro un altro, non copre nulla. Lungo i bordi dell'immagine l'occlusione è quindi più chiara del giusto, e cambia quando la camera gira;
 - di un oggetto vede solo la faccia davanti, e lo tratta come se fosse spesso: un oggetto sottile, come la gamba di una sedia, scurisce un po' più del dovuto ciò che gli sta dietro, entro il raggio;
-- a mezza risoluzione un oggetto largo un pixel può perdere la sua occlusione.
+- a mezza risoluzione un oggetto largo meno di due pixel, come la fessura tra due ante, prende l'occlusione della superficie attorno; lungo le fessure orizzontali larghe circa due pixel resta una tratteggiatura leggera, che si vede anche a piena risoluzione.
 
 ### Costo dell'occlusione ambientale
 
@@ -889,6 +897,18 @@ Sulla RTX 4060, lo stesso giorno e nello stesso modo, con M6.1; i due pass insie
 | `Ultra`, mezza risoluzione | 0,29 ms | 1,64 ms |
 
 A 2560×1440 il filtro vale 0,18 ms a ogni qualità: in alcune prove il lavoro di altri programmi lo faceva sembrare più lungo, e qui si usa il valore delle prove pulite. Come ridurre questi costi è in [ottimizzazioni](../ottimizzazioni.md#occlusione-ambientale).
+
+**A 1920×1080 sulla Radeon 610M, con il default di M7.0.** Misurato il 17 dicembre 2026 con l'alimentatore, build `release`, finestra `offscreen`, dalla camera `1.5,1.6,2.0,41,-12` con l'esposizione a 4,3 EV e la TAA, mediana di 600 frame in tre prove alternate:
+
+| Pass | `Medium` a piena risoluzione (fino a M7.0) | `High` a mezza risoluzione (default) |
+| --- | --- | --- |
+| "AmbientOcclusionDepth" | — | 0,56–0,57 ms |
+| "AmbientOcclusion" | 8,41–9,22 ms | 2,81–2,98 ms |
+| "AmbientOcclusionFilter" | 2,22–2,37 ms | 0,60–0,62 ms |
+| "AmbientOcclusionUpsample" | — | 1,19–1,32 ms |
+| **In tutto** | **10,6–11,6 ms** | **5,2–5,5 ms** |
+
+Lo scarto da `Ultra` della vista, dalla spot, dal divano e dall'angolo: 0,029, 0,029 e 0,027 per `High` a mezza risoluzione, 0,027, 0,037 e 0,038 per `Medium` a piena. Sulla RTX 4060 la catena nuova, con la copia della profondità, va ancora misurata.
 
 ## L'illuminazione
 

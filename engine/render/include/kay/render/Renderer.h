@@ -62,7 +62,8 @@ struct FrameResult
     // the output, in kCaptureFormat, and it can be read back. Invalid without.
     GraphTexture capture;
     // The velocity the pass "GBuffer" wrote (GBufferTargets::velocity), when the frame computed it: with
-    // RenderSettings::jitter, or for the view Velocity. Invalid otherwise.
+    // RenderSettings::jitter, or for the view Velocity. Invalid otherwise. With the TAA only the parts that
+    // move write theirs: elsewhere it holds kVelocityFromDepth, and the TAA computes it from the depth.
     GraphTexture velocity;
     // How far the jitter moved the projection of this frame, in pixels (jitterOffset); 0 without it.
     math::Vec2 jitter{0.0f};
@@ -74,8 +75,9 @@ struct FrameResult
 // adds its own passes (ImGui) and executes the graph. Created after the Device and destroyed before it.
 //
 // The frame today: "GBuffer" draws what the camera sees of the view into the G-buffer, at the resolution of
-// the settings, with the emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter" compute how
-// much of the ambient light reaches each pixel; "Lighting" adds to hdr the light of the view's lights and of
+// the settings, with the emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter", at half
+// resolution between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute how much of the ambient
+// light reaches each pixel; "Lighting" adds to hdr the light of the view's lights and of
 // the ambient light; "Exposure" measures hdr, when the settings ask for the automatic exposure; "Tonemap"
 // brings hdr onto the output with the exposure and the tonemapping curve, stretching it when it is smaller.
 // When the settings ask for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it

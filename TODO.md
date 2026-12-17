@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 16 dicembre 2026 (v0.1 pubblicata con il tag `v0.1.0`; decise la v0.2 e le sue release intermedie; la prossima è M7.0, i 1080p nativi sulla Radeon 610M, sul branch `m7`).
+Ultimo aggiornamento: 17 dicembre 2026 (M7.0 fatta, con l'obiettivo della Radeon 610M rivisto a 1280×720 a 60 fps; la prossima è M7.0b, i conti a 16 bit, poi M7.1, sul branch `m7`).
 
 ## Come si usa
 
@@ -66,7 +66,8 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M6.5 TAA | fatto |
 | | M6.6 MSAA | fatto |
 | | M6.7 Istruzioni di build e v0.1 | fatto |
-| M7 | M7.0 1080p nativi sulla Radeon 610M | da fare |
+| M7 | M7.0 1080p nativi sulla Radeon 610M | fatto |
+| | M7.0b Conti a 16 bit in "Lighting" e "TAA" (prova) | da fare |
 | | M7.1 Job system | da fare |
 | | M7.2 Caricamento in parallelo | da fare |
 | | M7.3 Tracy e storico dei frame | da fare |
@@ -249,7 +250,8 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M6 | Dove stanno le ottimizzazioni possibili | *Decisa il 15 dicembre 2026:* in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), nel repository, ognuna con le soluzioni possibili. Si applicano quando il progetto lo decide | — |
 | M7 | Dividere la v0.2 | *Decisa il 16 dicembre 2026:* in cinque tappe, M7–M11, ognuna una release: M7 la v0.1.1, M8 la v0.1.2, M9 la v0.1.3, M10 e M11 insieme la v0.2.0. L'unione a `main` e il tag si chiedono alla fine di ogni tappa | D22 |
 | M7 | Piattaforme | *Decisa il 16 dicembre 2026:* come nel piano, Linux e Windows (M18). Oggi conta Linux in generale, che comprende lo Steam Deck: lo si tiene in considerazione, purché non rallenti il lavoro. Le console solo come progetto a parte | D1 |
-| M7 | Obiettivo della macchina minima | *Decisa il 16 dicembre 2026:* almeno 40–45 fps a 1920 × 1080 nativi sulla Radeon 610M (22–25 ms per frame), non più 30 fps a 1280 × 720. Il lavoro per arrivarci viene subito, prima di M7 (M7.0) | D20 |
+| M7 | Obiettivo della macchina minima | *Decisa il 16 dicembre 2026:* almeno 40–45 fps a 1920 × 1080 nativi sulla Radeon 610M (22–25 ms per frame), non più 30 fps a 1280 × 720. Il lavoro per arrivarci viene subito, prima di M7 (M7.0). *Rivista il 17 dicembre 2026, a M7.0 finita:* sulla 610M basta 1280 × 720 a 60 fps, per ora; non si ottimizza oltre per lei, perché è troppo debole per molte delle tecniche dell'engine e inseguirla lo limiterebbe. M7.0 l'ha portata a 24–25 ms a 1080p e a 11–16 ms a 720p | D20 |
+| M8 | Il nuovo requisito minimo dell'hardware | Aperta dal 17 dicembre 2026: la 610M non è più la GPU su cui si dimensionano le tecniche. Da scegliere la classe minima (per esempio quella dello Steam Deck, RDNA 2 con 8 CU, o una dedicata della generazione GTX 10) e il suo obiettivo; la 610M può restare la macchina su cui si prova la correttezza | — |
 | M7 | Budget per sistema | *Decisa il 16 dicembre 2026:* i valori qui sotto, mostrati nel pannello e corretti con le misure | D20 |
 | M7 | Modello dei thread | *Decisa il 16 dicembre 2026:* il thread principale distribuisce lavori in ogni fase del frame e ne esegue anche lui; il pool si dimensiona a runtime sui core della macchina, con un'impostazione per il massimo dei thread. L'opzione per riservare due o più thread, utile per le console e per certo hardware, si valuta più avanti. Un thread di rendering separato solo se le misure lo chiedono. Su Vulkan, come su D3D12, i pass pesanti non si registrano tutti su un thread: comandi su più thread in M7.7 | D19 |
 | M7 | Job system | *Decisa il 16 dicembre 2026:* enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e dipendenze esplicite | D6 |
@@ -3316,7 +3318,7 @@ Le decisioni sono state prese il 16 dicembre 2026 (tabella delle decisioni in ci
 
 ### M7.0 · 1080p nativi sulla Radeon 610M
 
-**Stato:** da fare
+**Stato:** fatto il 17 dicembre 2026, con l'obiettivo rivisto dal progetto (Note di lavoro)
 
 **Obiettivo.** La stanza a 1920 × 1080 nativi, con la TAA e le altre impostazioni di default, sta in 22–25 ms di GPU sulla Radeon 610M, cioè 40–45 fps. Oggi ne costa circa 33,5 (29 fps). L'immagine resta la stessa, oppure ogni differenza si guarda e si accetta.
 
@@ -3351,9 +3353,9 @@ Misure di partenza, sulla 610M il 16 dicembre 2026, build `release`, finestra `o
 
 **Lavoro**
 
-- [ ] Misure di partenza: tre prove alternate, con e senza TAA, anche con l'ombra della spot.
-- [ ] Le ottimizzazioni, una alla volta, ognuna con la sua misura.
-- [ ] I default per le GPU deboli.
+- [x] Misure di partenza: tre prove alternate, con e senza TAA, anche con l'ombra della spot.
+- [x] Le ottimizzazioni, una alla volta, ognuna con la sua misura.
+- [x] I default per le GPU deboli: lo stesso default su ogni GPU, deciso dal progetto (Note di lavoro).
 
 **Test**
 
@@ -3374,6 +3376,56 @@ Misure di partenza, sulla 610M il 16 dicembre 2026, build `release`, finestra `o
 - ARCHITECTURE.md §5 (macchina minima), §8 e §9.
 
 **Commit:** `M7.0: 1080p nativi sulla Radeon 610M`
+
+**Note di lavoro**
+
+Misure sulla 610M: build `release`, finestra `offscreen`, dalla camera della spot (`1.5,1.6,2.0,41,-12`) con l'esposizione a 4,3 EV dove non è scritto altro, mediana di 600 frame. "Prima" è il commit `31f6783`, ricostruito da un archivio di git; le prove si alternano tra le due build.
+
+**Risultato.** A 1920 × 1080 con la TAA il frame della GPU scende al 78% circa, in ogni prova, ma il valore assoluto dipende dallo stato del portatile. Con l'alimentatore, il 17 dicembre alle 8, tre prove alternate:
+
+| Vista | Prima | Dopo |
+| --- | --- | --- |
+| spot, TAA | 31,2–32,1 ms | 24,4–25,0 ms |
+| spot, senza antialiasing | 22,9–25,3 | 18,4–19,2 |
+| divano, TAA | 30,9–31,8 | 24,1–24,5 |
+| angolo, TAA | 38,4–40,2 | 29,3–29,8 |
+| spot, TAA, ombra della spot | 34,2–35,6 | 27,7–30,9 |
+| spot, TAA, esposizione automatica | 30,9–31,8 | 24,9–25,9 |
+| spot, TAA, camera che gira (`--camera-move 0,0,0,0.2`) | 34,3–35,7 | 27,3–29,1 |
+
+La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, scartato): dalla spot non cambia nulla, dall'angolo 0,8 ms in meno, con la camera che gira 1,4 in più in "GBuffer". Un'ora dopo, con la batteria in carica e il profilo "balanced", la stessa prova dava 33,9–38,2 ms prima e 28,3–28,9 dopo. A 1280 × 720, tre prove alternate con l'alimentatore: spot con la TAA da 13,8–16,8 a 11,3–12,0 ms, divano da 13,4–17,6 a 11,4–12,2, angolo da 18,6–22,1 a 16,0–16,5, con l'ombra da 17,6–19,2 a 14,9–16,5, senza antialiasing da 10,3–12,9 a 9,1–9,8: 60 fps o più da ogni vista.
+
+**L'obiettivo rivisto.** Il 17 dicembre 2026 il progetto ha deciso di non ottimizzare oltre per la 610M: è troppo debole per molte delle tecniche che l'engine vuole, e inseguirla limiterebbe l'engine. 1280 × 720 a 60 fps sulla 610M va bene per ora; il requisito minimo dell'hardware va rivisto (ARCHITECTURE.md §8 e "Da decidere" in §9). I 1080p a 40–45 fps sulla 610M, l'obiettivo del 16 dicembre, non si inseguono più.
+
+**Applicato, nell'ordine** (i guadagni nel dettaglio in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#già-fatte)):
+
+1. **Occlusione ambientale Alta a mezza risoluzione come default**, su ogni GPU: costa meno di Media a piena anche sulla RTX 4060 ed è più vicina a Ultra, quindi una regola per le GPU deboli non serve (decisione del progetto, ARCHITECTURE.md §8). Per farla rendere: il pass nuovo "AmbientOcclusionDepth" copia profondità e normale di ogni blocco di 2 × 2 pixel in immagini piccole (`R32Float` e `Rg16Snorm`), il filtro lavora a mezza risoluzione (`R16Float`) e "AmbientOcclusionUpsample" riporta l'immagine a quella piena seguendo i bordi. Tutta l'occlusione da 10,6–11,6 a 5,2–5,5 ms a 1080p. In `rhi` i formati `R16Float` e `R32Float`.
+2. **Un difetto trovato guardando le catture:** lungo le fessure larghe un pixel, come tra le ante della porta, l'occlusione a mezza risoluzione disegnava una fila di puntini. Venivano dal pixel in alto a sinistra di ogni blocco, che finiva sulla fessura in alcuni blocchi e non in altri. Ora "AmbientOcclusionDepth" sceglie la superficie che copre più pixel del blocco (profondità entro il 2%, normali entro circa 35°), a pari pixel la più rivolta alla camera. Resta una tratteggiatura leggera lungo le fessure orizzontali larghe circa due pixel, che si vede anche a piena risoluzione.
+3. **La velocity solo per ciò che si muove.** Con la TAA le parti ferme usano pipeline che lasciano com'è il target della velocity (`rhi::GraphicsPipelineDesc::keptColorTargets`, con la funzione `independentBlend` del device), pulito a `kVelocityFromDepth`; la TAA ricava la loro velocity dalla profondità con una matrice di 3 righe calcolata dalla CPU nelle push constant (`TaaParams::previousClipFromClip`), nessuna a camera ferma. "GBuffer" −0,5 ms dalla spot, −1,5 dall'angolo; l'immagine a camera ferma resta identica byte per byte. La prima versione leggeva per ogni pixel tre matrici delle costanti del frame e costava 3 ms in "TAA": la segnalazione del progetto di uno scatto quando si inizia a muoversi è arrivata con quella build, mentre la GPU era divisa anche con le misure in corso.
+
+**Provato e scartato** (numeri in [Provate e scartate](Docs/ottimizzazioni.md#provate-e-scartate)): lo schema del GTAO che cambia a ogni frame con la TAA; una regola per i pixel isolati nel filtro; le parti di "GBuffer" ordinate per distanza, per l'angolo più lontano o per il punto più vicino del box (+1,4–1,8 ms con la camera che gira); la salita dell'occlusione a piena risoluzione dentro "Lighting", che cresceva quanto il pass tolto; lo sharpening letto con il campionamento nearest.
+
+**Dove va il tempo oggi, a 1080p dalla spot con la TAA:** "GBuffer" 6,2–6,5 ms, occlusione 5,2–5,5, "Lighting" 6,6–6,9 (limitato dai calcoli: circa 150 istruzioni per luce, sei luci), "TAA" 4,9–5,2, "Tonemap" 1,2–1,4 (lo sharpening ne vale circa 0,9). Il passo successivo più grande sono i conti a 16 bit in "Lighting" e "TAA": il progetto ha chiesto di provarli subito, in M7.0b.
+
+**Test nuovi:** in `rhi`, una pipeline che lascia com'è un target e i formati nuovi; in `render`, la regola `FramePart::moving`, il default dell'occlusione, il cubo fermo con la camera che si sposta che dà la stessa immagine del cubo che si sposta con la camera ferma (con la ricostruzione rotta di proposito fallisce), il conteggio delle pipeline di F5 (38, con le sei di "GBuffer" che lasciano la velocity com'è). `ctest --preset debug` verde, anche su llvmpipe; la sandbox `debug` senza messaggi della validation con la TAA, l'MSAA a 4 e 8 campioni, le viste dell'occlusione e della velocity, l'occlusione a piena risoluzione, la risoluzione ridotta, la camera in movimento e l'ombra.
+
+**Da verificare** sulla RTX 4060, da una persona: la catena nuova dell'occlusione e la velocity ricostruita a 2560 × 1440.
+
+### M7.0b · Conti a 16 bit in "Lighting" e "TAA" (prova)
+
+**Stato:** da fare
+
+**Obiettivo.** Provare i conti a 16 bit (`shaderFloat16`) nei due pass limitati dai calcoli, "Lighting" e "TAA", deciso dal progetto il 17 dicembre 2026. Le GPU AMD recenti, come la 610M e lo Steam Deck, e le NVIDIA Turing ne fanno due alla volta; le Ampere e le Ada, come la RTX 4060, alla stessa velocità dei 32 bit; le GTX 10 molto più lenti. Per questo serve una variante dello shader scelta dal supporto del device, e i 32 bit restano dove i 16 non convengono.
+
+**Lavoro**
+
+- [ ] La funzione `shaderFloat16` facoltativa in `rhi`, e come sapere se il device la fa veloce (non basta che la offra: le GTX 10 la offrono lenta).
+- [ ] Le varianti a 16 bit di "Lighting" e "TAA", con le posizioni, le profondità e la rugosità alla quarta della BRDF a 32 bit.
+- [ ] Misure prima e dopo sulla 610M a 1280 × 720 e 1920 × 1080; sulla RTX 4060 da una persona.
+
+**Fatto quando:** i test di "Lighting" e "TAA" passano con le stesse tolleranze, l'immagine cambia di pochissimo (cattura a confronto), il guadagno è misurato; se non rende, si annota in [Provate e scartate](Docs/ottimizzazioni.md#provate-e-scartate) e la variante non entra.
+
+**Commit:** `M7.0b: conti a 16 bit in Lighting e TAA`
 
 **Note di lavoro**
 

@@ -129,6 +129,7 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
         part.instance = static_cast<u32>(i);
         part.mesh = instance.mesh;
         part.mirrored = glm::determinant(math::Mat3(instance.world)) < 0.0f;
+        part.moving = instance.previousWorld.has_value() && *instance.previousWorld != instance.world;
         for (usize index = 0; index < mesh.parts.size(); ++index)
         {
             const GpuMeshPart& source = mesh.parts[index];

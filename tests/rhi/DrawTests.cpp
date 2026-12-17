@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -896,6 +897,64 @@ TEST_CASE("rhi::CommandList: additive blending sums colors, beyond 1 on a float 
         }
     }
     CHECK(wrong == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::CommandList: a pipeline leaves the color targets it keeps as they are")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const TextureUsage usage = TextureUsage::ColorAttachment | TextureUsage::CopySource;
+    const TextureHandle written = createTexture(*device, Format::Rgba8Unorm, usage, "test: written target");
+    const TextureHandle kept = createTexture(*device, Format::Rgba8Unorm, usage, "test: kept target");
+    // The fragment shader writes only its first target; the pipeline keeps the second.
+    GraphicsPipelineDesc desc;
+    desc.shader = shader;
+    desc.vertexEntryPoint = "vsRect";
+    desc.fragmentEntryPoint = "psRect";
+    desc.colorFormats = {Format::Rgba8Unorm, Format::Rgba8Unorm};
+    desc.keptColorTargets = 1u << 1;
+    desc.debugName = "test: rectangle that keeps its second target";
+    const PipelineHandle pipeline = device->createGraphicsPipeline(desc);
+    REQUIRE(written.isValid());
+    REQUIRE(kept.isValid());
+    REQUIRE(pipeline.isValid());
+
+    RectConstants rect;
+    rect.color = {1.0f, 0.0f, 0.0f, 1.0f};
+    REQUIRE(device->submitImmediate(
+        [&](CommandList& commands)
+        {
+            commands.transition(written, TextureState::ColorAttachment);
+            commands.transition(kept, TextureState::ColorAttachment);
+            RenderingDesc rendering;
+            rendering.colorTargets[0] = ColorTarget{written, LoadOp::Clear, kClearColor, {}};
+            rendering.colorTargets[1] = ColorTarget{kept, LoadOp::Clear, {0.0f, 0.0f, 1.0f, 1.0f}, {}};
+            commands.beginRendering(rendering);
+            commands.bindPipeline(pipeline);
+            drawRect(commands, rect);
+            commands.endRendering();
+        }));
+
+    // The rectangle covers both targets: red in the first, the clear color still in the second.
+    for (const auto& [texture, expected] : {std::pair{written, std::array<u8, 4>{255, 0, 0, 255}},
+                                            std::pair{kept, std::array<u8, 4>{0, 0, 255, 255}}})
+    {
+        const std::optional<std::vector<std::byte>> pixels = device->readTexture(texture, 0);
+        REQUIRE(pixels.has_value());
+        REQUIRE(pixels->size() == usize{kTargetSize} * kTargetSize * 4);
+        u32 wrong = 0;
+        for (usize pixel = 0; pixel < usize{kTargetSize} * kTargetSize; ++pixel)
+        {
+            for (usize channel = 0; channel < 4; ++channel)
+            {
+                wrong += static_cast<u8>((*pixels)[pixel * 4 + channel]) == expected[channel] ? 0u : 1u;
+            }
+        }
+        CHECK(wrong == 0u);
+    }
     checkNoMessages(*device);
 }
 

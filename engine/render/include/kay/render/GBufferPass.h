@@ -31,6 +31,10 @@ inline constexpr rhi::Format kGBufferDepthFormat = rhi::Format::D32Float;  // re
 // How far each pixel has moved on the screen since the frame before, in texture coordinates: only for the TAA
 // and the view "Velocity".
 inline constexpr rhi::Format kGBufferVelocityFormat = rhi::Format::Rg16Float;
+// The velocity, on both axes, of the pixels the pass "GBuffer" leaves to the TAA (GBufferPassParams::
+// velocityOfMovingPartsOnly): four images to the left and up in one frame, which a surface that moved that
+// far, with no history to read anyway, is the only one to share. Mirrored in shaders/taa.slang.
+inline constexpr f32 kVelocityFromDepth = -4.0f;
 
 // The textures of the G-buffer in a RenderGraph. With MSAA (samples > 1) albedo, normal, material and
 // velocity have that many samples per pixel; the pass "GBuffer" draws the light and the depth into
@@ -48,7 +52,8 @@ struct GBufferTargets
     // a pixel: ambient occlusion, debug drawing, views of the G-buffer.
     GraphTexture depth;
     // Invalid unless asked for: then the pass "GBuffer" writes the velocity too, with the pipelines that have
-    // it. The surface at uv was at uv - velocity in the frame before; 0 where nothing is drawn.
+    // it. The surface at uv was at uv - velocity in the frame before; 0 where nothing is drawn, or
+    // kVelocityFromDepth with GBufferPassParams::velocityOfMovingPartsOnly.
     GraphTexture velocity;
     // With MSAA only: the emitted light and the depth of every sample.
     GraphTexture multisampledHdr;
@@ -95,6 +100,11 @@ struct GBufferPassParams
     // The parts that cannot be seen through this frustum are not drawn (FrameGeometry::partsInside): the one
     // of the camera in the frame constants. Without it, every part is.
     std::optional<math::Frustum> frustum;
+    // With the velocity target: only the parts that move (FramePart::moving) write it. The others, and where
+    // nothing is drawn, keep kVelocityFromDepth, and the pass "TAA" computes their velocity from the depth
+    // and the camera of the two frames. It spares the target and the vertices' second position for all that
+    // stands still. False: every part writes it, for the view Velocity.
+    bool velocityOfMovingPartsOnly = false;
     // False: the pass only clears its targets (RenderSettings turns it off this way).
     bool drawInstances = true;
     // With MSAA: the pass resolves multisampledHdr into hdr. False when the pass "Lighting" writes all of hdr

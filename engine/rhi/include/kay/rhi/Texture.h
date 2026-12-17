@@ -25,6 +25,8 @@ enum class Format : u8
     Rgba16Float, // R16G16B16A16_SFLOAT: HDR colors
     Rg16Snorm,   // R16G16_SNORM: octahedral normals in the G-buffer
     Rg16Float,   // R16G16_SFLOAT: pairs of values, such as the ambient occlusion and its depth
+    R16Float,    // R16_SFLOAT: one value, such as the ambient occlusion at half resolution
+    R32Float,    // R32_SFLOAT: one precise value, such as a copy of the depth
     D32Float,    // D32_SFLOAT: depth, with reversed Z
 };
 

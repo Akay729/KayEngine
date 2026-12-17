@@ -503,6 +503,8 @@ bool Device::Impl::createDevice()
     features10.samplerAnisotropy = VK_TRUE;
     features10.textureCompressionBC = VK_TRUE;
     features10.shaderInt64 = VK_TRUE;
+    // The color targets of a pipeline with different write masks (GraphicsPipelineDesc::keptColorTargets).
+    features10.independentBlend = VK_TRUE;
 
     VkPhysicalDeviceVulkan11Features features11{};
     features11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;

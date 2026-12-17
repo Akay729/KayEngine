@@ -186,7 +186,8 @@ TEST_CASE("render::AmbientOcclusionQuality: every quality once, by its name in a
     CHECK((ambientOcclusionQualityFromString("ultra") == AmbientOcclusionQuality::Ultra));
     CHECK_FALSE(ambientOcclusionQualityFromString("").has_value());
     CHECK_FALSE(ambientOcclusionQualityFromString("medium-half").has_value());
-    CHECK((RenderSettings{}.ambientOcclusion.quality == AmbientOcclusionQuality::Medium));
+    CHECK((RenderSettings{}.ambientOcclusion.quality == AmbientOcclusionQuality::High));
+    CHECK(RenderSettings{}.ambientOcclusion.halfResolution);
 }
 
 TEST_CASE("render::Tonemapper: every curve once, by its name in any case")
