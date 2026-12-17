@@ -161,6 +161,23 @@ target_compile_definitions(kay-imgui
 # Built with the sanitizers too, when they are on, so they also check what the engine asks of ImGui.
 target_link_libraries(kay-imgui PRIVATE kay-sanitizers)
 
+# enkiTS, the task scheduler behind kay::JobSystem (engine/core): only engine/core/src/JobSystem.cpp includes
+# its header. Without the C interface and the examples; three task priorities, enkiTS's default.
+set(ENKITS_BUILD_C_INTERFACE OFF)
+set(ENKITS_BUILD_EXAMPLES OFF)
+set(ENKITS_BUILD_SHARED OFF)
+set(ENKITS_INSTALL OFF)
+FetchContent_Declare(enkiTS
+    URL https://github.com/dougbinks/enkiTS/archive/refs/tags/v1.12.tar.gz
+    URL_HASH SHA256=8373b6199d56816bd3ba58432eae74e2ebd5afcfdffb723073cc34730b189fd5
+    SYSTEM
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(enkiTS)
+kay_add_license(NAME enkiTS VERSION 1.12 TERMS "zlib" SOURCE_DIR "${enkits_SOURCE_DIR}" FILES License.txt)
+# Built with the sanitizers too: ThreadSanitizer must see the atomics of the scheduler, or it reports races that
+# are not there.
+target_link_libraries(enkiTS PRIVATE kay-sanitizers)
+
 if(KAY_BUILD_TESTS)
     set(DOCTEST_NO_INSTALL ON)
     set(DOCTEST_WITH_TESTS OFF)

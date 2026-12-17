@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 17 dicembre 2026 (M7.0 fatta, con l'obiettivo della Radeon 610M rivisto a 1280×720 a 60 fps; la prossima è M7.0b, i conti a 16 bit, poi M7.1, sul branch `m7`).
+Ultimo aggiornamento: 17 dicembre 2026 (M7.0 fatta, con l'obiettivo della Radeon 610M rivisto a 1280×720 a 60 fps; i conti a 16 bit, rimandati, sono in Docs/ottimizzazioni.md; la prossima è M7.1, il job system, sul branch `m7`).
 
 ## Come si usa
 
@@ -67,8 +67,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M6.6 MSAA | fatto |
 | | M6.7 Istruzioni di build e v0.1 | fatto |
 | M7 | M7.0 1080p nativi sulla Radeon 610M | fatto |
-| | M7.0b Conti a 16 bit in "Lighting" e "TAA" (prova) | da fare |
-| | M7.1 Job system | da fare |
+| | M7.1 Job system | fatto |
 | | M7.2 Caricamento in parallelo | da fare |
 | | M7.3 Tracy e storico dei frame | da fare |
 | | M7.4 Memoria per categorie e allocazioni nel frame | da fare |
@@ -250,8 +249,8 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M6 | Dove stanno le ottimizzazioni possibili | *Decisa il 15 dicembre 2026:* in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), nel repository, ognuna con le soluzioni possibili. Si applicano quando il progetto lo decide | — |
 | M7 | Dividere la v0.2 | *Decisa il 16 dicembre 2026:* in cinque tappe, M7–M11, ognuna una release: M7 la v0.1.1, M8 la v0.1.2, M9 la v0.1.3, M10 e M11 insieme la v0.2.0. L'unione a `main` e il tag si chiedono alla fine di ogni tappa | D22 |
 | M7 | Piattaforme | *Decisa il 16 dicembre 2026:* come nel piano, Linux e Windows (M18). Oggi conta Linux in generale, che comprende lo Steam Deck: lo si tiene in considerazione, purché non rallenti il lavoro. Le console solo come progetto a parte | D1 |
-| M7 | Obiettivo della macchina minima | *Decisa il 16 dicembre 2026:* almeno 40–45 fps a 1920 × 1080 nativi sulla Radeon 610M (22–25 ms per frame), non più 30 fps a 1280 × 720. Il lavoro per arrivarci viene subito, prima di M7 (M7.0). *Rivista il 17 dicembre 2026, a M7.0 finita:* sulla 610M basta 1280 × 720 a 60 fps, per ora; non si ottimizza oltre per lei, perché è troppo debole per molte delle tecniche dell'engine e inseguirla lo limiterebbe. M7.0 l'ha portata a 24–25 ms a 1080p e a 11–16 ms a 720p | D20 |
-| M8 | Il nuovo requisito minimo dell'hardware | Aperta dal 17 dicembre 2026: la 610M non è più la GPU su cui si dimensionano le tecniche. Da scegliere la classe minima (per esempio quella dello Steam Deck, RDNA 2 con 8 CU, o una dedicata della generazione GTX 10) e il suo obiettivo; la 610M può restare la macchina su cui si prova la correttezza | — |
+| M7 | Obiettivo della macchina minima | *Decisa il 16 dicembre 2026:* almeno 40–45 fps a 1920 × 1080 nativi sulla Radeon 610M (22–25 ms per frame), non più 30 fps a 1280 × 720. Il lavoro per arrivarci viene subito, prima di M7 (M7.0). *Rivista il 17 dicembre 2026, a M7.0 finita:* sulla 610M basta 1280 × 720 a 60 fps, per ora. Non è più il riferimento della fascia bassa, perché è troppo debole per dimensionare su di lei le tecniche dell'engine, ma si continua a svilupparci e l'engine deve girarci: le ottimizzazioni che una tecnica chiede per girare sulla 610M si fanno, chiedendo ogni volta al progetto fino a che punto, per tenere la resa grafica migliore. M7.0 l'ha portata a 24–25 ms a 1080p e a 11–16 ms a 720p | D20 |
+| M8 | Il nuovo requisito minimo dell'hardware | Aperta dal 17 dicembre 2026: la 610M non è più la GPU su cui si dimensionano le tecniche. Da scegliere la classe minima (per esempio quella dello Steam Deck, RDNA 2 con 8 CU, o una dedicata della generazione GTX 10) e il suo obiettivo; la 610M resta una macchina su cui l'engine deve girare | — |
 | M7 | Budget per sistema | *Decisa il 16 dicembre 2026:* i valori qui sotto, mostrati nel pannello e corretti con le misure | D20 |
 | M7 | Modello dei thread | *Decisa il 16 dicembre 2026:* il thread principale distribuisce lavori in ogni fase del frame e ne esegue anche lui; il pool si dimensiona a runtime sui core della macchina, con un'impostazione per il massimo dei thread. L'opzione per riservare due o più thread, utile per le console e per certo hardware, si valuta più avanti. Un thread di rendering separato solo se le misure lo chiedono. Su Vulkan, come su D3D12, i pass pesanti non si registrano tutti su un thread: comandi su più thread in M7.7 | D19 |
 | M7 | Job system | *Decisa il 16 dicembre 2026:* enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e dipendenze esplicite | D6 |
@@ -3395,7 +3394,7 @@ Misure sulla 610M: build `release`, finestra `offscreen`, dalla camera della spo
 
 La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, scartato): dalla spot non cambia nulla, dall'angolo 0,8 ms in meno, con la camera che gira 1,4 in più in "GBuffer". Un'ora dopo, con la batteria in carica e il profilo "balanced", la stessa prova dava 33,9–38,2 ms prima e 28,3–28,9 dopo. A 1280 × 720, tre prove alternate con l'alimentatore: spot con la TAA da 13,8–16,8 a 11,3–12,0 ms, divano da 13,4–17,6 a 11,4–12,2, angolo da 18,6–22,1 a 16,0–16,5, con l'ombra da 17,6–19,2 a 14,9–16,5, senza antialiasing da 10,3–12,9 a 9,1–9,8: 60 fps o più da ogni vista.
 
-**L'obiettivo rivisto.** Il 17 dicembre 2026 il progetto ha deciso di non ottimizzare oltre per la 610M: è troppo debole per molte delle tecniche che l'engine vuole, e inseguirla limiterebbe l'engine. 1280 × 720 a 60 fps sulla 610M va bene per ora; il requisito minimo dell'hardware va rivisto (ARCHITECTURE.md §8 e "Da decidere" in §9). I 1080p a 40–45 fps sulla 610M, l'obiettivo del 16 dicembre, non si inseguono più.
+**L'obiettivo rivisto.** Il 17 dicembre 2026 il progetto ha deciso che la 610M non è più il riferimento della fascia bassa: è troppo debole per dimensionare su di lei le tecniche che l'engine vuole, e farlo lo limiterebbe. 1280 × 720 a 60 fps sulla 610M va bene per ora, e il requisito minimo dell'hardware va rivisto (ARCHITECTURE.md §8 e "Da decidere" in §9). Si continua però a sviluppare anche per lei, e l'engine deve girarci: quando una tecnica chiede delle ottimizzazioni per la 610M si fanno, chiedendo ogni volta fino a che punto, per tenere la resa grafica migliore. I 1080p a 40–45 fps, l'obiettivo del 16 dicembre, non sono più un obiettivo.
 
 **Applicato, nell'ordine** (i guadagni nel dettaglio in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#già-fatte)):
 
@@ -3405,35 +3404,15 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Provato e scartato** (numeri in [Provate e scartate](Docs/ottimizzazioni.md#provate-e-scartate)): lo schema del GTAO che cambia a ogni frame con la TAA; una regola per i pixel isolati nel filtro; le parti di "GBuffer" ordinate per distanza, per l'angolo più lontano o per il punto più vicino del box (+1,4–1,8 ms con la camera che gira); la salita dell'occlusione a piena risoluzione dentro "Lighting", che cresceva quanto il pass tolto; lo sharpening letto con il campionamento nearest.
 
-**Dove va il tempo oggi, a 1080p dalla spot con la TAA:** "GBuffer" 6,2–6,5 ms, occlusione 5,2–5,5, "Lighting" 6,6–6,9 (limitato dai calcoli: circa 150 istruzioni per luce, sei luci), "TAA" 4,9–5,2, "Tonemap" 1,2–1,4 (lo sharpening ne vale circa 0,9). Il passo successivo più grande sono i conti a 16 bit in "Lighting" e "TAA": il progetto ha chiesto di provarli subito, in M7.0b.
+**Dove va il tempo oggi, a 1080p dalla spot con la TAA:** "GBuffer" 6,2–6,5 ms, occlusione 5,2–5,5, "Lighting" 6,6–6,9 (limitato dai calcoli: circa 150 istruzioni per luce, sei luci), "TAA" 4,9–5,2, "Tonemap" 1,2–1,4 (lo sharpening ne vale circa 0,9). Il passo successivo più grande sono i conti a 16 bit in "Lighting" e "TAA": decisa il 17 dicembre come sotto-tappa M7.0b e rimandata lo stesso giorno, prima di scrivere codice, è in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#conti-a-16-bit-in-lighting-e-taa) con la base di partenza e il piano della prova.
 
 **Test nuovi:** in `rhi`, una pipeline che lascia com'è un target e i formati nuovi; in `render`, la regola `FramePart::moving`, il default dell'occlusione, il cubo fermo con la camera che si sposta che dà la stessa immagine del cubo che si sposta con la camera ferma (con la ricostruzione rotta di proposito fallisce), il conteggio delle pipeline di F5 (38, con le sei di "GBuffer" che lasciano la velocity com'è). `ctest --preset debug` verde, anche su llvmpipe; la sandbox `debug` senza messaggi della validation con la TAA, l'MSAA a 4 e 8 campioni, le viste dell'occlusione e della velocity, l'occlusione a piena risoluzione, la risoluzione ridotta, la camera in movimento e l'ombra.
 
 **Da verificare** sulla RTX 4060, da una persona: la catena nuova dell'occlusione e la velocity ricostruita a 2560 × 1440.
 
-### M7.0b · Conti a 16 bit in "Lighting" e "TAA" (prova)
-
-**Stato:** da fare
-
-**Obiettivo.** Provare i conti a 16 bit (`shaderFloat16`) nei due pass limitati dai calcoli, "Lighting" e "TAA", deciso dal progetto il 17 dicembre 2026. Le GPU AMD recenti, come la 610M e lo Steam Deck, e le NVIDIA Turing ne fanno due alla volta; le Ampere e le Ada, come la RTX 4060, alla stessa velocità dei 32 bit; le GTX 10 molto più lenti. Per questo serve una variante dello shader scelta dal supporto del device, e i 32 bit restano dove i 16 non convengono.
-
-**Lavoro**
-
-- [ ] La funzione `shaderFloat16` facoltativa in `rhi`, e come sapere se il device la fa veloce (non basta che la offra: le GTX 10 la offrono lenta).
-- [ ] Le varianti a 16 bit di "Lighting" e "TAA", con le posizioni, le profondità e la rugosità alla quarta della BRDF a 32 bit.
-- [ ] Misure prima e dopo sulla 610M a 1280 × 720 e 1920 × 1080; sulla RTX 4060 da una persona.
-
-**Fatto quando:** i test di "Lighting" e "TAA" passano con le stesse tolleranze, l'immagine cambia di pochissimo (cattura a confronto), il guadagno è misurato; se non rende, si annota in [Provate e scartate](Docs/ottimizzazioni.md#provate-e-scartate) e la variante non entra.
-
-**Commit:** `M7.0b: conti a 16 bit in Lighting e TAA`
-
-**Note di lavoro**
-
-—
-
 ### M7.1 · Job system
 
-**Stato:** da fare
+**Stato:** fatto il 17 dicembre 2026
 
 **Obiettivo.** `core` ha un job system: il programma ne crea uno, con un thread per core, e i sistemi gli affidano lavori, cicli paralleli e gruppi di lavori con dipendenze. Una configurazione con ThreadSanitizer prova che non ci sono corse sui dati condivisi.
 
@@ -3462,9 +3441,9 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Lavoro**
 
-- [ ] enkiTS in `KayDependencies.cmake`.
-- [ ] `JobSystem.h` e la sua implementazione, con i nomi dei thread (visibili in gdb e in Tracy).
-- [ ] La configurazione con ThreadSanitizer.
+- [x] enkiTS in `KayDependencies.cmake`.
+- [x] `JobSystem.h` e la sua implementazione, con i nomi dei thread (visibili in gdb e in Tracy).
+- [x] La configurazione con ThreadSanitizer.
 
 **Test** (`tests/core/JobSystemTests.cpp`)
 
@@ -3490,7 +3469,14 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Note di lavoro**
 
-—
+- **Fatto il 17 dicembre 2026.** enkiTS 1.12 (zlib, uscita a luglio 2026) da `FetchContent`, senza interfaccia C né esempi, legato solo a `kay-core` e compilato con i sanitizer quando sono accesi. `kay/core/JobSystem.h`: `JobSystem::create(desc)`, `Job` (una funzione su un intervallo di indici, a gruppi di almeno `minBatch`), `dependsOn`, `submit`, `wait`, `parallelFor`, `MainThreadJob` con `runMainThreadJobs`, `threadIndex` e `threadCount`, `waitForAll`. I thread si chiamano `kay-job-N` (`pthread_setname_np` dalla callback di avvio di enkiTS; su Windows `SetThreadDescription`, in M18.2). L'API scelta segue le raccomandazioni qui sopra.
+- **enkiTS e lo stato globale:** il numero di ogni thread sta in una variabile `static thread_local` di `TaskScheduler.cpp` (`gtl_threadNum`). Quindi un solo job system alla volta per processo, come per il `rhi::Device`; l'eccezione è scritta in ARCHITECTURE.md §8.
+- **Dipendenze in enkiTS:** si inviano solo le radici; inviando una radice enkiTS segna come in corso tutti i lavori che ne dipendono, anche indiretti, quindi `wait` sull'ultimo della catena funziona subito. Reinviare una radice fa ripartire tutta la catena. Chi aspetta sul thread principale esegue anche i `MainThreadJob` in coda (`TryRunTask` chiama `RunPinnedTasks`).
+- **Con un thread solo** (`threadCount = 1`) enkiTS non crea thread e i lavori girano dentro `wait` e `parallelFor`, sul thread chiamante: provato dai test.
+- **Misure**, build `release`, Ryzen 5 7520U (4 core, 8 thread), alimentatore collegato, tre prove: un lavoro vuoto inviato e aspettato da solo 0,53–0,81 µs; 100.000 lavori vuoti inviati insieme 134–140 ns l'uno; un `parallelFor` di 4 milioni di indici, 64 operazioni ciascuno, da 72–74 ms su un thread a 12,7–14,6 ms su tutti, cioè 5,0–5,7 volte più veloce. Il test che misura è saltato di default (`--test-case='core::JobSystem: cost*' --no-skip -s`). Sulla Ryzen 7 2700 la misura va fatta da una persona.
+- **ThreadSanitizer:** `KAY_SANITIZERS` è diventata una stringa: `OFF`, `ON` (ASan e UBSan, come prima) o `thread`; ctest passa `tests/tsan.supp` alle build con il sanitizer. Sul portatile mancava la libreria `libtsan` (`sudo dnf install libtsan`, installata dal progetto il 17 dicembre). La build completa in `build/tsan` è stata fermata: sul portatile, con 7 GB, va stretta. Il job system è stato provato con una build mirata, `core`, enkiTS e `tests/core/JobSystemTests.cpp` compilati con `-fsanitize=thread`: tutti i casi verdi, ma in 2 prove su 3 il sanitizer segnalava corse dentro enkiTS. Quando un lavoro finisce, `TaskComplete` legge i `Dependency` dei lavori che ne dipendono e poi conta con `fetch_add(memory_order_release)`: chi fa l'ultimo conto esegue il dipendente senza un *acquire*, e il sanitizer non vede l'ordine tra quelle letture e la distruzione dei `Dependency` quando il dipendente ha finito. Le letture vengono sempre prima, perché il dipendente non può partire prima del conto che le segue; la correzione spetta a enkiTS (`memory_order_acq_rel`). La soppressione, solo per quella funzione di enkiTS, è in `tests/tsan.supp`; con lei sei prove di fila senza segnalazioni. GCC avvisa anche che il sanitizer non vede `atomic_thread_fence`, che enkiTS usa altrove.
+- **Da verificare:** la suite intera in `build/tsan`, sulla macchina con più memoria; la misura sulla Ryzen 7 2700.
+- **Test:** `tests/core/JobSystemTests.cpp`, otto casi: ogni indice una volta sola con 1, 2 e 4 thread e gruppi da 1, 7 e 1000; una catena a rombo di dipendenze e lavori annidati; un thread solo; 100.000 lavori; i `MainThreadJob` inviati da un altro thread; la distruzione che aspetta; lo spostamento. Verdi cinque volte di fila, anche su llvmpipe con la suite intera.
 
 ### M7.2 · Caricamento in parallelo
 

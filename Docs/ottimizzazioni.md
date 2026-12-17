@@ -79,6 +79,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Dal 10 al 14% del pass, misurato | Piccolo | M8.2 |
 | [Ordine degli indici](#ordine-degli-indici) | "GBuffer", poi "Shadow" | Dal 5 al 10% del pass, misurato | Piccolo | M8.2 |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | Poco nella stanza, molto in un livello | Medio, già pianificato | M9.3 |
+| [Conti a 16 bit](#conti-a-16-bit-in-lighting-e-taa) | "Lighting" e "TAA" sulle GPU che li fanno veloci, come la 610M | Dal 5 al 25% dei due pass, stimato | Medio: una variante degli shader e una regola per GPU | Rimandata il 17 dicembre 2026 (era M7.0b) |
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | 0,3 ms con la mappa a 2048, quasi niente a 1024; sulla RTX 4060 niente | Piccolo | Con i preset (M17.3) |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda della 610M | 30 MiB su 206 | Medio | M8.2 |
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
@@ -545,6 +546,32 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 - **La salita a piena risoluzione dentro "Lighting"** (soluzione 3, seconda riga) è stata provata e scartata: [Provate e scartate](#provate-e-scartate).
 
 Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide della profondità, M32.1) e 6 (16 bit e riquadri).
+
+### Conti a 16 bit in "Lighting" e "TAA"
+
+**Oggi.** Sulla 610M "Lighting" (6,6–6,9 ms a 1080p) e "TAA" (4,9–5,2) sono limitati dai calcoli ([Il costo di ogni luce sulla 610M](#luci-che-non-arrivano), [Il pass della TAA](#il-pass-della-taa)). Era la sotto-tappa M7.0b, una prova decisa il 17 dicembre 2026 e rimandata lo stesso giorno, prima di scrivere codice: si fa quando il progetto lo decide.
+
+**Base di partenza** (build `release` di `3b09f48`, Mesa 26.2.8, `RADV_DEBUG=shaderstats`):
+
+| Shader | VGPR | Istruzioni | Vettoriali (VALU) | Wave per SIMD |
+| --- | --- | --- | --- | --- |
+| "Lighting" `psMain` | 40 | 435 | 302 | 24 |
+| "Lighting" `psMainMultisampled` / `psMainEdges` | 48 / 56 | 603 / 542 | 360 / 351 | 20 / 18 |
+| "TAA" `csMain` (2048 byte di memoria condivisa) | 40 | 649 | 468 | 24 |
+
+**Già chiaro:**
+
+- `kay_add_shaders` scrive uno SPIR-V per sorgente, con tutti i suoi entry point. La capability `Float16` vale per tutto il modulo e un device senza `shaderFloat16` lo rifiuta (VUID-VkShaderModuleCreateInfo-pCode-08740): la variante a 16 bit vuole un modulo suo, con un sorgente in più o una variante in CMake (per esempio `-D KAY_HALF=1`, da verificare con i moduli importati).
+- `shaderFloat16` sta in `VkPhysicalDeviceVulkan12Features`; vk-bootstrap ha `enable_extension_features_if_present`, ma va controllato come si combina con la struttura 1.2 già richiesta in `Device.cpp`.
+- Chi la fa veloce: le AMD con i conti a coppie (Vega, RDNA, quindi la 610M e lo Steam Deck), le Intel recenti e le NVIDIA Turing, due operazioni al posto di una; le Ampere e le Ada, come la RTX 4060, alla stessa velocità dei 32 bit; le GTX 10 molto più lente. Serve una regola per GPU, in un solo punto, e una variabile d'ambiente che la forzi per i test e le misure.
+- La D di GGX per le superfici lisce (alpha² circa 4·10⁻⁶) supera il massimo dei 16 bit (65504): D e visibilità restano a 32 bit, o si limitano come fa Filament (`saturateMediump`). Posizioni, profondità, attenuazione e somma della luce restano a 32 bit.
+- Nella TAA i colori sono compressi da Karis in [0, 1) e in YCoCg, adatti ai 16 bit anche nel riquadro della memoria condivisa; la varianza (E[x²] − E[x]²) perde cifre a 16 bit e va controllata.
+
+**Come provarla.** Prima un prototipo economico, la sola TAA con i colori e il riquadro a 16 bit, misurato sulla 610M contro la base (tempo del pass in tre prove alternate e statistiche di RADV). Solo se rende: la funzione facoltativa in `rhi`, la regola delle GPU, la variante di "Lighting", i test con le due varianti e un test che le confronta. Se non rende, va in [Provate e scartate](#provate-e-scartate).
+
+**Ricerca interrotta.** Il 17 dicembre quattro agenti hanno cominciato a studiare Slang e SPIR-V (provati con `slangc`), i driver (RADV/ACO, NVIDIA, llvmpipe), come riconoscere le GPU veloci a 16 bit e la precisione di ogni valore dei due shader; sono stati fermati prima della fine, senza risultati consolidati. Le trascrizioni, finché Claude Code le conserva, sono in `~/.claude/projects/-home-alec-Documenti-project-KayEngine/7270394f-2254-43fd-af30-59caaa2bf148/subagents/workflows/wf_d7c74512-ae1/` (un file `agent-*.jsonl` per agente, il nome nel `.meta.json` accanto).
+
+**Guadagno.** Da misurare: dal 5 al 25% dei due pass, stimato, se il compilatore raggruppa i conti a coppie. **Attenzione:** la variante raddoppia gli shader da mantenere.
 
 ## Valgono per tutto il renderer
 

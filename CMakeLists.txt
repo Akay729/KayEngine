@@ -41,7 +41,10 @@ endif()
 option(KAY_BUILD_TESTS "Build the unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(KAY_BUILD_SANDBOX "Build the sandbox executable" ON)
 option(KAY_WARNINGS_AS_ERRORS "Treat compiler and shader warnings as errors" OFF)
-option(KAY_SANITIZERS "AddressSanitizer + UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
+# OFF, ON (AddressSanitizer + UndefinedBehaviorSanitizer) or thread (ThreadSanitizer), with GCC or Clang.
+set(KAY_SANITIZERS OFF CACHE STRING "Sanitizers: OFF, ON (address + undefined) or thread")
+set_property(CACHE KAY_SANITIZERS PROPERTY STRINGS OFF ON thread)
+set_property(CACHE KAY_SANITIZERS PROPERTY TYPE STRING)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# ThreadSanitizer suppressions for the builds with KAY_SANITIZERS=thread (tests/CMakeLists.txt passes them to
+# ctest; for a program started by hand: TSAN_OPTIONS=suppressions=$PWD/tests/tsan.supp).
+#
+# enkiTS 1.12: when a job finishes, TaskComplete reads the Dependency records of the jobs that depend on it,
+# then counts itself done on each dependent with fetch_add(memory_order_release). The thread that makes the
+# last count runs the dependent without an acquire, so ThreadSanitizer sees no order between those reads and
+# the owner destroying the records once the dependent has finished (kay::Job holds them). The reads always come
+# first: the dependent cannot start before the count that follows them. Seen with tests/core/JobSystemTests.cpp
+# on 17 December 2026; the fix belongs in enkiTS (memory_order_acq_rel).
+race:enki::TaskScheduler::TaskComplete

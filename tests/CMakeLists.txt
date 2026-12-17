@@ -9,6 +9,7 @@ add_executable(kay-tests
     assets/SceneAssetTests.cpp
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
+    core/JobSystemTests.cpp
     core/LogTests.cpp
     core/LogFileTests.cpp
     core/FileTests.cpp
@@ -174,6 +175,8 @@ if(KAY_SANITIZERS)
     foreach(test IN ITEMS kay-tests kay-tests-first-instance LISTS kay_environment_tests kay_extra_suites)
         set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
             "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1"
-            "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
+            "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp"
+            # ThreadSanitizer (KAY_SANITIZERS=thread): the races it reports inside the libraries, explained there.
+            "TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp")
     endforeach()
 endif()

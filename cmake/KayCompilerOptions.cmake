@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Compiler settings for KayEngine targets, as INTERFACE libraries that each target links PRIVATE:
 #   kay-warnings        the project warning set, plus -Werror / /WX when KAY_WARNINGS_AS_ERRORS is ON
-#   kay-sanitizers      AddressSanitizer + UndefinedBehaviorSanitizer when KAY_SANITIZERS is ON (GCC/Clang)
+#   kay-sanitizers      AddressSanitizer + UndefinedBehaviorSanitizer when KAY_SANITIZERS is ON, ThreadSanitizer
+#                       when it is "thread" (GCC/Clang)
 #   kay-engine-options  both of the above plus no exceptions and no RTTI. Engine code only: the tests keep
 #                       exceptions and RTTI because doctest needs them.
 include_guard(GLOBAL)
@@ -32,7 +33,14 @@ if(KAY_SANITIZERS)
         message(WARNING "KAY_SANITIZERS is supported only with GCC and Clang; ignored for this compiler.")
     else()
         # The sanitizer runtimes must be linked too, so the same flags go to the compiler and the linker.
-        set(_kaySanitizerFlags -fsanitize=address,undefined -fno-omit-frame-pointer)
+        # ThreadSanitizer cannot run with AddressSanitizer: "thread" asks for it alone.
+        string(TOLOWER "${KAY_SANITIZERS}" _kaySanitizers)
+        if(_kaySanitizers STREQUAL "thread")
+            set(_kaySanitizerFlags -fsanitize=thread -fno-omit-frame-pointer)
+        else()
+            set(_kaySanitizerFlags -fsanitize=address,undefined -fno-omit-frame-pointer)
+        endif()
+        unset(_kaySanitizers)
         target_compile_options(kay-sanitizers INTERFACE ${_kaySanitizerFlags})
         target_link_options(kay-sanitizers INTERFACE ${_kaySanitizerFlags})
         unset(_kaySanitizerFlags)

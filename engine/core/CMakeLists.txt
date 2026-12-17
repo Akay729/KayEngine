@@ -9,6 +9,7 @@ target_sources(kay-core
         src/Assert.cpp
         src/Environment.cpp
         src/File.cpp
+        src/JobSystem.cpp
         src/Time.cpp
     PUBLIC
         FILE_SET HEADERS
@@ -19,6 +20,7 @@ target_sources(kay-core
             include/kay/core/Environment.h
             include/kay/core/File.h
             include/kay/core/Handle.h
+            include/kay/core/JobSystem.h
             include/kay/core/Log.h
             include/kay/core/LogFile.h
             include/kay/core/Time.h
@@ -58,4 +60,6 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 target_link_libraries(kay-core
     PUBLIC Threads::Threads
+    # enkiTS stays behind kay/core/JobSystem.h: no header of its reaches the other modules.
+    PRIVATE enkiTS
     PRIVATE kay-engine-options)

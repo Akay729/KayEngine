@@ -1,6 +1,6 @@
 # core
 
-> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente e versione funzionano e sono coperti da test. Il job system arriva nella v0.2.
+> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione e, da M7.1, il job system funzionano e sono coperti da test.
 
 | | |
 | --- | --- |
@@ -26,6 +26,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `Time.h` | Orologio monotono e `Stopwatch` |
 | `Environment.h` | Lettura delle variabili d'ambiente |
 | `Version.h` | Versione dell'engine e commit git della build |
+| `JobSystem.h` | Job system: lavori su più thread, cicli paralleli, dipendenze, lavori del thread principale (M7.1, su enkiTS) |
 | `Config.h` | Macro di piattaforma (`KAY_PLATFORM_LINUX`, `KAY_PLATFORM_WINDOWS`), di compilatore e degli assert |
 
 ## Come si usa
@@ -203,16 +204,54 @@ const kay::Version version = kay::engineVersion(); // {0, 1, 0}
 - CMake legge il commit a ogni build, non solo quando configura, e scrive un file sorgente generato (`build/<preset>/engine/core/generated/Version.cpp`, dal modello `engine/core/src/Version.cpp.in`) solo quando cambia. Un header generato farebbe ricompilare a ogni commit tutti i file che lo includono: così si ricompila un file e i programmi vengono ricollegati.
 - La sandbox lo scrive nella prima riga del log e con `--version`.
 
+### Job system
+
+```cpp
+#include "kay/core/JobSystem.h"
+
+// Una volta, sul thread principale: un thread per thread hardware, quello principale compreso.
+std::optional<kay::JobSystem> jobs = kay::JobSystem::create();
+
+// Un ciclo diviso tra tutti i thread, quello chiamante compreso, a gruppi di almeno 64 indici.
+jobs->parallelFor(count, 64, [&](kay::u32 begin, kay::u32 end, kay::u32 thread) {
+    for (kay::u32 i = begin; i < end; ++i) { risultati[i] = calcola(i); }
+    // thread: da 0 a jobs->threadCount() - 1, per i dati di ogni thread
+});
+
+// Lavori con dipendenze: b e c partono quando a ha finito, d quando hanno finito b e c.
+kay::Job a(leggi), b(decodifica, immagini, 1), c(prepara), d(carica);
+b.dependsOn(a);
+c.dependsOn(a);
+d.dependsOn(b);
+d.dependsOn(c);
+jobs->submit(a);   // solo a: gli altri partono da soli
+jobs->wait(d);     // intanto chi aspetta esegue altri lavori
+
+// Un lavoro che deve girare sul thread principale (le chiamate che SDL vuole lì), anche chiesto da un altro thread.
+kay::MainThreadJob mostra([&] { window.setTitle(titolo); });
+jobs->submit(mostra);
+jobs->runMainThreadJobs(); // oppure jobs->wait(mostra)
+```
+
+- **Thread.** `JobSystemDesc::threadCount` conta i thread che eseguono lavori, compreso quello che crea il job system, il principale, che ha il numero 0: di default uno per thread hardware, al massimo `maxThreads` (32; da M7.5 un'impostazione della console). Con 1 non si crea nessun thread e i lavori girano sul thread chiamante mentre aspetta: serve ai test e ai confronti. I thread si chiamano `kay-job-1`, `kay-job-2`... in gdb, in `top -H` e in Tracy. `threadIndex()` dà il numero del thread corrente, `kNoThread` fuori dal job system.
+- **Lavori.** Un `Job` è una funzione chiamata sugli indici da 0 a `count`, a gruppi (`begin`, `end`) di almeno `minBatch` indici, su qualunque thread e su più gruppi insieme: ciò che scrive non deve sovrapporsi tra gruppi. Non si sposta e vive finché non ha finito: si aspetta con `wait`, prima di distruggerlo o di inviarlo di nuovo. Un lavoro può inviare e aspettare altri lavori. Ogni thread ha la sua coda e prende lavori dalle altre quando è vuota (*work stealing*); chi aspetta esegue altri lavori, quindi aspettare dentro un lavoro non ferma un thread.
+- **Dipendenze.** `dependsOn` si chiama prima di inviare: si inviano solo i lavori da cui gli altri dipendono, e i dipendenti partono da soli quando quelli hanno finito. Inviare di nuovo la radice di una catena la fa ripartire tutta.
+- **Il thread principale.** Un `MainThreadJob` gira solo sul thread principale, quando chiama `runMainThreadJobs` o aspetta: l'eccezione per le chiamate che SDL vuole lì.
+- **La distruzione** aspetta tutti i lavori inviati, poi ferma i thread; la fa il thread principale.
+- **Un solo job system alla volta per processo:** enkiTS tiene il numero di ogni thread in una variabile `thread_local` (ARCHITECTURE.md §8). I test ne creano uno per caso.
+- **Nei lavori** niente `rhi` (non è thread-safe), niente finestra né input; il log sì, ha un mutex.
+- **Costo** (17 dicembre 2026, build `release`, Ryzen 5 7520U con 8 thread, alimentatore collegato, tre prove): un lavoro vuoto inviato e aspettato da solo costa 0,53–0,81 µs; 100.000 lavori vuoti inviati insieme 134–140 ns l'uno; un `parallelFor` di 4 milioni di indici con un po' di conti va da 72–74 ms su un thread a 12,7–14,6 su tutti, 5,0–5,7 volte più veloce, con 4 core fisici. La misura è un test saltato di default: `kay-tests --test-case='core::JobSystem: cost*' --no-skip -s`. Sulla Ryzen 7 2700 (16 thread) va fatta da una persona.
+- **ThreadSanitizer:** `cmake --preset debug -B build/tsan -DKAY_SANITIZERS=thread` (su Fedora chiede `sudo dnf install libtsan`); enkiTS si compila anche lui con il sanitizer, altrimenti segnalerebbe corse che non ci sono. Una corsa formale dentro enkiTS, quando un lavoro finisce e i suoi dipendenti vengono distrutti, è soppressa in `tests/tsan.supp`, con la spiegazione; ctest la passa da solo, a mano serve `TSAN_OPTIONS=suppressions=$PWD/tests/tsan.supp`.
+
 ## Regole
 
-- Niente stato globale modificabile, tranne la configurazione del log.
+- Niente stato globale modificabile, tranne la configurazione del log; enkiTS, dietro il job system, ha il suo numero di thread `thread_local`.
 - Il log si può usare da qualsiasi thread; `HandlePool` no.
 
 ## Cosa manca
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Job system | M7.1 | Per dividere il lavoro tra più thread; oggi tutto gira sul thread principale. enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e il numero dei thread scelto a runtime, con un massimo impostabile |
 | Profiler della CPU | M7.3, con Tracy (approvata il 16 dicembre 2026, solo nel preset `profile`) | Tracy, per vedere dove va il tempo della CPU funzione per funzione. Da M3 ci sono già i tempi della CPU e della GPU di ogni frame, in [rhi](rhi.md#tempi-della-cpu-e-della-gpu), e di ogni pass del render graph, in [render](render.md) |
 
 La matematica non fa parte di `core`: vettori, matrici e quaternioni sono nel modulo [math](math.md), cioè GLM 1.0.3 con le convenzioni del progetto, da M2.4.
