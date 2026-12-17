@@ -68,7 +68,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M6.7 Istruzioni di build e v0.1 | fatto |
 | M7 | M7.0 1080p nativi sulla Radeon 610M | fatto |
 | | M7.1 Job system | fatto |
-| | M7.2 Caricamento in parallelo | da fare |
+| | M7.2 Caricamento in parallelo | fatto |
 | | M7.3 Tracy e storico dei frame | da fare |
 | | M7.4 Memoria per categorie e allocazioni nel frame | da fare |
 | | M7.5 CVar e console | da fare |
@@ -3480,7 +3480,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 ### M7.2 · Caricamento in parallelo
 
-**Stato:** da fare
+**Stato:** fatto il 17 dicembre 2026
 
 **Obiettivo.** `loadGltf` decodifica le immagini e ne calcola le mipmap in parallelo. Oggi la stanza si legge in 2,1–2,3 s sulla 610M (`release`), e quasi tutto il tempo va nelle 31 immagini: con il job system deve bastarne una frazione.
 
@@ -3500,8 +3500,8 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Lavoro**
 
-- [ ] `assets`: decodifica e mipmap nei lavori.
-- [ ] Sandbox: crea il job system all'avvio; `--threads`.
+- [x] `assets`: decodifica e mipmap nei lavori.
+- [x] Sandbox: crea il job system all'avvio; `--threads`.
 
 **Test**
 
@@ -3519,7 +3519,12 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Note di lavoro**
 
-—
+- **Fatto il 17 dicembre 2026.** `loadGltf(path, jobs)`, con `jobs` facoltativo: le decisioni sono quelle raccomandate qui sopra, tranne le mipmap divise per righe, non fatte, perché un lavoro per immagine basta finché le immagini sono più dei thread (31 nella stanza, 8 thread sulla 7520U); si rivalutano se una scena ha poche immagini grandi.
+- **Come:** `ImageLoader` lavora in due fasi. I materiali chiedono le loro texture, e ogni coppia immagine e spazio colore riceve un numero di richiesta, nell'ordine del primo uso, come prima l'indice; poi `decode` carica tutte le richieste, con `parallelFor` quando c'è un job system, e le aggiunge a `SceneAsset::images` nell'ordine delle richieste, saltando quelle fallite; infine gli indici delle texture dei materiali passano dai numeri di richiesta agli indici veri, prima delle mesh, che guardano le normal map. Il risultato è lo stesso di prima, byte per byte; cambia solo l'ordine di alcune righe del log quando un'immagine non si carica. stb_image tiene il motivo dell'errore in una variabile per thread (`STBI_THREAD_LOCAL`) e non ha altro stato globale che `Image.cpp` tocchi; la tabella sRGB di `Image.cpp` è una statica locale, inizializzata una volta.
+- **Sandbox:** crea il job system prima di caricare la scena, `--threads N` (1–256) ne sceglie i thread, il log dice quanti sono.
+- **Test:** `assets::loadGltf: with a job system the images decode in parallel and the scene is the same`, con `scene.gltf` e `scene.glb`, con 1 e con 4 thread: stesse immagini (nomi, dimensioni, pixel di ogni livello), stessi indici delle texture, stesse mesh; e senza le immagini accanto al `.gltf` ogni slot resta vuoto anche in parallelo.
+- **Misure**, build `release`, Ryzen 5 7520U (8 thread), alimentatore collegato, tre prove alternate con `--frames 1`: la stanza si legge in 2011–2035 ms con `--threads 1` e in 562–578 ms con 8 thread, 3,5 volte più veloce, sotto l'obiettivo di 1 s; il caricamento sulla GPU resta 63–78 ms. In `debug` 2,2 s invece di 7,5. Un primo giro di misure, nel pomeriggio, aveva dato 21 s e 6 s: il processore restava a 400 MHz anche sotto carico, per un limite di consumo esterno, e un riavvio lo ha sbloccato. Prima di misurare conviene guardare `grep MHz /proc/cpuinfo` sotto carico. Sulla Ryzen 7 2700 (16 thread) la misura va fatta da una persona.
+- **ThreadSanitizer:** come in M7.1, con una build mirata (`core`, `math`, `assets` ed enkiTS compilati con `-fsanitize=thread` e un piccolo programma che carica `scene.gltf`, `scene.glb` e la stanza con 4 e con 8 thread): tre prove senza segnalazioni.
 
 ### M7.3 · Tracy e storico dei frame
 

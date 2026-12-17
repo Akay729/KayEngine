@@ -4,6 +4,7 @@
 // describes the scene and what the loader should make of it.
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -19,6 +20,7 @@
 #include "kay/assets/Image.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
@@ -336,6 +338,93 @@ TEST_CASE("assets::loadGltf: an image that cannot be loaded leaves its texture s
     CHECK(painted.roughnessFactor == doctest::Approx(0.75f));
     CHECK(scene->meshes.size() == 2);
     CHECK(scene->nodes.size() == 5);
+}
+
+namespace
+{
+
+// The same scene: images with their pixels at every level, texture indices of the materials, meshes.
+void checkSameScene(const SceneAsset& actual, const SceneAsset& expected)
+{
+    REQUIRE(actual.images.size() == expected.images.size());
+    for (usize i = 0; i < expected.images.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(actual.images[i].name == expected.images[i].name);
+        const kay::assets::Image& image = actual.images[i].image;
+        const kay::assets::Image& reference = expected.images[i].image;
+        CHECK(image.width == reference.width);
+        CHECK(image.height == reference.height);
+        CHECK(image.colorSpace == reference.colorSpace);
+        CHECK(image.levels.size() == reference.levels.size());
+        CHECK(image.pixels == reference.pixels);
+    }
+    REQUIRE(actual.materials.size() == expected.materials.size());
+    for (usize i = 0; i < expected.materials.size(); ++i)
+    {
+        CAPTURE(i);
+        const Material& material = actual.materials[i];
+        const Material& reference = expected.materials[i];
+        CHECK(material.baseColorTexture == reference.baseColorTexture);
+        CHECK(material.metallicRoughnessTexture == reference.metallicRoughnessTexture);
+        CHECK(material.normalTexture == reference.normalTexture);
+        CHECK(material.occlusionTexture == reference.occlusionTexture);
+        CHECK(material.emissiveTexture == reference.emissiveTexture);
+    }
+    REQUIRE(actual.meshes.size() == expected.meshes.size());
+    for (usize i = 0; i < expected.meshes.size(); ++i)
+    {
+        CAPTURE(i);
+        const SceneMesh& mesh = actual.meshes[i];
+        const SceneMesh& reference = expected.meshes[i];
+        CHECK(mesh.indices == reference.indices);
+        REQUIRE(mesh.vertices.size() == reference.vertices.size());
+        CHECK(std::memcmp(mesh.vertices.data(), reference.vertices.data(),
+                          mesh.vertices.size() * sizeof(MeshVertex)) == 0);
+    }
+}
+
+} // namespace
+
+TEST_CASE("assets::loadGltf: with a job system the images decode in parallel and the scene is the same")
+{
+    const ExpectedErrors expectedErrors;
+    for (const char* file : {"scene.gltf", "scene.glb"})
+    {
+        CAPTURE(file);
+        const std::optional<SceneAsset> serial = kay::assets::loadGltf(dataPath(file));
+        REQUIRE(serial.has_value());
+        CHECK_FALSE(serial->images.empty());
+        for (const u32 threads : {1u, 4u})
+        {
+            CAPTURE(threads);
+            kay::JobSystemDesc desc;
+            desc.threadCount = threads;
+            std::optional<kay::JobSystem> jobs = kay::JobSystem::create(desc);
+            REQUIRE(jobs.has_value());
+            const std::optional<SceneAsset> parallel = kay::assets::loadGltf(dataPath(file), &*jobs);
+            REQUIRE(parallel.has_value());
+            checkSameScene(*parallel, *serial);
+        }
+    }
+    // Without the images next to the .gltf: every texture slot stays empty in parallel too.
+    const ScratchDirectory scratch("kay-gltf-tests");
+    copyDataFile("scene.gltf", scratch.path());
+    copyDataFile("scene.bin", scratch.path());
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create();
+    REQUIRE(jobs.has_value());
+    const std::optional<SceneAsset> missing = kay::assets::loadGltf(scratch.path() / "scene.gltf", &*jobs);
+    REQUIRE(missing.has_value());
+    CHECK(missing->images.empty());
+    for (const Material& material : missing->materials)
+    {
+        for (const u32 texture :
+             {material.baseColorTexture, material.metallicRoughnessTexture, material.normalTexture,
+              material.occlusionTexture, material.emissiveTexture})
+        {
+            CHECK(texture == kNoIndex);
+        }
+    }
 }
 
 TEST_CASE("assets::loadGltf: names and image files that the JSON writes with escapes")

@@ -75,9 +75,11 @@ inline constexpr std::string_view kSphereGridName = "spheres";
 // - anything else: a glTF file, where resolveScenePath finds it in scenes/ of `contentFolder`. When there is
 //   a lights file beside it (lightsPath), its lights replace those of the scene. `sourceFolder` is the
 //   content/ folder of the repository, for lightsSavePaths.
-// nullopt, after logging why, when a file cannot be loaded, the lights file included.
+// nullopt, after logging why, when a file cannot be loaded, the lights file included. With `jobs` the images
+// of a file are decoded in parallel (assets::loadGltf).
 [[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument,
                                                    const std::filesystem::path& contentFolder,
-                                                   const std::filesystem::path& sourceFolder);
+                                                   const std::filesystem::path& sourceFolder,
+                                                   JobSystem* jobs = nullptr);
 
 } // namespace kay::sandbox

@@ -24,6 +24,7 @@
 #include "Cgltf.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
@@ -175,17 +176,19 @@ using DataPointer = std::unique_ptr<cgltf_data, DataDeleter>;
 }
 
 // Loads the images the materials use into SceneAsset::images: each image of the file once for each color
-// space it is used in.
+// space it is used in. In two steps, so that the decoding can run in parallel: the materials ask for their
+// textures (texture), which gives each image a request number, in the order of first use; then decode loads
+// them all and gives each request its index in SceneAsset::images, as one-by-one loading would.
 class ImageLoader
 {
 public:
-    ImageLoader(const cgltf_data& data, std::filesystem::path folder, std::vector<SceneImage>& images)
-        : m_data(data), m_folder(std::move(folder)), m_images(images)
+    ImageLoader(const cgltf_data& data, std::filesystem::path folder)
+        : m_data(data), m_folder(std::move(folder))
     {
     }
 
-    // The index in SceneAsset::images of the image of `view`, decoded in `colorSpace` and loaded the first
-    // time it is asked for; kNoIndex when the view has no texture or its image cannot be used. `material` and
+    // The request number of the image of `view` in `colorSpace`, the same for every use of that image in
+    // that color space; kNoIndex when the view has no texture or its image cannot be used. `material` and
     // `slot` name the use in the log.
     [[nodiscard]] u32 texture(const cgltf_texture_view& view, ColorSpace colorSpace,
                               std::string_view material, std::string_view slot)
@@ -219,24 +222,66 @@ public:
         }
 
         const cgltf_size imageIndex = cgltf_image_index(&m_data, texture.image);
-        const auto [entry, firstUse] = m_loaded.try_emplace({imageIndex, colorSpace}, kNoIndex);
-        if (!firstUse)
+        const auto [entry, firstUse] =
+            m_requested.try_emplace({imageIndex, colorSpace}, static_cast<u32>(m_requests.size()));
+        if (firstUse)
         {
-            return entry->second;
+            m_requests.push_back(Request{texture.image, colorSpace, imageName(*texture.image, imageIndex),
+                                         std::string(material), std::string(slot)});
         }
-        std::string name = imageName(*texture.image, imageIndex);
-        std::optional<Image> image = load(*texture.image, name, colorSpace);
-        if (!image.has_value())
-        {
-            logError("Material '{}': its {} texture, image '{}', is left out", material, slot, name);
-            return kNoIndex;
-        }
-        entry->second = static_cast<u32>(m_images.size());
-        m_images.push_back(SceneImage{std::move(name), std::move(*image)});
         return entry->second;
     }
 
+    // Decodes the images asked for, with `jobs` one job each, and appends to `images` those that load, in
+    // the order of the requests. Returns the index in `images` of each request, kNoIndex for the images that
+    // could not be loaded, which are logged.
+    [[nodiscard]] std::vector<u32> decode(JobSystem* jobs, std::vector<SceneImage>& images) const
+    {
+        std::vector<std::optional<Image>> decoded(m_requests.size());
+        const auto decodeRange = [&](u32 begin, u32 end, u32)
+        {
+            for (u32 i = begin; i < end; ++i)
+            {
+                const Request& request = m_requests[i];
+                decoded[i] = load(*request.image, request.name, request.colorSpace);
+            }
+        };
+        const auto count = static_cast<u32>(m_requests.size());
+        if (jobs != nullptr && count > 1)
+        {
+            jobs->parallelFor(count, 1, decodeRange);
+        }
+        else
+        {
+            decodeRange(0, count, 0);
+        }
+        std::vector<u32> indices(m_requests.size(), kNoIndex);
+        for (usize i = 0; i < m_requests.size(); ++i)
+        {
+            const Request& request = m_requests[i];
+            if (!decoded[i].has_value())
+            {
+                logError("Material '{}': its {} texture, image '{}', is left out", request.material,
+                         request.slot, request.name);
+                continue;
+            }
+            indices[i] = static_cast<u32>(images.size());
+            images.push_back(SceneImage{request.name, std::move(*decoded[i])});
+        }
+        return indices;
+    }
+
 private:
+    // An image to load, with the first use that asked for it, for the log.
+    struct Request
+    {
+        const cgltf_image* image = nullptr;
+        ColorSpace colorSpace = ColorSpace::Srgb;
+        std::string name;
+        std::string material;
+        std::string slot;
+    };
+
     [[nodiscard]] static std::string imageName(const cgltf_image& image, cgltf_size index)
     {
         if (image.name != nullptr && image.name[0] != '\0')
@@ -250,6 +295,7 @@ private:
         return std::format("image {}", index);
     }
 
+    // Safe on several threads at once: it only reads the parsed file.
     [[nodiscard]] std::optional<Image> load(const cgltf_image& image, const std::string& name,
                                             ColorSpace colorSpace) const
     {
@@ -286,10 +332,24 @@ private:
 
     const cgltf_data& m_data;
     std::filesystem::path m_folder; // of the .gltf file: image URIs are relative to it
-    std::vector<SceneImage>& m_images;
-    // Image of the file and color space, to its index in m_images, or kNoIndex once it has failed.
-    std::map<std::pair<cgltf_size, ColorSpace>, u32> m_loaded;
+    std::vector<Request> m_requests;
+    // Image of the file and color space, to its request number.
+    std::map<std::pair<cgltf_size, ColorSpace>, u32> m_requested;
 };
+
+// The texture indices of `material`, from request numbers of the ImageLoader to indices in
+// SceneAsset::images.
+void resolveTextures(Material& material, const std::vector<u32>& indices)
+{
+    for (u32* texture : {&material.baseColorTexture, &material.metallicRoughnessTexture,
+                         &material.normalTexture, &material.occlusionTexture, &material.emissiveTexture})
+    {
+        if (*texture != kNoIndex)
+        {
+            *texture = indices[*texture];
+        }
+    }
+}
 
 [[nodiscard]] Material convertMaterial(const cgltf_material& source, std::string name, ImageLoader& images)
 {
@@ -697,7 +757,7 @@ void computeBounds(SceneMesh& mesh)
     }
 }
 
-std::optional<SceneAsset> loadGltf(const std::filesystem::path& path)
+std::optional<SceneAsset> loadGltf(const std::filesystem::path& path, JobSystem* jobs)
 {
     const Stopwatch stopwatch;
     const std::string pathText = toUtf8String(path);
@@ -730,15 +790,21 @@ std::optional<SceneAsset> loadGltf(const std::filesystem::path& path)
         return std::nullopt;
     }
 
-    // Materials first: they load the images, and meshes look at their normal maps. Meshes, materials and
-    // lights keep the order of the file, so the indices of glTF stay valid.
+    // Materials first: they ask for the images, which are decoded, all together, before the meshes, which
+    // look at their normal maps. Meshes, materials and lights keep the order of the file, so the indices of
+    // glTF stay valid.
     SceneAsset asset;
-    ImageLoader images(*data, path.parent_path(), asset.images);
+    ImageLoader images(*data, path.parent_path());
     asset.materials.reserve(data->materials_count);
     for (cgltf_size i = 0; i < data->materials_count; ++i)
     {
         asset.materials.push_back(
             convertMaterial(data->materials[i], nameOr(data->materials[i].name, "material", i), images));
+    }
+    const std::vector<u32> imageIndices = images.decode(jobs, asset.images);
+    for (Material& material : asset.materials)
+    {
+        resolveTextures(material, imageIndices);
     }
     usize triangles = 0;
     asset.meshes.reserve(data->meshes_count);

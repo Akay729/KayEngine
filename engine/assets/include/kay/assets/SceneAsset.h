@@ -12,6 +12,11 @@
 #include "kay/core/Types.h"
 #include "kay/math/Bounds.h"
 
+namespace kay
+{
+class JobSystem;
+} // namespace kay
+
 namespace kay::assets
 {
 
@@ -149,6 +154,10 @@ struct SceneAsset
 //   warning).
 // Returns nullopt, after logging why, when the file or one of its buffers cannot be read, the file is not
 // valid glTF 2.0, or it requires an extension that is not read, such as Draco or meshopt compression.
-[[nodiscard]] std::optional<SceneAsset> loadGltf(const std::filesystem::path& path);
+// With `jobs` the images are decoded on the threads of the job system, one job each, which is where the time
+// of a scene goes; without, one after the other. The result is the same; the call returns when everything is
+// loaded.
+[[nodiscard]] std::optional<SceneAsset> loadGltf(const std::filesystem::path& path,
+                                                 kay::JobSystem* jobs = nullptr);
 
 } // namespace kay::assets

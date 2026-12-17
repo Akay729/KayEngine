@@ -75,9 +75,9 @@ constexpr f32 kSphereGridFov = math::radians(20.0f);
 }
 
 // setUpScene for the glTF file in `path`.
-[[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path)
+[[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path, JobSystem* jobs)
 {
-    std::optional<assets::SceneAsset> asset = assets::loadGltf(path);
+    std::optional<assets::SceneAsset> asset = assets::loadGltf(path, jobs);
     if (!asset)
     {
         return std::nullopt; // loadGltf has logged why
@@ -92,7 +92,7 @@ constexpr f32 kSphereGridFov = math::radians(20.0f);
     std::error_code error;
     if (std::filesystem::exists(lightsFile, error))
     {
-        std::optional<assets::SceneAsset> lights = assets::loadGltf(lightsFile);
+        std::optional<assets::SceneAsset> lights = assets::loadGltf(lightsFile, jobs);
         if (!lights)
         {
             return std::nullopt; // loadGltf has logged why
@@ -182,7 +182,7 @@ StartingView frontView(const math::Aabb& bounds, f32 verticalFov)
 }
 
 std::optional<SceneSetup> setUpScene(std::string_view argument, const std::filesystem::path& contentFolder,
-                                     const std::filesystem::path& sourceFolder)
+                                     const std::filesystem::path& sourceFolder, JobSystem* jobs)
 {
     if (argument.empty())
     {
@@ -210,7 +210,7 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const std::files
     }
     const std::filesystem::path scenesFolder = contentFolder / "scenes";
     const std::filesystem::path path = resolveScenePath(argument, scenesFolder);
-    std::optional<SceneSetup> setup = setUpSceneFile(path);
+    std::optional<SceneSetup> setup = setUpSceneFile(path, jobs);
     if (setup)
     {
         setup->lightsSavePaths = lightsSavePaths(path, scenesFolder, sourceFolder / "scenes");

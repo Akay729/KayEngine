@@ -49,6 +49,7 @@
 #include "SceneWindow.h"
 #include "kay/assets/LightsFile.h"
 #include "kay/core/File.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/LogFile.h"
 #include "kay/core/Time.h"
@@ -142,7 +143,7 @@ constexpr const char* kUsage =
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
-    "                   [--capture FILE] [--version] [--help]\n"
+    "                   [--threads N] [--capture FILE] [--version] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -211,6 +212,9 @@ constexpr const char* kUsage =
     "  --window WIDTHxHEIGHT\n"
     "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
+    "  --threads N     the threads of the job system, this one included, from 1 to 256 (default: one per\n"
+    "                  hardware thread): with 1 the images of a scene are decoded one after the other, to\n"
+    "                  compare the loading times\n"
     "  --capture FILE  at exit, write the last frame as the window shows it, without the interface, to FILE\n"
     "                  as a binary PPM. The background then keeps one color, so that captures can be\n"
     "                  compared\n"
@@ -245,6 +249,8 @@ constexpr f32 kMaxCameraStep = 0.1f;
 constexpr u64 kMinResolutionPercent = 25;
 // Largest value of --lights: twice what the pass "Lighting" uses, to see the lights it leaves out.
 constexpr u64 kMaxCircleLights = 64;
+// --threads: the most threads the job system is given.
+constexpr u64 kMaxThreads = 256;
 // Range of each side of --window, in window coordinates.
 constexpr u64 kMinWindowSide = 320;
 constexpr u64 kMaxWindowSide = 7680;
@@ -297,6 +303,7 @@ struct Options
     u32 shadowResolution = ShadowSettings{}.resolution; // --shadow-map
     ShadowFilter shadowFilter = ShadowSettings{}.filter;
     u32 circleLights = 0;   // --lights: 0 for none
+    u32 threads = 0;        // --threads: the job system's, 0 for one per hardware thread
     u32 windowWidth = 1280; // --window, in window coordinates
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
@@ -755,6 +762,25 @@ template <usize Size>
             options.antiAliasing = *antiAliasing;
             continue;
         }
+        if (argument == "--threads")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --threads needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::optional<u64> threads = parseCount(argv[i]);
+            if (!threads || *threads < 1 || *threads > kMaxThreads)
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid number of threads '%s': give a number from 1 to %u\n",
+                             argv[i], static_cast<unsigned>(kMaxThreads));
+                return std::nullopt;
+            }
+            options.threads = static_cast<u32>(*threads);
+            continue;
+        }
         if (argument == "--frames")
         {
             if (i + 1 >= argc)
@@ -1085,9 +1111,18 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         return 1; // readBinaryFile has already logged why
     }
+    // The job system, for the work that can run on all the cores: for now the images of a scene.
+    kay::JobSystemDesc jobSystemDesc;
+    jobSystemDesc.threadCount = options.threads;
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create(jobSystemDesc);
+    if (!jobs)
+    {
+        return 1; // JobSystem::create has already logged why
+    }
+    kay::logInfo("Job system: {} threads", jobs->threadCount());
     // What the sandbox draws, in CPU memory until the GPU and the scene have their copies.
     std::optional<SceneSetup> setup =
-        kay::sandbox::setUpScene(options.scene, platform->basePath() / "content", KAY_CONTENT_DIR);
+        kay::sandbox::setUpScene(options.scene, platform->basePath() / "content", KAY_CONTENT_DIR, &*jobs);
     if (!setup)
     {
         return 1; // setUpScene has already logged why
