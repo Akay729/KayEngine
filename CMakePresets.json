@@ -28,10 +28,11 @@
     {
       "name": "profile",
       "displayName": "Profile (RelWithDebInfo)",
-      "description": "Optimized, with asserts and debug info, for profiling",
+      "description": "Optimized, with asserts, debug info and Tracy, for profiling",
       "inherits": "base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "KAY_TRACY": "ON"
       }
     },
     {

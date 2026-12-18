@@ -45,6 +45,15 @@ option(KAY_WARNINGS_AS_ERRORS "Treat compiler and shader warnings as errors" OFF
 set(KAY_SANITIZERS OFF CACHE STRING "Sanitizers: OFF, ON (address + undefined) or thread")
 set_property(CACHE KAY_SANITIZERS PROPERTY STRINGS OFF ON thread)
 set_property(CACHE KAY_SANITIZERS PROPERTY TYPE STRING)
+# Tracy's zones and frames (kay/core/Profile.h) reach a profiler that connects from this machine. The profile
+# preset turns it on. Without it the programs contain nothing of Tracy (ctest entry kay-tracy-symbols).
+option(KAY_TRACY "Profile with Tracy (on in the profile preset)" OFF)
+# Measured in M7.3, they stay off until the project adopts them. They apply to the engine, the sandbox and the
+# tests, not to the third-party libraries.
+option(KAY_LTO "Link-time optimization of the engine, the sandbox and the tests" OFF)
+option(KAY_X86_64_V3
+    "Compile the engine, the sandbox and the tests for x86-64-v3 (AVX2, FMA): they do not start on older CPUs"
+    OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
@@ -55,6 +64,20 @@ set(KAY_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/bin/shaders")
 include(KayCompilerOptions)
 include(KayDependencies)
 include(KayShaders)
+
+# KAY_LTO: the variable turns on INTERPROCEDURAL_OPTIMIZATION for the targets created from here on, the engine
+# modules, the sandbox and the tests. The third-party targets, created by KayDependencies above, keep their usual
+# build. With GCC, CMake then compiles with -flto=auto -fno-fat-lto-objects and archives with gcc-ar.
+if(KAY_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _kayLtoSupported OUTPUT _kayLtoError LANGUAGES C CXX)
+    if(NOT _kayLtoSupported)
+        message(FATAL_ERROR "KAY_LTO: the compiler cannot optimize at link time: ${_kayLtoError}")
+    endif()
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+    unset(_kayLtoSupported)
+    unset(_kayLtoError)
+endif()
 
 add_subdirectory(engine)
 add_subdirectory(shaders)
@@ -91,7 +114,8 @@ message(STATUS "  slangc:     ${KAY_SLANGC} (${KAY_SLANGC_VERSION})")
 message(STATUS "  spirv-val:  ${_kaySpirvVal}")
 message(STATUS "  SDL3:       ${_kaySdl3}")
 message(STATUS "  Options:    tests=${KAY_BUILD_TESTS} sandbox=${KAY_BUILD_SANDBOX} "
-    "warnings-as-errors=${KAY_WARNINGS_AS_ERRORS} sanitizers=${KAY_SANITIZERS}")
+    "warnings-as-errors=${KAY_WARNINGS_AS_ERRORS} sanitizers=${KAY_SANITIZERS} tracy=${KAY_TRACY} lto=${KAY_LTO} "
+    "x86-64-v3=${KAY_X86_64_V3}")
 unset(_kayBuildType)
 unset(_kaySpirvVal)
 unset(_kaySdl3)

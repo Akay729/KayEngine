@@ -12,6 +12,7 @@ add_executable(kay-tests
     core/JobSystemTests.cpp
     core/LogTests.cpp
     core/LogFileTests.cpp
+    core/ProfileTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
@@ -60,11 +61,12 @@ add_executable(kay-tests
     scene/SceneTests.cpp
     shaders/ShaderBuildTests.cpp)
 
-# The tests take the warnings and the sanitizers but not kay-engine-options: they keep exceptions and RTTI,
-# which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not reach this target.
+# The tests take the warnings, the sanitizers and the target architecture but not kay-engine-options: they keep
+# exceptions and RTTI, which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not
+# reach this target.
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::rhi kay::assets kay::scene kay::render doctest::doctest
-            kay-warnings kay-sanitizers)
+            kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
@@ -101,6 +103,19 @@ add_test(NAME kay-tests COMMAND kay-tests)
 # The same binary again, with only the case that needs to create the first Vulkan instance of its process.
 add_test(NAME kay-tests-first-instance
     COMMAND kay-tests "--test-case=rhi::Device with a window works after a headless device without validation")
+
+# Tracy reaches the programs only with KAY_TRACY. Without it no symbol of the tests or of the sandbox may contain
+# "tracy". With it Tracy's symbols must be there, in at least one of them, which shows that the check sees them
+# (tests/CheckTracySymbols.cmake).
+if(CMAKE_NM AND NOT WIN32)
+    set(kay_symbol_binaries "$<TARGET_FILE:kay-tests>")
+    if(TARGET kay-sandbox)
+        string(APPEND kay_symbol_binaries ",$<TARGET_FILE:kay-sandbox>")
+    endif()
+    add_test(NAME kay-tracy-symbols
+        COMMAND "${CMAKE_COMMAND}" "-DKAY_NM=${CMAKE_NM}" "-DKAY_TRACY=${KAY_TRACY}"
+            "-DKAY_BINARIES=${kay_symbol_binaries}" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckTracySymbols.cmake")
+endif()
 
 # Cases that need a changed environment: skipped in the normal run, each one run in an entry of its own.
 # kay_add_environment_test(<entry> <test case> <VARIABLE=value>...)

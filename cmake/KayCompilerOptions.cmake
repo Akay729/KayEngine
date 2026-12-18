@@ -3,7 +3,8 @@
 #   kay-warnings        the project warning set, plus -Werror / /WX when KAY_WARNINGS_AS_ERRORS is ON
 #   kay-sanitizers      AddressSanitizer + UndefinedBehaviorSanitizer when KAY_SANITIZERS is ON, ThreadSanitizer
 #                       when it is "thread" (GCC/Clang)
-#   kay-engine-options  both of the above plus no exceptions and no RTTI. Engine code only: the tests keep
+#   kay-architecture    -march=x86-64-v3 (/arch:AVX2 with MSVC) when KAY_X86_64_V3 is ON
+#   kay-engine-options  the three above plus no exceptions and no RTTI. Engine code only: the tests keep
 #                       exceptions and RTTI because doctest needs them.
 include_guard(GLOBAL)
 
@@ -47,8 +48,19 @@ if(KAY_SANITIZERS)
     endif()
 endif()
 
+# The third-party libraries do not link it: only the engine, the sandbox and the tests, and the header-only
+# libraries compiled inside them (stb_image, cgltf, VMA), get the target architecture.
+add_library(kay-architecture INTERFACE)
+if(KAY_X86_64_V3)
+    if(MSVC)
+        target_compile_options(kay-architecture INTERFACE /arch:AVX2)
+    else()
+        target_compile_options(kay-architecture INTERFACE -march=x86-64-v3)
+    endif()
+endif()
+
 add_library(kay-engine-options INTERFACE)
-target_link_libraries(kay-engine-options INTERFACE kay-warnings kay-sanitizers)
+target_link_libraries(kay-engine-options INTERFACE kay-warnings kay-sanitizers kay-architecture)
 if(MSVC)
     target_compile_options(kay-engine-options INTERFACE /EHs-c- /GR-)
     target_compile_definitions(kay-engine-options INTERFACE _HAS_EXCEPTIONS=0)

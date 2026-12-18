@@ -23,6 +23,7 @@ target_sources(kay-core
             include/kay/core/JobSystem.h
             include/kay/core/Log.h
             include/kay/core/LogFile.h
+            include/kay/core/Profile.h
             include/kay/core/Time.h
             include/kay/core/Types.h
             include/kay/core/Version.h)
@@ -31,7 +32,9 @@ target_compile_features(kay-core PUBLIC cxx_std_20)
 target_compile_definitions(kay-core
     PUBLIC
         # Asserts stay on in Debug and RelWithDebInfo (profile builds), off in Release and MinSizeRel.
-        "KAY_ASSERTS_ENABLED=$<IF:$<CONFIG:Release,MinSizeRel>,0,1>")
+        "KAY_ASSERTS_ENABLED=$<IF:$<CONFIG:Release,MinSizeRel>,0,1>"
+        # 1 with KAY_TRACY, 0 without: read by kay/core/Profile.h.
+        "KAY_TRACY_ENABLED=$<BOOL:${KAY_TRACY}>")
 
 # kay/core/Version.h: the version and the git commit go into a generated source file, rewritten at every build
 # by cmake/KayVersion.cmake only when they change. A generated header would instead recompile every file that
@@ -63,3 +66,9 @@ target_link_libraries(kay-core
     # enkiTS stays behind kay/core/JobSystem.h: no header of its reaches the other modules.
     PRIVATE enkiTS
     PRIVATE kay-engine-options)
+# Tracy's client, only with KAY_TRACY. PUBLIC because kay/core/Profile.h, a public header, includes
+# <tracy/Tracy.hpp> in those builds: every module and program that uses the macros needs Tracy's headers and the
+# TRACY_* definitions that TracyClient carries.
+if(KAY_TRACY)
+    target_link_libraries(kay-core PUBLIC Tracy::TracyClient)
+endif()

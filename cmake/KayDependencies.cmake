@@ -9,10 +9,13 @@
 #   cgltf           glTF 2.0 parsing (header only)
 #   GLM             math (header only)
 #   Dear ImGui      the debug interface, built into kay-imgui
+#   enkiTS          the task scheduler behind kay::JobSystem (engine/core)
+#   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
-# kay-glm, kay-imgui and doctest::doctest. Each library built into the programs copies its license texts into
-# bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
+# kay-glm, kay-imgui and doctest::doctest; enkiTS and Tracy::TracyClient are linked only by kay-core. Each library
+# built into the programs copies its license texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME,
+# VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
 include(KayLicenses)
@@ -177,6 +180,53 @@ kay_add_license(NAME enkiTS VERSION 1.12 TERMS "zlib" SOURCE_DIR "${enkits_SOURC
 # Built with the sanitizers too: ThreadSanitizer must see the atomics of the scheduler, or it reports races that
 # are not there.
 target_link_libraries(enkiTS PRIVATE kay-sanitizers)
+
+# Tracy, the profiler's client, only with KAY_TRACY (the profile preset). The client is one source file, built
+# into TracyClient, which kay-core links behind kay/core/Profile.h.
+# - On demand: nothing is collected until a profiler connects, and only a profiler on this machine can connect.
+# - Off, because the engine does not use them and each costs a thread or work at start-up: call stacks; system
+#   tracing, which needs root; frame images; the crash handler, which would take the signals that core's own
+#   handler wants (M7.6) and would treat SIGPIPE as a crash.
+# - The lookup of the ROCm profiler SDK is disabled: Tracy would link it wherever ROCm is installed.
+# Plain variables set Tracy's options: Tracy requires CMake 3.13, so its option() calls keep them (CMP0077).
+# On Linux the client also defines dlclose() as a function that does nothing (client/TracyOverride.cpp), so that
+# call stacks can name the code of unloaded libraries. The programs export it: in the builds with Tracy no library
+# is ever unloaded, the Vulkan drivers and layers included. volk's call to dlclose() alone is enough to pull the
+# client into every program that links volk, even without a zone.
+if(KAY_TRACY)
+    set(TRACY_ENABLE ON)
+    set(TRACY_ON_DEMAND ON)
+    set(TRACY_ONLY_LOCALHOST ON)
+    set(TRACY_NO_CALLSTACK ON)
+    set(TRACY_NO_SYSTEM_TRACING ON)
+    set(TRACY_NO_FRAME_IMAGE ON)
+    set(TRACY_NO_CRASH_HANDLER ON)
+    set(CMAKE_DISABLE_FIND_PACKAGE_rocprofiler-sdk ON)
+    FetchContent_Declare(tracy
+        URL https://github.com/wolfpld/tracy/archive/refs/tags/v0.15.0.tar.gz
+        URL_HASH SHA256=3d57da54aa67d7875da1e8fecd0bd5957675cef73c27dd52bffb6ab8d290a5e6
+        SYSTEM
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(tracy)
+    # The three source files besides LICENSE are there for the license texts at their top: binary
+    # redistributions must reproduce them.
+    kay_add_license(NAME Tracy VERSION 0.15.0 TERMS "BSD-3-Clause" SOURCE_DIR "${tracy_SOURCE_DIR}"
+        FILES LICENSE public/common/tracy_lz4.hpp public/client/tracy_concurrentqueue.h
+              public/client/tracy_SPSCQueue.h
+        NOTES
+            "The client contains three libraries whose license texts are the comments at the top of the files"
+            "copied here: LZ4 (BSD-2-Clause, Copyright (c) Yann Collet) in tracy_lz4.hpp, moodycamel's"
+            "ConcurrentQueue (Simplified BSD, Copyright (c) 2013-2016, Cameron Desrochers) in"
+            "tracy_concurrentqueue.h, and SPSCQueue (MIT, Copyright (c) 2020 Erik Rigtorp) in tracy_SPSCQueue.h."
+            "It also contains rpmalloc (Mattias Jansson), which is in the public domain. Call stacks are off, so"
+            "libbacktrace is not compiled in."
+            "Only the builds with KAY_TRACY (the profile preset) contain Tracy: they are for development.")
+    # Compiled with the sanitizers too, when they are on, like enkiTS: ThreadSanitizer must see the atomics of the
+    # client. Only their compile options: linking kay-sanitizers would put it into the link interface of
+    # TracyClient, which Tracy exports and installs, and CMake refuses to export a target that needs another one
+    # outside its export set. The programs link the sanitizer runtimes through the engine's targets.
+    target_compile_options(TracyClient PRIVATE $<TARGET_PROPERTY:kay-sanitizers,INTERFACE_COMPILE_OPTIONS>)
+endif()
 
 if(KAY_BUILD_TESTS)
     set(DOCTEST_NO_INSTALL ON)

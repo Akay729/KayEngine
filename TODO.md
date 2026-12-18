@@ -69,7 +69,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M7 | M7.0 1080p nativi sulla Radeon 610M | fatto |
 | | M7.1 Job system | fatto |
 | | M7.2 Caricamento in parallelo | fatto |
-| | M7.3 Tracy e storico dei frame | da fare |
+| | M7.3 Tracy e storico dei frame | in corso |
 | | M7.4 Memoria per categorie e allocazioni nel frame | da fare |
 | | M7.5 CVar e console | da fare |
 | | M7.6 Stack trace e marcatori della GPU | da fare |
@@ -3528,7 +3528,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 ### M7.3 · Tracy e storico dei frame
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Nelle build `profile` Tracy mostra le zone della CPU (ciclo principale, pass, caricamento, lavori) e della GPU (i timer dei pass). Il pannello mostra un grafico degli ultimi frame, dove si vedono gli scatti. Si misurano due opzioni di build: LTO e x86-64-v3.
 
@@ -3541,7 +3541,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Decisioni da prendere**, con la raccomandazione:
 
-- **Tracy 0.13**, solo con l'opzione `KAY_TRACY=ON`, accesa nel preset `profile` e spenta in `debug` e `release`.
+- **Tracy 0.13**, solo con l'opzione `KAY_TRACY=ON`, accesa nel preset `profile` e spenta in `debug` e `release`. *Decisa il 17 dicembre 2026:* Tracy **0.15.0**, l'ultima (la 0.13.1 è del dicembre 2025); la finestra del profiler deve avere la stessa versione.
   - Con `TRACY_ON_DEMAND` raccoglie dati solo mentre il profiler è collegato.
   - Con `TRACY_ONLY_LOCALHOST` non accetta connessioni da altre macchine.
 - **Macro** in `kay/core/Profile.h` (`KAY_PROFILE_ZONE`, `KAY_PROFILE_FRAME`, `KAY_PROFILE_THREAD`), vuote senza Tracy.
@@ -3556,6 +3556,8 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 - **LTO e `-march=x86-64-v3`:** si misurano tempo di caricamento, CPU per frame, dimensione del binario e tempo di build.
   - Si adottano nel preset `release` solo se aiutano, con una riga in ARCHITECTURE.md §8.
   - Entrambe le CPU minime hanno AVX2, ma una build x86-64-v3 non parte sulle CPU più vecchie: va deciso se distribuirne due.
+
+- *Decise il 17 dicembre 2026:* sul portatile si compilano solo gli strumenti a riga di comando di Tracy, `tracy-capture` e `tracy-csvexport`, e l'allineamento delle zone della CPU e della GPU si controlla dai dati esportati; la finestra del profiler si compila più avanti, sul desktop o qui. LTO e x86-64-v3 si misurano entrambe sul portatile, una build alla volta.
 
 **Lavoro**
 
@@ -3587,7 +3589,39 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Note di lavoro**
 
-—
+- **Da dove riprendere.** Interrotta il 18 dicembre 2026, su richiesta del progetto, dopo il pacchetto P1, salvato con il commit "M7.3, parte 1". Il controllo indipendente di P1 non è stato fatto (limite d'uso): è il primo passo. Poi, nell'ordine:
+  - P2: le zone della CPU, i nomi dei thread, il frame mark e `--wait-for-profiler`;
+  - P3: le zone della GPU dai timer dei pass, con i timestamp calibrati;
+  - P4: l'intervallo tra i frame in `rhi`, `render::FrameHistory` e la sezione del pannello;
+  - P5: gli strumenti di Tracy, la cattura della stanza e `tools/tracy/check_alignment.py`;
+  - P6: le misure di LTO e x86-64-v3, con l'alimentatore collegato;
+  - P7: i documenti.
+- **Il progetto e le critiche** stanno solo sul portatile, fuori da git, come i documenti di ricerca: `build/m73-ref/m73-design.json` (i sette pacchetti con le istruzioni), `build/m73-ref/m73-critiques.json` (29 critiche, una bloccante e sette maggiori, da applicare pacchetto per pacchetto) e il materiale della ricerca in `build/m73-ref/m73/`. Da un'altra macchina si riparte dal piano qui sopra e da queste note.
+- **`patch`** ora è installato (18 dicembre): il passo degli strumenti di Tracy, descritto sotto, si può fare.
+- **Cartelle di build nuove:** `build/profile` (Tracy acceso), `build/debug-tracy` (debug con Tracy, per i percorsi di Tracy con i validation layer), `build/tmp` (il `TMPDIR` delle build pesanti, perché `/tmp` qui è in RAM).
+- **Appunti dei pacchetti, da riordinare alla chiusura:**
+  - **P1, 18 dicembre 2026: opzioni, Tracy, `Profile.h`, test dei simboli.** Nuove opzioni CMake `KAY_TRACY`, accesa solo nel preset `profile` (che ora lo dice nella descrizione), `KAY_LTO` e `KAY_X86_64_V3`, spente; la riga `Options:` del configure le mostra. `KAY_LTO` accende `CMAKE_INTERPROCEDURAL_OPTIMIZATION` dopo `KayDependencies`, quindi solo per moduli, sandbox e test; `KAY_X86_64_V3` è il nuovo target `kay-architecture` (`-march=x86-64-v3`, `/arch:AVX2` con MSVC), collegato da `kay-engine-options` e dai test, non dalle librerie di terzi. Tracy 0.15.0 arriva con FetchContent (URL e SHA256 decisi) nel target `TracyClient`, che `kay-core` collega PUBLIC; `kay-core` definisce `KAY_TRACY_ENABLED` (0 o 1). Nuovo header `kay/core/Profile.h`: `KAY_PROFILE_ZONE`, `KAY_PROFILE_ZONE_DYNAMIC`, `KAY_PROFILE_FRAME`, `KAY_PROFILE_THREAD`, `KAY_PROFILE_CONNECTED` e `kay::kProfilerEnabled`. Ancora nessuna zona: le mette P2.
+  - **Interruttori di Tracy:** oltre a `TRACY_ON_DEMAND` e `TRACY_ONLY_LOCALHOST`, spenti gli stack delle chiamate (`TRACY_NO_CALLSTACK`: niente libbacktrace né thread dei simboli), il tracing di sistema (`TRACY_NO_SYSTEM_TRACING`: chiede root), le immagini dei frame (`TRACY_NO_FRAME_IMAGE`: un thread in meno) e il gestore dei crash (`TRACY_NO_CRASH_HANDLER`: prenderebbe i segnali che vorrà il gestore di M7.6 e tratterebbe SIGPIPE come un crash); disattivata anche la ricerca del ROCm profiler SDK, che Tracy collegherebbe dove ROCm è installato. Il broadcast resta acceso, solo verso 127.255.255.255.
+  - **Licenze:** `bin/licenses/Tracy/` ha `LICENSE` e i tre file del client che portano in testa il testo della loro licenza, da riprodurre nelle distribuzioni binarie: LZ4 (BSD-2-Clause), la ConcurrentQueue di moodycamel (BSD semplificata) e SPSCQueue (MIT). Le note dell'indice citano anche rpmalloc (pubblico dominio) e dicono che libbacktrace non c'è, perché gli stack sono spenti.
+  - **Test:** voce ctest `kay-tracy-symbols` (`tests/CheckTracySymbols.cmake`, `nm -C` su `kay-tests` e `kay-sandbox`). Senza Tracy nessun simbolo può contenere "tracy", in nessuna combinazione di maiuscole, e la voce fallisce elencando i primi dieci; con Tracy i simboli devono esserci in almeno uno dei due programmi, il che mostra che il controllo li vede; un programma senza simboli `kay::`, cioè strippato, fa fallire. Stampa quante volte "tracy" compare in ciascuno: in `debug` 0 e 0, in `profile` 597 in `kay-tests` e 595 in `kay-sandbox`. Provato anche sui casi che devono fallire (simboli di Tracy senza `KAY_TRACY`, nessun simbolo con `KAY_TRACY`, programma strippato, file mancante). Caso doctest `core::Profile: the macros run without a profiler`. Regola per i pacchetti dopo, scritta anche in `CheckTracySymbols.cmake` e in `Profile.h`: senza Tracy nessun identificatore che diventa un simbolo può contenere "tracy"; il codice solo per Tracy sta sotto `#if KAY_TRACY_ENABLED` o in file compilati solo con `KAY_TRACY`.
+  - **Diverso dal progetto, per le critiche:** `target_link_libraries(TracyClient PRIVATE kay-sanitizers)` faceva fallire `cmake --preset profile` alla generazione, perché Tracy esporta e installa sempre `TracyClient` e CMake rifiuta di esportare un target che ne richiede uno fuori dal suo export set: ora `TracyClient` prende solo le opzioni di compilazione dei sanitizer (`$<TARGET_PROPERTY:kay-sanitizers,INTERFACE_COMPILE_OPTIONS>`). Con Tracy il test dei simboli chiede i simboli in almeno un programma, non in tutti. Il caso di test controlla che `KAY_PROFILE_CONNECTED()` sia falso solo senza Tracy: con Tracy dipende dalla macchina, perché una cattura in attesa sulla porta si collega a qualunque programma con Tracy. Licenze: i tre file e le note qui sopra.
+  - **Diverso dal progetto, scelte mie in `Profile.h`:** `KAY_PROFILE_ZONE_DYNAMIC` passa per una piccola classe, `kay::detail::ProfileZoneDynamic`, il cui costruttore riceve il nome: così un nome temporaneo (una stringa costruita per la zona) vive finché Tracy non l'ha copiato, mentre con le due dichiarazioni del progetto lo `std::string_view` restava appeso. Senza Tracy `KAY_PROFILE_ZONE_DYNAMIC` e `KAY_PROFILE_THREAD` controllano il tipo del nome dentro `sizeof`, senza calcolarlo, come già `KAY_PROFILE_ZONE`: le build senza Tracy rifiutano gli stessi nomi di quelle con Tracy (provato: `s.c_str()` e un `const char*` in `KAY_PROFILE_ZONE`, una `std::string` in `KAY_PROFILE_THREAD`, un numero in `KAY_PROFILE_ZONE_DYNAMIC` non compilano in nessuna delle due).
+  - **`dlclose` e il client sempre presente in `profile`:** il client di Tracy definisce `dlclose()` come una funzione che non fa nulla (`client/TracyOverride.cpp`, per gli stack delle chiamate) e i programmi la esportano (`nm -D`), quindi con Tracy nessuna libreria viene mai scaricata, nemmeno i driver e i layer di Vulkan. Inoltre la chiamata a `dlclose` di volk (`volkFinalize`) basta a far entrare tutto il client, che è un solo file oggetto, in ogni programma che collega volk: la sandbox di `profile` contiene già Tracy, con il suo thread e la calibrazione di circa 0,2 s all'avvio, anche senza zone (la critica che lo escludeva non teneva conto di volk). In `profile` ogni voce di ctest parte circa 0,2 s dopo: le voci d'ambiente passano da 0,01–0,09 s a 0,23–0,31 s. I risultati sulla vita del loader e sullo scaricamento delle librerie valgono solo per `debug` e `release`. Da scrivere in ARCHITECTURE.md §2, `core.md` e CLAUDE.md (P7); intanto è scritto accanto al blocco di Tracy in `KayDependencies.cmake`.
+  - **`patch` e gli strumenti di Tracy:** `patch` non è installato, quindi il passo di `tracy-capture` e `tracy-csvexport` è fermo, come deciso, e `build/tracy-tools/` non esiste. Non ho lanciato nemmeno il configure: CPM, fermato dopo il clone di PPQSort, lascerebbe una cache senza patch che i configure seguenti riusano in silenzio. Dopo `sudo dnf install patch`, con le correzioni delle critiche (`tracy-capture` in RelWithDebInfo senza `NDEBUG`, che tiene gli assert del server; `GIT_REV=v0.15.0`, così gli strumenti non danno come commit quello di KayEngine; solo il target `tracy-capture`, senza il demone):
+
+    ```sh
+    export TMPDIR=$PWD/build/tmp
+    cmake -S build/profile/_deps/tracy-src/capture -B build/tracy-tools/capture -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g" -DNO_LTO=ON -DGIT_REV=v0.15.0 -DCPM_SOURCE_CACHE=$PWD/build/tracy-tools/cpm
+    git -C build/tracy-tools/cpm/ppqsort/<hash> status --short   # deve elencare parameters.h e thread_pool.h
+    cmake --build build/tracy-tools/capture --target tracy-capture --parallel 2
+    cmake -S build/profile/_deps/tracy-src/csvexport -B build/tracy-tools/csvexport -G Ninja -DCMAKE_BUILD_TYPE=Release -DNO_LTO=ON -DGIT_REV=v0.15.0 -DCPM_SOURCE_CACHE=$PWD/build/tracy-tools/cpm
+    cmake --build build/tracy-tools/csvexport --parallel 2
+    build/tracy-tools/csvexport/tracy-csvexport -V              # 0.15.0
+    ```
+
+    Se PPQSort risulta senza patch, cancellare `build/tracy-tools/cpm/ppqsort` e rifare il configure. Non riusare la cache CPM né gli strumenti della ricerca in `build/m73-ref/m73/tracy/`: la loro PPQSort è senza patch. Non mettere la policy CMP0168 a NEW (`CMAKE_POLICY_DEFAULT_CMP0168`, o un minimo di policy da 3.30 in su): con FetchContent diretto CPM passa la patch a `patch` nel modo sbagliato e non applica nulla.
+  - **Controllo di `KAY_LTO` e `KAY_X86_64_V3`:** configure `release` in una cartella temporanea con le due opzioni accese, compilato solo `kay-core`: i file dei moduli e della sandbox hanno `-march=x86-64-v3` e `-flto=auto -fno-fat-lto-objects`, e l'archivio passa per `gcc-ar`; enkiTS, `kay-imgui`, volk e vk-bootstrap non hanno né l'uno né l'altro. Cartella cancellata. Per P6, dalle critiche: al link `-flto=auto` lancia fino a 8 processi, qualunque sia `--parallel`, e scrive in `$TMPDIR`.
+  - **Verifiche:** `debug` e `profile` ricompilati da zero con `--parallel 2`, senza warning (a batteria, solo indicativo: 101 s e 165 s); `ctest` 11 voci su 11 in entrambe; sandbox con `--frames 30` su `offscreen`: codice 0 in `profile` e in `debug`, qui con la validation accesa. Poiché `profile` spegne la validation, anche una build `debug` con Tracy (`cmake --preset debug -B build/debug-tracy -DKAY_TRACY=ON`, lasciata per P3): senza warning, `ctest` 11 su 11, sandbox con codice 0 e con la validation accesa, quindi il client di Tracy e il suo `dlclose` non disturbano i layer. I file di riferimento del progetto stanno ora in `build/m73-ref/m73/designer/reference/`, fuori da `/tmp`.
 
 ### M7.4 · Memoria per categorie e allocazioni nel frame
 
