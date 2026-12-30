@@ -1,6 +1,6 @@
 # core
 
-> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione, da M7.1 il job system, da M7.4 l'arena lineare e da M7.5 il registro delle variabili funzionano e sono coperti da test.
+> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione, da M7.1 il job system, da M7.4 l'arena lineare, da M7.5 il registro delle variabili e da M7.6 lo stack di assert e crash funzionano e sono coperti da test.
 
 | | |
 | --- | --- |
@@ -23,6 +23,8 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `LogHistory.h` | Le ultime righe del log, per chi le mostra, come una console (M7.5) |
 | `CVar.h` | Le impostazioni del programma come variabili con un nome, e i comandi (M7.5) |
 | `Assert.h` | `KAY_ASSERT`, `KAY_ASSERT_MSG`, `KAY_VERIFY`, `KAY_UNREACHABLE`, `kay::panic` |
+| `StackTrace.h` | Le chiamate di un thread, con i nomi delle funzioni (M7.6, solo su Linux) |
+| `CrashHandler.h` | Un crash del programma lascia il suo stack nel log (M7.6, solo su Linux) |
 | `Handle.h` | Handle generazionali a 32 bit e il contenitore `HandlePool` |
 | `File.h` | Lettura e scrittura di file interi, senza eccezioni |
 | `Time.h` | Orologio monotono e `Stopwatch` |
@@ -166,11 +168,55 @@ Le impostazioni di `render` si registrano con [`registerCVars`](render.md#le-var
 | Errore recuperabile: un file mancante, una GPU non adatta | Restituisci `std::optional` o `bool` e scrivi un `logError` |
 | Errore irrecuperabile | `kay::panic("formato {}", x)` |
 
-- Un assert fallito o un `panic` scrivono il messaggio con file e riga, si fermano nel debugger se ce n'è uno collegato, poi chiudono il programma con `std::abort()`.
+- Un assert fallito o un `panic` scrivono il messaggio con file e riga, poi le [chiamate che hanno portato lì](#stack-e-crash), si fermano nel debugger se ce n'è uno collegato, poi chiudono il programma con `std::abort()`.
 - Gli assert sono attivi nei preset `debug` e `profile`, spenti in `release`. Da spenti, `KAY_ASSERT` **non valuta** la condizione: non metterci chiamate con effetti.
 - `KAY_VERIFY(cond)` valuta sempre la condizione e la controlla solo con gli assert attivi: serve per le chiamate di cui vuoi controllare il risultato solo in debug.
 - `KAY_UNREACHABLE()` segna codice che non deve mai essere eseguito. In `release` diventa un'indicazione per l'ottimizzatore: raggiungerlo è comportamento indefinito.
 - `kay::isDebuggerAttached()` e `kay::debugBreak()` si possono chiamare anche direttamente.
+
+### Stack e crash
+
+```cpp
+#include "kay/core/CrashHandler.h"
+#include "kay/core/StackTrace.h"
+
+// Presto, dopo aver aperto il log: vale finché l'oggetto vive.
+std::optional<kay::LogFile> logFile = kay::LogFile::open(percorso);
+const std::optional<kay::CrashHandler> crashHandler = kay::CrashHandler::install(percorso);
+
+kay::logInfo("Chi mi chiama:\n{}", kay::StackTrace::capture().toString());
+```
+
+Un assert fallito scrive da solo il suo stack, dalla chiamata più interna:
+
+```text
+[    0.145] [fatal] Assertion failed: i < hits.size() (Player.cpp:4): hit 5 of 2
+[    0.145] [fatal] Call stack, from the innermost call:
+    #0  kay::fatalError(...) [game+0x403255]
+    #1  kay::detail::assertFailed(...) [game+0x4033d5]
+    #2  game::(anonymous namespace)::damage(...) [game+0x400822]
+    #3  game::Player::update(float) [game+0x400d04]
+    #4  main [game+0x400847]
+    addr2line -Cfipe '/percorso/game' 0x403255 0x4033d5 0x400822 0x400d04 0x400847
+```
+
+**Come si legge**
+
+- Ogni riga ha la funzione, il programma o la libreria e l'indirizzo dentro quel file.
+- L'ultima riga è un comando da incollare in un terminale: dà file e numero di riga, se la build ha i simboli di debug (`debug` e `profile`). Vuole lo stesso file eseguibile che ha scritto lo stack.
+- `?` al posto del nome: il file è senza simboli, come i driver di Mesa. Gli eseguibili dell'engine li hanno in tutti i preset.
+- In `release` le funzioni brevi sono fuse in chi le chiama, e non compaiono.
+
+**`CrashHandler`** copre gli accessi a memoria non valida (SIGSEGV, SIGBUS), le istruzioni illegali (SIGILL), gli errori aritmetici (SIGFPE) e `std::abort()`, da qualsiasi thread e anche dentro una libreria. Scrive su stderr e in fondo al file del log: il segnale, l'indirizzo, il nome del thread e lo stack.
+
+- Il programma finisce poi come sarebbe finito senza: stesso segnale, stesso core dump.
+- I nomi delle funzioni restano come li scrive il compilatore (`_ZN3kay3rhi6Device10beginFrame...`), perché dopo un crash non si può allocare memoria: `c++filt < kay-sandbox.log` li rende leggibili.
+- Una chiamata a un puntatore a funzione nullo dà `#0 ? [0x0]`, e subito sotto chi l'ha fatta.
+- Un errore già scritto da un assert o da `panic` non viene ripetuto.
+- Uno per processo. Lo stack esaurito si vede solo sul thread che ha chiamato `install`: gli altri non hanno uno stack di riserva.
+- Un segnale non porta con sé dati del programma: per questo `CrashHandler.cpp` tiene un puntatore globale, la seconda eccezione alla regola che li vieta, dopo la configurazione del log.
+
+Su Windows, fino al port, `capture` dà uno stack vuoto e `install` non installa nulla.
 
 Le funzioni dell'engine non lanciano mai eccezioni: l'engine è compilato senza eccezioni e senza RTTI. Il tuo codice può usarle, ma un'eccezione non deve attraversare l'engine, per esempio uscendo da una destinazione del log.
 

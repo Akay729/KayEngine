@@ -48,7 +48,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 
 | Modulo | Responsabilità | Dipende da |
 | --- | --- | --- |
-| `core` | log, assert, handle, file, tempo, job system, variabili e comandi | nessuno |
+| `core` | log, assert, stack e crash, handle, file, tempo, job system, variabili e comandi | nessuno |
 | `math` | vettori, matrici, quaternioni; volumi per il culling | `core` |
 | `platform` | finestra, input, processi; gamepad dalla M10 | `core` |
 | `io` (M8) | file system virtuale, JSON, pacchetti, thread di I/O | `core` |

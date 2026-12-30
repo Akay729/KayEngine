@@ -54,7 +54,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 - Namespace: `kay` per core, `kay::<modulo>` per gli altri.
 - Tipi a larghezza fissa da `kay/core/Types.h` (`u32`, `f32`, ...).
 - Errori: `KAY_ASSERT` per gli errori di programmazione; `std::optional` o `bool` e un log di errore per i fallimenti recuperabili; `kay::panic` per quelli irrecuperabili.
-- Niente stato globale modificabile. Unica eccezione: la configurazione del log in `Log.cpp`.
+- Niente stato globale modificabile. Due eccezioni: la configurazione del log in `Log.cpp` e il puntatore che legge il gestore dei segnali in `CrashHandler.cpp`.
 - Identificatori, commenti e messaggi in inglese; documentazione in italiano.
 - Ogni file sorgente inizia con `// SPDX-License-Identifier: MIT` (`#` nei file CMake).
 - Shader: matrici per colonne in memoria, si scrive `mul(M, v)`; i nomi degli entry point restano nello SPIR-V.

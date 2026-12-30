@@ -116,7 +116,7 @@ if (device->beginFrame(window->pixelSize()))
 
 1. Controlla, con un assert, che ogni importata sia nello stato dichiarato.
 2. Prende dal pool tutte le texture temporanee. Se una non si può creare, per esempio per mancanza di memoria, non registra nulla e restituisce `false` (con il motivo nel log).
-3. Per ogni pass: apre un'etichetta di debug e un timer della GPU con il nome del pass, registra le barriere, apre il rendering se il pass ha attachment, chiama la funzione, chiude il rendering, il timer e l'etichetta. Misura il tempo della CPU di tutto questo.
+3. Per ogni pass: apre un'etichetta di debug, un [marcatore](rhi.md#marcatori-della-gpu) e un timer della GPU con il nome del pass, registra le barriere, apre il rendering se il pass ha attachment, chiama la funzione, chiude il rendering, il timer, il marcatore e l'etichetta. Misura il tempo della CPU di tutto questo.
 4. Registra le barriere finali e restituisce le temporanee al pool.
 
 I tempi della GPU dei pass arrivano con quelli del frame, in `Device::frameTimings().timers`, con il nome del pass ([rhi](rhi.md#tempi-della-cpu-e-della-gpu)). In `submitImmediate` i timer non registrano nulla. In RenderDoc i comandi di ogni pass sono raggruppati sotto il suo nome.
@@ -1312,7 +1312,7 @@ view.cameraCut = salto; // la camera è saltata altrove: la TAA riparte da zero
   - una `GraphTexture` di prima di `clear()`;
   - la stessa texture importata due volte nello stesso grafo, o in uno stato diverso da quello dichiarato.
 - Dentro la funzione di un pass con attachment non si aprono altri rendering e non si registrano barriere (`rhi` lo vieta dentro un rendering): i lavori di tipo diverso vanno in pass diversi.
-- Al massimo 64 timer per frame (`rhi::kMaxGpuTimers`), contando quelli dei pass.
+- Al massimo 64 timer per frame (`rhi::kMaxGpuTimers`), contando quelli dei pass, e 64 marcatori (`rhi::kMaxGpuMarkers`): quindi al massimo 64 pass.
 
 ## Pass della v0.1
 

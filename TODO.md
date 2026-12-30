@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 30 dicembre 2026 (M7.5 fatta; la prossima è M7.6, stack trace e marcatori della GPU, sul branch `m7`).
+Ultimo aggiornamento: 30 dicembre 2026 (M7.6 fatta; la prossima è M7.7, comandi registrati su più thread, che chiude M7, sul branch `m7`).
 
 ## Come si usa
 
@@ -72,7 +72,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.3 Tracy e storico dei frame | fatto |
 | | M7.4 Memoria per categorie e allocazioni nel frame | fatto |
 | | M7.5 CVar e console | fatto |
-| | M7.6 Stack trace e marcatori della GPU | in corso |
+| | M7.6 Stack trace e marcatori della GPU | fatto |
 | | M7.7 Comandi registrati su più thread | da fare |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
 | | M8.2 Cooker, database degli asset e mesh | da fare |
@@ -3835,7 +3835,7 @@ Da fare quando ci sarà la macchina: M7.5 non è stata provata sulla RTX 4060.
 
 ### M7.6 · Stack trace e marcatori della GPU
 
-**Stato:** in corso dal 30 dicembre 2026
+**Stato:** fatto il 30 dicembre 2026
 
 **Obiettivo.**
 
@@ -3864,9 +3864,9 @@ Da fare quando ci sarà la macchina: M7.5 non è stata provata sulla RTX 4060.
 
 **Lavoro**
 
-- [ ] `core`: `StackTrace.h` e il gestore dei segnali.
-- [ ] `rhi`: le estensioni dei marcatori, il buffer e il resoconto dopo un *device lost*.
-- [ ] `render`: un marcatore prima e dopo ogni pass.
+- [x] `core`: `StackTrace.h` e il gestore dei segnali.
+- [x] `rhi`: le estensioni dei marcatori, il buffer e il resoconto dopo un *device lost*.
+- [x] `render`: un marcatore prima e dopo ogni pass.
 
 **Test**
 
@@ -3901,6 +3901,30 @@ Decisioni prese il 30 dicembre 2026:
 - **Stato globale:** il gestore dei segnali ha bisogno di un puntatore globale, perché il sistema lo chiama senza dati del programma. È la seconda eccezione alla regola, dopo la configurazione del log.
 - **NVIDIA:** `VK_NV_device_diagnostic_checkpoints` si scrive ora, senza poterla provare; la verifica si fa sulla RTX 4060.
 - **Nomi delle funzioni:** si leggono dalla tabella dei simboli dei file ELF, non con `dladdr`, che in un eseguibile vede solo i simboli esportati. Esportarli è rischioso: le variabili `vk*` di volk potrebbero coprire le funzioni omonime del loader e dei driver.
+
+Scelte fatte lavorando:
+
+- **Lo stack** si prende con `_Unwind_Backtrace`, non con `backtrace`: dice se una chiamata è stata interrotta da un segnale, e così l'indirizzo cade sempre dentro l'istruzione giusta.
+- **Dentro il gestore dei segnali** i nomi restano come li scrive il compilatore: `abi::__cxa_demangle` alloca memoria. Li rende leggibili `c++filt`.
+- **`LogFile`** apre il file in coda (`app`), perché il resoconto di un crash e i thread che scrivono ancora nel log non si coprano.
+- **I marcatori** sono una chiamata a sé (`beginMarker`), non un effetto di timer ed etichette: i timer si annidano, e si possono spegnere le due cose separatamente.
+- **`rhi.gpuMarkers`** nella sandbox, letta solo all'avvio, li spegne.
+- **`rebuildSwapchain`** con il device perso riprovava a ogni frame senza fine: ora si ferma con il resoconto.
+
+Verifiche:
+
+- `debug`, `profile`, `release` e `debug-tracy` senza warning, `ctest` 12 su 12 in tutte e quattro, a ogni parte.
+- Sette crash provocati in un processo figlio: puntatore nullo, funzione nulla, stack esaurito, `abort`, `panic`, crash in un altro thread, segnale inviato. Il processo finisce sempre con il segnale di prima.
+- Sandbox: un `KAY_ASSERT` fallito (modifica provvisoria) scrive uno stack leggibile; un SIGSEGV inviato a `release` lascia nel log lo stack, anche attraverso il driver.
+- Marcatori sulla Radeon "Lucienne": avanzano nei frame normali, e la CPU li vede "in corso" mentre la GPU lavora. Su llvmpipe non ci sono, e non danno fastidio.
+- Il testo del resoconto, visto con una chiamata provvisoria su un device sano.
+- Costo dei marcatori: non si distingue dal rumore (numeri nella scheda [rhi](Docs/Moduli/rhi.md#marcatori-della-gpu)).
+
+Non verificato:
+
+- `VK_NV_device_diagnostic_checkpoints` sulla RTX 4060: da provare quando la macchina ci sarà, prima con `debug` e la validation, poi con `--set rhi.gpuMarkers=off` per il confronto.
+- Un *device lost* vero, su nessuna GPU: per scelta nessuna prova lo provoca.
+- La disponibilità delle due estensioni nel driver NVIDIA R580.
 
 ### M7.7 · Comandi registrati su più thread (chiude M7 e la v0.1.1)
 

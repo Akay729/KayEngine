@@ -30,6 +30,7 @@
 - **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture; `bufferBarriers` (M5.4) è quella dei buffer che gli shader scrivono. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo). Un rendering a più campioni può risolvere i suoi target in texture a un campione (M6.6).
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
+- **Marcatori della GPU:** la GPU annota a che punto è del frame, e dopo la perdita del device il log dice in quale parte si trovava (M7.6).
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
 - **Impostazioni mentre gira:** il vsync (`setVsync`), l'anisotropia del sampler delle superfici (`setAnisotropy`) e il limite agli fps (`setFrameRateLimit`) cambiano senza ricreare il device. Il pannello di debug di [render](render.md) le cambia così.
 
@@ -504,6 +505,33 @@ commands.endDebugLabel();
 - I nomi più lunghi di 127 byte vengono tagliati.
 - Il render graph apre un'etichetta per ogni pass.
 
+### Marcatori della GPU
+
+Quando la GPU si blocca o legge memoria sbagliata, il driver dà solo `VK_ERROR_DEVICE_LOST`, spesso un frame dopo. I marcatori dicono dove si trovava.
+
+```cpp
+commands.beginMarker("Lighting");
+// ... comandi ...
+commands.endMarker();
+```
+
+Il render graph ne mette già uno intorno a ogni pass. Quando il device va perso, `rhi` scrive nel log, prima del `panic`:
+
+```text
+GPU progress, frame 4: running GBuffer; not begun Shadow, Lighting, TAA, Tonemap, ImGui
+GPU progress, frame 5: not begun GBuffer, Shadow, Lighting, TAA, Tonemap, ImGui
+The driver says: ...
+```
+
+- **Come si legge:** il colpevole è di solito tra i pass "running" del frame più vecchio. Possono essere più di uno, perché la GPU sovrappone il lavoro. Se i frame sono tutti finiti, la GPU stava eseguendo un caricamento o un `submitImmediate`.
+- **Cosa ne dice il driver:** con `VK_EXT_device_fault`, una descrizione e gli indirizzi degli accessi sbagliati. Può non dire nulla.
+- **Dove ci sono:** su AMD con `VK_AMD_buffer_marker` (RADV), su NVIDIA con `VK_NV_device_diagnostic_checkpoints`. Altrove, come su llvmpipe, `gpuMarkersSupported()` è `false` e i marcatori non registrano nulla. **La strada di NVIDIA non è mai stata provata:** manca la macchina.
+- **`Device::gpuProgress()`** dà lo stato degli ultimi frame inviati in ogni momento, senza aspettare: `Waiting`, `Running` o `Finished` per ogni marcatore. Su NVIDIA è vuota finché il device funziona.
+- Uno dopo l'altro, mai uno dentro l'altro; al massimo `kMaxGpuMarkers` (64) per frame, chiusi prima di `endFrame`. In `submitImmediate` non registrano nulla.
+- `DeviceDesc::gpuMarkers = false` li spegne; nella sandbox, `--set rhi.gpuMarkers=off`.
+- **Costo:** non si distingue dal rumore. Misurato il 30 dicembre 2026 sulla Radeon "Lucienne": stanza di prova a 1920×1080, `release`, quattro prove alternate da 300 frame. Mediane della GPU da 15,77 a 16,00 ms con i marcatori e da 15,67 a 15,96 senza; CPU 0,62–0,63 ms contro 0,63–0,65.
+- Nessun test fa perdere il device, perché può bloccare il desktop: i test provano che i marcatori avanzano nei frame normali e che si leggono mentre la GPU lavora.
+
 ### Memoria video
 
 ```cpp
@@ -566,11 +594,11 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
 - Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, una barriera verso uno stato senza l'uso corrispondente.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` o `reloadShaders` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForFrameRateLimit` dentro un frame.
-- Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per `endDebugLabel` senza un'etichetta aperta.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer, un marcatore o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` o `reloadShaders` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForFrameRateLimit` dentro un frame.
+- Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per i marcatori, che inoltre non si annidano, e per `endDebugLabel` senza un'etichetta aperta.
 - Anche gli errori nei comandi sono assert: disegnare o chiamare `setScissor` fuori da un rendering, disegnare senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
-- Un errore grave di Vulkan, come la perdita del device, chiude il programma con `panic`.
+- Un errore grave di Vulkan, come la perdita del device, chiude il programma con `panic`. Prima il log dice [a che punto era la GPU](#marcatori-della-gpu).
 - Ricostruire la swapchain ferma la GPU per un istante: durante un ridimensionamento o un cambio di vsync è normale. Lo stesso vale per `setAnisotropy`.
 
 ## Cosa manca

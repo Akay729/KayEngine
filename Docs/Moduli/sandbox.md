@@ -140,7 +140,7 @@ clear                    svuota la console
 - Tab completa nomi e valori, su e giù richiamano le righe scritte prima, Esc svuota la riga e poi chiude la console.
 - Le variabili sono le impostazioni del pannello: chi cambia una cosa da una parte la trova cambiata dall'altra.
 - Il default è quello dell'engine o della scena, non quello delle opzioni: con `--no-vsync`, `reset r.vsync` riaccende il vsync.
-- `jobs.maxThreads`, il massimo dei thread del job system quando `--threads` non c'è, si legge solo all'avvio: si dà con `--set`.
+- Due variabili si leggono solo all'avvio, quindi si danno con `--set`: `jobs.maxThreads`, il massimo dei thread del job system quando `--threads` non c'è, e `rhi.gpuMarkers`, che con `off` spegne i [marcatori della GPU](rhi.md#marcatori-della-gpu).
 - Ciò che si scrive va anche nel log su file, con la risposta.
 
 ### Il disegno di debug
@@ -327,7 +327,7 @@ Le crea `sandbox/src/SceneView.cpp`, prima del primo frame:
 
 La sandbox salva i suoi file nella cartella dei dati utente (`Platform::userDataPath`), su Linux `~/.local/share/KayEngine/KayEngine Sandbox/`:
 
-- `kay-sandbox.log`, una copia del log ([`kay::LogFile`](core.md#log-su-file)), aperta prima di tutto il resto, così ha anche la versione, il commit e le righe di SDL. Il file della volta prima diventa `kay-sandbox.log.old`. Chi prova la sandbox su un'altra macchina può mandare i due file: dicono GPU, driver, versione, errori e, con `--frames`, i tempi.
+- `kay-sandbox.log`, che in caso di [crash](core.md#stack-e-crash) finisce con lo stack del thread: una copia del log ([`kay::LogFile`](core.md#log-su-file)), aperta prima di tutto il resto, così ha anche la versione, il commit e le righe di SDL. Il file della volta prima diventa `kay-sandbox.log.old`. Chi prova la sandbox su un'altra macchina può mandare i due file: dicono GPU, driver, versione, errori e, con `--frames`, i tempi.
 - `pipeline-cache.bin`, la cache delle pipeline. Al secondo avvio la pipeline del cubo si crea in 0,3 ms invece di 30: il log, a livello debug, riporta entrambe le cose.
 - `imgui.ini`, posizione e dimensione delle finestre di ImGui, scritto da ImGui stessa.
 
