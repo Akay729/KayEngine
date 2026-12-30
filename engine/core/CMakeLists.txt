@@ -10,6 +10,7 @@ target_sources(kay-core
         src/Environment.cpp
         src/File.cpp
         src/JobSystem.cpp
+        src/LinearArena.cpp
         src/Time.cpp
     PUBLIC
         FILE_SET HEADERS
@@ -21,6 +22,7 @@ target_sources(kay-core
             include/kay/core/File.h
             include/kay/core/Handle.h
             include/kay/core/JobSystem.h
+            include/kay/core/LinearArena.h
             include/kay/core/Log.h
             include/kay/core/LogFile.h
             include/kay/core/Profile.h

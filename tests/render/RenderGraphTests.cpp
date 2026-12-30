@@ -52,7 +52,7 @@ struct NamedGraph
                                          TextureUsage extraUsage = TextureUsage::None, u32 samples = 1)
     {
         const GraphTexture texture =
-            graph.createTexture(TransientTextureDesc{64, 64, format, extraUsage, std::string(name), samples});
+            graph.createTexture(TransientTextureDesc{64, 64, format, extraUsage, name, samples});
         names.resize(texture.index() + 1);
         names[texture.index()] = name;
         return texture;

@@ -3668,9 +3668,9 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 **Lavoro**
 
 - [x] `rhi`: categorie in `memoryStats`.
-- [ ] `core`: `LinearArena`, se il test la chiede.
+- [x] `core`: `LinearArena`, se il test la chiede.
 - [ ] Pannello: sezione "Memoria".
-- [ ] Il test delle allocazioni.
+- [x] Il test delle allocazioni.
 
 **Test**
 
@@ -3697,6 +3697,19 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 - **P1, 30 dicembre 2026: memoria video per categoria.** `MemoryStats::videoMemoryByCategory`, con `Textures`, `Targets`, `Buffers` e `Staging`. Contano solo gli heap della memoria video, così la somma è `videoMemoryUsed`; un test lo controlla, sulla Radeon e su llvmpipe.
   - Ogni allocazione di VMA porta la sua categoria nei dati utente, e passa per `countAllocation`, `freeBuffer` e `freeImage`: chi libera non deve sapere a che cosa serviva. P4 può agganciarsi lì.
   - Stanza a 1280×720, Radeon "Lucienne", con la TAA: 259,9 MiB, di cui texture 144,4, target 62,4, buffer 52,6 e staging 0,5. La sandbox lo scrive all'uscita.
+- **P2, 30 dicembre 2026: allocazioni nel frame.** Il frame del `Renderer` a regime non alloca più nulla, da `beginFrame` a `endFrame`: prima erano da 18 a 30 allocazioni, secondo le impostazioni (27 con quelle di default).
+  - **Il contatore** (`tests/AllocationCounter.h`) sostituisce `operator new` nei test e distingue di chi è ogni allocazione dalla pila delle chiamate: driver e validation layer usano lo stesso `operator new`, e in `debug` ne fanno da 1.200 a 1.340 per frame. Non vede `malloc`, quindi neanche la memoria di ImGui e di VMA.
+  - **Il test** (`tests/render/FrameAllocationTests.cpp`) disegna cinque tipi di frame: TAA, occlusione a piena risoluzione con il disegno di debug, MSAA, nessun antialiasing, vista del G-buffer. Se un'allocazione torna, scrive gli indirizzi da dare a `addr2line`.
+  - **Le cause erano tre**, tutte in `render`; `rhi` non allocava già nulla:
+    - i nomi di texture e pass copiati in `std::string`, e le funzioni dei pass in `std::function`, che oltre 16 byte alloca. Ora stanno in una `core::LinearArena` del grafo;
+    - il buffer temporaneo di `std::stable_sort` in "GBuffer", ora `std::sort` con il numero della parte come ultima chiave.
+  - **Regola nuova:** la funzione di un pass non può catturare per valore un tipo con un distruttore. Lo controlla il compilatore.
+  - **Tutto il ciclo della sandbox**, misurato a parte con la stanza confrontando 200 e 600 frame. Restano queste, solo per lo sviluppo, e si lasciano:
+    - la posizione della camera nel pannello, una stringa di 31 byte per frame, solo a pannello aperto;
+    - le medie dei tempi e il titolo della finestra, 10 stringhe e un vettore a ogni aggiornamento, non a ogni frame;
+    - i tempi raccolti con `--frames`, che finiscono nel log;
+    - i buffer e gli elenchi che crescono quando la camera vede più parti di prima, o il pannello mostra più testo: succede una volta per ogni massimo.
+  - `JobSystem::parallelFor` prende una `std::function`: con catture oltre 16 byte allocherebbe. Oggi nessuno la chiama nel frame.
 
 ### M7.5 · CVar e console
 

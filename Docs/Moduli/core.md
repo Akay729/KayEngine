@@ -1,6 +1,6 @@
 # core
 
-> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione e, da M7.1, il job system funzionano e sono coperti da test.
+> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione, da M7.1 il job system e da M7.4 l'arena lineare funzionano e sono coperti da test.
 
 | | |
 | --- | --- |
@@ -27,6 +27,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `Environment.h` | Lettura delle variabili d'ambiente |
 | `Version.h` | Versione dell'engine e commit git della build |
 | `JobSystem.h` | Job system: lavori su più thread, cicli paralleli, dipendenze, lavori del thread principale (M7.1, su enkiTS) |
+| `LinearArena.h` | Memoria che si libera tutta insieme, per ciò che si costruisce a ogni frame (M7.4) |
 | `Profile.h` | Zone, frame e nomi dei thread per il profiler Tracy, vuote fuori dal preset `profile` (M7.3) |
 | `Config.h` | Macro di piattaforma (`KAY_PLATFORM_LINUX`, `KAY_PLATFORM_WINDOWS`), di compilatore e degli assert |
 
@@ -244,6 +245,26 @@ jobs->runMainThreadJobs(); // oppure jobs->wait(mostra)
 - **Costo** (17 dicembre 2026, build `release`, Ryzen 5 7520U con 8 thread, alimentatore collegato, tre prove): un lavoro vuoto inviato e aspettato da solo costa 0,53–0,81 µs; 100.000 lavori vuoti inviati insieme 134–140 ns l'uno; un `parallelFor` di 4 milioni di indici con un po' di conti va da 72–74 ms su un thread a 12,7–14,6 su tutti, 5,0–5,7 volte più veloce, con 4 core fisici. La misura è un test saltato di default: `kay-tests --test-case='core::JobSystem: cost*' --no-skip -s`. Sulla Ryzen 7 2700 (16 thread) va fatta da una persona.
 - **ThreadSanitizer:** `cmake --preset debug -B build/tsan -DKAY_SANITIZERS=thread` (su Fedora chiede `sudo dnf install libtsan`); enkiTS si compila anche lui con il sanitizer, altrimenti segnalerebbe corse che non ci sono. Una corsa formale dentro enkiTS, quando un lavoro finisce e i suoi dipendenti vengono distrutti, è soppressa in `tests/tsan.supp`, con la spiegazione; ctest la passa da solo, a mano serve `TSAN_OPTIONS=suppressions=$PWD/tests/tsan.supp`.
 
+### Arena lineare
+
+```cpp
+#include "kay/core/LinearArena.h"
+
+kay::LinearArena arena; // vive tra un frame e l'altro; blocchi da 16 KiB, o quanto chiede il costruttore
+
+// A ogni frame:
+arena.reset();                                            // riprende tutto, e tiene i blocchi
+Comando* comando = arena.create<Comando>(a, b);           // un oggetto senza distruttore
+std::string_view nome = arena.copy(testo);                // la copia di un testo
+void* byte = arena.allocate(256, 64);                     // memoria non inizializzata, allineata a 64 byte
+```
+
+- **A che serve:** un'allocazione sposta solo un segno in avanti, e `reset()` riprende tutto insieme. Un ciclo che dopo ogni `reset()` chiede le stesse quantità arriva allo heap solo la prima volta. La usa il render graph per i nomi e le funzioni dei pass.
+- **Quando un blocco è pieno** l'arena passa al successivo o lo aggiunge, senza spostare ciò che ha già dato: non si esaurisce. Un'allocazione più grande di un blocco ne ha uno su misura.
+- **Niente distruttori:** `create` accetta solo tipi che non ne hanno bisogno, e lo controlla in compilazione.
+- **Un thread alla volta:** chi alloca su più thread tiene un'arena per ognuno, con `JobSystem::threadIndex`.
+- `usedBytes()` e `capacityBytes()` dicono quanto è occupato e quanto è riservato.
+
 ### Profiling
 
 ```cpp
@@ -281,6 +302,6 @@ KAY_PROFILE_FRAME();                         // la fine del frame, una volta per
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Memoria per categorie e allocazioni nel frame | M7.4 | Il piano è in TODO.md |
+| Memoria di sistema del processo | M7.4 | Il piano è in TODO.md |
 
 La matematica non fa parte di `core`: vettori, matrici e quaternioni sono nel modulo [math](math.md), cioè GLM 1.0.3 con le convenzioni del progetto, da M2.4.

@@ -95,6 +95,7 @@ if (device->beginFrame(window->pixelSize()))
 
 - `load` è `Load` (di default: conserva il contenuto), `Clear` (pulisce al colore o alla profondità data) o `DontCare` (ogni pixel verrà ridisegnato). La profondità si pulisce di default a 0, il piano lontano con la Z invertita.
 - `execute(funzione)` dà la funzione che registra i comandi del pass. Se il pass ha attachment, il grafo apre il rendering prima della funzione e lo chiude dopo; altrimenti la funzione gira fuori da un rendering, come serve ai compute shader. Un pass senza funzione si limita a pulire i suoi attachment.
+- La funzione può catturare valori, puntatori e riferimenti, non tipi con un distruttore come `std::vector`, `std::string` o `std::function`: è un errore di compilazione. Il grafo la tiene, con ciò che cattura, in una `LinearArena` che riusa a ogni frame, e nessuno la distrugge.
 - Dentro la funzione, `graph.texture(t)` dà la texture di `rhi` dietro una `GraphTexture`, per esempio per passarne l'indice bindless a uno shader: `device->textureIndex(graph.texture(t))`. Per una temporanea l'handle vale solo durante `execute`, perché dopo il pool può darla a un altro grafo.
 - Ogni metodo restituisce il pass, quindi le chiamate si concatenano; si dichiara sempre l'ultimo pass aggiunto. La stessa texture può comparire una volta sola per pass: leggerla e disegnarci nello stesso pass sarebbe un ciclo, ed è un assert. Per leggere e scrivere una texture storage basta `write`.
 

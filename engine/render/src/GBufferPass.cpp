@@ -90,17 +90,23 @@ struct GBufferPass::Impl
     // more where the camera turns (Docs/ottimizzazioni.md).
     void putMovingPartsLast(std::span<const FramePart> parts)
     {
-        std::stable_sort(visible.begin(), visible.end(),
-                         [parts](u32 a, u32 b)
-                         {
-                             const FramePart& first = parts[a];
-                             const FramePart& second = parts[b];
-                             if (first.variant != second.variant)
-                             {
-                                 return first.variant < second.variant;
-                             }
-                             return !first.moving && second.moving;
-                         });
+        // The number of the part comes last and keeps their order: std::stable_sort would do the same with
+        // memory it allocates at every frame.
+        std::sort(visible.begin(), visible.end(),
+                  [parts](u32 a, u32 b)
+                  {
+                      const FramePart& first = parts[a];
+                      const FramePart& second = parts[b];
+                      if (first.variant != second.variant)
+                      {
+                          return first.variant < second.variant;
+                      }
+                      if (first.moving != second.moving)
+                      {
+                          return second.moving;
+                      }
+                      return a < b;
+                  });
     }
 
     // Creates the pipelines of `samples` from `spirv`; false (logged) when one cannot be created.

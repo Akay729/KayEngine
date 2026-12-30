@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
 add_executable(kay-tests
+    AllocationCounter.cpp
+    AllocationCounter.h
     main.cpp
     ScopedLogLevel.h
     ScratchDirectory.h
@@ -10,6 +12,7 @@ add_executable(kay-tests
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/JobSystemTests.cpp
+    core/LinearArenaTests.cpp
     core/LogTests.cpp
     core/LogFileTests.cpp
     core/ProfileTests.cpp
@@ -27,6 +30,7 @@ add_executable(kay-tests
     render/DebugDrawTests.cpp
     render/DebugPanelTests.cpp
     render/ExposureTests.cpp
+    render/FrameAllocationTests.cpp
     render/FrameGeometryTests.cpp
     render/FrameHistoryTests.cpp
     render/GBufferTests.cpp

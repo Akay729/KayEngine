@@ -2,14 +2,15 @@
 #pragma once
 
 #include <array>
-#include <functional>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "kay/core/Handle.h"
+#include "kay/core/LinearArena.h"
 #include "kay/core/Types.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
@@ -35,7 +36,8 @@ struct TransientTextureDesc
     // Usages beyond those of the passes, which the graph works out on its own: for example CopySource, to
     // read the texture back in a test.
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
-    std::string debugName; // shown by RenderDoc and in validation messages
+    // Shown by RenderDoc and in validation messages. createTexture copies it.
+    std::string_view debugName;
     // Samples per pixel (rhi::TextureDesc::samples): more than 1 for a multisampled target, which a pass
     // resolves into a texture of one sample (PassBuilder::resolve).
     u32 samples = 1;
@@ -75,12 +77,18 @@ public:
     PassBuilder& resolve(GraphTexture attachment, GraphTexture destination);
     // The function that records the pass's commands. With attachments it runs inside a rendering into them,
     // which the graph begins and ends; without, outside renderings (compute). A pass with no function only
-    // clears its attachments.
-    void execute(std::function<void(rhi::CommandList&)> function);
+    // clears its attachments. The graph keeps the function, with what it captures, in memory that it reuses
+    // at every frame. Nothing destroys it: it can capture values, pointers and references, not a type with a
+    // destructor, such as a std::vector or a std::string.
+    template <typename Function>
+    void execute(Function function);
 
 private:
     friend class RenderGraph;
     PassBuilder(RenderGraph& graph, u32 pass) : m_graph(&graph), m_pass(pass) {}
+
+    // `invoke` calls the function that `closure` points to.
+    void setFunction(void* closure, void (*invoke)(void*, rhi::CommandList&));
 
     RenderGraph* m_graph;
     u32 m_pass;
@@ -182,7 +190,7 @@ private:
 
     struct TextureEntry
     {
-        std::string name;
+        std::string_view name;       // in m_arena
         rhi::TextureHandle imported; // invalid for a temporary texture
         rhi::TextureState importState = rhi::TextureState::ShaderRead;
         u32 width = 0; // the size and format of a temporary texture
@@ -213,14 +221,15 @@ private:
 
     struct Pass
     {
-        std::string name;
-        u32 firstUse = 0; // into m_uses
+        std::string_view name; // in m_arena
+        u32 firstUse = 0;      // into m_uses
         u32 useCount = 0;
         std::array<ColorAttachmentUse, rhi::kMaxColorTargets> colors{};
         u32 colorCount = 0;
         DepthAttachmentUse depth;
-        std::function<void(rhi::CommandList&)> function;
-        u32 firstBarrier = 0; // into m_barriers, set by compile
+        void* closure = nullptr; // the function of the pass, in m_arena; nullptr: none
+        void (*invoke)(void*, rhi::CommandList&) = nullptr; // calls it
+        u32 firstBarrier = 0;                               // into m_barriers, set by compile
         u32 barrierCount = 0;
         f64 cpuMilliseconds = 0.0; // set by execute
     };
@@ -240,15 +249,29 @@ private:
     // Records `barriers` into `commands`, with the rhi textures behind them.
     void recordBarriers(rhi::CommandList& commands, std::span<const GraphBarrier> barriers);
 
+    // The names and the functions of the passes, until the next clear.
+    LinearArena m_arena;
     std::vector<TextureEntry> m_textures;
     std::vector<Pass> m_passes;
     std::vector<TextureUse> m_uses;
     std::vector<GraphBarrier> m_barriers;
     u32 m_firstFinalBarrier = 0;
     std::vector<TrackedState> m_tracked;               // compile's working memory
-    std::vector<rhi::TextureBarrier> m_recordBarriers; // recordBarriers's working memory
+    std::vector<rhi::TextureBarrier> m_recordBarriers; // working memory of execute
     u32 m_generation = 1;                              // of the GraphTexture values; changes at every clear
     bool m_compiled = false;
 };
+
+template <typename Function>
+void PassBuilder::execute(Function function)
+{
+    static_assert(std::is_invocable_v<Function&, rhi::CommandList&>,
+                  "the function of a pass takes a CommandList&");
+    static_assert(std::is_trivially_destructible_v<Function>,
+                  "the function of a pass cannot capture by value a type with a destructor");
+    setFunction(m_graph->m_arena.create<Function>(std::move(function)),
+                [](void* closure, rhi::CommandList& commands)
+                { (*static_cast<Function*>(closure))(commands); });
+}
 
 } // namespace kay::render

@@ -3,7 +3,6 @@
 #include "kay/render/RenderGraph.h"
 
 #include <array>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -100,10 +99,12 @@ PassBuilder& PassBuilder::resolve(GraphTexture attachment, GraphTexture destinat
     return *this;
 }
 
-void PassBuilder::execute(std::function<void(rhi::CommandList&)> function)
+void PassBuilder::setFunction(void* closure, void (*invoke)(void*, rhi::CommandList&))
 {
     KAY_ASSERT_MSG(m_pass + 1 == m_graph->m_passes.size(), "PassBuilder used after another pass was added");
-    m_graph->m_passes[m_pass].function = std::move(function);
+    RenderGraph::Pass& pass = m_graph->m_passes[m_pass];
+    pass.closure = closure;
+    pass.invoke = invoke;
 }
 
 // RenderGraph: declarations
@@ -119,7 +120,7 @@ GraphTexture RenderGraph::importTexture(rhi::TextureHandle texture, rhi::Texture
                        other.name);
     }
     TextureEntry& imported = m_textures.emplace_back();
-    imported.name = name;
+    imported.name = m_arena.copy(name);
     imported.imported = texture;
     imported.importState = state;
     imported.physical = texture;
@@ -132,7 +133,7 @@ GraphTexture RenderGraph::createTexture(const TransientTextureDesc& desc)
     KAY_ASSERT_MSG(desc.width > 0 && desc.height > 0 && desc.format != rhi::Format::Undefined,
                    "createTexture: {} needs a size and a format", desc.debugName);
     TextureEntry& transient = m_textures.emplace_back();
-    transient.name = desc.debugName;
+    transient.name = m_arena.copy(desc.debugName);
     transient.width = desc.width;
     transient.height = desc.height;
     transient.format = desc.format;
@@ -145,7 +146,7 @@ GraphTexture RenderGraph::createTexture(const TransientTextureDesc& desc)
 PassBuilder RenderGraph::addPass(std::string_view name)
 {
     Pass& pass = m_passes.emplace_back();
-    pass.name = name;
+    pass.name = m_arena.copy(name);
     pass.firstUse = static_cast<u32>(m_uses.size());
     m_compiled = false;
     return PassBuilder(*this, static_cast<u32>(m_passes.size() - 1));
@@ -195,6 +196,7 @@ void RenderGraph::clear()
     m_passes.clear();
     m_uses.clear();
     m_barriers.clear();
+    m_arena.reset(); // after the textures and the passes, which point into it
     m_firstFinalBarrier = 0;
     m_generation = m_generation == GraphTexture::kMaxGeneration ? 1 : m_generation + 1;
     m_compiled = false;
@@ -320,7 +322,7 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
 
     // An imported texture that has never been in a state, just created, goes into its import state before the
     // passes, with its contents undefined; any other must already be in it.
-    std::vector<rhi::TextureBarrier> freshImports;
+    m_recordBarriers.clear();
     for (const TextureEntry& texture : m_textures)
     {
         if (!texture.imported.isValid())
@@ -330,7 +332,7 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
         const std::optional<rhi::TextureState> state = commands.textureState(texture.imported);
         if (!state)
         {
-            freshImports.push_back(rhi::TextureBarrier{texture.imported, texture.importState, true});
+            m_recordBarriers.push_back(rhi::TextureBarrier{texture.imported, texture.importState, true});
             continue;
         }
         KAY_ASSERT_MSG(*state == texture.importState, "{} is not in the state it was imported in",
@@ -359,9 +361,9 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
             return false;
         }
     }
-    if (!freshImports.empty())
+    if (!m_recordBarriers.empty())
     {
-        commands.barriers(freshImports);
+        commands.barriers(m_recordBarriers);
     }
 
     for (Pass& pass : m_passes)
@@ -390,9 +392,9 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
             }
             commands.beginRendering(desc);
         }
-        if (pass.function)
+        if (pass.invoke != nullptr)
         {
-            pass.function(commands);
+            pass.invoke(pass.closure, commands);
         }
         if (rendering)
         {
