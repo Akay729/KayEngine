@@ -72,7 +72,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.3 Tracy e storico dei frame | fatto |
 | | M7.4 Memoria per categorie e allocazioni nel frame | fatto |
 | | M7.5 CVar e console | fatto |
-| | M7.6 Stack trace e marcatori della GPU | da fare |
+| | M7.6 Stack trace e marcatori della GPU | in corso |
 | | M7.7 Comandi registrati su più thread | da fare |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
 | | M8.2 Cooker, database degli asset e mesh | da fare |
@@ -3835,7 +3835,7 @@ Da fare quando ci sarà la macchina: M7.5 non è stata provata sulla RTX 4060.
 
 ### M7.6 · Stack trace e marcatori della GPU
 
-**Stato:** da fare
+**Stato:** in corso dal 30 dicembre 2026
 
 **Obiettivo.**
 
@@ -3888,7 +3888,19 @@ Da fare quando ci sarà la macchina: M7.5 non è stata provata sulla RTX 4060.
 
 **Note di lavoro**
 
-—
+Diviso in parti, ognuna con il suo commit:
+
+- P1: `core::StackTrace`, e lo stack negli assert e nei `panic`.
+- P2: il gestore dei segnali (`core::CrashHandler`), nella sandbox.
+- P3: i marcatori della GPU e il resoconto dopo un *device lost*, in `rhi`.
+- P4: un marcatore per pass, in `render`.
+- P5: documenti e chiusura.
+
+Decisioni prese il 30 dicembre 2026:
+
+- **Stato globale:** il gestore dei segnali ha bisogno di un puntatore globale, perché il sistema lo chiama senza dati del programma. È la seconda eccezione alla regola, dopo la configurazione del log.
+- **NVIDIA:** `VK_NV_device_diagnostic_checkpoints` si scrive ora, senza poterla provare; la verifica si fa sulla RTX 4060.
+- **Nomi delle funzioni:** si leggono dalla tabella dei simboli dei file ELF, non con `dladdr`, che in un eseguibile vede solo i simboli esportati. Esportarli è rischioso: le variabili `vk*` di volk potrebbero coprire le funzioni omonime del loader e dei driver.
 
 ### M7.7 · Comandi registrati su più thread (chiude M7 e la v0.1.1)
 

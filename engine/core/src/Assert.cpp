@@ -3,9 +3,11 @@
 
 #include <cstdlib>
 #include <format>
+#include <string>
 #include <string_view>
 
 #include "kay/core/Log.h"
+#include "kay/core/StackTrace.h"
 #include "kay/core/Types.h"
 
 #if defined(KAY_PLATFORM_WINDOWS)
@@ -23,7 +25,6 @@
 #    include <charconv>
 #    include <csignal>
 #    include <fstream>
-#    include <string>
 #    include <system_error>
 #endif
 
@@ -84,6 +85,12 @@ void debugBreak()
 void fatalError(std::string_view message)
 {
     detail::logUnfiltered(LogLevel::Fatal, message);
+    // A message of its own, after the first: whatever happens while the names are read, the reason is safe.
+    const std::string calls = StackTrace::capture().toString();
+    if (!calls.empty())
+    {
+        detail::logUnfiltered(LogLevel::Fatal, "Call stack, from the innermost call:\n" + calls);
+    }
     if (isDebuggerAttached())
     {
         debugBreak();

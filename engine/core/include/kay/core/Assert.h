@@ -14,8 +14,8 @@ namespace kay
 /// Stops in the attached debugger. Without a debugger the process is usually terminated.
 void debugBreak();
 
-/// Reports an unrecoverable error: logs `message` at Fatal level (ignoring the level filter), stops in the
-/// debugger if one is attached, then calls std::abort().
+/// Reports an unrecoverable error: logs `message` and the calls that led here (StackTrace) at Fatal level,
+/// ignoring the level filter, stops in the debugger if one is attached, then calls std::abort().
 [[noreturn]] void fatalError(std::string_view message);
 
 /// Formats a message and calls fatalError().

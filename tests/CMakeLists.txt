@@ -19,6 +19,7 @@ add_executable(kay-tests
     core/LogHistoryTests.cpp
     core/MemoryTests.cpp
     core/ProfileTests.cpp
+    core/StackTraceTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
