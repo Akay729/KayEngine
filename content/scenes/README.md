@@ -49,11 +49,15 @@ Attenzione: alcune immagini dei quadri hanno i nomi di foto di Unsplash (`steve-
 
 ### Le luci della stanza
 
-`shapespark-example-room.lights.gltf`, sei luci messe a mano:
+`shapespark-example-room.lights.gltf`, sette luci messe a mano:
 
 | Luce | Dove | Intensità |
 | --- | --- | --- |
-| `Lamp_01`…`Lamp_05` | Puntiformi, una in ognuna delle cinque lampade della stanza, i cui nodi hanno lo stesso nome: al centro del paralume o dei globi | 64 candele ciascuna, cioè circa 800 lumen: una lampadina LED da 8–9 W, dal colore caldo |
-| `Ceiling spot` | Spot, dal soffitto verso il divano e il tappeto | 900 candele, con i coni a 22° e 38° dall'asse. In M6.3 sarà la prima luce a fare ombra |
+| `Lamp_01` | Spot, nella lampada con lo stesso nome, rivolta verso il basso | 197,9 candele, con i coni a 6,5° e 33,4° dall'asse e una portata di 2,4 m |
+| `Lamp_02`…`Lamp_05` | Puntiformi, una in ognuna delle altre quattro lampade della stanza, i cui nodi hanno lo stesso nome: al centro del paralume o dei globi | 64 candele ciascuna, cioè circa 800 lumen: una lampadina LED da 8–9 W, dal colore caldo |
+| `Ceiling spot` | Spot giallo-arancio, dal soffitto verso il divano e il tappeto. Fa ombra già al caricamento, senza `--shadow` | 913,1 candele, con i coni a 20,1° e 27,8° dall'asse |
+| `Light 1` | Puntiforme verde, a 35 cm da terra | 55,75 candele, con una portata di 1,25 m |
+
+Fino al 30 dicembre 2026 le luci erano sei: `Lamp_01` era puntiforme come le altre, `Ceiling spot` era bianca, con i coni a 22° e 38°, e non faceva ombra da sola, e `Light 1` non c'era. Le misure e le catture della stanza fatte prima di quella data usano quelle luci: per confrontarle con misure nuove si riprende il file di allora con `git show eaebe68:content/scenes/shapespark-example-room.lights.gltf`.
 
 I nodi delle lampade non dicono dove sta la lampadina: alcuni hanno l'origine alla base, uno non ha traslazione. Le posizioni vengono quindi dalla geometria delle lampade, corretta a occhio.
