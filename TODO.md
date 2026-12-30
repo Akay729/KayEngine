@@ -255,7 +255,7 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M7 | Modello dei thread | *Decisa il 16 dicembre 2026:* il thread principale distribuisce lavori in ogni fase del frame e ne esegue anche lui; il pool si dimensiona a runtime sui core della macchina, con un'impostazione per il massimo dei thread. L'opzione per riservare due o più thread, utile per le console e per certo hardware, si valuta più avanti. Un thread di rendering separato solo se le misure lo chiedono. Su Vulkan, come su D3D12, i pass pesanti non si registrano tutti su un thread: comandi su più thread in M7.7 | D19 |
 | M7 | Job system | *Decisa il 16 dicembre 2026:* enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e dipendenze esplicite | D6 |
 | M7 | Profiler | *Decisa il 16 dicembre 2026:* Tracy, solo nel preset `profile` | D13 |
-| M7 | Allocatore generale | *Decisa il 16 dicembre 2026:* quello del sistema; mimalloc solo per una misura in M7.4, e si adotta solo se il progetto lo decide dopo la misura. *Misurata il 30 dicembre 2026:* la decisione è da prendere, il consiglio è di non adottarla (note di M7.4) | D7 |
+| M7 | Allocatore generale | *Decisa il 16 dicembre 2026:* quello del sistema; mimalloc solo per una misura in M7.4, e si adotta solo se il progetto lo decide dopo la misura. *Misurata il 30 dicembre 2026 e non adottata:* resta quello del sistema (note di M7.4) | D7 |
 | M7 | LTO e `-march=x86-64-v3` | *Decisa il 16 dicembre 2026:* si misurano in M7.3 e si adotta solo ciò che aiuta. *Misurate il 30 dicembre 2026:* nessuna delle due adottata, da riprovare con M10 | — |
 | M8 | Formato di testo | *Decisa il 16 dicembre 2026:* JSON con yyjson, per impostazioni, metadati degli asset e livelli | D8 |
 | M8 | Compressione delle texture | *Decisa il 16 dicembre 2026:* BC7, BC5 e BC4 calcolate dal cooker, in file KTX2 scritti da noi con la supercompressione zstd; limite a 2048 × 2048, con `r.textureMaxSize` per le GPU deboli | D12 |
@@ -323,7 +323,7 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | --- | --- | --- | --- | --- |
 | M7 | enkiTS | zlib | Job system | **Approvata il 16 dicembre 2026.** Un solo sorgente; work stealing, dipendenze, priorità, lavori legati a un thread; nessuna eccezione |
 | M7 | Tracy 0.13 | BSD-3 | Profiler della CPU e della GPU | **Approvata il 16 dicembre 2026**, solo nel preset `profile`: in `debug` e `release` non c'è |
-| M7, facoltativa | mimalloc v3 | MIT | Allocatore generale | **Approvata il 16 dicembre 2026 solo per una misura** (M7.4, D7), fatta il 30 dicembre; non è nel progetto |
+| M7, facoltativa | mimalloc v3 | MIT | Allocatore generale | **Approvata il 16 dicembre 2026 solo per una misura** (M7.4, D7), fatta il 30 dicembre: **non adottata** |
 | M8 | yyjson | MIT | JSON | **Approvata il 16 dicembre 2026**, come le altre di M8: se una rallenta o va in conflitto si cambia. Scritta in C, veloce; legge e scrive, nessuna eccezione |
 | M8 | xxHash | BSD-2 | Hash dei contenuti nel cooker | **Approvata.** XXH3 |
 | M8 | zstd | BSD | Compressione dei pacchetti e delle texture KTX2 | **Approvata** |
@@ -3731,7 +3731,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
   - **Nel frame non cambia nulla** oltre il rumore: il `Renderer` non alloca più.
   - **Al caricamento** mimalloc fa risparmiare circa 0,1 s, ma tiene la memoria: 522 MiB ancora dopo 14 secondi, contro i 156 di glibc. Con `mi_collect(true)` scende a 100 in 3 ms. Se la restituisce subito, il guadagno sparisce.
   - **`malloc_trim(0)`**, senza dipendenze nuove, costa 13–18 ms e porta il processo a 102–142 MiB.
-  - **Consiglio: non adottarlo ora.** Il guadagno sta tutto nella decodifica delle immagini, che il cooker toglierà da runtime (M8.2, M8.3). Si può rimisurare con l'ECS e la fisica di M10. La decisione è del progetto.
+  - **Consiglio: non adottarlo ora.** Il guadagno sta tutto nella decodifica delle immagini, che il cooker toglierà da runtime (M8.2, M8.3). Si può rimisurare con l'ECS e la fisica di M10. **Deciso dal progetto il 30 dicembre 2026: non si adotta.**
 - **P6, 30 dicembre 2026: la memoria video della stanza.** `release`, Radeon "Lucienne"; texture 144,4 MiB, buffer 52,6 e staging 0,5 non cambiano, cambiano solo i target:
 
   | Antialiasing | 1280×720: target | 1280×720: in tutto | 1920×1080: target | 1920×1080: in tutto |
