@@ -644,6 +644,11 @@ void DebugPanel::drawMemory()
     const rhi::MemoryStats& memory = m_memory;
     text("Video memory: {:.1f} MiB used, {:.1f} MiB reserved", mebibytes(memory.videoMemoryUsed),
          mebibytes(memory.videoMemoryReserved));
+    for (usize i = 0; i < memory.videoMemoryByCategory.size(); ++i)
+    {
+        text("  {:.1f} MiB of {}", mebibytes(memory.videoMemoryByCategory[i]),
+             rhi::toString(rhi::kMemoryCategories[i]));
+    }
     text("Budget: {:.0f} MiB{}", mebibytes(memory.videoMemoryBudget),
          memory.budgetSimulated ? " (simulated with KAY_VRAM_BUDGET_MB)" : "");
     text("{} buffers, {} textures, {} objects waiting for the GPU", memory.liveBuffers, memory.liveTextures,

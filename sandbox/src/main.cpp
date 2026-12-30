@@ -30,6 +30,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -1590,6 +1591,14 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         static_cast<f64>(memory.videoMemoryReserved) / kBytesPerMiB,
         static_cast<f64>(memory.videoMemoryBudget) / kBytesPerMiB,
         memory.budgetSimulated ? " (simulated)" : "", memory.liveBuffers, memory.liveTextures);
+    std::string categories;
+    for (usize i = 0; i < memory.videoMemoryByCategory.size(); ++i)
+    {
+        std::format_to(std::back_inserter(categories), "{}{} {:.1f} MiB", i > 0 ? ", " : "",
+                       kay::rhi::toString(kay::rhi::kMemoryCategories[i]),
+                       static_cast<f64>(memory.videoMemoryByCategory[i]) / kBytesPerMiB);
+    }
+    kay::logInfo("Video memory by category: {}", categories);
     // Validation and loader messages fail the run, so an automated smoke test (--frames N) catches them.
     int exitCode = 0;
     if (const u32 messages = device->validationMessageCount(); messages > 0)

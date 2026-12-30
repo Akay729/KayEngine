@@ -266,6 +266,14 @@ struct Device::Impl
     void readFrameTimings(FrameSlot& slot);
 
     // DeviceMemory.cpp
+    // Every VMA allocation is counted in its category (MemoryStats::videoMemoryByCategory) right after it is
+    // made, and freed with freeBuffer or freeImage, which take it out of the count.
+    void countAllocation(VmaAllocation allocation, MemoryCategory category);
+    void uncountAllocation(VmaAllocation allocation);
+    void freeBuffer(VkBuffer buffer, VmaAllocation allocation);
+    void freeImage(VkImage image, VmaAllocation allocation);
+    // The bytes `allocation` takes of the video memory: 0 when it is in system memory.
+    [[nodiscard]] u64 videoMemoryBytes(const VmaAllocationInfo& allocation) const;
     // Reads KAY_VRAM_BUDGET_MB. False, after logging why, when the value is not a positive number of MiB.
     [[nodiscard]] bool readSimulatedBudget();
     [[nodiscard]] bool createAllocator();
@@ -400,10 +408,11 @@ struct Device::Impl
 
     // Memory (DeviceMemory.cpp).
     VmaAllocator allocator = VK_NULL_HANDLE;
-    bool memoryBudgetExtension = false; // VK_EXT_memory_budget is enabled
-    u64 simulatedBudget = 0;            // bytes, from KAY_VRAM_BUDGET_MB; 0 = no simulated budget
-    bool overSimulatedBudget = false;   // the last allocation left the engine over the simulated budget
-    bool overDriverBudget = false;      // the engine is over the driver's budget (warned once per crossing)
+    std::array<u64, kMemoryCategories.size()> videoMemoryByCategory{}; // see MemoryStats
+    bool memoryBudgetExtension = false;                                // VK_EXT_memory_budget is enabled
+    u64 simulatedBudget = 0;          // bytes, from KAY_VRAM_BUDGET_MB; 0 = no simulated budget
+    bool overSimulatedBudget = false; // the last allocation left the engine over the simulated budget
+    bool overDriverBudget = false;    // the engine is over the driver's budget (warned once per crossing)
     u32 budgetOverruns = 0;
     HandlePool<BufferRecord, BufferTag> buffers;
     std::vector<PendingDestruction> pendingDestructions;

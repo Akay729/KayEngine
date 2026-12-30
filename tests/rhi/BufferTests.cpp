@@ -24,6 +24,7 @@
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 #include "kay/rhi/Pipeline.h"
+#include "kay/rhi/Texture.h"
 
 #ifndef KAY_TEST_SHADER_DIR
 #    error "KAY_TEST_SHADER_DIR must name the compiled test shaders (defined in tests/CMakeLists.txt)"
@@ -41,9 +42,14 @@ using kay::rhi::CommandList;
 using kay::rhi::ComputePipelineDesc;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
+using kay::rhi::Format;
+using kay::rhi::MemoryCategory;
 using kay::rhi::MemoryStats;
 using kay::rhi::MemoryType;
 using kay::rhi::PipelineHandle;
+using kay::rhi::TextureDesc;
+using kay::rhi::TextureHandle;
+using kay::rhi::TextureUsage;
 using kay::tests::ExpectedErrors;
 using kay::tests::PresentFixture;
 
@@ -363,6 +369,122 @@ TEST_CASE("rhi::Device: memoryStats counts the video memory of buffers")
     CHECK(after.videoMemoryReserved >= after.videoMemoryUsed);
 
     checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: the video memory by category adds up to all of it")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(true));
+    Device& device = *fixture.device;
+
+    // The bytes of each category, after checking that they add up to the total that the allocator gives.
+    const auto categories = [&device]
+    {
+        const MemoryStats stats = device.memoryStats();
+        u64 sum = 0;
+        for (const u64 bytes : stats.videoMemoryByCategory)
+        {
+            sum += bytes;
+        }
+        CHECK(sum == stats.videoMemoryUsed);
+        return stats.videoMemoryByCategory;
+    };
+    // The category whose bytes differ between two readings; nullopt when none does, and more than one fails.
+    using Bytes = decltype(MemoryStats::videoMemoryByCategory);
+    const auto changed = [](const Bytes& before, const Bytes& after)
+    {
+        std::optional<MemoryCategory> found;
+        for (usize i = 0; i < before.size(); ++i)
+        {
+            if (before[i] != after[i])
+            {
+                CHECK_FALSE(found.has_value());
+                found = kay::rhi::kMemoryCategories[i];
+            }
+        }
+        return found;
+    };
+    const auto createTexture = [&device](TextureUsage usage)
+    {
+        TextureDesc desc;
+        desc.width = 256;
+        desc.height = 256;
+        desc.format = Format::Rgba8Unorm;
+        desc.usage = usage;
+        desc.debugName = "test: category";
+        return device.createTexture(desc);
+    };
+
+    const Bytes empty = categories();
+    CHECK(empty == Bytes{});
+
+    const TextureHandle texture = createTexture(TextureUsage::Sampled);
+    REQUIRE(texture.isValid());
+    const Bytes withTexture = categories();
+    CHECK((changed(empty, withTexture) == MemoryCategory::Textures));
+
+    // Whatever else a texture is for, the GPU writes it.
+    Bytes before = withTexture;
+    std::vector<TextureHandle> targets;
+    for (const TextureUsage usage : {TextureUsage::ColorAttachment | TextureUsage::Sampled,
+                                     TextureUsage::Storage | TextureUsage::Sampled})
+    {
+        targets.push_back(createTexture(usage));
+        REQUIRE(targets.back().isValid());
+        const Bytes after = categories();
+        CHECK((changed(before, after) == MemoryCategory::Targets));
+        before = after;
+    }
+
+    const BufferHandle buffer = createBuffer(device, kMiB, MemoryType::GpuOnly, "test: category");
+    REQUIRE(buffer.isValid());
+    const Bytes withBuffer = categories();
+    CHECK((changed(before, withBuffer) == MemoryCategory::Buffers));
+
+    // Memory for the CPU is in the video memory only on some GPUs: then it is staging, and so is the buffer
+    // that the first upload creates.
+    std::vector<BufferHandle> staging;
+    before = withBuffer;
+    for (const MemoryType memory : {MemoryType::Upload, MemoryType::Readback})
+    {
+        staging.push_back(createBuffer(device, kMiB, memory, "test: staging"));
+        REQUIRE(staging.back().isValid());
+        const Bytes after = categories();
+        CHECK((changed(before, after).value_or(MemoryCategory::Staging) == MemoryCategory::Staging));
+        before = after;
+    }
+    const std::vector<std::byte> pattern = makePattern(64, 9);
+    REQUIRE(device.uploadBuffer(buffer, 0, pattern));
+    device.flushUploads();
+    const Bytes withUpload = categories();
+    CHECK((changed(before, withUpload).value_or(MemoryCategory::Staging) == MemoryCategory::Staging));
+
+    // What a frame may still use keeps its memory, and its place in the count, until the GPU has finished.
+    REQUIRE(fixture.beginFrame());
+    device.destroyTexture(texture);
+    device.destroyBuffer(buffer);
+    CHECK(categories() == withUpload);
+    device.clearBackbuffer(0.2f, 0.2f, 0.2f);
+    device.endFrame();
+    for (const TextureHandle target : targets)
+    {
+        device.destroyTexture(target);
+    }
+    for (const BufferHandle handle : staging)
+    {
+        device.destroyBuffer(handle);
+    }
+    for (u32 frame = 0; frame < 4; ++frame)
+    {
+        REQUIRE(fixture.renderFrame(0.3f));
+    }
+    // Only the device's staging buffer is left.
+    const Bytes last = categories();
+    CHECK(last[static_cast<usize>(MemoryCategory::Textures)] == 0u);
+    CHECK(last[static_cast<usize>(MemoryCategory::Targets)] == 0u);
+    CHECK(last[static_cast<usize>(MemoryCategory::Buffers)] == 0u);
+    device.waitIdle();
+    checkNoMessages(device);
 }
 
 TEST_CASE("rhi::Device: buffers used by a frame are released after the GPU finishes it")

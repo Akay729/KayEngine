@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -46,6 +47,21 @@ enum class PresentMode : u8
 // Lower-case name for logs and the debug UI, e.g. "mailbox".
 [[nodiscard]] std::string_view toString(PresentMode mode);
 
+// What a part of the video memory is for (MemoryStats::videoMemoryByCategory). It follows from how the
+// texture or the buffer was created.
+enum class MemoryCategory : u8
+{
+    Textures, // textures that shaders only read, such as those of the materials
+    Targets,  // textures that the GPU writes: with ColorAttachment, DepthAttachment or Storage
+    Buffers,  // GpuOnly buffers, such as those of the meshes
+    Staging,  // memory the CPU reaches: Upload and Readback buffers, and the device's own staging buffer
+};
+inline constexpr std::array kMemoryCategories = {MemoryCategory::Textures, MemoryCategory::Targets,
+                                                 MemoryCategory::Buffers, MemoryCategory::Staging};
+
+// Lower-case name for logs and the debug UI, e.g. "textures".
+[[nodiscard]] std::string_view toString(MemoryCategory category);
+
 // Memory used by the engine, for logs and the debug UI. "Video memory" is the device-local heaps: dedicated
 // memory on a discrete GPU, the memory reserved for the GPU on an integrated one.
 struct MemoryStats
@@ -55,6 +71,10 @@ struct MemoryStats
     u64 videoMemoryReserved = 0;
     // Bytes of those blocks actually taken by live resources.
     u64 videoMemoryUsed = 0;
+    // videoMemoryUsed divided by category, in the order of kMemoryCategories: the sum is the same. What waits
+    // in pendingDestructions still counts. A discrete GPU keeps most of the staging memory out of its video
+    // memory, and out of here.
+    std::array<u64, kMemoryCategories.size()> videoMemoryByCategory{};
     // Bytes the engine may use: the driver's estimate (VK_EXT_memory_budget, or the heap size without it),
     // or the budget simulated with KAY_VRAM_BUDGET_MB.
     u64 videoMemoryBudget = 0;

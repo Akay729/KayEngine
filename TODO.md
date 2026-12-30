@@ -70,7 +70,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.1 Job system | fatto |
 | | M7.2 Caricamento in parallelo | fatto |
 | | M7.3 Tracy e storico dei frame | fatto |
-| | M7.4 Memoria per categorie e allocazioni nel frame | da fare |
+| | M7.4 Memoria per categorie e allocazioni nel frame | in corso |
 | | M7.5 CVar e console | da fare |
 | | M7.6 Stack trace e marcatori della GPU | da fare |
 | | M7.7 Comandi registrati su più thread | da fare |
@@ -3641,7 +3641,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 ### M7.4 · Memoria per categorie e allocazioni nel frame
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Il pannello mostra la memoria di sistema e quella video divise per categoria. Un test conta le allocazioni di un frame a regime: l'obiettivo è zero, come chiede il principio "nessuna allocazione dentro il frame".
 
@@ -3667,7 +3667,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Lavoro**
 
-- [ ] `rhi`: categorie in `memoryStats`.
+- [x] `rhi`: categorie in `memoryStats`.
 - [ ] `core`: `LinearArena`, se il test la chiede.
 - [ ] Pannello: sezione "Memoria".
 - [ ] Il test delle allocazioni.
@@ -3693,7 +3693,10 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Note di lavoro**
 
-—
+- **Divisa in parti**, ognuna con il suo commit e il suo push: P1, le categorie della memoria video; P2, le allocazioni nel frame; P3, la memoria di sistema e la sezione "Memoria" del pannello; P4, le zone di memoria di Tracy; P5, la prova di mimalloc; P6, le misure e i documenti.
+- **P1, 30 dicembre 2026: memoria video per categoria.** `MemoryStats::videoMemoryByCategory`, con `Textures`, `Targets`, `Buffers` e `Staging`. Contano solo gli heap della memoria video, così la somma è `videoMemoryUsed`; un test lo controlla, sulla Radeon e su llvmpipe.
+  - Ogni allocazione di VMA porta la sua categoria nei dati utente, e passa per `countAllocation`, `freeBuffer` e `freeImage`: chi libera non deve sapere a che cosa serviva. P4 può agganciarsi lì.
+  - Stanza a 1280×720, Radeon "Lucienne", con la TAA: 259,9 MiB, di cui texture 144,4, target 62,4, buffer 52,6 e staging 0,5. La sandbox lo scrive all'uscita.
 
 ### M7.5 · CVar e console
 

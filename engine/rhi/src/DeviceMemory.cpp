@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -93,6 +94,11 @@ constexpr u64 kVideoMemoryBlockSize = 64 * kBytesPerMiB;
     return "unknown";
 }
 
+[[nodiscard]] MemoryCategory bufferCategory(MemoryType memory)
+{
+    return memory == MemoryType::GpuOnly ? MemoryCategory::Buffers : MemoryCategory::Staging;
+}
+
 // True when [offset, offset + size) lies inside a buffer of `bufferSize` bytes, without overflow.
 [[nodiscard]] bool rangeFits(u64 offset, u64 size, u64 bufferSize)
 {
@@ -100,6 +106,63 @@ constexpr u64 kVideoMemoryBlockSize = 64 * kBytesPerMiB;
 }
 
 } // namespace
+
+std::string_view toString(MemoryCategory category)
+{
+    switch (category)
+    {
+        case MemoryCategory::Textures:
+            return "textures";
+        case MemoryCategory::Targets:
+            return "targets";
+        case MemoryCategory::Buffers:
+            return "buffers";
+        case MemoryCategory::Staging:
+            return "staging";
+    }
+    return "unknown";
+}
+
+u64 Device::Impl::videoMemoryBytes(const VmaAllocationInfo& allocation) const
+{
+    const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+    vmaGetMemoryProperties(allocator, &memory);
+    const u32 heap = memory->memoryTypes[allocation.memoryType].heapIndex;
+    const bool videoMemory = (memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+    return videoMemory ? allocation.size : 0;
+}
+
+void Device::Impl::countAllocation(VmaAllocation allocation, MemoryCategory category)
+{
+    // The allocation carries its category, so that whoever frees it need not know what it was for.
+    vmaSetAllocationUserData(allocator, allocation,
+                             reinterpret_cast<void*>(static_cast<std::uintptr_t>(category)));
+    VmaAllocationInfo info{};
+    vmaGetAllocationInfo(allocator, allocation, &info);
+    videoMemoryByCategory[static_cast<usize>(category)] += videoMemoryBytes(info);
+}
+
+void Device::Impl::uncountAllocation(VmaAllocation allocation)
+{
+    VmaAllocationInfo info{};
+    vmaGetAllocationInfo(allocator, allocation, &info);
+    u64& counted = videoMemoryByCategory[reinterpret_cast<std::uintptr_t>(info.pUserData)];
+    const u64 bytes = videoMemoryBytes(info);
+    KAY_ASSERT_MSG(counted >= bytes, "an allocation of {} bytes was never counted", bytes);
+    counted -= bytes;
+}
+
+void Device::Impl::freeBuffer(VkBuffer buffer, VmaAllocation allocation)
+{
+    uncountAllocation(allocation);
+    vmaDestroyBuffer(allocator, buffer, allocation);
+}
+
+void Device::Impl::freeImage(VkImage image, VmaAllocation allocation)
+{
+    uncountAllocation(allocation);
+    vmaDestroyImage(allocator, image, allocation);
+}
 
 bool Device::Impl::readSimulatedBudget()
 {
@@ -158,7 +221,7 @@ void Device::Impl::destroyMemoryResources()
     buffers.forEach(
         [this, &liveBuffers](BufferHandle, BufferRecord& record)
         {
-            vmaDestroyBuffer(allocator, record.buffer, record.allocation);
+            freeBuffer(record.buffer, record.allocation);
             ++liveBuffers;
         });
     buffers.clear();
@@ -170,7 +233,7 @@ void Device::Impl::destroyMemoryResources()
 
     if (staging.buffer != VK_NULL_HANDLE)
     {
-        vmaDestroyBuffer(allocator, staging.buffer, staging.allocation);
+        freeBuffer(staging.buffer, staging.allocation);
         staging = BufferRecord{};
     }
     vkDestroyFence(device.device, immediateFence, nullptr);
@@ -244,12 +307,12 @@ void Device::Impl::destroyNow(const PendingDestruction& objects)
 {
     if (objects.buffer != VK_NULL_HANDLE)
     {
-        vmaDestroyBuffer(allocator, objects.buffer, objects.allocation);
+        freeBuffer(objects.buffer, objects.allocation);
     }
     if (objects.image != VK_NULL_HANDLE)
     {
         vkDestroyImageView(device.device, objects.view, nullptr);
-        vmaDestroyImage(allocator, objects.image, objects.allocation);
+        freeImage(objects.image, objects.allocation);
     }
     if (objects.textureSlot.isValid())
     {
@@ -417,6 +480,7 @@ bool Device::Impl::createStagingBuffer()
         staging = BufferRecord{};
         return false;
     }
+    countAllocation(staging.allocation, MemoryCategory::Staging);
     staging.size = kStagingBufferSize;
     staging.mapped = static_cast<std::byte*>(allocated.pMappedData);
     staging.memory = MemoryType::Upload;
@@ -523,6 +587,7 @@ BufferHandle Device::createBuffer(const BufferDesc& desc)
                  toString(desc.memory), toString(result));
         return {};
     }
+    impl.countAllocation(record.allocation, bufferCategory(desc.memory));
     record.mapped = static_cast<std::byte*>(allocated.pMappedData);
 
     VkBufferDeviceAddressInfo addressInfo{};
@@ -711,6 +776,7 @@ MemoryStats Device::memoryStats() const
     MemoryStats stats;
     u64 driverBudget = 0;
     impl.videoMemoryTotals(stats.videoMemoryReserved, stats.videoMemoryUsed, driverBudget);
+    stats.videoMemoryByCategory = impl.videoMemoryByCategory;
     stats.budgetSimulated = impl.simulatedBudget > 0;
     stats.videoMemoryBudget = stats.budgetSimulated ? impl.simulatedBudget : driverBudget;
     stats.liveBuffers = impl.buffers.size();

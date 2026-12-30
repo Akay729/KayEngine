@@ -516,12 +516,24 @@ kay::logInfo("Memoria video: {} MiB usati, budget {} MiB", memory.videoMemoryUse
 | --- | --- |
 | `videoMemoryReserved` | Byte di memoria video chiesti al driver. La memoria si chiede a blocchi, fino a 64 MiB, che contengono più buffer e texture |
 | `videoMemoryUsed` | Byte occupati da buffer e texture dentro quei blocchi |
+| `videoMemoryByCategory` | `videoMemoryUsed` divisa per categoria, nell'ordine di `kMemoryCategories`; la somma è la stessa |
 | `videoMemoryBudget` | Quanta memoria video l'engine può usare: la stima del driver (`VK_EXT_memory_budget`), oppure il budget simulato |
 | `budgetSimulated` | `true` se il budget viene da `KAY_VRAM_BUDGET_MB` |
 | `liveBuffers`, `liveTextures` | Buffer e texture vivi; le immagini della swapchain non contano |
 | `pendingDestructions` | Oggetti distrutti che aspettano la fine dei frame in volo |
 
 Come memoria video si conta quella degli heap che Vulkan segna `DEVICE_LOCAL`. Su llvmpipe è tutta memoria di sistema.
+
+La categoria (`MemoryCategory`, con `toString`) si ricava da come la risorsa è stata creata, senza dichiararla:
+
+| Categoria | Che cosa contiene |
+| --- | --- |
+| `Textures` | Texture che gli shader leggono soltanto, come quelle dei materiali |
+| `Targets` | Texture che la GPU scrive (`ColorAttachment`, `DepthAttachment` o `Storage`): le temporanee del grafo, la storia della TAA |
+| `Buffers` | Buffer `GpuOnly`, come vertici e indici |
+| `Staging` | La memoria che la CPU raggiunge: buffer `Upload` e `Readback`, e il buffer di staging del device. Su una GPU dedicata sta quasi tutta nella memoria di sistema, e allora qui non conta |
+
+Una risorsa distrutta resta nel conto finché la GPU non ha finito con lei.
 
 Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per esempio `KAY_VRAM_BUDGET_MB=1740` per la classe della Radeon 610M (circa 1,7 GiB). Le allocazioni riescono comunque, ma ogni volta che la memoria riservata supera il budget il log riporta un errore e `memoryBudgetOverruns()` cresce: come per la validation, test e sandbox falliscono. Se la memoria supera il budget vero del driver, il log mostra un avviso.
 

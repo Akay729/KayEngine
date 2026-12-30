@@ -78,6 +78,14 @@ VkFormat toVkFormat(Format format)
 namespace
 {
 
+[[nodiscard]] MemoryCategory textureCategory(TextureUsage usage)
+{
+    const bool written = hasUsage(usage, TextureUsage::ColorAttachment) ||
+                         hasUsage(usage, TextureUsage::DepthAttachment) ||
+                         hasUsage(usage, TextureUsage::Storage);
+    return written ? MemoryCategory::Targets : MemoryCategory::Textures;
+}
+
 [[nodiscard]] VkImageUsageFlags imageUsage(TextureUsage usage, u32 samples)
 {
     VkImageUsageFlags flags = 0;
@@ -545,7 +553,7 @@ void Device::Impl::destroyAllTextures()
             if (!record.destroyed && !record.swapchainImage)
             {
                 vkDestroyImageView(device.device, record.view, nullptr);
-                vmaDestroyImage(allocator, record.image, record.allocation);
+                freeImage(record.image, record.allocation);
                 ++liveTextures;
             }
         });
@@ -641,6 +649,7 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
                  toString(format), toString(created));
         return {};
     }
+    impl.countAllocation(record.allocation, textureCategory(desc.usage));
 
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -651,7 +660,7 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
     if (!succeeded(vkCreateImageView(impl.device.device, &viewInfo, nullptr, &record.view),
                    "vkCreateImageView"))
     {
-        vmaDestroyImage(impl.allocator, record.image, record.allocation);
+        impl.freeImage(record.image, record.allocation);
         return {};
     }
 
@@ -667,7 +676,7 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
             desc.debugName, impl.textureCapacity, impl.storageTextureCapacity);
         impl.textures.remove(handle);
         vkDestroyImageView(impl.device.device, record.view, nullptr);
-        vmaDestroyImage(impl.allocator, record.image, record.allocation);
+        impl.freeImage(record.image, record.allocation);
         return {};
     }
 
