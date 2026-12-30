@@ -35,6 +35,8 @@ namespace detail
 // Defined in Log.cpp: logs without applying the level filter. Not declared in Log.h on purpose, because only
 // fatal errors may bypass the filter.
 void logUnfiltered(LogLevel level, std::string_view message);
+// Defined in CrashHandler.cpp: the abort() that ends a fatal error is not reported as a crash too.
+void skipAbortReport();
 } // namespace detail
 
 bool isDebuggerAttached()
@@ -95,6 +97,7 @@ void fatalError(std::string_view message)
     {
         debugBreak();
     }
+    detail::skipAbortReport();
     std::abort();
 }
 

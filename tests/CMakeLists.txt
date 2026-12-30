@@ -10,6 +10,7 @@ add_executable(kay-tests
     assets/MeshTests.cpp
     assets/SceneAssetTests.cpp
     core/CVarTests.cpp
+    core/CrashHandlerTests.cpp
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/JobSystemTests.cpp

@@ -9,6 +9,7 @@ target_sources(kay-core
         src/LogHistory.cpp
         src/Assert.cpp
         src/CVar.cpp
+        src/CrashHandler.cpp
         src/Environment.cpp
         src/File.cpp
         src/JobSystem.cpp
@@ -23,6 +24,7 @@ target_sources(kay-core
             include/kay/core/Assert.h
             include/kay/core/CVar.h
             include/kay/core/Config.h
+            include/kay/core/CrashHandler.h
             include/kay/core/Environment.h
             include/kay/core/File.h
             include/kay/core/Handle.h

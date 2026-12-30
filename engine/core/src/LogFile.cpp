@@ -55,7 +55,14 @@ std::optional<LogFile> LogFile::open(const std::filesystem::path& path)
     auto impl = std::make_unique<Impl>();
     impl->path = path;
     errno = 0;
+    // Emptied, then opened again to append: what a CrashHandler writes at the end of the same file is not
+    // written over by the threads that still log.
     impl->file.open(path, std::ios::binary | std::ios::trunc);
+    if (impl->file.is_open())
+    {
+        impl->file.close();
+        impl->file.open(path, std::ios::binary | std::ios::app);
+    }
     if (!impl->file.is_open())
     {
         const int errorNumber = errno;

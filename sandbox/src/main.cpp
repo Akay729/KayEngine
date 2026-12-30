@@ -51,6 +51,7 @@
 #include "SceneWindow.h"
 #include "kay/assets/LightsFile.h"
 #include "kay/core/CVar.h"
+#include "kay/core/CrashHandler.h"
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
@@ -1155,6 +1156,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         logFile = kay::LogFile::open(*userData / "kay-sandbox.log");
     }
+    // A crash leaves its call stack at the end of that file. Without it the sandbox runs all the same.
+    const std::optional<kay::CrashHandler> crashHandler =
+        kay::CrashHandler::install(logFile ? logFile->path() : std::filesystem::path{});
     // The last lines, for the console.
     const std::optional<kay::LogHistory> logHistory = kay::LogHistory::create();
     if (!logHistory)
