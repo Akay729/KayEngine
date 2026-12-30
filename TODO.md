@@ -3563,7 +3563,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 - [x] Tracy in `KayDependencies.cmake` e `Profile.h`.
 - [x] Zone nel ciclo della sandbox, nel render graph, nel caricamento e nel job system.
-- [ ] Contesto GPU di Tracy in `rhi`.
+- [x] Contesto GPU di Tracy in `rhi`.
 - [ ] Storico dei frame nel pannello.
 - [ ] Misure di LTO e x86-64-v3.
 
@@ -3591,12 +3591,12 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 - **Da dove riprendere.** Interrotta il 18 dicembre 2026, su richiesta del progetto, dopo il pacchetto P1, salvato con il commit "M7.3, parte 1". Il controllo indipendente di P1 è stato fatto il 30 dicembre 2026, senza trovare difetti (esito negli appunti). Poi, nell'ordine:
   - P2, fatto il 30 dicembre 2026: le zone della CPU, i nomi dei thread, il frame mark e `--wait-for-profiler`;
-  - P3, il prossimo: le zone della GPU dai timer dei pass, con i timestamp calibrati;
-  - P4: l'intervallo tra i frame in `rhi`, `render::FrameHistory` e la sezione del pannello;
+  - P3, fatto il 30 dicembre 2026: le zone della GPU dai timer dei pass, con i timestamp calibrati;
+  - P4, il prossimo: l'intervallo tra i frame in `rhi`, `render::FrameHistory` e la sezione del pannello;
   - P5: gli strumenti di Tracy, la cattura della stanza e `tools/tracy/check_alignment.py`;
   - P6: le misure di LTO e x86-64-v3, con l'alimentatore collegato;
   - P7: i documenti.
-- **Il progetto e le critiche** stanno solo sul portatile, fuori da git, come i documenti di ricerca: `build/m73-ref/m73-design.json` (i sette pacchetti con le istruzioni), `build/m73-ref/m73-critiques.json` (29 critiche, una bloccante e sette maggiori, da applicare pacchetto per pacchetto) e il materiale della ricerca in `build/m73-ref/m73/`. Da un'altra macchina si riparte dal piano qui sopra e da queste note.
+- **Il progetto e le critiche sono persi** (30 dicembre 2026): stavano solo sul portatile, che ha smesso di funzionare. I pacchetti da P3 in poi si riprogettano da questo piano, e P6 non può più misurare lì: la macchina va decisa. Com'erano: solo sul portatile, fuori da git, come i documenti di ricerca: `build/m73-ref/m73-design.json` (i sette pacchetti con le istruzioni), `build/m73-ref/m73-critiques.json` (29 critiche, una bloccante e sette maggiori, da applicare pacchetto per pacchetto) e il materiale della ricerca in `build/m73-ref/m73/`. Da un'altra macchina si riparte dal piano qui sopra e da queste note.
 - **`patch`** ora è installato (18 dicembre): il passo degli strumenti di Tracy, descritto sotto, si può fare.
 - **Cartelle di build nuove:** `build/profile` (Tracy acceso), `build/debug-tracy` (debug con Tracy, per i percorsi di Tracy con i validation layer), `build/tmp` (il `TMPDIR` delle build pesanti, perché `/tmp` qui è in RAM).
 - **Appunti dei pacchetti, da riordinare alla chiusura:**
@@ -3604,9 +3604,19 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
     - Le zone stanno dentro le funzioni dei moduli e non attorno alle chiamate nella sandbox: ogni programma che usa l'engine le ha. L'elenco è in `core.md`, sezione Profiling. Hanno nomi letterali, tranne quelle dei pass (`KAY_PROFILE_ZONE_DYNAMIC`), che prendono il nome del pass, lo stesso del timer della GPU: P3 può abbinarle.
     - `KAY_PROFILE_FRAME` sta nella sandbox, dopo `Device::endFrame`: un frame saltato non conta. I thread del job system danno il loro nome anche a Tracy.
     - `--wait-for-profiler` aspetta prima di avviare SDL, perché dopo Ctrl+C e SIGTERM diventano eventi che lì nessuno legge. Senza Tracy la sandbox lo dice ed esce con codice 2.
-    - Verifica: cattura della stanza con `tracy-capture` 0.15.0, 300 frame su `offscreen`: 8.551 zone, 300 per ogni pass, 31 `Decode image` divise su 8 thread, nessuna zona che si accavalla a un'altra sullo stesso thread. `ctest` 12 voci su 12 in `debug`, `profile` e `debug-tracy`; sandbox con codice 0, senza messaggi della validation.
+    - Verifica: cattura della stanza con `tracy-capture` 0.15.0, 300 frame su `offscreen`: 8.551 zone, 300 per ogni pass (299 per "ImGui", che nel primo frame non c'è), 31 `Decode image` divise su 8 thread, nessuna zona che si accavalla a un'altra sullo stesso thread. `ctest` 12 voci su 12 in `debug`, `profile` e `debug-tracy`; sandbox con codice 0, senza messaggi della validation.
     - Gli strumenti di Tracy sono compilati anche qui, in `build/tracy-tools/`, con i comandi scritti sotto e PPQSort con la patch: funzionano. `patch` serve nel `PATH` anche per il configure di `csvexport`. `tracy-csvexport -V` scrive "0.15.0 / unknown" anche con `GIT_REV`.
     - Il costo delle zone senza profiler collegato non è misurato.
+  - **P3, 30 dicembre 2026: zone della GPU**, riprogettato da questo piano.
+    - `rhi/src/GpuProfiler` (privato, vuoto senza Tracy) apre e chiude una zona in `CommandList::beginTimer` ed `endTimer`, sul contesto Vulkan di Tracy. Si compila solo con `KAY_TRACY`.
+    - **Il contesto nasce quando un profiler è collegato**, in `beginFrame`, non con il device: Tracy numera i contesti con un byte e al 257° si ferma con un assert, e i test creano più device di così in un processo. Così, senza profiler, non c'è nemmeno un timestamp in più.
+    - I timestamp calibrati ci sono su RADV (Mesa 26.3.2), non su llvmpipe, che ha provato il percorso senza. **Da verificare sul driver NVIDIA** della RTX 4060 e nel ramo R580.
+    - Per M7.7: il contesto non è thread-safe. Con i comandi registrati su più thread serve un contesto per thread, o le zone aperte da uno solo.
+    - `-Wno-maybe-uninitialized` per il solo `GpuProfiler.cpp`: un falso allarme dentro `TracyVulkan.hpp`, che GCC dà dopo l'inlining e che la cartella di sistema non ferma.
+    - `queryList` è passata da `Device.cpp` a `DeviceImpl.h`, perché la usano in due.
+    - Verifica: cattura della stanza, 300 frame, 3.299 zone, nessuna sovrapposta. Ogni frame della GPU comincia almeno 0,22 ms dopo l'inizio del suo `Submit`, e l'attesa della CPU finisce almeno 0,08 ms dopo la GPU. Lo stesso con `debug-tracy` e la validation, sulla Radeon e su llvmpipe, senza messaggi. `ctest` 12 voci su 12 in `debug`, `profile` e `debug-tracy`.
+    - Limite: in una seconda cattura dello stesso programma le zone della GPU dei primi due frame sono spostate (−8,3 e −0,6 ms). `check_alignment.py` (P5) deve usare la prima cattura, con `--wait-for-profiler`.
+    - Costo con il profiler collegato, stanza a 1280×720 in `profile`, 400 frame, tre prove alternate: GPU 9,06–9,24 ms contro 9,03–9,32 senza; CPU 0,60–0,64 contro 0,57–0,61.
   - **Controllo di P1, 30 dicembre 2026**, su una terza macchina (Radeon "Lucienne" integrata, 8 thread, 14 GB, Mesa 26.3.2), con `profile` e `debug-tracy` compilati da zero, senza warning. `ctest` 12 voci su 12 in entrambe. Le macro rifiutano gli stessi nomi con e senza Tracy. `kay-tracy-symbols` fallisce quando deve: su `debug` con `KAY_TRACY=ON` e su `profile` con `KAY_TRACY=OFF`. Con `KAY_LTO` e `KAY_X86_64_V3` le opzioni arrivano a moduli, sandbox e test e non alle librerie di terzi. Il client ascolta solo su 127.0.0.1:8086. Il costruttore di `ScopedZone` scelto da `ProfileZoneDynamic` è quello giusto (`depth`, `is_active`), e non quello, simile, che comincia con il colore. Nessuna modifica al codice.
   - **P1, 18 dicembre 2026: opzioni, Tracy, `Profile.h`, test dei simboli.** Nuove opzioni CMake `KAY_TRACY`, accesa solo nel preset `profile` (che ora lo dice nella descrizione), `KAY_LTO` e `KAY_X86_64_V3`, spente; la riga `Options:` del configure le mostra. `KAY_LTO` accende `CMAKE_INTERPROCEDURAL_OPTIMIZATION` dopo `KayDependencies`, quindi solo per moduli, sandbox e test; `KAY_X86_64_V3` è il nuovo target `kay-architecture` (`-march=x86-64-v3`, `/arch:AVX2` con MSVC), collegato da `kay-engine-options` e dai test, non dalle librerie di terzi. Tracy 0.15.0 arriva con FetchContent (URL e SHA256 decisi) nel target `TracyClient`, che `kay-core` collega PUBLIC; `kay-core` definisce `KAY_TRACY_ENABLED` (0 o 1). Nuovo header `kay/core/Profile.h`: `KAY_PROFILE_ZONE`, `KAY_PROFILE_ZONE_DYNAMIC`, `KAY_PROFILE_FRAME`, `KAY_PROFILE_THREAD`, `KAY_PROFILE_CONNECTED` e `kay::kProfilerEnabled`. Ancora nessuna zona: le mette P2.
   - **Interruttori di Tracy:** oltre a `TRACY_ON_DEMAND` e `TRACY_ONLY_LOCALHOST`, spenti gli stack delle chiamate (`TRACY_NO_CALLSTACK`: niente libbacktrace né thread dei simboli), il tracing di sistema (`TRACY_NO_SYSTEM_TRACING`: chiede root), le immagini dei frame (`TRACY_NO_FRAME_IMAGE`: un thread in meno) e il gestore dei crash (`TRACY_NO_CRASH_HANDLER`: prenderebbe i segnali che vorrà il gestore di M7.6 e tratterebbe SIGPIPE come un crash); disattivata anche la ricerca del ROCm profiler SDK, che Tracy collegherebbe dove ROCm è installato. Il broadcast resta acceso, solo verso 127.255.255.255.

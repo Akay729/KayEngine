@@ -85,31 +85,6 @@ template <usize N>
     return found != text.end() || part.empty();
 }
 
-// Reads a list with Vulkan's two calls, `query(&count, nullptr)` for the count and then
-// `query(&count, data)` for the items. The list can grow between the two calls, and then the second one
-// returns VK_INCOMPLETE: on Wayland the surface formats change when the compositor announces its color
-// management, and once this made the device fail to start. The query then starts again, a few times at most.
-template <typename T, typename Query>
-[[nodiscard]] VkResult queryList(std::vector<T>& list, Query query)
-{
-    constexpr u32 kAttempts = 4;
-    VkResult result = VK_INCOMPLETE;
-    for (u32 attempt = 0; attempt < kAttempts && result == VK_INCOMPLETE; ++attempt)
-    {
-        u32 count = 0;
-        result = query(&count, nullptr);
-        if (result != VK_SUCCESS)
-        {
-            list.clear();
-            return result;
-        }
-        list.resize(count);
-        result = query(&count, list.data());
-        list.resize(count);
-    }
-    return result;
-}
-
 // True when the loader or a driver offers the instance extension. Layer extensions are left out on purpose:
 // they exist only while their layer is enabled.
 [[nodiscard]] bool hasLoaderInstanceExtension(std::string_view name)
@@ -379,6 +354,7 @@ Device::Impl::~Impl()
         {
             logError("vkDeviceWaitIdle failed during shutdown: {}", toString(result));
         }
+        gpuProfiler.shutDown();
         // The swapchain textures first: destroyMemoryResources destroys only the textures rhi owns.
         destroySwapchainImages();
         if (swapchain.swapchain != VK_NULL_HANDLE)
@@ -544,6 +520,10 @@ bool Device::Impl::createDevice()
     features12.scalarBlockLayout = VK_TRUE;
     features12.timelineSemaphore = VK_TRUE;
     features12.bufferDeviceAddress = VK_TRUE;
+#if KAY_TRACY_ENABLED
+    // The profiler's GPU zones reset their queries from the CPU. Every Vulkan 1.2 device has it.
+    features12.hostQueryReset = VK_TRUE;
+#endif
 
     VkPhysicalDeviceVulkan13Features features13{};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
@@ -642,6 +622,11 @@ bool Device::Impl::createDevice()
     // Optional: the driver's estimate of the video memory available to the process, for memoryStats.
     vkb::PhysicalDevice selected = *chosen;
     memoryBudgetExtension = selected.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+#if KAY_TRACY_ENABLED
+    // Optional: the clocks of the CPU and of the GPU read together, to align their zones in the profiler.
+    const bool calibratedTimestamps =
+        selected.enable_extension_if_present(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+#endif
 
     // One queue, from the chosen family. vk-bootstrap would otherwise create a queue in every family.
     vkb::DeviceBuilder builder(selected);
@@ -668,6 +653,18 @@ bool Device::Impl::createDevice()
     timestampPeriodNs = static_cast<f64>(selected.properties.limits.timestampPeriod);
     gpuTimers = timestampBits > 0 && timestampPeriodNs > 0.0;
     timestampMask = timestampBits >= 64 ? std::numeric_limits<u64>::max() : (u64{1} << timestampBits) - 1;
+#if KAY_TRACY_ENABLED
+    if (gpuTimers)
+    {
+        GpuProfiler::Desc profilerDesc;
+        profilerDesc.physicalDevice = selected.physical_device;
+        profilerDesc.device = device.device;
+        profilerDesc.queue = graphicsQueue;
+        profilerDesc.queueFamily = graphicsQueueFamily;
+        profilerDesc.calibratedTimestamps = calibratedTimestamps;
+        gpuProfiler.setUp(profilerDesc);
+    }
+#endif
     return true;
 }
 
@@ -1146,6 +1143,7 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     }
     slot.timerCount = 0;
     slot.openTimerCount = 0;
+    impl.gpuProfiler.beginFrame(slot.commandBuffer);
     if (impl.gpuTimers)
     {
         // Queries must be reset before they are written again. The reset is ordered before the timestamps

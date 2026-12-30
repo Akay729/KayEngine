@@ -485,6 +485,10 @@ for (const kay::rhi::GpuTimerResult& timer : timings.timers)
 - Con il vsync la GPU resta quasi sempre ferma e lavora a frequenze più basse, quindi i suoi tempi crescono: con il cubo, sulla RTX 4060, da 0,01 ms fino a circa 0,2 ms.
 - Se la coda grafica non scrive timestamp, `gpuTimersSupported()` è `false` e il log lo dice alla creazione del device. Allora i timer non registrano nulla, `gpuTimesAvailable` è `false`, il tempo della GPU è zero e la lista dei timer è vuota; il tempo della CPU c'è sempre.
 - Il render graph mette da solo un timer intorno a ogni pass, con il nome del pass.
+- Nel preset `profile`, mentre un profiler Tracy è collegato, ogni timer è anche una zona della GPU con lo stesso nome, accanto alle [zone della CPU](core.md#profiling).
+  - Le zone usano timestamp propri di Tracy, in un contesto creato solo quando un profiler si collega: senza profiler non costano nulla. Con il profiler, sulla Radeon "Lucienne", nella stanza a 1280×720, il tempo della GPU non cambia oltre il rumore delle misure e quello della CPU sale di 0,03–0,05 ms per frame (30 dicembre 2026).
+  - Con `VK_EXT_calibrated_timestamps` restano allineate a quelle della CPU; senza, come su llvmpipe, si allineano una volta sola, possono scostarsi nel tempo e il log lo dice.
+  - Per ogni programma conta la prima cattura: in una seconda cattura dello stesso programma le zone della GPU dei primi due frame risultano spostate di qualche millisecondo, poi tornano giuste. Dipende da come Tracy riprende la calibrazione.
 
 ### Etichette di debug
 

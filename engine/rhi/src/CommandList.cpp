@@ -566,6 +566,7 @@ void CommandList::beginTimer(std::string_view name)
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
                              timerBeginQuery(slot.timerCount));
     }
+    impl.gpuProfiler.beginZone(commands, name);
     ++slot.timerCount;
 }
 
@@ -581,6 +582,7 @@ void CommandList::endTimer()
     KAY_ASSERT_MSG(slot.openTimerCount > 0, "endTimer without beginTimer");
     --slot.openTimerCount;
     const u32 timer = slot.openTimers[slot.openTimerCount];
+    impl.gpuProfiler.endZone(); // inside the timer, as it began
     if (impl.gpuTimers)
     {
         vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,

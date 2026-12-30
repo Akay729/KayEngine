@@ -10,6 +10,7 @@ target_sources(kay-rhi
         src/DeviceMemory.cpp
         src/DevicePipeline.cpp
         src/DeviceTexture.cpp
+        src/GpuProfiler.h
         src/Vma.h
         src/VmaUsage.cpp
         src/VulkanCommon.cpp
@@ -24,6 +25,17 @@ target_sources(kay-rhi
             include/kay/rhi/Device.h
             include/kay/rhi/Pipeline.h
             include/kay/rhi/Texture.h)
+
+# The GPU zones of the profiler: without KAY_TRACY the header alone is enough, and it is empty.
+if(KAY_TRACY)
+    target_sources(kay-rhi PRIVATE src/GpuProfiler.cpp)
+    # A false alarm inside Tracy: VkCtx uses `tgpu` only after a calibration that has set it. Tracy's folder is a
+    # system one, but GCC gives this warning after inlining, when that no longer counts. This file holds nothing
+    # but the bridge to Tracy: no other file gets the option.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        set_source_files_properties(src/GpuProfiler.cpp PROPERTIES COMPILE_OPTIONS "-Wno-maybe-uninitialized")
+    endif()
+endif()
 
 # Vulkan is PRIVATE: rhi is the only module that uses Vulkan, and its public headers do not include it.
 # platform is PUBLIC because Device.h takes a platform::Window.

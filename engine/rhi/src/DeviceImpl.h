@@ -5,6 +5,7 @@
 //   DeviceTexture.cpp   textures, the bindless descriptor set, samplers, the pipeline layout
 //   DevicePipeline.cpp  graphics and compute pipelines, the pipeline cache
 //   CommandList.cpp     command recording, GPU timers, submitImmediate
+//   GpuProfiler.cpp     the GPU timers as zones of the profiler, only in the builds with it
 #pragma once
 
 #include <array>
@@ -17,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "GpuProfiler.h"
 #include "Vma.h"
 #include "VulkanCommon.h"
 #include "kay/core/Handle.h"
@@ -73,6 +75,31 @@ inline constexpr u64 kStagingAlignment = 16;
     }
     logError("{} failed: {}", call, toString(result));
     return false;
+}
+
+// Reads a list with Vulkan's two calls, `query(&count, nullptr)` for the count and then
+// `query(&count, data)` for the items. The list can grow between the two calls, and then the second one
+// returns VK_INCOMPLETE: on Wayland the surface formats change when the compositor announces its color
+// management, and once this made the device fail to start. The query then starts again, a few times at most.
+template <typename T, typename Query>
+[[nodiscard]] VkResult queryList(std::vector<T>& list, Query query)
+{
+    constexpr u32 kAttempts = 4;
+    VkResult result = VK_INCOMPLETE;
+    for (u32 attempt = 0; attempt < kAttempts && result == VK_INCOMPLETE; ++attempt)
+    {
+        u32 count = 0;
+        result = query(&count, nullptr);
+        if (result != VK_SUCCESS)
+        {
+            list.clear();
+            return result;
+        }
+        list.resize(count);
+        result = query(&count, list.data());
+        list.resize(count);
+    }
+    return result;
 }
 
 // Warnings and errors received by the debug messenger callback, which may run on any thread.
@@ -352,6 +379,7 @@ struct Device::Impl
     bool gpuTimers = false;       // the graphics queue writes timestamps: the slots have timestamp pools
     f64 timestampPeriodNs = 0.0;  // nanoseconds per timestamp tick
     u64 timestampMask = 0;        // the valid bits of a timestamp
+    GpuProfiler gpuProfiler;      // the same timers in the profiler, in the builds with it
     FrameTimings frameTimings;    // the most recent finished frame's, see Device::frameTimings
     bool cpuFrameStarted = false; // cpuFrameStart holds when the CPU work of the next frame began
     u64 cpuFrameStart = 0;        // monotonicNanoseconds

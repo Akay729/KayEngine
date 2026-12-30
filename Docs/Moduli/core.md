@@ -268,6 +268,7 @@ KAY_PROFILE_FRAME();                         // la fine del frame, una volta per
 - **Le zone dell'engine** ci sono già, dentro le funzioni dei moduli: un programma che li usa le ha senza scrivere nulla.
   - Avvio e caricamento: `Start platform`, `Create window`, `Create device`, `Create renderer`, `Build graphics pipeline` e `Build compute pipeline`, `Load glTF`, `Decode images`, `Decode image` e `Generate mips` (una per immagine, sul thread che la decodifica), `Scene to GPU`, `Submit uploads and wait`.
   - Frame: `Frame-rate limit`, `Pump events`, `Begin frame` con le attese `Wait for GPU` e `Acquire image`, `Update transforms`, `Add frame passes` con `Frame geometry` e `Frustum culling`, `Compile render graph`, `Execute render graph` con una zona per pass, che ha il nome del suo timer della GPU, `End frame` con `Submit` e `Present`.
+  - GPU: una zona per ogni timer di `rhi`, quindi per ogni pass, con lo stesso nome (vedi [rhi](rhi.md#tempi-della-cpu-e-della-gpu)).
   - Lavori: `Job` per ogni gruppo di indici, `Main-thread job`, `Wait for job`. I thread hanno il loro nome, `kay-job-1`, `kay-job-2`...
 
 ## Regole
@@ -279,6 +280,6 @@ KAY_PROFILE_FRAME();                         // la fine del frame, una volta per
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Zone della GPU in Tracy | M7.3, parte 3 | Le zone della CPU ci sono (vedi [Profiling](#profiling)). I tempi della GPU di ogni frame e di ogni pass si leggono già senza Tracy, in [rhi](rhi.md#tempi-della-cpu-e-della-gpu) e in [render](render.md) |
+| Memoria per categorie e allocazioni nel frame | M7.4 | Il piano è in TODO.md |
 
 La matematica non fa parte di `core`: vettori, matrici e quaternioni sono nel modulo [math](math.md), cioè GLM 1.0.3 con le convenzioni del progetto, da M2.4.
