@@ -3,6 +3,7 @@
 add_subdirectory(core)
 add_subdirectory(math)
 add_subdirectory(platform)
+add_subdirectory(io)
 add_subdirectory(rhi)
 add_subdirectory(assets)
 add_subdirectory(scene)

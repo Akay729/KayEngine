@@ -24,6 +24,9 @@ add_executable(kay-tests
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
+    io/FileSystemTests.cpp
+    io/JsonTests.cpp
+    io/SettingsFileTests.cpp
     math/BoundsTests.cpp
     math/MathTests.cpp
     platform/InputTests.cpp
@@ -79,7 +82,7 @@ add_executable(kay-tests
 # exceptions and RTTI, which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not
 # reach this target.
 target_link_libraries(kay-tests
-    PRIVATE kay::core kay::math kay::platform kay::rhi kay::assets kay::scene kay::render doctest::doctest
+    PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render doctest::doctest
             kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

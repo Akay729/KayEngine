@@ -138,7 +138,7 @@ const kay::CVarReply risposta = registro.execute("r.resolutionScale 2");
 // scala vale 1; risposta.text: "r.resolutionScale = 1 (2 is out of its range, from 0.25 to 1)"
 ```
 
-Il registro dà un nome alle impostazioni di un programma, per leggerle e cambiarle da una console, dalla riga di comando e, da M8.1, da un file. **Appartiene al programma:** non ci sono variabili globali. **Non possiede i valori:** legge e scrive quelli del programma, quindi un pannello e la console vedono sempre la stessa cosa. I valori devono vivere più del registro.
+Il registro dà un nome alle impostazioni di un programma, per leggerle e cambiarle da una console, dalla riga di comando e da un file ([io](io.md#le-impostazioni-salvate)). **Appartiene al programma:** non ci sono variabili globali. **Non possiede i valori:** legge e scrive quelli del programma, quindi un pannello e la console vedono sempre la stessa cosa. I valori devono vivere più del registro.
 
 | Funzione | Tipo | Come si scrive |
 | --- | --- | --- |
@@ -151,7 +151,7 @@ Il registro dà un nome alle impostazioni di un programma, per leggerle e cambia
 - **Nomi:** lettere, cifre, `.` e `_`; prima il modulo, poi l'impostazione. Maiuscole e minuscole non contano. Un nome già preso è un errore di programmazione (assert).
 - **Default:** il valore al momento della registrazione. Si registra quindi prima di applicare le scelte dell'utente.
 - **Intervalli:** un valore fuori diventa l'estremo più vicino, e la risposta lo dice. Un testo che non è un valore del tipo giusto viene rifiutato e non cambia nulla.
-- **Flag:** `Saved`, da ricordare tra un avvio e l'altro (il file arriva in M8.1); `ReadOnly`, si vede ma la cambia solo il programma; `Development`, solo per chi sviluppa il gioco. Con `CVarRegistry(false)` ciò che ha quest'ultimo flag non viene registrato: per il gioco come lo avranno i giocatori.
+- **Flag:** `Saved`, da ricordare tra un avvio e l'altro, con [`io::SettingsFile`](io.md#le-impostazioni-salvate); `ReadOnly`, si vede ma la cambia solo il programma; `Development`, solo per chi sviluppa il gioco. Con `CVarRegistry(false)` ciò che ha quest'ultimo flag non viene registrato: per il gioco come lo avranno i giocatori.
 - **Una riga** (`execute`): `NOME` mostra una variabile, `NOME VALORE` e `NOME = VALORE` la cambiano, `COMANDO ARGOMENTI` esegue un comando. Per un nome sconosciuto la risposta propone quelli simili.
 - **Comandi del registro:** `help [NOME]`, `list [TESTO]`, che elenca le variabili e i comandi con quel testo nel nome, e `reset NOME`, che rimette il default.
 - **`complete`** completa l'ultima parola di una riga, per il tasto Tab: i nomi, i valori di un booleano o di un'enum.

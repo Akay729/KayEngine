@@ -1,0 +1,121 @@
+# io
+
+> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni. I pacchetti e il thread di I/O arrivano in M8.4.
+
+| | |
+| --- | --- |
+| Target CMake | `kay::io` (porta con sé `kay::core`) |
+| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h` |
+| Namespace | `kay::io` |
+| Dipende da | `core` |
+
+## A cosa serve
+
+È la strada tra il programma e i suoi file:
+
+- **`FileSystem`:** i file hanno un percorso logico, come `content:/textures/muro.png`, e il programma decide quale cartella c'è dietro ogni nome. Chi legge un file non sa dov'è sul disco: in M8.4 dietro lo stesso percorso ci sarà un pacchetto.
+- **`Json`:** legge e scrive JSON, per i file che anche una persona apre: le impostazioni, i metadati degli asset (M8.2), i livelli (M12).
+- **`SettingsFile`:** ricorda da un avvio all'altro le [variabili](core.md#variabili-e-comandi) con il flag `Saved`.
+
+## Come si usa
+
+### Il file system
+
+```cpp
+#include "kay/io/FileSystem.h"
+
+using kay::io::FileSystem;
+using kay::io::MountAccess;
+
+FileSystem files; // del programma, uno
+if (!files.mount("content", platform->basePath() / "content") ||          // sola lettura, di default
+    !files.mount("user", *platform->userDataPath(), MountAccess::ReadWrite))
+{
+    return 1; // il log dice perché
+}
+
+std::optional<std::vector<std::byte>> muro = files.readFile("content:/textures/muro.png");
+bool scritto = files.writeTextAtomic("user:/appunti.txt", "ciao");
+```
+
+| Funzione | Cosa fa |
+| --- | --- |
+| `readFile`, `readText` | Il file intero, come byte o come testo |
+| `readRange(percorso, inizio, quanti)` | Un pezzo del file; se il file è più corto è un fallimento |
+| `info` | Se c'è, se è una cartella, la dimensione e la data di modifica. Se non c'è nulla dà `nullopt` senza un errore nel log: è il modo di chiedere se un file esiste |
+| `listDirectory` | Ciò che c'è in una cartella, in ordine di nome, senza scendere nelle sottocartelle |
+| `writeFileAtomic`, `writeTextAtomic` | Scrive un file, creando le cartelle che servono |
+| `nativePath` | Il percorso vero sul disco, per le librerie che ne vogliono uno |
+
+- **Percorsi:** il nome del punto di montaggio, `:/`, poi le cartelle separate da `/`, in UTF-8. `.` e `..` valgono, ma un `..` che uscirebbe dal punto di montaggio viene rifiutato, come le barre rovesciate e i due punti. Un collegamento simbolico dentro la cartella montata si segue ovunque porti.
+- **Scrivere** si può solo dove il programma l'ha permesso (`MountAccess::ReadWrite`). Il file cambia tutto insieme o non cambia, anche se la corrente manca a metà: i dati vanno in un file temporaneo, si aspetta che siano sul disco (`fsync`) e il temporaneo prende il posto del vecchio. Su un SSD costa 2–3 ms: non è da fare a ogni frame.
+- **Errori:** ogni fallimento è un `Error` nel log e un `nullopt` o `false`.
+- **Thread:** prima si monta tutto, poi le altre funzioni si chiamano da qualunque thread, anche insieme.
+
+### Il JSON
+
+```cpp
+#include "kay/io/Json.h"
+
+using kay::io::Json;
+
+Json livello = Json::object();
+livello.set("nome", "hangar");
+livello.set("stanze", 4);
+std::optional<std::string> testo = livello.toText();
+
+std::optional<Json> letto = Json::parse(*testo, "hangar.json"); // il nome serve ai messaggi
+if (letto)
+{
+    const Json* stanze = letto->find("stanze");                 // nullptr se manca
+    kay::i64 quante = stanze != nullptr ? stanze->toInteger().value_or(1) : 1;
+}
+```
+
+- **Tipi:** `Null`, `Bool`, `Integer` (un `i64`), `Real`, `String`, `Array`, `Object`. Chiedere un valore con il tipo sbagliato non è un errore: `toBool`, `toInteger` e `toReal` danno `nullopt`, `string` dà `nullptr`. Un intero vale anche come reale; un intero troppo grande per un `i64` diventa un reale.
+- **Ordine:** un oggetto tiene i suoi campi nell'ordine in cui sono stati aggiunti o letti, quindi un file riletto e riscritto cambia solo dove è cambiato.
+- **Lettura:** solo JSON standard, senza commenti né virgole in fondo. Un errore va nel log con file, riga e colonna: `user:/settings.json:3:14: ...`. Oltre 100 livelli di annidamento il testo viene rifiutato.
+- **Scrittura:** indentata con 4 spazi. Un `f32` si scrive con le sue cifre: `0.7`, non `0.699999988079071`. Infiniti, NaN e testi che non sono UTF-8 non si possono scrivere, e `toText` dà `nullopt`.
+
+### Le impostazioni salvate
+
+```cpp
+#include "kay/io/SettingsFile.h"
+
+kay::io::SettingsFile impostazioni(files, variabili, {"user:/settings.json"});
+impostazioni.load();              // dopo aver registrato le variabili
+applicaRigaDiComando(variabili);
+impostazioni.ignoreChanges();     // ciò che dice la riga di comando vale solo per questa volta
+while (inCorso)
+{
+    // ...
+    impostazioni.update(kay::monotonicNanoseconds());
+}
+impostazioni.save();
+```
+
+```json
+{
+    "version": 1,
+    "variables": {
+        "r.vsync": false,
+        "r.antiAliasing": "msaa"
+    }
+}
+```
+
+- Nel file c'è **solo ciò che l'utente ha scelto**. Una variabile rimasta al default non c'è, così segue l'engine se un giorno il default cambia; una rimessa al default ne esce.
+- `update` guarda le variabili quattro volte al secondo e scrive un secondo dopo l'ultimo cambiamento: trascinare un cursore scrive il file una volta. Chi cambia la variabile, il pannello, la console o il codice, non importa.
+- **Un file rovinato** non ferma il programma: valgono i default, il log lo dice, e una copia resta accanto con `.bad` in fondo. Lo stesso per un file di una versione più nuova, che non viene toccato finché l'utente non cambia qualcosa. Le variabili sconosciute e i valori sbagliati si ignorano, con un avviso; gli altri si leggono.
+- **Le versioni:** quando una variabile cambia nome o significato, il programma alza `SettingsFileDesc::version` e dà una funzione `upgrade`, che riceve i valori del file vecchio e la sua versione, e li corregge.
+- Due copie del programma aperte insieme scrivono lo stesso file: resta l'ultima.
+
+## Cosa manca
+
+| Funzione | Quando | Note |
+| --- | --- | --- |
+| Pacchetti dietro gli stessi percorsi, thread di I/O | M8.4 | Oggi ogni lettura blocca il thread che la chiede |
+| Scrittura delle impostazioni fuori dal thread principale | Con il thread di I/O | Oggi il frame in cui si salvano dura 2–3 ms in più, su un SSD |
+| Avviso quando un file cambia | M8.6 | `info` dà già la data di modifica |
+| Struct C++ lette e scritte da sole | M12.2 | Oggi si va campo per campo |
+| Scrittura durevole su Windows | Con il port | Il file cambia già tutto insieme, ma senza aspettare il disco |

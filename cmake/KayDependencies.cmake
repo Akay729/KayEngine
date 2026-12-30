@@ -10,12 +10,13 @@
 #   GLM             math (header only)
 #   Dear ImGui      the debug interface, built into kay-imgui
 #   enkiTS          the task scheduler behind kay::JobSystem (engine/core)
+#   yyjson          JSON reading and writing, behind kay::io::Json (engine/io)
 #   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
-# kay-glm, kay-imgui and doctest::doctest; enkiTS and Tracy::TracyClient are linked only by kay-core. Each library
-# built into the programs copies its license texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME,
-# VERSION and FILES in step with the archive.
+# kay-glm, kay-imgui and doctest::doctest; enkiTS and Tracy::TracyClient are linked only by kay-core,
+# yyjson only by kay-io. Each library built into the programs copies its license texts into bin/licenses/
+# (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
 include(KayLicenses)
@@ -180,6 +181,23 @@ kay_add_license(NAME enkiTS VERSION 1.12 TERMS "zlib" SOURCE_DIR "${enkits_SOURC
 # Built with the sanitizers too: ThreadSanitizer must see the atomics of the scheduler, or it reports races that
 # are not there.
 target_link_libraries(enkiTS PRIVATE kay-sanitizers)
+
+# yyjson, in C, behind kay::io::Json (engine/io): only engine/io/src/Json.cpp includes its header. Standard JSON
+# only, from memory, without JSON Pointer and patches; the depth limit is Json::kMaxDepth.
+set(YYJSON_INSTALL OFF)
+set(YYJSON_DISABLE_INCR_READER ON)
+set(YYJSON_DISABLE_FILE ON)
+set(YYJSON_DISABLE_UTILS ON)
+set(YYJSON_DISABLE_NON_STANDARD ON)
+set(YYJSON_READER_DEPTH_LIMIT 100)
+FetchContent_Declare(yyjson
+    URL https://github.com/ibireme/yyjson/archive/refs/tags/0.13.0.tar.gz
+    URL_HASH SHA256=34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae
+    SYSTEM
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(yyjson)
+kay_add_license(NAME yyjson VERSION 0.13.0 TERMS "MIT" SOURCE_DIR "${yyjson_SOURCE_DIR}" FILES LICENSE)
+target_link_libraries(yyjson PRIVATE kay-sanitizers)
 
 # Tracy, the profiler's client, only with KAY_TRACY (the profile preset). The client is one source file, built
 # into TracyClient, which kay-core links behind kay/core/Profile.h.

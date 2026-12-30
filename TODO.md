@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7.7 fatta: M7 è chiusa e la v0.1.1 è pronta sul branch `m7`, da unire a `main`; la prossima è M8.1, il modulo `io`, sul branch `m8`).
+Ultimo aggiornamento: 31 dicembre 2026 (M8.1 fatta sul branch `m8`; la prossima è M8.2, il cooker. M7 è chiusa e la v0.1.1 è pronta sul branch `m7`, da unire a `main`).
 
 ## Come si usa
 
@@ -74,7 +74,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.5 CVar e console | fatto |
 | | M7.6 Stack trace e marcatori della GPU | fatto |
 | | M7.7 Comandi registrati su più thread | fatto |
-| M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
+| M8 | M8.1 Modulo io, JSON e impostazioni salvate | fatto |
 | | M8.2 Cooker, database degli asset e mesh | da fare |
 | | M8.3 Texture compresse BC in KTX2 | da fare |
 | | M8.4 Pacchetti e thread di I/O | da fare |
@@ -4025,7 +4025,7 @@ Struttura:
 
 ### M8.1 · Modulo io, JSON e impostazioni salvate
 
-**Stato:** da fare
+**Stato:** fatto (31 dicembre 2026)
 
 **Obiettivo.** Nasce il modulo `io`: un file system virtuale con percorsi logici (`content:/`, `user:/`), e la lettura e la scrittura del JSON con yyjson. Primo uso: le impostazioni, cioè le CVar con il flag "salvata", si ricordano da un avvio all'altro.
 
@@ -4053,9 +4053,9 @@ Struttura:
 
 **Lavoro**
 
-- [ ] yyjson in `KayDependencies.cmake`.
-- [ ] Il modulo `io`: `FileSystem.h` e `Json.h`.
-- [ ] Le impostazioni salvate; la sandbox monta `content:/` e `user:/`.
+- [x] yyjson in `KayDependencies.cmake`.
+- [x] Il modulo `io`: `FileSystem.h` e `Json.h`.
+- [x] Le impostazioni salvate; la sandbox monta `content:/` e `user:/`.
 
 **Test**
 
@@ -4076,7 +4076,12 @@ Struttura:
 
 **Note di lavoro**
 
-—
+- `io::FileSystem::info` prende il posto di `fileInfo`. La scrittura atomica e il codice di sistema stanno in `core::replaceBinaryFile`, che ora fa anche `fsync`: ne approfittano il file delle luci e la cache delle pipeline.
+- Le opzioni della sandbox sono diventate facoltative (`std::optional`): prima ogni opzione non data rimetteva il default, e avrebbe coperto le impostazioni salvate.
+- La sandbox monta `content:/`, ma ancora non legge nulla da lì: `import` e gli shader usano percorsi veri. Il primo a usarlo sarà chi legge i dati cotti (M8.2).
+- `r.msaa.samples` è una scelta fra nomi ("2", "4", "8"): nel file si accetta anche il numero senza virgolette.
+- La scrittura sta sul thread principale: 2–3 ms su questo SSD, un secondo dopo l'ultimo cambiamento. Passa al thread di I/O con M8.4.
+- Provato: 22 casi nuovi, tra cui tutte le variabili salvate di `render` da un avvio all'altro. La sandbox è stata provata senza display, con un file scritto a mano e con uno rovinato; il pannello, con mouse e tastiera, no.
 
 ### M8.2 · Cooker, database degli asset e mesh
 

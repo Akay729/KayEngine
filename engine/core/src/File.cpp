@@ -7,6 +7,11 @@
 #include <ios>
 #include <system_error>
 
+#if defined(__linux__)
+#    include <fcntl.h>
+#    include <unistd.h>
+#endif
+
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
 
@@ -62,6 +67,35 @@ bool readWholeFile(const std::filesystem::path& path, Buffer& buffer)
         logError("Error while reading '{}'", toUtf8String(path));
         return false;
     }
+    return true;
+}
+
+// Waits until the data of a file is on the disk. Without it the disk may record the rename of
+// replaceBinaryFile before the data: losing power between the two would leave an empty file in its place.
+bool flushToDisk(const std::filesystem::path& path)
+{
+#if defined(__linux__)
+    // Any descriptor of the file flushes what was written through the others.
+    const int file = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    int errorNumber = file < 0 ? errno : 0;
+    if (file >= 0)
+    {
+        // EINVAL: this file system has no way to do it (some network and FUSE ones).
+        if (::fsync(file) != 0 && errno != EINVAL)
+        {
+            errorNumber = errno;
+        }
+        ::close(file);
+    }
+    if (errorNumber != 0)
+    {
+        logError("Cannot flush '{}' to the disk: {}", toUtf8String(path),
+                 std::generic_category().message(errorNumber));
+        return false;
+    }
+#else
+    static_cast<void>(path); // FlushFileBuffers on Windows, with the port
+#endif
     return true;
 }
 } // namespace
@@ -121,7 +155,7 @@ bool replaceBinaryFile(const std::filesystem::path& path, std::span<const std::b
     std::filesystem::path temporary = path;
     temporary += ".tmp";
     std::error_code error;
-    if (!writeBinaryFile(temporary, data))
+    if (!writeBinaryFile(temporary, data) || !flushToDisk(temporary))
     {
         std::filesystem::remove(temporary, error); // what was written before the failure, if anything
         return false;

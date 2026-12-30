@@ -379,7 +379,7 @@ I campi di `TaaSettings`:
 - `GBufferView` ha i valori `Final`, `Albedo`, `MapOcclusion`, `AmbientOcclusion`, `Normal`, `Roughness`, `Metallic`, `Depth`, `ShadowMap` e `Velocity`; `kGBufferViews` li elenca tutti, nell'ordine. `toString(vista)` dà il nome ("Map occlusion"), `gbufferViewFromString("map-occlusion")` la vista di un nome, senza distinguere maiuscole e minuscole e con il trattino al posto dello spazio (`nullopt` per un nome sconosciuto): la sandbox lo usa per `--view`. Fino a M5.2 `MapOcclusion` si chiamava `Occlusion`, e il nome vecchio non vale più.
 - `AmbientOcclusionQuality` e `Tonemapper` hanno le stesse funzioni: `kAmbientOcclusionQualities` e `kTonemappers`, `toString`, `ambientOcclusionQualityFromString` e `tonemapperFromString` ("pbr-neutral"), che la sandbox usa per `--ambient-occlusion` e `--tonemapper`. `ExposureMode` ha `kExposureModes` e `toString`; `ShadowFilter` ha `kShadowFilters`, `toString` ("PCF 3x3", "Single") e `shadowFilterFromString`; `AntiAliasing` ha `kAntiAliasings`, `toString` ("None", "TAA") e `antiAliasingFromString`, che la sandbox usa per `--aa`.
 - `FrameRateLimit` ha `kFrameRateLimits` e `toString` ("Off", "Display", "Custom").
-- Le impostazioni vivono solo in memoria: a ogni avvio tornano ai valori di default. Da M8.1 si salveranno le [variabili](#le-variabili) con il flag `Saved`.
+- `RenderSettings` vive solo in memoria. Da M8.1 un programma può ricordare tra un avvio e l'altro le [variabili](#le-variabili) con il flag `Saved`, con [`io::SettingsFile`](io.md#le-impostazioni-salvate), come fa la sandbox.
 
 ### Le variabili
 
@@ -1373,7 +1373,7 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Impostazioni salvate su file, preset di qualità | Salvate in M8.1; preset in M17.3 (v0.4) | Oggi `RenderSettings` vive solo in memoria e a ogni avvio torna ai default |
+| Preset di qualità | M17.3 (v0.4) | Oggi ogni impostazione si sceglie da sola |
 | Filtro migliore per la risoluzione ridotta | Con la risoluzione dinamica (M16.4) e gli upscaler (M17) | Oggi l'immagine 3D si stira con un filtro bilineare: la TAA di M6.5 lavora alla risoluzione dell'immagine 3D e non la ingrandisce. La risoluzione dinamica della v0.4 vorrà un upscaling temporale |
 | Aliasing della memoria delle temporanee | Quando la memoria lo chiede | Due temporanee che non servono mai insieme potrebbero condividere la memoria; conta sulla Radeon 610M |
 | Riordino dei pass, async compute | Dopo la v0.1 | Oggi i pass girano nell'ordine di dichiarazione, su una sola coda |

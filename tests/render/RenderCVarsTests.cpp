@@ -8,8 +8,11 @@
 
 #include <doctest/doctest.h>
 
+#include "ScratchDirectory.h"
 #include "kay/core/CVar.h"
 #include "kay/core/Types.h"
+#include "kay/io/FileSystem.h"
+#include "kay/io/SettingsFile.h"
 #include "kay/render/RenderCVars.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/Renderer.h"
@@ -275,4 +278,34 @@ TEST_CASE("render::registerCVars: what is saved is the player's choice, not the 
     CHECK(registry.find("r.gbufferView") == nullptr);
     CHECK(registry.find("r.pass.Lighting") == nullptr);
     CHECK(registry.find("r.pass.Shadow") != nullptr);
+}
+
+TEST_CASE("render::registerCVars: every setting to remember goes through the file of the settings")
+{
+    const kay::tests::ScratchDirectory scratch;
+    kay::io::FileSystem files;
+    REQUIRE(files.mount("user", scratch.path(), kay::io::MountAccess::ReadWrite));
+    Program before;
+    kay::io::SettingsFile file(files, before.registry, {"user:/settings.json", 1, {}});
+    kay::usize saved = 0;
+    for (const CVar& variable : before.registry.variables())
+    {
+        if (kay::hasFlag(variable.flags(), CVarFlags::Saved))
+        {
+            const std::string name = variable.name();
+            CAPTURE(name);
+            CHECK(before.registry.setValue(name, otherValue(variable)).succeeded);
+            ++saved;
+        }
+    }
+    CHECK(saved > 20u);
+    REQUIRE(file.save());
+
+    Program after;
+    kay::io::SettingsFile(files, after.registry, {"user:/settings.json", 1, {}}).load();
+    for (const CVar& variable : before.registry.variables())
+    {
+        CAPTURE(variable.name());
+        CHECK(after.text(variable.name()) == before.text(variable.name()));
+    }
 }

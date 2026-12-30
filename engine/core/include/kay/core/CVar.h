@@ -33,7 +33,7 @@ enum class CVarType : u8
 enum class CVarFlags : u8
 {
     None = 0,
-    Saved = 1 << 0,       // remembered from a run to the next, in the settings file of M8.1
+    Saved = 1 << 0,       // remembered from a run to the next, in a file (io::SettingsFile)
     ReadOnly = 1 << 1,    // shown, but never changed by its name: only the program changes it
     Development = 1 << 2, // for who makes the game: a registry made without development leaves it out
 };
@@ -121,11 +121,11 @@ struct CVarCompletion
 /// `name` as one types it: in lower case, with a hyphen in place of a space ("PBR Neutral": "pbr-neutral").
 [[nodiscard]] std::string cvarValueName(std::string_view name);
 
-/// The settings of the program as variables with a name, and commands, for a console, the command line and,
-/// from M8.1, the settings file. The program owns the registry: there are no global variables. The registry
-/// does not own the values either: it reads and writes those of the program, given by reference, so whoever
-/// changes one side (a panel, the console) finds it changed on the other. They must outlive the registry, or
-/// their registration (remove).
+/// The settings of the program as variables with a name, and commands, for a console, the command line and
+/// the file that remembers them (io::SettingsFile). The program owns the registry: there are no global
+/// variables. The registry does not own the values either: it reads and writes those of the program, given by
+/// reference, so whoever changes one side (a panel, the console) finds it changed on the other. They must
+/// outlive the registry, or their registration (remove).
 ///
 ///     RenderSettings settings;
 ///     CVarRegistry registry;

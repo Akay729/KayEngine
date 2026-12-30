@@ -62,6 +62,8 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
+#include "kay/io/FileSystem.h"
+#include "kay/io/SettingsFile.h"
 #include "kay/math/Math.h"
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
@@ -104,6 +106,9 @@ using kay::f64;
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::io::FileSystem;
+using kay::io::MountAccess;
+using kay::io::SettingsFile;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::platform::Extent2D;
@@ -149,6 +154,8 @@ using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
 
 constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
+// Of user:/settings.json: raised when a variable changes name or meaning (SettingsFileDesc::version).
+constexpr u32 kSettingsVersion = 1;
 
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
@@ -156,8 +163,8 @@ constexpr const char* kUsage =
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
-    "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--capture FILE]\n"
-    "                   [--wait-for-profiler] [--version] [--help]\n"
+    "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
+    "                   [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -236,6 +243,10 @@ constexpr const char* kUsage =
     "                  r.exposure.mode=camera; it can be repeated, and comes after the other options. The\n"
     "                  console (F2) shows them all with the command list. Exit code 1 if the variable does\n"
     "                  not exist or does not take the value\n"
+    "  --settings on|off\n"
+    "                  start with the settings of the last run, and remember those changed in this one: on\n"
+    "                  without --frames, off with it, so that measurements and captures always start from\n"
+    "                  the same settings. What the options change is not remembered\n"
     "  --capture FILE  at exit, write the last frame as the window shows it, without the interface, to FILE\n"
     "                  as a binary PPM. The background then keeps one color, so that captures can be\n"
     "                  compared\n"
@@ -305,34 +316,39 @@ struct CameraMove
 
 struct Options
 {
-    u64 frameLimit = std::numeric_limits<u64>::max(); // default: run until the window closes
-    bool vsync = true;
-    bool interfaceShown = true;
-    u64 resolutionPercent = 100; // RenderSettings::resolutionScale, in percent
-    FrameRateLimit frameRateLimit = FrameRateLimit::Off;
-    u32 customFrameRate = 60; // for FrameRateLimit::Custom
-    std::string scene;        // --scene (sandbox::setUpScene): empty for the cube
-    GBufferView view = GBufferView::Final;
-    bool ambientOcclusion = true; // --ambient-occlusion: false for "off"
-    AmbientOcclusionQuality ambientOcclusionQuality = AmbientOcclusionSettings{}.quality;
-    bool ambientOcclusionHalf = AmbientOcclusionSettings{}.halfResolution;
-    // --exposure: without it, Automatic for a scene file and Camera for the cube and the spheres.
+    // The settings with an option of their own (applyOptions): empty where the option is not given, which
+    // leaves the setting as it is.
+    std::optional<bool> vsync;
+    std::optional<u64> resolutionPercent; // RenderSettings::resolutionScale, in percent
+    std::optional<FrameRateLimit> frameRateLimit;
+    std::optional<u32> customFrameRate; // for FrameRateLimit::Custom
+    std::optional<GBufferView> view;
+    std::optional<bool> ambientOcclusion; // --ambient-occlusion: false for "off"
+    std::optional<AmbientOcclusionQuality> ambientOcclusionQuality;
+    std::optional<bool> ambientOcclusionHalf;
     std::optional<ExposureMode> exposureMode;
-    f32 ev100 = ExposureSettings{}.ev100; // for ExposureMode::Manual
-    Tonemapper tonemapper = RenderSettings{}.tonemapper;
-    AntiAliasing antiAliasing = RenderSettings{}.antiAliasing; // --aa
-    u32 msaaSamples = MsaaSettings::kDefaultSamples;           // --aa msaa2, msaa4 or msaa8
-    bool frustumCulling = true;                                // --no-culling
+    std::optional<f32> ev100; // for ExposureMode::Manual
+    std::optional<Tonemapper> tonemapper;
+    std::optional<AntiAliasing> antiAliasing; // --aa
+    std::optional<u32> msaaSamples;           // --aa msaa, msaa2, msaa4 or msaa8
+    std::optional<bool> frustumCulling;       // --no-culling
+    std::optional<u32> shadowResolution;      // --shadow-map
+    std::optional<ShadowFilter> shadowFilter;
+
+    u64 frameLimit = std::numeric_limits<u64>::max(); // default: run until the window closes
+    // --settings: whether the settings of the last run are read, and those of this one remembered. Without
+    // it, not with --frames: a measurement or a capture must not depend on what was chosen before.
+    std::optional<bool> rememberSettings;
+    bool interfaceShown = true;
+    std::string scene; // --scene (sandbox::setUpScene): empty for the cube
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
     std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
-    u32 shadowResolution = ShadowSettings{}.resolution; // --shadow-map
-    ShadowFilter shadowFilter = ShadowSettings{}.filter;
-    u32 circleLights = 0;   // --lights: 0 for none
-    u32 threads = 0;        // --threads: the job system's, 0 for one per hardware thread
-    u32 copies = 1;         // --copies
-    u32 windowWidth = 1280; // --window, in window coordinates
+    u32 circleLights = 0;                   // --lights: 0 for none
+    u32 threads = 0;                        // --threads: the job system's, 0 for one per hardware thread
+    u32 copies = 1;                         // --copies
+    u32 windowWidth = 1280;                 // --window, in window coordinates
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
     bool waitForProfiler = false;      // --wait-for-profiler
@@ -447,6 +463,18 @@ template <usize Size>
         if (argument == "--no-interface")
         {
             options.interfaceShown = false;
+            continue;
+        }
+        if (argument == "--settings")
+        {
+            const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
+            if (value != "on" && value != "off")
+            {
+                std::fputs("kay-sandbox: --settings needs on or off\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.rememberSettings = value == "on";
             continue;
         }
         if (argument == "--wait-for-profiler")
@@ -796,6 +824,10 @@ template <usize Size>
                 return std::nullopt;
             }
             options.antiAliasing = *antiAliasing;
+            if (*antiAliasing == AntiAliasing::Msaa)
+            {
+                options.msaaSamples = MsaaSettings::kDefaultSamples;
+            }
             continue;
         }
         if (argument == "--set")
@@ -1123,25 +1155,38 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     }
 }
 
-// The settings that have an option of their own.
+// The settings that have an option of their own, where it is given.
 void applyOptions(const Options& options, RenderSettings& settings)
 {
-    settings.vsync = options.vsync;
-    settings.frameRateLimit = options.frameRateLimit;
-    settings.customFrameRate = options.customFrameRate;
-    settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
-    settings.gbufferView = options.view;
-    settings.exposure.mode = options.exposureMode.value_or(settings.exposure.mode);
-    settings.exposure.ev100 = options.ev100;
-    settings.tonemapper = options.tonemapper;
-    settings.antiAliasing = options.antiAliasing;
-    settings.msaa.samples = options.msaaSamples;
-    settings.frustumCulling = options.frustumCulling;
-    settings.setPassEnabled(AmbientOcclusionPass::kName, options.ambientOcclusion);
-    settings.ambientOcclusion.quality = options.ambientOcclusionQuality;
-    settings.ambientOcclusion.halfResolution = options.ambientOcclusionHalf;
-    settings.shadow.resolution = options.shadowResolution;
-    settings.shadow.filter = options.shadowFilter;
+    const auto apply = [](const auto& option, auto& setting)
+    {
+        if (option)
+        {
+            setting = *option;
+        }
+    };
+    apply(options.vsync, settings.vsync);
+    apply(options.frameRateLimit, settings.frameRateLimit);
+    apply(options.customFrameRate, settings.customFrameRate);
+    if (options.resolutionPercent)
+    {
+        settings.resolutionScale = static_cast<f32>(*options.resolutionPercent) / 100.0f;
+    }
+    apply(options.view, settings.gbufferView);
+    apply(options.exposureMode, settings.exposure.mode);
+    apply(options.ev100, settings.exposure.ev100);
+    apply(options.tonemapper, settings.tonemapper);
+    apply(options.antiAliasing, settings.antiAliasing);
+    apply(options.msaaSamples, settings.msaa.samples);
+    apply(options.frustumCulling, settings.frustumCulling);
+    if (options.ambientOcclusion)
+    {
+        settings.setPassEnabled(AmbientOcclusionPass::kName, *options.ambientOcclusion);
+    }
+    apply(options.ambientOcclusionQuality, settings.ambientOcclusion.quality);
+    apply(options.ambientOcclusionHalf, settings.ambientOcclusion.halfResolution);
+    apply(options.shadowResolution, settings.shadow.resolution);
+    apply(options.shadowFilter, settings.shadow.filter);
 }
 
 // The camera as --camera takes it.
@@ -1216,6 +1261,17 @@ void applyOptions(const Options& options, RenderSettings& settings)
     variables.addBool({"rhi.gpuMarkers", "Notes which pass the GPU is in, for the log of a lost device; read "
                                          "at the start only"},
                       gpuMarkers);
+    // The files of the sandbox under logical paths: user:/ here, content:/ once SDL says where it is.
+    FileSystem files;
+    const bool userMounted = userData && files.mount("user", *userData, MountAccess::ReadWrite);
+    // The variables that the user changed in the runs before; the options come after, for this run only.
+    SettingsFile settingsFile(files, variables, {"user:/settings.json", kSettingsVersion, {}});
+    const bool rememberSettings = userMounted && options.rememberSettings.value_or(
+                                                     options.frameLimit == std::numeric_limits<u64>::max());
+    if (rememberSettings)
+    {
+        settingsFile.load();
+    }
     applyOptions(options, settings);
     jobSystemDesc.threadCount = options.threads;
     for (const auto& [name, value] : options.variables)
@@ -1228,6 +1284,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         }
         kay::logInfo("--set: {}", reply.text);
     }
+    settingsFile.ignoreChanges();
 
     // Before SDL starts: until then Ctrl+C and SIGTERM end the program, later they become events that nobody
     // would read here.
@@ -1245,6 +1302,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
     if (!platform)
     {
         return 1; // Platform::create has already logged why
+    }
+    if (!files.mount("content", platform->basePath() / "content"))
+    {
+        return 1; // mount has already logged why
     }
 
     // Read before the window opens, like the scene, so that a broken build or a missing scene does not flash
@@ -1674,7 +1735,15 @@ void applyOptions(const Options& options, RenderSettings& settings)
             window->setTitle(windowTitle(panel.figures(), camera.position));
             panel.setSystemMemory(systemMemory());
         }
+        if (rememberSettings)
+        {
+            settingsFile.update(kay::monotonicNanoseconds());
+        }
         ++frameCount;
+    }
+    if (rememberSettings)
+    {
+        settingsFile.save(); // a failure is in the log, and is not one of the program
     }
 
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);

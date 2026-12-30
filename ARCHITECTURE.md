@@ -28,6 +28,7 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, lu
 | Immagini | stb_image | 2.34, commit `6b5799b` | Un solo header, compilato solo per PNG e JPEG; sparisce dal runtime con il cooker (v0.2) |
 | Interfaccia di debug | Dear ImGui | 1.93.1 | Tempi dei pass e parametri a schermo |
 | Job system | enkiTS, dietro `kay::JobSystem` (da M7.1) | 1.12 | Un solo sorgente, work stealing, dipendenze, lavori legati a un thread, niente eccezioni |
+| JSON | yyjson, dietro `kay::io::Json` (da M8.1) | 0.13.0 | Scritta in C, veloce, nessuna eccezione; dice dove sta un errore e ha un limite all'annidamento |
 | Profiler | Tracy, solo nel preset `profile` (da M7.3) | 0.15.0 | Zone della CPU e della GPU sulla stessa linea del tempo; raccoglie dati solo mentre è collegato, e solo da questa macchina |
 | Test | doctest | 2.5.3 | Leggero da compilare |
 | Diagnostica | Validation layer, RenderDoc | pacchetti Fedora | Ogni tappa si chiude con zero messaggi di validation |
@@ -37,7 +38,8 @@ Con Tracy (`KAY_TRACY=ON`, il preset `profile`) il suo client definisce `dlclose
 **Rimandati di proposito:** nessuna di queste librerie serve per la v0.1, e tutte si aggiungono senza cambiare l'architettura. Il piano in [TODO.md](TODO.md) le assegna alle tappe, ognuna da approvare quando la sua tappa si avvicina:
 
 - enkiTS (job system) e Tracy (profiler) sono arrivati in M7.1 e M7.3;
-- yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo e stb_image_resize2 (cooker): M8;
+- yyjson è arrivata in M8.1;
+- xxHash, zstd, meshoptimizer, bc7enc_rdo e stb_image_resize2 (cooker): M8;
 - Jolt (fisica): M10;
 - miniaudio e stb_vorbis (audio): M11;
 - la variante *docking* di Dear ImGui e ImGuizmo (editor): M13;
@@ -71,6 +73,7 @@ sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel spirv-tools vulkan-loa
 | `core` | log, assert, stack e crash, handle, file, tempo, job system, variabili e comandi | — |
 | `math` | vettori, matrici, quaternioni: GLM con le convenzioni della sezione 4; volumi (box, sfere, frustum) | `core` |
 | `platform` | finestra, input (anche di testo), cartella dei dati utente (unico a usare SDL) | `core` |
+| `io` | file con percorsi logici, JSON, impostazioni salvate (unico a usare yyjson) | `core` |
 | `rhi` | device, swapchain, risorse, comandi (unico a usare Vulkan) | `core`, `platform` |
 | `assets` | da glTF e immagini a dati CPU | `core`, `math` |
 | `scene` | trasformazioni, istanze, luci, camera | `core`, `math`, `assets` |
@@ -79,7 +82,7 @@ sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel spirv-tools vulkan-loa
 
 - **`render` non conosce `scene`.** Ogni frame `sandbox` copia ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci). Così il renderer si prova da solo e in futuro può girare su un altro thread.
 - **`assets` non conosce la GPU.** È una modifica rispetto al documento di ricerca: permette al futuro cooker di girare senza device.
-- I moduli delle tappe successive entrano nella tabella quando nascono: `io` in M8, `physics` e `game` in M10, `audio` in M11, gli strumenti `editor` e `bake` in M13 e M14 (v0.3), `ui` in M22 (v0.5), `anim` in M26 (v0.6), `nav` in M30 (v0.7). Il loro posto previsto è nel piano, in [TODO.md](TODO.md).
+- I moduli delle tappe successive entrano nella tabella quando nascono: `physics` e `game` in M10, `audio` in M11, gli strumenti `editor` e `bake` in M13 e M14 (v0.3), `ui` in M22 (v0.5), `anim` in M26 (v0.6), `nav` in M30 (v0.7). Il loro posto previsto è nel piano, in [TODO.md](TODO.md).
 
 ```text
 engine/<modulo>/include/kay/<modulo>/   header pubblici, un target CMake per modulo
@@ -270,6 +273,9 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-31 | M8.1. Il modulo `io` usa solo `core`. Il file system appartiene al programma, che monta le cartelle; un punto di montaggio è di sola lettura se il programma non dice altro. `io::Json` è un valore nostro, con gli oggetti in ordine, e yyjson resta nascosto nell'implementazione | Chi legge un file non sa se viene da una cartella o, da M8.4, da un pacchetto. Con un tipo nostro la libreria si cambia senza toccare chi la usa, e un file riletto e riscritto cambia solo dove è cambiato |
+| 2026-12-31 | Il file delle impostazioni tiene solo ciò che l'utente ha cambiato: non i valori di default, né quelli della riga di comando. La sandbox con `--frames` non lo legge e non lo scrive | Un default migliore arriva anche a chi ha già il file. Le misure e le catture non devono dipendere da ciò che si è scelto prima |
+| 2026-12-31 | `core::replaceBinaryFile` aspetta che i dati siano sul disco (`fsync`) prima di sostituire il file | Senza, se la corrente manca, al posto del file può restarne uno vuoto. Costa 2–3 ms su un SSD, e chi la usa scrive di rado: impostazioni, luci, cache delle pipeline |
 | 2026-12-30 | M7.7. Su più thread si registrano solo i disegni dei pass che ne hanno molti (`PassBuilder::executeDraws`, oggi "GBuffer" e "Shadow"), con almeno 512 disegni per thread. Barriere, timer, marcatori e gli altri pass restano sul thread principale. Il command pool è uno per parte, non uno per thread | Nella stanza un pass senza molti disegni si registra in 0,004–0,026 ms, meno di quanto costa svegliare un altro thread; così `rhi` non segue su più thread lo stato delle texture, i timer e il contesto di Tracy. Con un pool per parte la memoria dipende dalle parti e non da quale thread le registra |
 | 2026-12-31 | Le parti di un rendering sono command buffer primari, con il rendering sospeso e ripreso (`VK_RENDERING_SUSPENDING_BIT`, `VK_RENDERING_RESUMING_BIT`), non secondari come previsto il giorno prima | Con i secondari "GBuffer" della stanza a 1920×1080 passava da 4,5 a 5,5 ms di GPU su RADV, già con due parti: più di quanto la CPU guadagna. Con i primari il costo sulla GPU non cambia, e la CPU guadagna uguale |
 | 2026-12-30 | M7.6. Lo stack lo scriviamo noi (`core::StackTrace`): le chiamate con l'unwinder del compilatore, i moduli da `/proc/self/maps`, i nomi dalla tabella dei simboli dei file ELF. Niente `dladdr` né simboli esportati dagli eseguibili | `dladdr` in un eseguibile vede solo i simboli esportati, e prende il lock del linker. Esportarli è rischioso: le variabili `vk*` di volk potrebbero coprire le funzioni omonime del loader e dei driver. Così la stessa strada vale anche dentro un gestore di segnali |
@@ -422,7 +428,9 @@ Non rimetterle in discussione senza un motivo nuovo.
   - M7.5, fatta il 30 dicembre 2026: CVar e console. In `core`, `CVarRegistry` (variabili di cinque tipi con default, intervallo e flag, comandi, completamento) e `LogHistory`, le ultime righe del log. In `render`, `registerCVars`, 42 variabili per le `RenderSettings`, e `Console`, una finestra di ImGui. Nella sandbox, F2, `--set NOME=VALORE` e `jobs.maxThreads`. La console aperta costa circa 0,05 ms di CPU e 0,06 ms di GPU sulla Radeon "Lucienne"; nascosta, nulla.
   - M7.6, fatta il 30 dicembre 2026: stack trace e marcatori della GPU. In `core`, `StackTrace` e `CrashHandler`: assert, `panic` e crash lasciano nel log lo stack del thread ([come si legge](Docs/Moduli/core.md#stack-e-crash)). In `rhi`, `CommandList::beginMarker`, `Device::gpuProgress` e il resoconto di un *device lost* ([come si legge](Docs/Moduli/rhi.md#marcatori-della-gpu)); in `render`, un marcatore per pass. La strada di NVIDIA è scritta ma mai provata, e nessuna delle due ha visto un *device lost* vero.
   - M7.7, fatta il 31 dicembre 2026: comandi registrati su più thread. In `rhi`, `RenderingDesc::parts` e `CommandList::beginPart`; in `render`, `PassBuilder::executeDraws`, che "GBuffer" e "Shadow" usano, con `RenderSettings::recording` e due variabili (44 in tutto); in `core`, `JobSystem::parallelFor` non alloca più; nella sandbox `--copies N`. L'immagine è identica byte per byte a quella di un thread solo. ThreadSanitizer passa sull'intera suite. La versione è 0.1.1. Provata sulla Radeon "Lucienne" e su llvmpipe; non ancora sulla RTX 4060.
-- **Prossima:** M8.1, il modulo `io` con JSON e le impostazioni salvate, sul branch `m8`. M7 è chiusa: il branch `m7` è pronto per l'unione a `main` e per il tag `v0.1.1`, che vanno chiesti. I conti a 16 bit in "Lighting" e "TAA", decisi come prova (M7.0b) e rimandati, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#conti-a-16-bit-in-lighting-e-taa). Il 16 dicembre 2026 `m6` è stata unita a `main`, con il tag `v0.1.0`, e sono state prese le decisioni della v0.2 (sezione 8). Il piano è in [TODO.md](TODO.md): da M5 a M19 in sotto-tappe, fino alla v0.4 che chiude la fase 1; da M20 a M39, fino alla v1.0, come proposta. Per ogni tappa indica le decisioni da prendere prima e le dipendenze da approvare.
+- **M8, in corso sul branch `m8`:**
+  - M8.1, fatta il 31 dicembre 2026: il modulo `io`. `FileSystem`, con i percorsi `content:/` e `user:/` e la scrittura tutta in una volta; `Json`, su yyjson 0.13.0; `SettingsFile`, che ricorda le variabili con il flag `Saved` in `user:/settings.json`. In `core`, `replaceBinaryFile` aspetta il disco. Nella sandbox, `--settings on|off`.
+- **Prossima:** M8.2, il cooker con il database degli asset e le mesh. M7 è chiusa: il branch `m7` è pronto per l'unione a `main` e per il tag `v0.1.1`, che vanno chiesti. I conti a 16 bit in "Lighting" e "TAA", decisi come prova (M7.0b) e rimandati, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#conti-a-16-bit-in-lighting-e-taa). Il 16 dicembre 2026 `m6` è stata unita a `main`, con il tag `v0.1.0`, e sono state prese le decisioni della v0.2 (sezione 8). Il piano è in [TODO.md](TODO.md): da M5 a M19 in sotto-tappe, fino alla v0.4 che chiude la fase 1; da M20 a M39, fino alla v1.0, come proposta. Per ogni tappa indica le decisioni da prendere prima e le dipendenze da approvare.
 - **Da decidere:** le decisioni ancora aperte della tabella "Decisioni da prendere" di [TODO.md](TODO.md), ognuna con la tappa entro cui serve.
   - Prima di M8: il nuovo requisito minimo dell'hardware, che non è più la Radeon 610M (sezione 8).
   - Prima di M10.4: l'approvazione di Jolt e le forme di collisione. Prima di M11: la libreria audio, l'uscita e i formati (D9, D10, D11).

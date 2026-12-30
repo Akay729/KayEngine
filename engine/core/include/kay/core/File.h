@@ -24,7 +24,7 @@ namespace kay
 [[nodiscard]] bool writeBinaryFile(const std::filesystem::path& path, std::span<const std::byte> data);
 
 /// Like writeBinaryFile, but the file changes all at once or not at all: `data` goes to a temporary file
-/// beside it (its name followed by ".tmp"), which then takes its place. A failure, or a crash halfway, leaves
-/// the previous file as it was.
+/// beside it (its name followed by ".tmp"), which then takes its place. A failure, or a crash or a power cut
+/// halfway, leaves the previous file as it was. It waits for the disk: a few milliseconds on an SSD.
 [[nodiscard]] bool replaceBinaryFile(const std::filesystem::path& path, std::span<const std::byte> data);
 } // namespace kay
