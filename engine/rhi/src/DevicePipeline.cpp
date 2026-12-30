@@ -377,6 +377,16 @@ void Device::Impl::destroyPipelineResources()
             data.resize(std::min(size, data.size()));
         }
         std::error_code error;
+        if (!data.empty() && !isCompatibleCache(data, device.physical_device.properties))
+        {
+            // Seen with llvmpipe of Mesa 26.2.5: 20 bytes, shorter than the header they announce. Reading it
+            // back would only be rejected at every start, so it is not saved, and an older file goes too.
+            logInfo("The driver returned an incomplete pipeline cache ({} bytes): it is not saved, so the "
+                    "pipelines are compiled again at every start",
+                    data.size());
+            std::filesystem::remove(pipelineCachePath, error);
+            data.clear();
+        }
         std::filesystem::create_directories(pipelineCachePath.parent_path(), error);
         // replaceBinaryFile: an interrupted write never leaves a damaged cache behind.
         if (!data.empty() && replaceBinaryFile(pipelineCachePath, data))

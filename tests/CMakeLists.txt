@@ -157,6 +157,21 @@ if(NOT WIN32)
     kay_add_environment_test(kay-tests-loader-messages
         "rhi::Device: loader warnings are counted apart from validation messages"
         "VK_ADD_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-a:${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-b")
+
+    # A driver that refuses every instance with VK_ERROR_INCOMPATIBLE_DRIVER, as Mesa's Dozen does outside
+    # WSL, added to the real ones: the loader's warning about it must not count as a message.
+    add_library(kay-test-incompatible-driver MODULE rhi/IncompatibleDriver.cpp)
+    target_link_libraries(kay-test-incompatible-driver PRIVATE Vulkan::Headers kay-warnings)
+    set_target_properties(kay-test-incompatible-driver PROPERTIES CXX_VISIBILITY_PRESET hidden)
+    set(kay_incompatible_driver_manifest
+        "${CMAKE_CURRENT_BINARY_DIR}/incompatible-driver/incompatible_icd.json")
+    file(GENERATE OUTPUT "${kay_incompatible_driver_manifest}" CONTENT
+        "{\"file_format_version\": \"1.0.0\", \"ICD\": {\"api_version\": \"1.4.0\",
+  \"library_path\": \"$<TARGET_FILE:kay-test-incompatible-driver>\"}}\n")
+    add_dependencies(kay-tests kay-test-incompatible-driver)
+    kay_add_environment_test(kay-tests-incompatible-driver
+        "rhi::Device: a driver that does not run on this machine is skipped without counting a message"
+        "VK_ADD_DRIVER_FILES=${kay_incompatible_driver_manifest}")
 endif()
 
 # A --test-case filter that matches nothing exits with 0, so these entries would pass without running

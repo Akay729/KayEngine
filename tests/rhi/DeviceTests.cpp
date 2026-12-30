@@ -3,10 +3,14 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <doctest/doctest.h>
 
+#include "kay/core/Log.h"
 #include "kay/rhi/Device.h"
+
+#include "ScopedLogLevel.h"
 
 namespace
 {
@@ -118,6 +122,36 @@ TEST_CASE("rhi::Device: loader warnings are counted apart from validation messag
     device->waitIdle();
     CHECK(device->loaderMessageCount() > 0u);
     CHECK(device->validationMessageCount() == 0u);
+}
+
+TEST_CASE("rhi::Device: a driver that does not run on this machine is skipped without counting a message" *
+          doctest::skip())
+{
+    // kay-tests-incompatible-driver adds a driver whose vkCreateInstance fails with
+    // VK_ERROR_INCOMPATIBLE_DRIVER: the loader skips it with a warning, which is logged as information.
+    const kay::tests::ScopedLogLevel level{kay::LogLevel::Info};
+    std::vector<std::string> messages;
+    const kay::LogSinkId sink = kay::addLogSink(
+        [](const kay::LogRecord& entry, void* userData)
+        { static_cast<std::vector<std::string>*>(userData)->emplace_back(entry.message); },
+        &messages);
+    {
+        DeviceDesc desc = testDeviceDesc();
+        desc.enableValidation = true;
+        std::optional<Device> device = Device::create(desc);
+        REQUIRE(device.has_value());
+        device->waitIdle();
+        CHECK(device->loaderMessageCount() == 0u);
+        CHECK(device->validationMessageCount() == 0u);
+    }
+    kay::removeLogSink(sink);
+    bool skipped = false;
+    for (const std::string& message : messages)
+    {
+        skipped = skipped || (message.find("Received return code -9") != std::string::npos &&
+                              message.find("a driver for other hardware") != std::string::npos);
+    }
+    CHECK(skipped);
 }
 
 TEST_CASE("rhi::toString(GpuType) names every type")

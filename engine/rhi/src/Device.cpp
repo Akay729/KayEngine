@@ -42,6 +42,12 @@ constexpr u64 kAcquireTimeoutNs = 100'000'000;
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
 // pMessageIdName of the messages the Vulkan loader itself sends to debug messengers.
 constexpr std::string_view kLoaderMessageIdName = "Loader Message";
+// Start and end of the loader's warning for a driver whose vkCreateInstance returned -9,
+// VK_ERROR_INCOMPATIBLE_DRIVER: the driver is for other hardware or another system (Mesa's Dozen, for
+// Direct3D 12 under WSL, installed by Fedora's mesa-vulkan-drivers) and the loader simply skips it.
+constexpr std::string_view kIncompatibleDriverStart =
+    "terminator_CreateInstance: Received return code -9 from call to vkCreateInstance in ICD ";
+constexpr std::string_view kIncompatibleDriverEnd = ". Skipping this driver.";
 // Set to 1 to let a device that asks for validation start without it when the layer is not installed.
 constexpr const char* kAllowNoValidationVariable = "KAY_ALLOW_NO_VALIDATION";
 // Picks the GPU whose name contains this text, among those that meet the requirements.
@@ -276,10 +282,19 @@ void transitionColorImage(VkCommandBuffer commandBuffer, VkImage image, VkImageL
     vkCmdPipelineBarrier2(commandBuffer, &dependency);
 }
 
+// True for the loader's warning about a driver that does not run on this machine: harmless, because the
+// loader skips the driver and the others still work, so it must not count as a problem of the machine.
+[[nodiscard]] bool isIncompatibleDriverSkipped(std::string_view message)
+{
+    return message.starts_with(kIncompatibleDriverStart) && message.ends_with(kIncompatibleDriverEnd) &&
+           message.size() > kIncompatibleDriverStart.size() + kIncompatibleDriverEnd.size();
+}
+
 // Receives the validation layer's and the loader's messages, on whatever thread made the Vulkan call.
 // Warnings and errors are counted, apart for each source, because a milestone is done only when there are
 // none. Loader messages are labelled as such: they point at the machine (duplicate or broken layer and driver
-// manifests), not at the engine.
+// manifests), not at the engine. The one exception is the warning for a driver that does not run on this
+// machine, logged as information and not counted.
 VKAPI_ATTR VkBool32 VKAPI_CALL onDebugMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                               VkDebugUtilsMessageTypeFlagsEXT /*types*/,
                                               const VkDebugUtilsMessengerCallbackDataEXT* data,
@@ -294,7 +309,11 @@ VKAPI_ATTR VkBool32 VKAPI_CALL onDebugMessage(VkDebugUtilsMessageSeverityFlagBit
     auto* const counters = static_cast<DebugMessageCounters*>(userData);
     std::atomic<u32>& counter = fromLoader ? counters->loader : counters->validation;
 
-    if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+    if (fromLoader && isIncompatibleDriverSkipped(message))
+    {
+        logInfo("{}: {} (a driver for other hardware: harmless)", source, message);
+    }
+    else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
     {
         logError("{}: {}", source, message);
         counter.fetch_add(1, std::memory_order_relaxed);

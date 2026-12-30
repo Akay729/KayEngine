@@ -455,6 +455,7 @@ if (const std::optional<std::filesystem::path> userData = platform->userDataPath
 - Un file scritto da un'altra GPU o da un altro driver, o rovinato, viene ignorato con un messaggio di livello info, e alla fine sovrascritto. Chi alterna due GPU sullo stesso file, per esempio con `KAY_GPU=llvmpipe`, riparte ogni volta senza cache.
 - Se il file non si può scrivere, il log riporta un avviso e il programma continua.
 - Ogni driver decide cosa conservare: llvmpipe non salva nulla oltre all'intestazione di 32 byte.
+- Se il driver restituisce una cache più corta dell'intestazione che annuncia, come llvmpipe di Mesa 26.2.5 (20 byte), il device non la salva, cancella il file vecchio e lo scrive nel log con un messaggio di livello info: le pipeline si ricompilano a ogni avvio, ma senza errori.
 
 ### Tempi della CPU e della GPU
 
@@ -535,7 +536,7 @@ Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per e
 
 Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa; buffer, texture, pipeline, timer e barriere, arrivati da M2.1 in poi, finora solo con NVIDIA e llvmpipe.
 
-Gli avvisi del loader di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Il loader si ascolta solo mentre la validation è attiva.
+Gli avvisi del loader di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Uno solo non viene contato: quello per un driver il cui `vkCreateInstance` restituisce `VK_ERROR_INCOMPATIBLE_DRIVER` (-9), cioè un driver per un altro hardware o un altro sistema, che il loader salta. Lo fa per esempio Dozen, il driver di Mesa per Direct3D 12 sotto WSL, che il pacchetto `mesa-vulkan-drivers` di Fedora installa anche su Linux. Finisce nel log come informazione, con il prefisso `Vulkan loader:`. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Il loader si ascolta solo mentre la validation è attiva.
 
 Se la validation è richiesta ma il pacchetto dei validation layer manca, `Device::create` restituisce `nullopt` e il log dice come installarlo: altrimenti i controlli passerebbero senza controllare nulla. Per lavorare senza validation, consapevolmente, imposta `KAY_ALLOW_NO_VALIDATION=1`, oppure crea il device con `enableValidation = false`.
 

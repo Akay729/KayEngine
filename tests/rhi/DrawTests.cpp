@@ -1574,6 +1574,8 @@ TEST_CASE("rhi::Device: the pipeline cache is saved and one from another GPU is 
 
     // Part of the message logged by Device::create for a cache it cannot use.
     constexpr std::string_view kForeignCacheMessage = "was written by another GPU or driver";
+    // Part of the message logged by the Device destructor for a cache the driver returned incomplete.
+    constexpr std::string_view kIncompleteCacheMessage = "returned an incomplete pipeline cache";
     std::filesystem::path path;
     const auto createPipeline = [&shader](Device& device)
     {
@@ -1596,15 +1598,50 @@ TEST_CASE("rhi::Device: the pipeline cache is saved and one from another GPU is 
     std::filesystem::remove(path, error);
 
     // First run: no file yet; the destructor writes it.
+    bool incomplete = false;
     {
-        std::optional<Device> device = createTestDevice(path);
-        REQUIRE(device.has_value());
-        CHECK(createPipeline(*device));
-        checkNoMessages(*device);
+        const LogCapture log;
+        {
+            std::optional<Device> device = createTestDevice(path);
+            REQUIRE(device.has_value());
+            CHECK(createPipeline(*device));
+            checkNoMessages(*device);
+        }
+        incomplete = log.contains(kIncompleteCacheMessage);
+    }
+    if (incomplete)
+    {
+        // Some drivers (llvmpipe of Mesa 26.2.5) return less than the header they announce: nothing is
+        // saved. A cache from another GPU is still ignored, and removed on exit.
+        MESSAGE("this driver returns an incomplete pipeline cache: it is not saved");
+        CHECK_FALSE(std::filesystem::exists(path, error));
+        std::vector<std::byte> foreign(32, std::byte{0});
+        foreign[0] = std::byte{32}; // headerSize
+        foreign[4] = std::byte{1};  // VK_PIPELINE_CACHE_HEADER_VERSION_ONE
+        for (usize i = 8; i < 16; ++i)
+        {
+            foreign[i] = std::byte{0xFF}; // vendor and device ids no GPU has
+        }
+        REQUIRE(kay::writeBinaryFile(path, foreign));
+        {
+            const LogCapture log;
+            {
+                std::optional<Device> device = createTestDevice(path);
+                REQUIRE(device.has_value());
+                CHECK(createPipeline(*device));
+                checkNoMessages(*device);
+            }
+            CHECK(log.contains(kForeignCacheMessage));
+            CHECK(log.contains(kIncompleteCacheMessage));
+        }
+        CHECK_FALSE(std::filesystem::exists(path, error));
+        std::filesystem::remove(path, error);
+        return;
     }
     const std::optional<std::vector<std::byte>> saved = kay::readBinaryFile(path);
     REQUIRE(saved.has_value());
-    // At least the 32-byte header: some drivers, like llvmpipe, keep nothing else in it.
+    // At least the 32-byte header: some drivers, like llvmpipe in older Mesa versions, keep nothing else in
+    // it.
     CHECK(saved->size() >= 32u);
 
     // Second run: the file is read back without complaints.
