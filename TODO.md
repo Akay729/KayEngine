@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 30 dicembre 2026 (M7.3 fatta; la prossima è M7.4, memoria per categorie e allocazioni nel frame, sul branch `m7`).
+Ultimo aggiornamento: 30 dicembre 2026 (M7.4 fatta; la prossima è M7.5, CVar e console, sul branch `m7`).
 
 ## Come si usa
 
@@ -70,7 +70,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.1 Job system | fatto |
 | | M7.2 Caricamento in parallelo | fatto |
 | | M7.3 Tracy e storico dei frame | fatto |
-| | M7.4 Memoria per categorie e allocazioni nel frame | in corso |
+| | M7.4 Memoria per categorie e allocazioni nel frame | fatto |
 | | M7.5 CVar e console | da fare |
 | | M7.6 Stack trace e marcatori della GPU | da fare |
 | | M7.7 Comandi registrati su più thread | da fare |
@@ -3641,7 +3641,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 ### M7.4 · Memoria per categorie e allocazioni nel frame
 
-**Stato:** in corso
+**Stato:** fatto il 30 dicembre 2026
 
 **Obiettivo.** Il pannello mostra la memoria di sistema e quella video divise per categoria. Un test conta le allocazioni di un frame a regime: l'obiettivo è zero, come chiede il principio "nessuna allocazione dentro il frame".
 
@@ -3732,6 +3732,18 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
   - **Al caricamento** mimalloc fa risparmiare circa 0,1 s, ma tiene la memoria: 522 MiB ancora dopo 14 secondi, contro i 156 di glibc. Con `mi_collect(true)` scende a 100 in 3 ms. Se la restituisce subito, il guadagno sparisce.
   - **`malloc_trim(0)`**, senza dipendenze nuove, costa 13–18 ms e porta il processo a 102–142 MiB.
   - **Consiglio: non adottarlo ora.** Il guadagno sta tutto nella decodifica delle immagini, che il cooker toglierà da runtime (M8.2, M8.3). Si può rimisurare con l'ECS e la fisica di M10. La decisione è del progetto.
+- **P6, 30 dicembre 2026: la memoria video della stanza.** `release`, Radeon "Lucienne"; texture 144,4 MiB, buffer 52,6 e staging 0,5 non cambiano, cambiano solo i target:
+
+  | Antialiasing | 1280×720: target | 1280×720: in tutto | 1920×1080: target | 1920×1080: in tutto |
+  | --- | --- | --- | --- | --- |
+  | Nessuno | 43,6 MiB | 241,1 MiB | 78,1 MiB | 275,6 MiB |
+  | TAA | 62,4 MiB | 259,9 MiB | 118,5 MiB | 316,0 MiB |
+  | MSAA, 4 campioni | 129,2 MiB | 326,7 MiB | 263,3 MiB | 460,8 MiB |
+
+- **Verifiche:** `ctest` verde nelle build `debug`, `profile`, `release` e `debug-tracy`, senza warning; sandbox senza messaggi in `debug` e `profile`, sulla Radeon e su llvmpipe.
+- **Resta da verificare:**
+  - la memoria della stanza per categoria sulla seconda macchina: il portatile con la Radeon 610M è guasto, quindi serve il desktop con la RTX 4060. Lì lo staging sta quasi tutto nella memoria di sistema, e deve contare quasi zero;
+  - il test delle allocazioni con il driver NVIDIA e con i sanitizer: su questo PC `libasan` non è installata.
 
 ### M7.5 · CVar e console
 
