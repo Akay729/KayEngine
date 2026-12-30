@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 30 dicembre 2026 (M7.4 fatta; la prossima è M7.5, CVar e console, sul branch `m7`).
+Ultimo aggiornamento: 30 dicembre 2026 (M7.5 fatta; la prossima è M7.6, stack trace e marcatori della GPU, sul branch `m7`).
 
 ## Come si usa
 
@@ -71,7 +71,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.2 Caricamento in parallelo | fatto |
 | | M7.3 Tracy e storico dei frame | fatto |
 | | M7.4 Memoria per categorie e allocazioni nel frame | fatto |
-| | M7.5 CVar e console | in corso |
+| | M7.5 CVar e console | fatto |
 | | M7.6 Stack trace e marcatori della GPU | da fare |
 | | M7.7 Comandi registrati su più thread | da fare |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
@@ -3747,7 +3747,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 ### M7.5 · CVar e console
 
-**Stato:** in corso dal 30 dicembre 2026
+**Stato:** fatto il 30 dicembre 2026
 
 **Obiettivo.** Le impostazioni dell'engine diventano variabili con un nome, come `r.vsync` o `r.resolutionScale`. Una console in ImGui le legge e le cambia, e si possono dare anche dalla riga di comando.
 
@@ -3774,9 +3774,9 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Lavoro**
 
-- [ ] `core`: `CVar.h`.
-- [ ] `render`: `registerCVars` e la console.
-- [ ] Sandbox: F2 e `--set`.
+- [x] `core`: `CVar.h`.
+- [x] `render`: `registerCVars` e la console.
+- [x] Sandbox: F2 e `--set`.
 
 **Test**
 
@@ -3808,6 +3808,30 @@ Diviso in parti, ognuna con il suo commit:
 - P3: la console (`render::Console`) e le ultime righe del log (`core::LogHistory`).
 - P4: F2 e `--set` nella sandbox, e il massimo dei thread del job system come variabile.
 - P5: documenti e chiusura.
+
+Scelte fatte lavorando:
+
+- **Il registro legge e scrive i valori del programma** (riferimenti o due funzioni), non ne tiene una copia: il pannello non è cambiato. Il default è il valore al momento della registrazione, quindi la sandbox registra prima di applicare le opzioni.
+- **Un intervallo limita, un tipo sbagliato rifiuta:** `r.resolutionScale 2` dà 1 e lo dice; `r.vsync forse` non cambia nulla.
+- **I flag delle variabili di `render`** sono nella scheda [render](Docs/Moduli/render.md#le-variabili). `r.ambientLuminance` e `r.emissiveScale` non sono `Saved`, perché dipendono dalla scena.
+- **`Renderer::declarePasses` è statica:** gli interruttori dei pass devono esistere prima di registrare le variabili, e quindi prima del `Renderer`.
+- **La riga scritta e la risposta vanno nel log**, un messaggio per riga, così le colonne di `list` restano allineate.
+- **`jobs.maxThreads`** si legge solo all'avvio; `--threads`, se c'è, decide da sola il numero dei thread.
+
+Verifiche:
+
+- `debug`, `profile`, `release` e `debug-tracy` senza warning, `ctest` 12 su 12 in tutte e quattro.
+- Tre catture di `release` (cubo, sfere, stanza con `--lights 4`) identiche byte per byte prima e dopo P4.
+- `--set`: senza valore o senza `=` esce con 2; nome sconosciuto o valore rifiutato, con 1; sette assegnazioni valide applicate.
+- Tasti veri in una sessione virtuale di KWin: F2, Tab, su, Esc, F1 e poi F2.
+- Costo della console, `release`, Radeon "Lucienne", cubo a 1280×720 con l'immagine 3D al 25%, limite di 250 fps, tre prove alternate da 1300 frame, con un'altra sandbox aperta sulla macchina. Mediane:
+
+| | Solo il pannello | Pannello e console |
+| --- | --- | --- |
+| CPU per frame | 0,421–0,427 ms | 0,462–0,479 ms |
+| GPU del pass "ImGui" | 0,084–0,096 ms | 0,142–0,148 ms |
+
+Da fare quando ci sarà la macchina: M7.5 non è stata provata sulla RTX 4060.
 
 ### M7.6 · Stack trace e marcatori della GPU
 

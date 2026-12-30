@@ -1,6 +1,6 @@
 # core
 
-> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione, da M7.1 il job system e da M7.4 l'arena lineare funzionano e sono coperti da test.
+> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione, da M7.1 il job system, da M7.4 l'arena lineare e da M7.5 il registro delle variabili funzionano e sono coperti da test.
 
 | | |
 | --- | --- |
@@ -20,6 +20,8 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `Types.h` | Tipi a larghezza fissa: `i8`…`i64`, `u8`…`u64`, `f32`, `f64`, `usize` |
 | `Log.h` | Messaggi con livello e formato controllato in compilazione; destinazioni personalizzate |
 | `LogFile.h` | Copia del log in un file, che tiene quello precedente come `.old` |
+| `LogHistory.h` | Le ultime righe del log, per chi le mostra, come una console (M7.5) |
+| `CVar.h` | Le impostazioni del programma come variabili con un nome, e i comandi (M7.5) |
 | `Assert.h` | `KAY_ASSERT`, `KAY_ASSERT_MSG`, `KAY_VERIFY`, `KAY_UNREACHABLE`, `kay::panic` |
 | `Handle.h` | Handle generazionali a 32 bit e il contenitore `HandlePool` |
 | `File.h` | Lettura e scrittura di file interi, senza eccezioni |
@@ -53,7 +55,7 @@ kay::logWarn("Texture {} mancante: uso quella di riserva", name);
 - Ogni messaggio va su stderr, preceduto dai secondi passati dal primo uso del log: `[    0.067] [info ] GPU: ...`. `kay::setStderrLogging(false)` spegne questa uscita; gli errori fatali ci arrivano comunque.
 - Il log si può usare da qualsiasi thread.
 
-Per mandare i messaggi anche altrove, per esempio in un file o in una console di gioco, registra una destinazione (al massimo 8):
+Per un [file](#log-su-file) e per le [ultime righe](#ultime-righe-del-log) c'è già tutto. Per mandare i messaggi altrove, registra una destinazione (al massimo 8):
 
 ```cpp
 void writeToFile(const kay::LogRecord& record, void* userData)
@@ -93,6 +95,68 @@ std::optional<kay::LogFile> logFile = kay::LogFile::open(*userData / "gioco.log"
 - Se la cartella non esiste o il file non si apre, `open` scrive un errore e restituisce `std::nullopt`; il programma può andare avanti senza.
 - Usa una delle 8 destinazioni del log. Due programmi che aprono lo stesso file scrivono due file, ma quello del primo finisce con il nome `.old`.
 - La sandbox lo apre in `kay-sandbox.log`, nella cartella dei dati utente ([platform](platform.md)).
+
+### Ultime righe del log
+
+```cpp
+#include "kay/core/LogHistory.h"
+
+// Presto: conosce solo ciò che viene scritto da qui in poi.
+const std::optional<kay::LogHistory> storia = kay::LogHistory::create(); // le ultime 1000 righe
+std::vector<kay::LogHistory::Line> righe;                                // una volta, poi si riusa
+
+// A ogni frame, o quando serve:
+if (storia->update(righe)) { /* c'è qualcosa di nuovo: righe è aggiornato, dalla più vecchia */ }
+```
+
+- Ogni riga ha il suo numero, il livello e il testo, come nel file. Un messaggio di più righe diventa altrettante righe.
+- `update` copia solo le righe nuove e toglie quelle uscite dalla storia: il vettore va lasciato com'è tra una chiamata e l'altra.
+- Si legge da qualsiasi thread, mentre gli altri scrivono nel log. Usa una delle 8 destinazioni.
+- La usa la console di [render](render.md#la-console).
+
+### Variabili e comandi
+
+```cpp
+#include "kay/core/CVar.h"
+
+bool vsync = true;
+kay::f32 scala = 1.0f;
+
+kay::CVarRegistry registro; // dopo i valori: ne tiene i riferimenti
+registro.addBool({"r.vsync", "Shows the frames in step with the display", kay::CVarFlags::Saved}, vsync);
+registro.addReal({"r.resolutionScale", "Size of the 3D image", kay::CVarFlags::Saved}, scala, 0.25f, 1.0f);
+registro.addCommand({"luce.sposta", "Moves a light"}, "NAME X Y Z",
+                    [&](std::span<const std::string> argomenti)
+                    {
+                        // ...
+                        return kay::CVarReply{true, "Moved"};
+                    });
+
+const kay::CVarReply risposta = registro.execute("r.resolutionScale 2");
+// scala vale 1; risposta.text: "r.resolutionScale = 1 (2 is out of its range, from 0.25 to 1)"
+```
+
+Il registro dà un nome alle impostazioni di un programma, per leggerle e cambiarle da una console, dalla riga di comando e, da M8.1, da un file. **Appartiene al programma:** non ci sono variabili globali. **Non possiede i valori:** legge e scrive quelli del programma, quindi un pannello e la console vedono sempre la stessa cosa. I valori devono vivere più del registro.
+
+| Funzione | Tipo | Come si scrive |
+| --- | --- | --- |
+| `addBool` | booleano | `on`, `off`, `true`, `false`, `1`, `0`. Con due funzioni al posto del riferimento, per un valore che si cambia solo chiamando qualcosa |
+| `addInt` | intero (`u32`) | `60`; con un intervallo |
+| `addReal` | reale (`f32`) | `0.5`; con un intervallo |
+| `addString` | testo | tra virgolette doppie se ha spazi |
+| `addEnum` | un nome di una lista | `pbr-neutral`: per un'enum del programma, i nomi del suo `toString` in minuscolo, con il trattino al posto dello spazio |
+
+- **Nomi:** lettere, cifre, `.` e `_`; prima il modulo, poi l'impostazione. Maiuscole e minuscole non contano. Un nome già preso è un errore di programmazione (assert).
+- **Default:** il valore al momento della registrazione. Si registra quindi prima di applicare le scelte dell'utente.
+- **Intervalli:** un valore fuori diventa l'estremo più vicino, e la risposta lo dice. Un testo che non è un valore del tipo giusto viene rifiutato e non cambia nulla.
+- **Flag:** `Saved`, da ricordare tra un avvio e l'altro (il file arriva in M8.1); `ReadOnly`, si vede ma la cambia solo il programma; `Development`, solo per chi sviluppa il gioco. Con `CVarRegistry(false)` ciò che ha quest'ultimo flag non viene registrato: per il gioco come lo avranno i giocatori.
+- **Una riga** (`execute`): `NOME` mostra una variabile, `NOME VALORE` e `NOME = VALORE` la cambiano, `COMANDO ARGOMENTI` esegue un comando. Per un nome sconosciuto la risposta propone quelli simili.
+- **Comandi del registro:** `help [NOME]`, `list [TESTO]`, che elenca le variabili e i comandi con quel testo nel nome, e `reset NOME`, che rimette il default.
+- **`complete`** completa l'ultima parola di una riga, per il tasto Tab: i nomi, i valori di un booleano o di un'enum.
+- **Dal codice:** `find(nome)` dà la variabile con tipo, valore, default, intervallo e flag; `variables()` le dà tutte in ordine alfabetico; `setValue` cambia un valore già tipizzato e `setFromText` uno scritto, che per un testo è preso com'è. `remove` toglie una variabile o un comando prima che muoia ciò che usa.
+- Un thread solo: quello che usa i valori.
+
+Le impostazioni di `render` si registrano con [`registerCVars`](render.md#le-variabili).
 
 ### Assert ed errori
 
@@ -236,7 +300,7 @@ jobs->submit(mostra);
 jobs->runMainThreadJobs(); // oppure jobs->wait(mostra)
 ```
 
-- **Thread.** `JobSystemDesc::threadCount` conta i thread che eseguono lavori, compreso quello che crea il job system, il principale, che ha il numero 0: di default uno per thread hardware, al massimo `maxThreads` (32; da M7.5 un'impostazione della console). Con 1 non si crea nessun thread e i lavori girano sul thread chiamante mentre aspetta: serve ai test e ai confronti. I thread si chiamano `kay-job-1`, `kay-job-2`... in gdb, in `top -H` e in Tracy. `threadIndex()` dà il numero del thread corrente, `kNoThread` fuori dal job system.
+- **Thread.** `JobSystemDesc::threadCount` conta i thread che eseguono lavori, compreso quello che crea il job system, il principale, che ha il numero 0: di default uno per thread hardware, al massimo `maxThreads` (32; nella sandbox è la variabile `jobs.maxThreads`, letta all'avvio). Con 1 non si crea nessun thread e i lavori girano sul thread chiamante mentre aspetta: serve ai test e ai confronti. I thread si chiamano `kay-job-1`, `kay-job-2`... in gdb, in `top -H` e in Tracy. `threadIndex()` dà il numero del thread corrente, `kNoThread` fuori dal job system.
 - **Lavori.** Un `Job` è una funzione chiamata sugli indici da 0 a `count`, a gruppi (`begin`, `end`) di almeno `minBatch` indici, su qualunque thread e su più gruppi insieme: ciò che scrive non deve sovrapporsi tra gruppi. Non si sposta e vive finché non ha finito: si aspetta con `wait`, prima di distruggerlo o di inviarlo di nuovo. Un lavoro può inviare e aspettare altri lavori. Ogni thread ha la sua coda e prende lavori dalle altre quando è vuota (*work stealing*); chi aspetta esegue altri lavori, quindi aspettare dentro un lavoro non ferma un thread.
 - **Dipendenze.** `dependsOn` si chiama prima di inviare: si inviano solo i lavori da cui gli altri dipendono, e i dipendenti partono da soli quando quelli hanno finito. Inviare di nuovo la radice di una catena la fa ripartire tutta.
 - **Il thread principale.** Un `MainThreadJob` gira solo sul thread principale, quando chiama `runMainThreadJobs` o aspetta: l'eccezione per le chiamate che SDL vuole lì.

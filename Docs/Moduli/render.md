@@ -21,6 +21,7 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Dear ImGui** (`ImGuiRenderer`): passa a ImGui l'input di [platform](platform.md), crea e aggiorna le texture che ImGui chiede (l'atlante dei font) e disegna le sue finestre in un pass del grafo, di solito sulla swapchain. Il programma sa quando ImGui vuole per sé mouse, tastiera e testo.
 - **Impostazioni** (`RenderSettings`): vsync, anisotropia, risoluzione dell'immagine 3D e interruttori dei pass, dati semplici che il codice del frame legge. Vsync e anisotropia arrivano al device con `applyDeviceSettings`.
 - **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i grafici degli ultimi 600 frame, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, gli ultimi frame li tiene `FrameHistory`: logica pura, provata senza GPU.
+- **Variabili e console** (`registerCVars`, `Console`): ogni impostazione ha un nome, come `r.resolutionScale`; una finestra ImGui con le ultime righe del log le legge e le cambia (M7.5).
 - **Mesh e materiali sulla GPU** (`GpuAssets`): le mesh, i materiali e le immagini di una `assets::SceneAsset` in buffer e texture della GPU, con le mesh numerate come le istanze della scena.
 - **Cosa si disegna** (`FrameGeometry`): l'elenco di ciò che un frame può disegnare, una parte di mesh alla volta, con il suo box nel mondo, e il frustum culling, che lascia fuori le parti che la camera non può vedere.
 - **G-buffer** (`GBufferPass`): il pass "GBuffer" disegna le parti visibili nei cinque target di ARCHITECTURE.md §5, con i materiali PBR metallic-roughness: texture, normal map, alpha mask, materiali a doppia faccia, istanze specchiate. Quando serve scrive anche la velocity, quanto si è mosso ogni pixel dal frame prima, per la camera e per gli oggetti.
@@ -336,7 +337,63 @@ I campi di `TaaSettings`:
 - Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: "GBuffer", spento, pulisce soltanto il G-buffer, perché "Tonemap" legge comunque `hdr`; "AmbientOcclusion", spento, non c'è, né c'è il suo filtro, e la luce ambiente la scurisce solo l'occlusione della mappa; "Shadow", spento, non c'è, e la spot che fa ombra illumina senza; "Lighting", spento, non c'è, e in `hdr` resta solo la luce emessa.
 - `GBufferView` ha i valori `Final`, `Albedo`, `MapOcclusion`, `AmbientOcclusion`, `Normal`, `Roughness`, `Metallic`, `Depth`, `ShadowMap` e `Velocity`; `kGBufferViews` li elenca tutti, nell'ordine. `toString(vista)` dà il nome ("Map occlusion"), `gbufferViewFromString("map-occlusion")` la vista di un nome, senza distinguere maiuscole e minuscole e con il trattino al posto dello spazio (`nullopt` per un nome sconosciuto): la sandbox lo usa per `--view`. Fino a M5.2 `MapOcclusion` si chiamava `Occlusion`, e il nome vecchio non vale più.
 - `AmbientOcclusionQuality` e `Tonemapper` hanno le stesse funzioni: `kAmbientOcclusionQualities` e `kTonemappers`, `toString`, `ambientOcclusionQualityFromString` e `tonemapperFromString` ("pbr-neutral"), che la sandbox usa per `--ambient-occlusion` e `--tonemapper`. `ExposureMode` ha `kExposureModes` e `toString`; `ShadowFilter` ha `kShadowFilters`, `toString` ("PCF 3x3", "Single") e `shadowFilterFromString`; `AntiAliasing` ha `kAntiAliasings`, `toString` ("None", "TAA") e `antiAliasingFromString`, che la sandbox usa per `--aa`.
-- Le impostazioni vivono solo in memoria: a ogni avvio tornano ai valori di default.
+- `FrameRateLimit` ha `kFrameRateLimits` e `toString` ("Off", "Display", "Custom").
+- Le impostazioni vivono solo in memoria: a ogni avvio tornano ai valori di default. Da M8.1 si salveranno le [variabili](#le-variabili) con il flag `Saved`.
+
+### Le variabili
+
+```cpp
+#include "kay/core/CVar.h"
+#include "kay/render/RenderCVars.h"
+
+kay::render::RenderSettings settings;
+kay::render::Renderer::declarePasses(settings); // prima: ogni pass dichiarato ha la sua variabile
+kay::CVarRegistry registry;
+kay::render::registerCVars(registry, settings);
+registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il pannello lo mostra
+```
+
+`registerCVars` dà un nome a ogni campo di `RenderSettings` nel [registro](core.md#variabili-e-comandi): `r.` e il nome del campo, e per gli interruttori dei pass `r.pass.` e il nome del pass. Le variabili leggono e scrivono `settings` stessa, che deve restare ferma in memoria e vivere più del registro.
+
+| Variabili | Flag |
+| --- | --- |
+| `r.vsync`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy` | `Saved` |
+| `r.antiAliasing`, `r.taa.sharpness`, `r.msaa.samples` | `Saved` |
+| `r.ambientOcclusion.quality`, `.halfResolution`, `.multipleBounces`, `.radius`, `.intensity`; `r.pass.AmbientOcclusion` | `Saved` |
+| `r.shadow.resolution`, `.filter`; `r.pass.Shadow` | `Saved` |
+| `r.exposure.mode`, `.ev100`, `.compensation`, `.minEv100`, `.maxEv100`, `.lowPercentile`, `.highPercentile`, `.speedToLight`, `.speedToDark`; `r.tonemapper`, `r.dithering` | `Saved` |
+| `r.ambientLuminance`, `r.emissiveScale` | nessuno: dipendono dalla scena |
+| `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
+
+- Un campo nuovo di `RenderSettings` va aggiunto anche in `RenderCVars.cpp`, con la sua riga nel test.
+- `r.anisotropy`, `r.msaa.samples` e `r.shadow.resolution` accettano solo i numeri della loro lista (`help NOME` la mostra).
+
+### La console
+
+```cpp
+#include "kay/render/Console.h"
+
+kay::render::Console console(registry, *logHistory); // kay::LogHistory, creata all'avvio
+
+if (input.wasKeyPressed(Key::F2))
+{
+    console.setShown(!console.isShown());
+}
+// tra imgui->beginFrame e imgui->addPass:
+console.draw();
+```
+
+Una finestra di ImGui, chiusa all'inizio: sopra le [ultime righe del log](core.md#ultime-righe-del-log), colorate secondo il livello, sotto la riga in cui scrivere. Quando appare, la tastiera è sua.
+
+- **Invio** esegue la riga nel registro. La riga e la risposta vanno nel log, quindi anche nel file: si vede cosa è stato cambiato. Un errore è un avviso (`warn`).
+- **Tab** completa la parola fin dove i nomi concordano; se sono più di uno li mostra sopra la riga.
+- **Su e giù** richiamano le ultime 100 righe scritte.
+- **Esc** svuota la riga; se è già vuota chiude la console.
+- **`clear`**, un comando che la console aggiunge al registro, nasconde le righe fino a quel momento.
+- L'elenco segue il log finché è in fondo; se si scorre indietro resta fermo.
+- Il registro e la storia del log devono vivere più della console.
+
+**Costo.** Nascosta, nulla. Aperta, con l'elenco pieno, aggiunge al pannello circa 0,05 ms di CPU e 0,06 ms di GPU per frame: misurato il 30 dicembre 2026 sulla Radeon "Lucienne", in `release`, con il cubo a 1280×720, tre prove alternate da 1300 frame a 250 fps.
 
 ### Il pannello
 
@@ -1276,7 +1333,6 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Impostazioni salvate su file, preset di qualità | Salvate in M8.1; preset in M17.3 (v0.4) | Oggi `RenderSettings` vive solo in memoria e a ogni avvio torna ai default |
-| Storico dei tempi nel pannello | M7.3 | Oggi il pannello mostra medie al secondo; un grafico degli ultimi frame mostrerebbe gli scatti |
 | Filtro migliore per la risoluzione ridotta | Con la risoluzione dinamica (M16.4) e gli upscaler (M17) | Oggi l'immagine 3D si stira con un filtro bilineare: la TAA di M6.5 lavora alla risoluzione dell'immagine 3D e non la ingrandisce. La risoluzione dinamica della v0.4 vorrà un upscaling temporale |
 | Aliasing della memoria delle temporanee | Quando la memoria lo chiede | Due temporanee che non servono mai insieme potrebbero condividere la memoria; conta sulla Radeon 610M |
 | Riordino dei pass, async compute | Dopo la v0.1 | Oggi i pass girano nell'ordine di dichiarazione, su una sola coda |
