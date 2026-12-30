@@ -184,6 +184,10 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     CHECK(drawn == kCountedFrames);
     INFO(counter.report());
     CHECK(counter.count() == 0u);
+    // What the frames keep is declared.
+    CHECK(graph.systemMemoryBytes() > 0u);
+    CHECK(renderer->systemMemoryBytes() > 0u);
+    CHECK(assets.systemMemoryBytes() > 0u);
     CHECK(device.validationMessageCount() == 0u);
     CHECK(device.loaderMessageCount() == 0u);
     CHECK(device.memoryBudgetOverruns() == 0u);

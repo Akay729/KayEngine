@@ -76,6 +76,8 @@ public:
     [[nodiscard]] u64 instanceData() const;
     // The instances skipped because their mesh is unknown.
     [[nodiscard]] u32 skippedInstances() const;
+    // The bytes of system memory that the lists of the parts hold.
+    [[nodiscard]] u64 systemMemoryBytes() const;
 
     // Fills `visible` with the parts that can be seen through `frustum`, as numbers into parts() and in its
     // order. It leaves out those whose box is all behind one of the planes; a part without a box is always

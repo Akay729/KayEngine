@@ -14,6 +14,7 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/math/Math.h"
 #include "kay/rhi/Buffer.h"
@@ -171,6 +172,12 @@ u32 FrameGeometry::skippedInstances() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->skipped;
+}
+
+u64 FrameGeometry::systemMemoryBytes() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return heapBytes(m_impl->parts) + heapBytes(m_impl->inViewOrder);
 }
 
 void FrameGeometry::partsInside(const std::optional<math::Frustum>& frustum, std::vector<u32>& visible) const

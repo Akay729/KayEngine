@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "kay/core/Assert.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Types.h"
 
 namespace kay
@@ -187,6 +188,10 @@ public:
 
     /// True when the pool holds no live object.
     [[nodiscard]] bool empty() const { return m_size == 0; }
+
+    /// The bytes of the heap that the pool holds for its objects, free slots included; not the heap that the
+    /// objects hold on their own.
+    [[nodiscard]] u64 heapBytes() const { return kay::heapBytes(m_slots) + kay::heapBytes(m_freeList); }
 
     /// Calls fn(HandleType, T&) for each live object, in slot order. fn may remove the object it is given.
     template <typename Fn>

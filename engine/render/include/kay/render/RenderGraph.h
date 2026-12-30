@@ -162,6 +162,8 @@ public:
 
     [[nodiscard]] u32 passCount() const { return static_cast<u32>(m_passes.size()); }
     [[nodiscard]] u32 textureCount() const { return static_cast<u32>(m_textures.size()); }
+    // The bytes of system memory that the graph keeps between frames.
+    [[nodiscard]] u64 systemMemoryBytes() const;
     // The name of pass `pass`, numbered from 0 in the order of addPass.
     [[nodiscard]] std::string_view passName(u32 pass) const;
     // After execute: the CPU time spent recording pass `pass`, in milliseconds. It covers the pass's debug

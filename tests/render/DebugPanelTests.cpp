@@ -3,10 +3,12 @@
 // need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shader is the engine's
 // shaders/imgui.slang. The averages it shows are tested on their own in TimingAveragesTests.cpp, the last
 // frames in FrameHistoryTests.cpp.
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -14,6 +16,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "kay/core/Config.h"
 #include "kay/core/File.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
@@ -143,6 +146,18 @@ private:
     const Device& m_device;
     DebugPanel m_panel;
 };
+
+// The text that `panel` writes in a frame, through ImGui's log. For a PanelFixture's ImGui.
+[[nodiscard]] std::string panelText(const Device& device, DebugPanel& panel, RenderSettings& settings)
+{
+    ImGui::NewFrame();
+    ImGui::LogToBuffer();
+    panel.draw(device, settings);
+    std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::EndFrame();
+    return text;
+}
 
 } // namespace
 
@@ -371,4 +386,38 @@ TEST_CASE("render::DebugPanel: update keeps the times of the frames the device h
     CHECK(history.milliseconds(FrameTime::Gpu, 0).has_value() == device.gpuTimersSupported());
     device.waitIdle();
     checkNoMessages(device);
+}
+
+TEST_CASE("render::DebugPanel: the memory of the process, and the parts of it that the program declares")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    PanelFixture fixture(*device);
+    DebugPanel panel;
+    CHECK_FALSE(panel.update(*device, nullptr)); // the first one reads the memory
+
+    std::string text = panelText(*device, panel, fixture.settings);
+    CAPTURE(text);
+    CHECK(text.find("Video memory: ") != std::string::npos);
+#if KAY_PLATFORM_LINUX
+    CHECK(text.find("System memory: ") != std::string::npos);
+    CHECK(text.find("the rest") == std::string::npos); // of nothing
+
+    constexpr kay::u64 kMebibyte = 1024 * 1024;
+    const std::array parts = {kay::render::SystemMemoryPart{"scene", 3 * kMebibyte / 2},
+                              kay::render::SystemMemoryPart{"render", 2 * kMebibyte}};
+    panel.setSystemMemory(parts);
+    text = panelText(*device, panel, fixture.settings);
+    CHECK(text.find("1.50 MiB of scene") != std::string::npos);
+    CHECK(text.find("2.00 MiB of render") != std::string::npos);
+    CHECK(text.find("MiB of libraries, driver and the rest") != std::string::npos);
+
+    // More than there is in RAM, reserved and never written: there is no rest to show.
+    const std::array tooMuch = {kay::render::SystemMemoryPart{"scene", kay::u64{1} << 50}};
+    panel.setSystemMemory(tooMuch);
+    text = panelText(*device, panel, fixture.settings);
+    CHECK(text.find("MiB of render") == std::string::npos);
+    CHECK(text.find("the rest") == std::string::npos);
+#endif
+    checkNoMessages(*device);
 }

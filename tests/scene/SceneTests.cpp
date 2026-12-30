@@ -320,3 +320,21 @@ TEST_CASE("scene::Scene: addAsset builds the nodes, instances and lights of a gl
         CHECK(scene.lightCount() == 0);
     }
 }
+
+TEST_CASE("scene::Scene: systemMemoryBytes grows with the nodes, their names and what they place")
+{
+    Scene scene;
+    CHECK(scene.systemMemoryBytes() == 0u);
+    const std::string longName(1000, 'n');
+    const NodeHandle root = createNode(scene, longName.c_str(), {}, Mat4(1.0f));
+    const kay::u64 oneNode = scene.systemMemoryBytes();
+    CHECK(oneNode > longName.size() + 3 * sizeof(Mat4));
+    static_cast<void>(createNode(scene, "child", root, Mat4(1.0f)));
+    const kay::u64 twoNodes = scene.systemMemoryBytes();
+    CHECK(twoNodes > oneNode);
+    static_cast<void>(scene.createMeshInstance(root, 0));
+    kay::assets::Light light;
+    light.name = longName;
+    static_cast<void>(scene.createLight(root, light));
+    CHECK(scene.systemMemoryBytes() > twoNodes + longName.size());
+}

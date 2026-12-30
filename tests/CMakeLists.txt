@@ -15,6 +15,7 @@ add_executable(kay-tests
     core/LinearArenaTests.cpp
     core/LogTests.cpp
     core/LogFileTests.cpp
+    core/MemoryTests.cpp
     core/ProfileTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp

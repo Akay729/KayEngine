@@ -146,6 +146,8 @@ public:
     // them. Both 0 when the pass only clears.
     [[nodiscard]] u32 drawCount() const;
     [[nodiscard]] u32 culledCount() const;
+    // The bytes of system memory that the pass holds: its SPIR-V, and the list of the parts to draw.
+    [[nodiscard]] u64 systemMemoryBytes() const;
 
 private:
     struct Impl;

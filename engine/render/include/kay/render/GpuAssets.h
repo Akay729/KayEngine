@@ -76,6 +76,8 @@ public:
     // The material table, read by shaders through its address; invalid until the first addAsset.
     [[nodiscard]] rhi::BufferHandle materialBuffer() const;
     [[nodiscard]] u32 textureCount() const;
+    // The bytes of system memory that the lists above hold; the video memory is in Device::memoryStats.
+    [[nodiscard]] u64 systemMemoryBytes() const;
 
 private:
     struct Impl;

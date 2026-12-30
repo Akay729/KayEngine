@@ -12,6 +12,7 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/rhi/Texture.h"
 
@@ -330,6 +331,18 @@ u32 GpuAssets::textureCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return static_cast<u32>(m_impl->textures.size());
+}
+
+u64 GpuAssets::systemMemoryBytes() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    u64 bytes = heapBytes(m_impl->meshes) + heapBytes(m_impl->materials) + heapBytes(m_impl->infos) +
+                heapBytes(m_impl->textures);
+    for (const GpuMesh& mesh : m_impl->meshes)
+    {
+        bytes += heapBytes(mesh.parts);
+    }
+    return bytes;
 }
 
 } // namespace kay::render

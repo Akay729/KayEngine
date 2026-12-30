@@ -26,6 +26,7 @@
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
@@ -757,6 +758,34 @@ void computeBounds(SceneMesh& mesh)
         }
         mesh.bounds.merge(part.bounds);
     }
+}
+
+u64 systemMemoryBytes(const SceneAsset& asset)
+{
+    u64 bytes = heapBytes(asset.nodes) + heapBytes(asset.meshes) + heapBytes(asset.materials) +
+                heapBytes(asset.images) + heapBytes(asset.lights);
+    for (const Node& node : asset.nodes)
+    {
+        bytes += heapBytes(node.name);
+    }
+    for (const SceneMesh& mesh : asset.meshes)
+    {
+        bytes +=
+            heapBytes(mesh.name) + heapBytes(mesh.vertices) + heapBytes(mesh.indices) + heapBytes(mesh.parts);
+    }
+    for (const Material& material : asset.materials)
+    {
+        bytes += heapBytes(material.name);
+    }
+    for (const SceneImage& image : asset.images)
+    {
+        bytes += heapBytes(image.name) + heapBytes(image.image.levels) + heapBytes(image.image.pixels);
+    }
+    for (const Light& light : asset.lights)
+    {
+        bytes += heapBytes(light.name);
+    }
+    return bytes;
 }
 
 std::optional<SceneAsset> loadGltf(const std::filesystem::path& path, JobSystem* jobs)

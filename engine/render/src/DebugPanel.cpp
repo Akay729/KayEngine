@@ -7,6 +7,7 @@
 #include <format>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +15,7 @@
 #include <imgui.h>
 
 #include "kay/core/Assert.h"
+#include "kay/core/Memory.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/RenderGraph.h"
@@ -82,6 +84,7 @@ bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph
         m_started = true;
         m_interval.reset();
         m_memory = device.memoryStats();
+        m_processMemory = processMemoryBytes();
     }
     m_averages.addFrameTimings(device.frameTimings());
     m_history.addFrameTimings(device.frameTimings());
@@ -110,8 +113,14 @@ bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph
     m_historyFigures.lateFor30Fps = m_history.framesOver(FrameTime::Interval, kLateFactor * kBudget30Fps);
     // Reading the memory statistics walks the allocator's blocks: once a second is enough.
     m_memory = device.memoryStats();
+    m_processMemory = processMemoryBytes();
     m_interval.reset();
     return true;
+}
+
+void DebugPanel::setSystemMemory(std::span<const SystemMemoryPart> parts)
+{
+    m_systemMemory.assign(parts.begin(), parts.end());
 }
 
 void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings,
@@ -640,6 +649,21 @@ void DebugPanel::drawMemory()
     if (!ImGui::CollapsingHeader("Memory", ImGuiTreeNodeFlags_DefaultOpen))
     {
         return;
+    }
+    if (m_processMemory)
+    {
+        text("System memory: {:.1f} MiB", mebibytes(*m_processMemory));
+        u64 declared = 0;
+        for (const SystemMemoryPart& part : m_systemMemory)
+        {
+            text("  {:.2f} MiB of {}", mebibytes(part.bytes), part.name);
+            declared += part.bytes;
+        }
+        // The parts can be more than the total: what they reserve and never write is not in RAM.
+        if (!m_systemMemory.empty() && declared < *m_processMemory)
+        {
+            text("  {:.1f} MiB of libraries, driver and the rest", mebibytes(*m_processMemory - declared));
+        }
     }
     const rhi::MemoryStats& memory = m_memory;
     text("Video memory: {:.1f} MiB used, {:.1f} MiB reserved", mebibytes(memory.videoMemoryUsed),

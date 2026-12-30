@@ -28,6 +28,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `Version.h` | Versione dell'engine e commit git della build |
 | `JobSystem.h` | Job system: lavori su più thread, cicli paralleli, dipendenze, lavori del thread principale (M7.1, su enkiTS) |
 | `LinearArena.h` | Memoria che si libera tutta insieme, per ciò che si costruisce a ogni frame (M7.4) |
+| `Memory.h` | La memoria del processo e quella dei contenitori (M7.4) |
 | `Profile.h` | Zone, frame e nomi dei thread per il profiler Tracy, vuote fuori dal preset `profile` (M7.3) |
 | `Config.h` | Macro di piattaforma (`KAY_PLATFORM_LINUX`, `KAY_PLATFORM_WINDOWS`), di compilatore e degli assert |
 
@@ -265,6 +266,22 @@ void* byte = arena.allocate(256, 64);                     // memoria non inizial
 - **Un thread alla volta:** chi alloca su più thread tiene un'arena per ognuno, con `JobSystem::threadIndex`.
 - `usedBytes()` e `capacityBytes()` dicono quanto è occupato e quanto è riservato.
 
+### Memoria del processo
+
+```cpp
+#include "kay/core/Memory.h"
+
+if (std::optional<kay::u64> byte = kay::processMemoryBytes()) { /* memoria del processo in RAM */ }
+
+// Quanto tiene un sistema: la somma dei suoi contenitori.
+kay::u64 byte = kay::heapBytes(m_nemici) + kay::heapBytes(m_nome) + m_oggetti.heapBytes(); // vettore, stringa, HandlePool
+```
+
+- `processMemoryBytes()` legge `/proc/self/statm`: programma, librerie e dati che sono in RAM, compresi quelli condivisi con altri processi. Fuori da Linux restituisce `nullopt`.
+- **L'engine non intercetta `malloc`:** sono i sistemi con molti dati a dichiarare quanto tengono, con una funzione `systemMemoryBytes()`. Ce l'hanno `assets::SceneAsset`, `scene::Scene`, e in `render` `Renderer`, `RenderGraph` e `GpuAssets`.
+- `heapBytes` conta la capacità riservata, non gli elementi in uso, e non la memoria che gli elementi tengono per conto loro.
+- Il totale del processo può restare alto dopo aver liberato molta memoria: l'allocatore di sistema non la restituisce subito ([ottimizzazioni](../ottimizzazioni.md#memoria-di-sistema-dopo-il-caricamento)).
+
 ### Profiling
 
 ```cpp
@@ -297,11 +314,5 @@ KAY_PROFILE_FRAME();                         // la fine del frame, una volta per
 
 - Niente stato globale modificabile, tranne la configurazione del log; enkiTS, dietro il job system, ha il suo numero di thread `thread_local`.
 - Il log si può usare da qualsiasi thread; `HandlePool` no.
-
-## Cosa manca
-
-| Funzione | Quando | Note |
-| --- | --- | --- |
-| Memoria di sistema del processo | M7.4 | Il piano è in TODO.md |
 
 La matematica non fa parte di `core`: vettori, matrici e quaternioni sono nel modulo [math](math.md), cioè GLM 1.0.3 con le convenzioni del progetto, da M2.4.

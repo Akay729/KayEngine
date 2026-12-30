@@ -113,6 +113,10 @@ public:
     // one for each of asset.nodes, in the same order. `placement.parent` must be alive when valid.
     std::vector<NodeHandle> addAsset(const assets::SceneAsset& asset, const AssetPlacement& placement = {});
 
+    // The bytes of system memory that the scene holds, those it has reserved included. Not for every frame:
+    // it goes through all the nodes.
+    [[nodiscard]] u64 systemMemoryBytes() const;
+
     // Calls fn(MeshInstanceHandle, u32 mesh, const math::Mat4& world) for every mesh instance, with the world
     // transform of its node.
     template <typename Fn>

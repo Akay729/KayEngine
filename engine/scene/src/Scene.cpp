@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "kay/core/Assert.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 
 namespace kay::scene
@@ -263,6 +264,16 @@ std::vector<NodeHandle> Scene::addAsset(const assets::SceneAsset& asset, const A
         }
     }
     return nodes;
+}
+
+u64 Scene::systemMemoryBytes() const
+{
+    u64 bytes = m_nodes.heapBytes() + heapBytes(m_order) + m_meshInstances.heapBytes() + m_lights.heapBytes();
+    m_nodes.forEach([&bytes](NodeHandle, const NodeRecord& node)
+                    { bytes += heapBytes(node.name) + heapBytes(node.children); });
+    m_lights.forEach([&bytes](LightHandle, const LightRecord& light)
+                     { bytes += heapBytes(light.light.name); });
+    return bytes;
 }
 
 } // namespace kay::scene

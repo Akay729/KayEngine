@@ -501,4 +501,11 @@ std::optional<ExposureReading> Renderer::exposure() const
     return m_impl->exposure;
 }
 
+u64 Renderer::systemMemoryBytes() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->geometry->systemMemoryBytes() + m_impl->gbufferPass->systemMemoryBytes() +
+           m_impl->shadowPass->systemMemoryBytes();
+}
+
 } // namespace kay::render

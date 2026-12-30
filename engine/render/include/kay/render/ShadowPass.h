@@ -100,6 +100,8 @@ public:
     // About the last addPass: the parts drawn into the shadow map, and those its frustum left out.
     [[nodiscard]] u32 drawCount() const;
     [[nodiscard]] u32 culledCount() const;
+    // The bytes of system memory that the list of the parts to draw holds.
+    [[nodiscard]] u64 systemMemoryBytes() const;
 
 private:
     struct Impl;

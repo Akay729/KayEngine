@@ -15,6 +15,7 @@
 
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
+#include "kay/core/Memory.h"
 #include "kay/math/Bounds.h"
 #include "kay/render/FrameGeometry.h"
 #include "kay/render/GpuAssets.h"
@@ -191,6 +192,12 @@ u32 ShadowPass::culledCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->culled;
+}
+
+u64 ShadowPass::systemMemoryBytes() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return heapBytes(m_impl->visible);
 }
 
 } // namespace kay::render

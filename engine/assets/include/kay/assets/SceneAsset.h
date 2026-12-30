@@ -141,6 +141,10 @@ struct SceneAsset
     std::vector<Light> lights;
 };
 
+// The bytes of system memory that `asset` holds, those it has reserved included: nearly all are the pixels of
+// its images and the vertices of its meshes. Not for every frame: it goes through all of its lists.
+[[nodiscard]] u64 systemMemoryBytes(const SceneAsset& asset);
+
 // Loads a glTF 2.0 file: a .gltf whose buffers and images are separate files, or a .glb. It reads the
 // default scene (or the first, when the file names none) with its nodes, and every mesh, material and light
 // of the file:

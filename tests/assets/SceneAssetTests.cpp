@@ -482,3 +482,16 @@ TEST_CASE("assets::loadGltf: files that cannot be loaded give nothing")
         CHECK_FALSE(kay::assets::loadGltf(dataPath("requires_draco.gltf")).has_value());
     }
 }
+
+TEST_CASE("assets::systemMemoryBytes: the lists of an asset, its pixels and its vertices")
+{
+    SceneAsset asset;
+    CHECK(kay::assets::systemMemoryBytes(asset) == 0u);
+    asset.meshes.emplace_back().vertices.resize(1000);
+    asset.images.emplace_back().image.pixels.resize(5000);
+    const kay::u64 expected = asset.meshes.capacity() * sizeof(SceneMesh) +
+                              asset.meshes[0].vertices.capacity() * sizeof(MeshVertex) +
+                              asset.images.capacity() * sizeof(kay::assets::SceneImage) +
+                              asset.images[0].image.pixels.capacity();
+    CHECK(kay::assets::systemMemoryBytes(asset) == expected);
+}

@@ -348,11 +348,23 @@ I campi di `TaaSettings`:
 - le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final, un target del G-buffer o l'occlusione ambientale) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); l'antialiasing ("Antialiasing": None, TAA o MSAA) e, con la TAA, la nitidezza ("Sharpness", da 0 a 1), con l'MSAA i campioni ("Samples", solo i conteggi che la GPU supporta per tutto il G-buffer), la casella "Every sample" e la memoria del G-buffer, con quella a un campione accanto; il culling ("Frustum culling") e la casella che ne ferma l'inquadratura ("Freeze its view"); la luce ambiente ("Ambient", da 0 a 10000 cd/m²) e il fattore della luce emessa ("Emissive"), su scale logaritmiche;
 - la sezione "Ambient occlusion": qualità ("Quality"), raggio ("Radius"), intensità ("Intensity") e mezza risoluzione ("Half resolution"), grigie quando il pass è spento, e i rimbalzi multipli ("Multiple bounces"), che restano attivi perché valgono anche per l'occlusione della mappa. L'interruttore è la casella della riga "AmbientOcclusion" nella tabella dei pass;
 - la sezione "Exposure": il modo ("Mode"), l'EV100 in uso e, con l'esposizione automatica, quello che l'immagine chiede; la compensazione ("Compensation"); l'EV100 di `Manual`; i limiti, la parte dei pixel che conta ("Pixels counted") e le due velocità di `Automatic`; la curva ("Tonemapper") e il dithering. L'EV100 arriva dal terzo parametro di `draw`, `Renderer::exposure()`: senza, la riga mostra "-";
-- la memoria video usata e riservata, quella usata divisa per [categoria](rhi.md#memoria-video), il budget, e quanti buffer e texture sono vivi;
+- la sezione "Memory": la memoria di sistema del processo con le parti che il programma ha dichiarato con `setSystemMemory`; la memoria video usata e riservata, quella usata divisa per [categoria](rhi.md#memoria-video), il budget, e quanti buffer e texture sono vivi;
 - la GPU, il driver, la versione di Vulkan e se la validation è attiva (sezione chiusa all'inizio);
 - la casella della demo di ImGui.
 
 `update(device, graph)` va chiamato a ogni giro, anche quando il frame è saltato (`nullptr` al posto del grafo) e con l'interfaccia nascosta: prende i tempi del frame finito ([rhi](rhi.md#tempi-della-cpu-e-della-gpu)) e quelli della CPU dei pass del grafo appena eseguito, e conta i frame disegnati. Una volta al secondo calcola le medie, legge di nuovo la memoria e restituisce `true`; `figures()` dà le medie dell'ultimo secondo intero (`FrameFigures`). Il primo secondo parte dalla prima chiamata, non dalla creazione del pannello.
+
+`setSystemMemory(parti)` dà al pannello quanta memoria di sistema tengono i sistemi del programma: `render` non conosce la scena, quindi non può chiederglielo. Si chiama quando `update` ha restituito `true`. Ciò che nessuno dichiara va nella riga "libraries, driver and the rest". Senza parti si vede solo il totale.
+
+```cpp
+if (panel.update(*device, &graph))
+{
+    const std::array parts = {
+        kay::render::SystemMemoryPart{"scene", scene.systemMemoryBytes()},
+        kay::render::SystemMemoryPart{"render", renderer->systemMemoryBytes() + graph.systemMemoryBytes()}};
+    panel.setSystemMemory(parts);
+}
+```
 
 Un programma aggiunge righe sue al pannello aprendo, dopo `draw`, una finestra con lo stesso nome: ImGui le accoda. La sandbox ci mette la posizione della camera:
 

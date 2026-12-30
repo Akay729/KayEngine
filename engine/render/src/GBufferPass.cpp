@@ -18,6 +18,7 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
+#include "kay/core/Memory.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
 
@@ -428,6 +429,12 @@ u32 GBufferPass::culledCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->culled;
+}
+
+u64 GBufferPass::systemMemoryBytes() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return heapBytes(m_impl->shader) + heapBytes(m_impl->visible);
 }
 
 } // namespace kay::render

@@ -53,6 +53,7 @@
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/LogFile.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
@@ -129,6 +130,7 @@ using kay::render::RenderGraph;
 using kay::render::RenderSettings;
 using kay::render::ShadowFilter;
 using kay::render::ShadowSettings;
+using kay::render::SystemMemoryPart;
 using kay::render::TexturePool;
 using kay::render::Tonemapper;
 using kay::rhi::CommandList;
@@ -138,6 +140,8 @@ using kay::sandbox::SceneSetup;
 using kay::sandbox::SceneWindow;
 using kay::scene::Camera;
 using kay::scene::FlyCameraInput;
+
+constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
 
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
@@ -1206,9 +1210,12 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     device->flushUploads();
     if (firstMesh && setup->fromFile)
     {
-        kay::logInfo("Scene on the GPU in {:.0f} ms: {} meshes, {} materials, {} textures",
-                     uploadStopwatch.elapsedMilliseconds(), gpuAssets.meshCount(), gpuAssets.materialCount(),
-                     gpuAssets.textureCount());
+        kay::logInfo(
+            "Scene on the GPU in {:.0f} ms: {} meshes, {} materials, {} textures, from {:.1f} MiB of "
+            "system memory",
+            uploadStopwatch.elapsedMilliseconds(), gpuAssets.meshCount(), gpuAssets.materialCount(),
+            gpuAssets.textureCount(),
+            static_cast<f64>(kay::assets::systemMemoryBytes(setup->asset)) / kBytesPerMiB);
     }
     // With --capture, every frame is drawn a second time into an image that can be read back; the one of the
     // last frame is written at exit.
@@ -1306,6 +1313,16 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     SceneWindow sceneWindow(std::move(setup->lightsSavePaths));
     const std::string sceneLabel = std::format("Scene: {}", setup->name);
     setup.reset();
+    // What the big systems hold of the memory of the process, for the panel and the log at exit. The assets
+    // hold none any more.
+    const auto systemMemory = [&]
+    {
+        return std::array{
+            SystemMemoryPart{"scene", scene.systemMemoryBytes()},
+            SystemMemoryPart{"render", renderer->systemMemoryBytes() + graph.systemMemoryBytes() +
+                                           gpuAssets.systemMemoryBytes()},
+        };
+    };
     kay::render::RenderView renderView;
     // projection * view of the frame before, for the velocity: none before the first frame.
     std::optional<Mat4> previousClipFromWorld;
@@ -1551,6 +1568,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         if (panel.update(*device, drawing ? &graph : nullptr))
         {
             window->setTitle(windowTitle(panel.figures(), camera.position));
+            panel.setSystemMemory(systemMemory());
         }
         ++frameCount;
     }
@@ -1583,8 +1601,18 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         captureFailed = !writeCapture(*device, capturedTexture, capturedSize, options.capturePath);
     }
+    if (const std::optional<u64> total = kay::processMemoryBytes())
+    {
+        std::string parts;
+        for (const SystemMemoryPart& part : systemMemory())
+        {
+            std::format_to(std::back_inserter(parts), "{}{} {:.2f} MiB", parts.empty() ? "" : ", ", part.name,
+                           static_cast<f64>(part.bytes) / kBytesPerMiB);
+        }
+        kay::logInfo("System memory: {:.1f} MiB, of which {}", static_cast<f64>(*total) / kBytesPerMiB,
+                     parts);
+    }
     const kay::rhi::MemoryStats memory = device->memoryStats();
-    constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
     kay::logInfo(
         "Video memory: {:.1f} MiB used in {:.1f} MiB reserved, budget {:.0f} MiB{}; {} buffers, {} textures",
         static_cast<f64>(memory.videoMemoryUsed) / kBytesPerMiB,

@@ -11,6 +11,7 @@
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/render/TexturePool.h"
@@ -421,6 +422,12 @@ void RenderGraph::recordBarriers(rhi::CommandList& commands, std::span<const Gra
         m_recordBarriers.push_back({entry(barrier.texture).physical, barrier.state, barrier.discard});
     }
     commands.barriers(m_recordBarriers);
+}
+
+u64 RenderGraph::systemMemoryBytes() const
+{
+    return m_arena.capacityBytes() + heapBytes(m_textures) + heapBytes(m_passes) + heapBytes(m_uses) +
+           heapBytes(m_barriers) + heapBytes(m_tracked) + heapBytes(m_recordBarriers);
 }
 
 std::string_view RenderGraph::passName(u32 pass) const

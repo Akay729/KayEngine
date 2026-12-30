@@ -153,6 +153,9 @@ public:
     // this is what it did rhi::kFramesInFlight frames before, and nullopt in the first frames. nullopt also
     // for a view of the G-buffer, which is shown without an exposure, and before the first frame.
     [[nodiscard]] std::optional<ExposureReading> exposure() const;
+    // The bytes of system memory that the passes hold: the lists of the parts to draw, and the SPIR-V they
+    // keep. The video memory is in Device::memoryStats.
+    [[nodiscard]] u64 systemMemoryBytes() const;
 
 private:
     struct Impl;

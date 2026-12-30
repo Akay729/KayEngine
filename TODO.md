@@ -3669,7 +3669,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 - [x] `rhi`: categorie in `memoryStats`.
 - [x] `core`: `LinearArena`, se il test la chiede.
-- [ ] Pannello: sezione "Memoria".
+- [x] Pannello: sezione "Memoria".
 - [x] Il test delle allocazioni.
 
 **Test**
@@ -3710,6 +3710,11 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
     - i tempi raccolti con `--frames`, che finiscono nel log;
     - i buffer e gli elenchi che crescono quando la camera vede più parti di prima, o il pannello mostra più testo: succede una volta per ogni massimo.
   - `JobSystem::parallelFor` prende una `std::function`: con catture oltre 16 byte allocherebbe. Oggi nessuno la chiama nel frame.
+- **P3, 30 dicembre 2026: memoria di sistema.** `kay::processMemoryBytes()` in `core` legge il totale del processo; `systemMemoryBytes()` di `SceneAsset`, `Scene`, `Renderer`, `RenderGraph` e `GpuAssets` dice quanto tengono loro. Il pannello mostra il totale, le parti e il resto; la sandbox lo scrive all'uscita e, al caricamento, dice quanto occupavano gli asset.
+  - **La sezione si chiama "Memory"**, come c'era già: l'interfaccia è in inglese.
+  - **Il programma dà le parti al pannello** (`DebugPanel::setSystemMemory`), perché `render` non conosce la scena.
+  - **Stanza in `release`, Radeon "Lucienne":** 179,3 MiB di processo, di cui 0,04 la scena e 0,10 `render`. Il resto è soprattutto memoria del caricamento già liberata, 128 MiB, che l'allocatore di sistema non ha restituito; poi LLVM e i driver, circa 33.
+  - **Trovato misurando:** gli asset della stanza riservano 356,3 MiB e ne usano 172,7. Con `malloc_trim` dopo il caricamento la sandbox scenderebbe da 168 a 59 MiB. Scritto in `Docs/ottimizzazioni.md`, non applicato; conta anche per la prova di mimalloc (P5).
 
 ### M7.5 · CVar e console
 

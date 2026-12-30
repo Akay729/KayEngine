@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 30 dicembre 2026, con M7.3 (LTO e x86-64-v3).
+Ultimo aggiornamento: 30 dicembre 2026, con M7.4 (memoria di sistema dopo il caricamento).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -83,6 +83,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | 0,3 ms con la mappa a 2048, quasi niente a 1024; sulla RTX 4060 niente | Piccolo | Con i preset (M17.3) |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda della 610M | 30 MiB su 206 | Medio | M8.2 |
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
+| [Memoria di sistema dopo il caricamento](#memoria-di-sistema-dopo-il-caricamento) | RAM del processo | Nella stanza 180 MiB sul picco e 110 dopo | Piccolo | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
 | [Dati delle istanze](#dati-delle-istanze-a-ogni-frame) e [disegni uno per uno](#disegni-registrati-uno-per-uno) | CPU del frame | Niente oggi; conta da qualche migliaio di parti | Medio | M7, M24 |
 | [Durata dei test](#durata-dei-test) | Il lavoro di ogni giorno | Da un minuto a una ventina di secondi | Piccolo | Quando si vuole |
@@ -515,6 +516,28 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 2. **Un lavoro per immagine** nel job system (M7.2), già nel piano: le immagini sono indipendenti. Con 8 core, stimato sotto il mezzo secondo; l'immagine più grande da sola ne prende 0,16.
 3. **Il cooker** (M8.2, M8.3): a runtime si leggono texture già compresse e con le mipmap, senza decodificare nulla. Il tempo diventa quello del disco.
 4. **Caricare mentre il gioco gira** (M8.5), già nel piano: non si aspetta più.
+
+### Memoria di sistema dopo il caricamento
+
+**Oggi.** Misurato il 30 dicembre 2026 sulla stanza, Ryzen 3 5300U, `release`, con un programma che chiama solo `loadGltf`:
+
+| Dati dell'asset | In uso | Riservati |
+| --- | --- | --- |
+| Pixel delle immagini | 120,1 MiB | 284,9 MiB |
+| Vertici | 39,4 MiB | 50,8 MiB |
+| Indici | 13,2 MiB | 20,5 MiB |
+
+- **Metà della memoria riservata non serve.** Un'immagine oltre 1024 pixel si prepara intera e poi scarta i livelli grandi con `erase`, che non restituisce la memoria (`engine/assets/src/Image.cpp`). Vertici e indici crescono raddoppiando.
+- **La memoria liberata resta al processo.** Liberato l'asset, il processo occupa ancora 251 MiB con 0,1 in uso: l'allocatore di glibc la tiene per dopo. Con `malloc_trim(0)` scende a 5. Nella sandbox, a scena caricata, `malloc` ha 3 MiB in uso e ne trattiene 128 liberi: il processo ne occupa 168, e 59 dopo `malloc_trim`.
+
+**Soluzioni.**
+
+1. **Copiare solo i livelli tenuti** in un vettore della misura giusta, e riservare vertici e indici prima di riempirli (`cgltf` dice quanti sono). Toglie quasi tutto il riservato in più; non cambia ciò che resta dopo.
+2. **`malloc_trim(0)` dopo il caricamento**, solo con glibc: una riga, ma va deciso dove. Il punto giusto è il programma, o il futuro cambio di livello (M8.5).
+3. **Un altro allocatore**, se la prova di mimalloc (M7.4) mostra che restituisce la memoria da solo.
+4. **Il cooker** (M8.2, M8.3): a runtime non si decodifica più nulla, e i dati vanno alla GPU senza una copia intera in RAM.
+
+**Come controllarlo:** "System memory" e "Scene on the GPU ... from N MiB" nel log della sandbox.
 
 ## Sviluppo
 
