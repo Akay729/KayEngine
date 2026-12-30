@@ -270,6 +270,7 @@ KAY_PROFILE_FRAME();                         // la fine del frame, una volta per
   - Frame: `Frame-rate limit`, `Pump events`, `Begin frame` con le attese `Wait for GPU` e `Acquire image`, `Update transforms`, `Add frame passes` con `Frame geometry` e `Frustum culling`, `Compile render graph`, `Execute render graph` con una zona per pass, che ha il nome del suo timer della GPU, `End frame` con `Submit` e `Present`.
   - GPU: una zona per ogni timer di `rhi`, quindi per ogni pass, con lo stesso nome (vedi [rhi](rhi.md#tempi-della-cpu-e-della-gpu)).
   - Lavori: `Job` per ogni gruppo di indici, `Main-thread job`, `Wait for job`. I thread hanno il loro nome, `kay-job-1`, `kay-job-2`...
+- **Catturare e controllare:** in [tools/tracy](../../tools/tracy/README.md) ci sono i comandi per compilare gli strumenti di Tracy e prendere una cattura della sandbox, e `check_alignment.py`, che controlla che le zone della CPU e della GPU siano allineate.
 
 ## Regole
 
