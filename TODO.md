@@ -255,7 +255,7 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M7 | Modello dei thread | *Decisa il 16 dicembre 2026:* il thread principale distribuisce lavori in ogni fase del frame e ne esegue anche lui; il pool si dimensiona a runtime sui core della macchina, con un'impostazione per il massimo dei thread. L'opzione per riservare due o più thread, utile per le console e per certo hardware, si valuta più avanti. Un thread di rendering separato solo se le misure lo chiedono. Su Vulkan, come su D3D12, i pass pesanti non si registrano tutti su un thread: comandi su più thread in M7.7 | D19 |
 | M7 | Job system | *Decisa il 16 dicembre 2026:* enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e dipendenze esplicite | D6 |
 | M7 | Profiler | *Decisa il 16 dicembre 2026:* Tracy, solo nel preset `profile` | D13 |
-| M7 | Allocatore generale | *Decisa il 16 dicembre 2026:* quello del sistema; mimalloc solo per una misura in M7.4, e si adotta solo se il progetto lo decide dopo la misura | D7 |
+| M7 | Allocatore generale | *Decisa il 16 dicembre 2026:* quello del sistema; mimalloc solo per una misura in M7.4, e si adotta solo se il progetto lo decide dopo la misura. *Misurata il 30 dicembre 2026:* la decisione è da prendere, il consiglio è di non adottarla (note di M7.4) | D7 |
 | M7 | LTO e `-march=x86-64-v3` | *Decisa il 16 dicembre 2026:* si misurano in M7.3 e si adotta solo ciò che aiuta. *Misurate il 30 dicembre 2026:* nessuna delle due adottata, da riprovare con M10 | — |
 | M8 | Formato di testo | *Decisa il 16 dicembre 2026:* JSON con yyjson, per impostazioni, metadati degli asset e livelli | D8 |
 | M8 | Compressione delle texture | *Decisa il 16 dicembre 2026:* BC7, BC5 e BC4 calcolate dal cooker, in file KTX2 scritti da noi con la supercompressione zstd; limite a 2048 × 2048, con `r.textureMaxSize` per le GPU deboli | D12 |
@@ -323,7 +323,7 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | --- | --- | --- | --- | --- |
 | M7 | enkiTS | zlib | Job system | **Approvata il 16 dicembre 2026.** Un solo sorgente; work stealing, dipendenze, priorità, lavori legati a un thread; nessuna eccezione |
 | M7 | Tracy 0.13 | BSD-3 | Profiler della CPU e della GPU | **Approvata il 16 dicembre 2026**, solo nel preset `profile`: in `debug` e `release` non c'è |
-| M7, facoltativa | mimalloc v3 | MIT | Allocatore generale | **Approvata il 16 dicembre 2026 solo per una misura** (M7.4, D7) |
+| M7, facoltativa | mimalloc v3 | MIT | Allocatore generale | **Approvata il 16 dicembre 2026 solo per una misura** (M7.4, D7), fatta il 30 dicembre; non è nel progetto |
 | M8 | yyjson | MIT | JSON | **Approvata il 16 dicembre 2026**, come le altre di M8: se una rallenta o va in conflitto si cambia. Scritta in C, veloce; legge e scrive, nessuna eccezione |
 | M8 | xxHash | BSD-2 | Hash dei contenuti nel cooker | **Approvata.** XXH3 |
 | M8 | zstd | BSD | Compressione dei pacchetti e delle texture KTX2 | **Approvata** |
@@ -3714,11 +3714,24 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
   - **La sezione si chiama "Memory"**, come c'era già: l'interfaccia è in inglese.
   - **Il programma dà le parti al pannello** (`DebugPanel::setSystemMemory`), perché `render` non conosce la scena.
   - **Stanza in `release`, Radeon "Lucienne":** 179,3 MiB di processo, di cui 0,04 la scena e 0,10 `render`. Il resto è soprattutto memoria del caricamento già liberata, 128 MiB, che l'allocatore di sistema non ha restituito; poi LLVM e i driver, circa 33.
-  - **Trovato misurando:** gli asset della stanza riservano 356,3 MiB e ne usano 172,7. Con `malloc_trim` dopo il caricamento la sandbox scenderebbe da 168 a 59 MiB. Scritto in `Docs/ottimizzazioni.md`, non applicato; conta anche per la prova di mimalloc (P5).
+  - **Trovato misurando:** gli asset della stanza riservano 356,3 MiB e ne usano 172,7. Con `malloc_trim` dopo il caricamento la sandbox scenderebbe di 100–125 MiB. Scritto in `Docs/ottimizzazioni.md`, non applicato; conta anche per la prova di mimalloc (P5).
 - **P4, 30 dicembre 2026: zone di memoria di Tracy.** Le macro `KAY_PROFILE_ALLOCATION` e `KAY_PROFILE_FREE` di `Profile.h`, usate da `countAllocation` e `uncountAllocation` di `rhi`: un pool di Tracy per ogni categoria della memoria video.
   - **Controllato con una cattura della stanza** e un lettore scritto apposta, fuori dal repository, perché `tracy-csvexport` non esporta la memoria: i massimi dei quattro pool sommano 259,9 MiB, come nel log della sandbox, e tutto ciò che è allocato viene liberato.
   - **Collegandosi a programma avviato** Tracy ignora ciò che era già allocato, senza errori. Per vedere tutto serve `--wait-for-profiler`.
   - **Solo la memoria video.** Quella di sistema vorrebbe un `operator new` globale, e il piano dice che l'engine non intercetta le allocazioni.
+- **P5, 30 dicembre 2026: la prova di mimalloc.** Versione 3.7.3, compilata fuori dal repository e caricata con `LD_PRELOAD` nella sandbox `release`, che non cambia. Stanza a 1280×720 con l'immagine al 25%, Ryzen 3 5300U, alimentatore collegato. Mediane di 12 prove alternate; quelle di "restituzione immediata" sono 6, contro un glibc a 558 ms:
+
+  | Allocatore | Caricamento | CPU per frame | RAM, picco | RAM all'uscita |
+  | --- | --- | --- | --- | --- |
+  | glibc, quello di oggi | 579 ms | 0,419 ms | 574 MiB | 184 MiB |
+  | glibc, soglie fisse a 128 KiB | 664 ms (+15%) | 0,423 ms | 431 MiB | 50 MiB |
+  | mimalloc | 473 ms (−18%) | 0,413 ms | 573 MiB | 553 MiB |
+  | mimalloc, restituzione immediata (`MIMALLOC_PURGE_DELAY=0`) | 547 ms (−2%) | 0,408 ms | 468 MiB | 72 MiB |
+
+  - **Nel frame non cambia nulla** oltre il rumore: il `Renderer` non alloca più.
+  - **Al caricamento** mimalloc fa risparmiare circa 0,1 s, ma tiene la memoria: 522 MiB ancora dopo 14 secondi, contro i 156 di glibc. Con `mi_collect(true)` scende a 100 in 3 ms. Se la restituisce subito, il guadagno sparisce.
+  - **`malloc_trim(0)`**, senza dipendenze nuove, costa 13–18 ms e porta il processo a 102–142 MiB.
+  - **Consiglio: non adottarlo ora.** Il guadagno sta tutto nella decodifica delle immagini, che il cooker toglierà da runtime (M8.2, M8.3). Si può rimisurare con l'ECS e la fisica di M10. La decisione è del progetto.
 
 ### M7.5 · CVar e console
 
