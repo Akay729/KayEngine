@@ -447,7 +447,7 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
         const u32 samples = nearestSampleCount(supported, settings.msaa.samples);
         if (ImGui::BeginCombo("Samples", std::format("{}x", samples).c_str()))
         {
-            for (const u32 count : {2u, 4u, 8u})
+            for (const u32 count : MsaaSettings::kSampleCounts)
             {
                 if ((supported & count) == 0)
                 {

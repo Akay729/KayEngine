@@ -104,8 +104,8 @@ public:
     // debug panel lists them: "GBuffer", which then only clears the G-buffer; "AmbientOcclusion", without
     // which its filter does not run either and only the occlusion of the materials' maps counts; "Lighting",
     // without which hdr holds the emitted light alone; "DebugDraw", without which the lines of the debug
-    // drawing are not drawn.
-    void declarePasses(RenderSettings& settings) const;
+    // drawing are not drawn. It needs no Renderer: a program can declare them before it has a device.
+    static void declarePasses(RenderSettings& settings);
 
     // Adds the passes of the frame to `graph`, ending in `output`, and returns the image the frame shows.
     // `view` is drawn with the meshes and materials of `assets`, at the resolution, with the passes and the

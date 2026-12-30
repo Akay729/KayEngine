@@ -20,6 +20,7 @@ target_sources(kay-render
         src/GpuTypes.h
         src/ImGuiRenderer.cpp
         src/LightingPass.cpp
+        src/RenderCVars.cpp
         src/RenderGraph.cpp
         src/Renderer.cpp
         src/RenderSettings.cpp
@@ -45,6 +46,7 @@ target_sources(kay-render
             include/kay/render/GpuAssets.h
             include/kay/render/ImGuiRenderer.h
             include/kay/render/LightingPass.h
+            include/kay/render/RenderCVars.h
             include/kay/render/RenderGraph.h
             include/kay/render/Renderer.h
             include/kay/render/RenderSettings.h

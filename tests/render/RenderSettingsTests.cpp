@@ -88,7 +88,7 @@ TEST_CASE("render::RenderSettings: frameRateLimitFor follows the choice, the dis
 {
     RenderSettings settings;
     // Off by default: without vsync the frame rate shows what the machine can do.
-    CHECK(settings.frameRateLimit == FrameRateLimit::Off);
+    CHECK((settings.frameRateLimit == FrameRateLimit::Off));
     CHECK(settings.frameRateLimitFor(144.0f) == 0.0);
 
     settings.frameRateLimit = FrameRateLimit::Display;
@@ -107,6 +107,14 @@ TEST_CASE("render::RenderSettings: frameRateLimitFor follows the choice, the dis
     CHECK(settings.frameRateLimitFor(144.0f) == static_cast<double>(RenderSettings::kMinFrameRate));
     settings.customFrameRate = 5000;
     CHECK(settings.frameRateLimitFor(144.0f) == static_cast<double>(RenderSettings::kMaxFrameRate));
+}
+
+TEST_CASE("render::FrameRateLimit: every limit once, each with its name")
+{
+    REQUIRE(kay::render::kFrameRateLimits.size() == 3u);
+    CHECK((toString(kay::render::kFrameRateLimits[0]) == "Off"));
+    CHECK((toString(kay::render::kFrameRateLimits[1]) == "Display"));
+    CHECK((toString(kay::render::kFrameRateLimits[2]) == "Custom"));
 }
 
 TEST_CASE("render::AntiAliasing: every technique once, by its name in any case")

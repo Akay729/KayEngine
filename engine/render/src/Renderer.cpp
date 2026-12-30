@@ -176,7 +176,7 @@ Renderer::Renderer(Renderer&& other) noexcept = default;
 
 Renderer& Renderer::operator=(Renderer&& other) noexcept = default;
 
-void Renderer::declarePasses(RenderSettings& settings) const
+void Renderer::declarePasses(RenderSettings& settings)
 {
     settings.declarePass(GBufferPass::kName);
     settings.declarePass(ShadowPass::kName);

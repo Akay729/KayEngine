@@ -40,6 +40,7 @@ add_executable(kay-tests
     render/ImGuiRendererTests.cpp
     render/LightingTests.cpp
     render/MsaaTests.cpp
+    render/RenderCVarsTests.cpp
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
     render/RendererTests.cpp

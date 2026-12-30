@@ -38,6 +38,21 @@ template <typename Values>
 
 } // namespace
 
+std::string_view toString(FrameRateLimit limit)
+{
+    switch (limit)
+    {
+        case FrameRateLimit::Off:
+            return "Off";
+        case FrameRateLimit::Display:
+            return "Display";
+        case FrameRateLimit::Custom:
+            return "Custom";
+    }
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
 std::string_view toString(GBufferView view)
 {
     switch (view)

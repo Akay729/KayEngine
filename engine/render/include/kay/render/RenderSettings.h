@@ -26,6 +26,13 @@ enum class FrameRateLimit : u8
     Custom,  // RenderSettings::customFrameRate
 };
 
+// Every FrameRateLimit, in the order of the enum: for menus and for parsing.
+inline constexpr std::array kFrameRateLimits = {FrameRateLimit::Off, FrameRateLimit::Display,
+                                                FrameRateLimit::Custom};
+
+// "Off", "Display", "Custom".
+[[nodiscard]] std::string_view toString(FrameRateLimit limit);
+
 // What the frame shows: its final image or, to inspect what the passes before "Lighting" wrote, a target of
 // the G-buffer or the ambient occlusion, as GBufferViewPass draws it. The same names work on the command line
 // (gbufferViewFromString).
@@ -257,10 +264,12 @@ inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::
 struct MsaaSettings
 {
     static constexpr u32 kDefaultSamples = 4;
+    // The samples per pixel one can ask for.
+    static constexpr std::array<u32, 3> kSampleCounts = {2, 4, 8};
 
-    // Samples per pixel: 2, 4 or 8. The renderer uses the nearest count that the GPU supports for every
-    // target of the G-buffer (msaaSampleCounts and nearestSampleCount in GBufferPass.h), with a warning in
-    // the log.
+    // Samples per pixel, one of kSampleCounts. The renderer uses the nearest count that the GPU supports for
+    // every target of the G-buffer (msaaSampleCounts and nearestSampleCount in GBufferPass.h), with a warning
+    // in the log.
     u32 samples = kDefaultSamples;
     // The pass "Lighting" computes every sample of every pixel, not only of those on the edges: the image is
     // the same, the cost the worst case. For the tests and the measurements.

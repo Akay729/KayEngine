@@ -249,7 +249,7 @@ TEST_CASE("render::DebugPanel: the panel draws its window and leaves the setting
     CHECK_FALSE(settings.vsync);
     CHECK(settings.anisotropy == 4u);
     CHECK(settings.resolutionScale == 0.5f);
-    CHECK(settings.frameRateLimit == kay::render::FrameRateLimit::Custom);
+    CHECK((settings.frameRateLimit == kay::render::FrameRateLimit::Custom));
     CHECK(settings.customFrameRate == 72u);
     CHECK((settings.exposure.mode == ExposureMode::Manual));
     CHECK(settings.exposure.minEv100 == -1.5f);
