@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 17 dicembre 2026, con M7.0 (1080p sulla Radeon 610M).
+Ultimo aggiornamento: 30 dicembre 2026, con M7.3 (LTO e x86-64-v3).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -617,6 +617,26 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 | Lo sharpening di "Tonemap" con il campionamento nearest invece del bilineare (M7.0) | Nessun guadagno sulla 610M a 1920×1080: 1,61 ms contro 1,55; il costo sono le letture, non il filtro |
 | Le parti di "GBuffer" ordinate per distanza dalla camera, per l'angolo più lontano o per il punto più vicino del box (M7.0) | Sulla 610M a 1920×1080 l'angolo più lontano toglie 0,8 ms dall'angolo e ne aggiunge 1,4 quando la camera gira; il punto più vicino peggiora quasi ovunque ([Ordine dei disegni](#ordine-dei-disegni)) |
 | GTAO: la salita a piena risoluzione dentro "Lighting", senza il pass "AmbientOcclusionUpsample" e la sua immagine (M7.0) | Sulla 610M a 1920×1080, con l'alimentatore, "Lighting" passava da 6,6–6,9 a 7,6–8,8 ms, quanto costava il pass tolto (1,1–1,4 ms): sulle sette viste le mediane del frame cambiavano in media di −0,06 ms, nel rumore, e "Lighting" variava di più tra le prove. "Lighting" è limitato dai calcoli, e i 93 conti per pixel della salita gli pesano più che in un pass a sé. L'immagine era la stessa, a meno dell'arrotondamento a 8 bit dell'occlusione (al massimo lo 0,6% della luce, con un test che lo confrontava) |
+| LTO, `-march=x86-64-v3` e le due insieme nella build `release` (M7.3) | La CPU per frame non cambia oltre il rumore, e il resto non vale il prezzo: i numeri sono [qui sotto](#lto-e-x86-64-v3) |
+
+### LTO e x86-64-v3
+
+Misurato il 30 dicembre 2026 su un Ryzen 3 5300U (8 thread) con la Radeon "Lucienne", GCC 16, con l'alimentatore. Quattro build `release`, provate alternandole: la stanza con `--no-vsync --no-interface --resolution 25`. CPU per frame: mediana di cinque prove da 800 frame. Caricamento: mediana di dieci prove; una serie di cinque aveva dato −6, −3 e −4%.
+
+| | `release` | LTO | x86-64-v3 | Entrambe |
+| --- | --- | --- | --- | --- |
+| CPU per frame | 0,432 ms | 0,425 | 0,425 | 0,428 |
+| Tra la prova più veloce e la più lenta | 0,418–0,451 | 0,419–0,433 | 0,418–0,434 | 0,418–0,432 |
+| Lettura della stanza | 596 ms | 571 (−4%) | 577 (−3%) | 568 (−5%) |
+| Caricamento sulla GPU | 65 ms | 65 | 65 | 65 |
+| `kay-sandbox` | 3,48 MB | 3,09 (−11%) | 3,55 (+2%) | 3,12 (−10%) |
+| Build da zero, 6 processi | 80 s | 78 | 80 | 81 |
+| Build dopo la modifica di un file | 2,8 s | 7,4 | 2,8 | 7,4 |
+
+- Le suite di test passano in tutte e tre le varianti.
+- Le opzioni valgono per i moduli dell'engine, la sandbox e i test, non per le librerie di terzi compilate a parte. stb_image, che decodifica le immagini, è compilata dentro `assets` e quindi le prende: il guadagno nella lettura viene da lì e dalle mipmap, che ne sono la parte più lunga.
+- Con LTO GCC 16 dà al link tre `-Wstringop-overread` in `Process::readOutput`: falsi allarmi, perché non sa che `SDL_ReadIO` non restituisce mai più byte di quanti ne ha chiesti. Se un giorno si adotta LTO vanno tolti.
+- **Quando riprovare:** con l'ECS e la fisica (M10), quando la CPU per frame farà conti veri.
 
 ## Fonti
 

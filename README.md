@@ -181,7 +181,7 @@ cmake --build --preset release               # la compila, e copia la stanza in 
 
 Le lampade della stanza sono accese da [un file di sole luci](Docs/Moduli/sandbox.md#il-file-delle-luci), che sta nel repository. `--scene` accetta anche il percorso di un altro file `.gltf` o `.glb`, e `--scene spheres` mostra la [griglia di sfere](Docs/Moduli/sandbox.md#la-griglia-di-sfere): rugosità crescente da sinistra a destra, metallo dal basso in alto. Il pannello di debug ("View") o `--view NAME` mostrano al posto dell'immagine un target del G-buffer o l'occlusione ambientale: `albedo`, `map-occlusion` (l'occlusione delle mappe dei materiali), `ambient-occlusion` (quella calcolata a ogni frame), `normal`, `roughness`, `metallic`, `depth`, `shadow-map`, `velocity` o, con l'MSAA, `msaa-edges` (i pixel sui bordi, che l'MSAA calcola campione per campione). `--capture FILE` scrive l'ultimo frame in un file PPM, come lo mostra la finestra ma senza l'interfaccia, per confrontare macchine e versioni anche senza display; con `--exposure EV` l'esposizione è la stessa in ogni cattura.
 
-Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug) e `release`. Le build finiscono in `build/<preset>/`.
+Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug e il profiler [Tracy](tools/tracy/README.md)) e `release`. Le build finiscono in `build/<preset>/`.
 
 ## Licenza
 

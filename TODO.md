@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 17 dicembre 2026 (M7.0 fatta, con l'obiettivo della Radeon 610M rivisto a 1280×720 a 60 fps; i conti a 16 bit, rimandati, sono in Docs/ottimizzazioni.md; la prossima è M7.1, il job system, sul branch `m7`).
+Ultimo aggiornamento: 30 dicembre 2026 (M7.3 fatta; la prossima è M7.4, memoria per categorie e allocazioni nel frame, sul branch `m7`).
 
 ## Come si usa
 
@@ -69,7 +69,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M7 | M7.0 1080p nativi sulla Radeon 610M | fatto |
 | | M7.1 Job system | fatto |
 | | M7.2 Caricamento in parallelo | fatto |
-| | M7.3 Tracy e storico dei frame | in corso |
+| | M7.3 Tracy e storico dei frame | fatto |
 | | M7.4 Memoria per categorie e allocazioni nel frame | da fare |
 | | M7.5 CVar e console | da fare |
 | | M7.6 Stack trace e marcatori della GPU | da fare |
@@ -256,7 +256,7 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M7 | Job system | *Decisa il 16 dicembre 2026:* enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e dipendenze esplicite | D6 |
 | M7 | Profiler | *Decisa il 16 dicembre 2026:* Tracy, solo nel preset `profile` | D13 |
 | M7 | Allocatore generale | *Decisa il 16 dicembre 2026:* quello del sistema; mimalloc solo per una misura in M7.4, e si adotta solo se il progetto lo decide dopo la misura | D7 |
-| M7 | LTO e `-march=x86-64-v3` | *Decisa il 16 dicembre 2026:* si misurano in M7.3 e si adotta solo ciò che aiuta | — |
+| M7 | LTO e `-march=x86-64-v3` | *Decisa il 16 dicembre 2026:* si misurano in M7.3 e si adotta solo ciò che aiuta. *Misurate il 30 dicembre 2026:* nessuna delle due adottata, da riprovare con M10 | — |
 | M8 | Formato di testo | *Decisa il 16 dicembre 2026:* JSON con yyjson, per impostazioni, metadati degli asset e livelli | D8 |
 | M8 | Compressione delle texture | *Decisa il 16 dicembre 2026:* BC7, BC5 e BC4 calcolate dal cooker, in file KTX2 scritti da noi con la supercompressione zstd; limite a 2048 × 2048, con `r.textureMaxSize` per le GPU deboli | D12 |
 | M8 | Dipendenze del cooker | *Decisa il 16 dicembre 2026:* approvate tutte quelle che servono (yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo, stb_image_resize2). Se una rallenta o va in conflitto si cambia lei, o il cooker, secondo ciò che rende di più | — |
@@ -3528,7 +3528,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 ### M7.3 · Tracy e storico dei frame
 
-**Stato:** in corso
+**Stato:** fatto il 30 dicembre 2026
 
 **Obiettivo.** Nelle build `profile` Tracy mostra le zone della CPU (ciclo principale, pass, caricamento, lavori) e della GPU (i timer dei pass). Il pannello mostra un grafico degli ultimi frame, dove si vedono gli scatti. Si misurano due opzioni di build: LTO e x86-64-v3.
 
@@ -3565,7 +3565,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 - [x] Zone nel ciclo della sandbox, nel render graph, nel caricamento e nel job system.
 - [x] Contesto GPU di Tracy in `rhi`.
 - [x] Storico dei frame nel pannello.
-- [ ] Misure di LTO e x86-64-v3.
+- [x] Misure di LTO e x86-64-v3.
 
 **Test**
 
@@ -3589,16 +3589,11 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Note di lavoro**
 
-- **Da dove riprendere.** Interrotta il 18 dicembre 2026, su richiesta del progetto, dopo il pacchetto P1, salvato con il commit "M7.3, parte 1". Il controllo indipendente di P1 è stato fatto il 30 dicembre 2026, senza trovare difetti (esito negli appunti). Poi, nell'ordine:
-  - P2, fatto il 30 dicembre 2026: le zone della CPU, i nomi dei thread, il frame mark e `--wait-for-profiler`;
-  - P3, fatto il 30 dicembre 2026: le zone della GPU dai timer dei pass, con i timestamp calibrati;
-  - P4, fatto il 30 dicembre 2026: l'intervallo tra i frame in `rhi`, `render::FrameHistory` e la sezione "Last frames" del pannello;
-  - P5, fatto il 30 dicembre 2026: gli strumenti di Tracy, la cattura della stanza e `tools/tracy/check_alignment.py`;
-  - P6, il prossimo: le misure di LTO e x86-64-v3, con l'alimentatore collegato. *Deciso il 30 dicembre 2026:* si fanno sulla terza macchina, workstation1 (Radeon "Lucienne");
-  - P7: i documenti.
-- **Il progetto e le critiche sono persi** (30 dicembre 2026): stavano solo sul portatile, che ha smesso di funzionare. I pacchetti da P3 in poi si riprogettano da questo piano, e P6 non può più misurare lì. Com'erano: solo sul portatile, fuori da git, come i documenti di ricerca: `build/m73-ref/m73-design.json` (i sette pacchetti con le istruzioni), `build/m73-ref/m73-critiques.json` (29 critiche, una bloccante e sette maggiori, da applicare pacchetto per pacchetto) e il materiale della ricerca in `build/m73-ref/m73/`. Da un'altra macchina si riparte dal piano qui sopra e da queste note.
+- **Fatta il 30 dicembre 2026**, in sette pacchetti: P1 (opzioni, Tracy, `Profile.h`) sul portatile il 18 dicembre, P2–P7 su una terza macchina, workstation1 (Ryzen 3 5300U, Radeon "Lucienne"), dove sono state fatte anche le misure di P6.
+- **Resta da verificare**, quando ci sarà il desktop con la RTX 4060: le zone della GPU e i timestamp calibrati sul driver NVIDIA, con `check_alignment.py`. Non è misurato nemmeno il costo delle zone in `profile` senza un profiler collegato. La finestra del profiler di Tracy non è stata compilata: le catture si controllano dai dati esportati.
+- **Il progetto e le critiche sono persi** (30 dicembre 2026): stavano solo sul portatile, che ha smesso di funzionare. I pacchetti da P3 in poi sono stati riprogettati da questo piano. Erano fuori da git, come i documenti di ricerca: `build/m73-ref/m73-design.json` (i sette pacchetti con le istruzioni), `build/m73-ref/m73-critiques.json` (29 critiche, una bloccante e sette maggiori, da applicare pacchetto per pacchetto) e il materiale della ricerca in `build/m73-ref/m73/`.
 - **Cartelle di build nuove:** `build/profile` (Tracy acceso), `build/debug-tracy` (debug con Tracy, per i percorsi di Tracy con i validation layer), `build/tmp` (il `TMPDIR` delle build pesanti, perché `/tmp` qui è in RAM).
-- **Appunti dei pacchetti, da riordinare alla chiusura:**
+- **Appunti dei pacchetti:**
   - **P2, 30 dicembre 2026: zone della CPU**, sulla stessa terza macchina, dal piano e da queste note: il progetto e le critiche di `build/m73-ref/` stanno sul portatile, quindi le critiche su P2 non sono state lette.
     - Le zone stanno dentro le funzioni dei moduli e non attorno alle chiamate nella sandbox: ogni programma che usa l'engine le ha. L'elenco è in `core.md`, sezione Profiling. Hanno nomi letterali, tranne quelle dei pass (`KAY_PROFILE_ZONE_DYNAMIC`), che prendono il nome del pass, lo stesso del timer della GPU: P3 può abbinarle.
     - `KAY_PROFILE_FRAME` sta nella sandbox, dopo `Device::endFrame`: un frame saltato non conta. I thread del job system danno il loro nome anche a Tracy.
@@ -3616,6 +3611,9 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
     - Verifica: cattura della stanza, 300 frame, 3.299 zone, nessuna sovrapposta. Ogni frame della GPU comincia almeno 0,22 ms dopo l'inizio del suo `Submit`, e l'attesa della CPU finisce almeno 0,08 ms dopo la GPU. Lo stesso con `debug-tracy` e la validation, sulla Radeon e su llvmpipe, senza messaggi. `ctest` 12 voci su 12 in `debug`, `profile` e `debug-tracy`.
     - Limite: in una seconda cattura dello stesso programma le zone della GPU dei primi due frame sono spostate (−8,3 e −0,6 ms). `check_alignment.py` (P5) deve usare la prima cattura, con `--wait-for-profiler`.
     - Costo con il profiler collegato, stanza a 1280×720 in `profile`, 400 frame, tre prove alternate: GPU 9,06–9,24 ms contro 9,03–9,32 senza; CPU 0,60–0,64 contro 0,57–0,61.
+  - **P6, 30 dicembre 2026: LTO e x86-64-v3, misurate e non adottate.** La tabella è in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#lto-e-x86-64-v3), la decisione in ARCHITECTURE.md §8.
+    - Quattro build da zero, una alla volta, in cartelle temporanee, poi cancellate; prove alternate, un'esecuzione alla volta.
+    - Le suite delle varianti, lanciate insieme, hanno rivelato un difetto di un test: `the pipeline cache is saved and one from another GPU is ignored` usava un file a nome fisso in `/tmp/kay-tests`, e due suite insieme si scontravano (12 processi falliti su 18, con tre copie della stessa build). Ora usa `ScratchDirectory`: 24 su 24 a posto.
   - **P5, 30 dicembre 2026: cattura della stanza e controllo dell'allineamento.**
     - `tools/tracy/check_alignment.py` legge una cattura con `tracy-csvexport` e abbina la n-esima zona della GPU di un pass alla n-esima zona della CPU con lo stesso nome. La GPU non può cominciare un frame prima del suo `Submit`, e la CPU non può smettere di aspettarlo prima che la GPU l'abbia finito: i due margini più piccoli limitano l'errore da entrambi i lati.
     - Stanza, `profile`, 300 frame: 3.299 zone della GPU, al massimo 0,054 ms in ritardo o 0,080 in anticipo. Con `debug-tracy` e la validation, 150 frame: 0,384 e 0,252. Su llvmpipe, senza timestamp calibrati, 200 frame del cubo: allineate.

@@ -25,6 +25,7 @@
 
 #include "PresentFixture.h"
 #include "ScopedLogLevel.h"
+#include "ScratchDirectory.h"
 #include "kay/assets/Mesh.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
@@ -68,6 +69,7 @@ using kay::rhi::TextureState;
 using kay::rhi::TextureUsage;
 using kay::tests::ExpectedErrors;
 using kay::tests::PresentFixture;
+using kay::tests::ScratchDirectory;
 
 constexpr u32 kTargetSize = 64;
 constexpr std::array<f32, 4> kClearColor = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -1566,36 +1568,19 @@ TEST_CASE("rhi::Device: the pipeline cache is saved and one from another GPU is 
 {
     const std::vector<std::byte> shader = readShader(KAY_TEST_SHADER_DIR, "draw_test.spv");
     REQUIRE_FALSE(shader.empty());
+    // A folder of its own: ctest runs the suite on two GPUs, and other builds may run it at the same time.
+    const ScratchDirectory scratch("kay-pipeline-cache-tests");
+    const std::filesystem::path path = scratch.path() / "pipeline-cache.bin";
     std::error_code error;
-    const std::filesystem::path directory = std::filesystem::temp_directory_path(error) / "kay-tests";
-    REQUIRE_FALSE(error);
-    std::filesystem::create_directories(directory, error);
-    REQUIRE_FALSE(error);
 
     // Part of the message logged by Device::create for a cache it cannot use.
     constexpr std::string_view kForeignCacheMessage = "was written by another GPU or driver";
     // Part of the message logged by the Device destructor for a cache the driver returned incomplete.
     constexpr std::string_view kIncompleteCacheMessage = "returned an incomplete pipeline cache";
-    std::filesystem::path path;
     const auto createPipeline = [&shader](Device& device)
     {
         return createRectPipeline(device, shader, Format::Rgba8Unorm, CullMode::Back, false).isValid();
     };
-    {
-        std::optional<Device> device = createTestDevice();
-        REQUIRE(device.has_value());
-        // One file per GPU: ctest may run the suite on two GPUs at the same time.
-        std::string name = "pipeline-cache-" + device->gpuInfo().name + ".bin";
-        for (char& character : name)
-        {
-            const bool plain = (character >= 'a' && character <= 'z') ||
-                               (character >= 'A' && character <= 'Z') ||
-                               (character >= '0' && character <= '9') || character == '.' || character == '-';
-            character = plain ? character : '_';
-        }
-        path = directory / name;
-    }
-    std::filesystem::remove(path, error);
 
     // First run: no file yet; the destructor writes it.
     bool incomplete = false;
@@ -1635,7 +1620,6 @@ TEST_CASE("rhi::Device: the pipeline cache is saved and one from another GPU is 
             CHECK(log.contains(kIncompleteCacheMessage));
         }
         CHECK_FALSE(std::filesystem::exists(path, error));
-        std::filesystem::remove(path, error);
         return;
     }
     const std::optional<std::vector<std::byte>> saved = kay::readBinaryFile(path);
@@ -1671,7 +1655,6 @@ TEST_CASE("rhi::Device: the pipeline cache is saved and one from another GPU is 
     REQUIRE(replaced.has_value());
     REQUIRE(replaced->size() > 16u);
     CHECK(std::memcmp(replaced->data(), saved->data(), 16) == 0); // the right device id again
-    std::filesystem::remove(path, error);
 }
 
 TEST_CASE("rhi::CommandList: frames draw into the backbuffer with a depth target")
