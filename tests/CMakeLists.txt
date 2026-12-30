@@ -9,6 +9,7 @@ add_executable(kay-tests
     assets/LightsFileTests.cpp
     assets/MeshTests.cpp
     assets/SceneAssetTests.cpp
+    core/CVarTests.cpp
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
     core/JobSystemTests.cpp

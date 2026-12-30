@@ -7,6 +7,7 @@ target_sources(kay-core
         src/Log.cpp
         src/LogFile.cpp
         src/Assert.cpp
+        src/CVar.cpp
         src/Environment.cpp
         src/File.cpp
         src/JobSystem.cpp
@@ -18,6 +19,7 @@ target_sources(kay-core
         BASE_DIRS include
         FILES
             include/kay/core/Assert.h
+            include/kay/core/CVar.h
             include/kay/core/Config.h
             include/kay/core/Environment.h
             include/kay/core/File.h

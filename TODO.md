@@ -71,7 +71,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.2 Caricamento in parallelo | fatto |
 | | M7.3 Tracy e storico dei frame | fatto |
 | | M7.4 Memoria per categorie e allocazioni nel frame | fatto |
-| | M7.5 CVar e console | da fare |
+| | M7.5 CVar e console | in corso |
 | | M7.6 Stack trace e marcatori della GPU | da fare |
 | | M7.7 Comandi registrati su più thread | da fare |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
@@ -3747,7 +3747,7 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 ### M7.5 · CVar e console
 
-**Stato:** da fare
+**Stato:** in corso dal 30 dicembre 2026
 
 **Obiettivo.** Le impostazioni dell'engine diventano variabili con un nome, come `r.vsync` o `r.resolutionScale`. Una console in ImGui le legge e le cambia, e si possono dare anche dalla riga di comando.
 
@@ -3801,7 +3801,13 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
 
 **Note di lavoro**
 
-—
+Diviso in parti, ognuna con il suo commit:
+
+- P1: il registro in `core` (`CVar.h`), con i comandi `help`, `list` e `reset` e il completamento.
+- P2: `render::registerCVars`.
+- P3: la console (`render::Console`) e le ultime righe del log (`core::LogHistory`).
+- P4: F2 e `--set` nella sandbox, e il massimo dei thread del job system come variabile.
+- P5: documenti e chiusura.
 
 ### M7.6 · Stack trace e marcatori della GPU
 
