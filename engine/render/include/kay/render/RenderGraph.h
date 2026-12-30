@@ -96,8 +96,9 @@ private:
 
 // The GPU work of a frame as a list of passes, each declaring the textures it reads and writes. The graph
 // records the barriers between the passes and takes the temporary textures from a TexturePool; the passes run
-// in the order they were added. Each pass gets a GPU timer (CommandList::beginTimer) and a debug label with
-// its name, and the graph measures the CPU time of its recording (passCpuMilliseconds). Every frame:
+// in the order they were added. Each pass gets a GPU timer (CommandList::beginTimer), a GPU marker
+// (CommandList::beginMarker) and a debug label with its name, and the graph measures the CPU time of its
+// recording (passCpuMilliseconds). Every frame:
 //
 //     graph.clear();
 //     const GraphTexture backbuffer =
@@ -148,8 +149,8 @@ public:
     [[nodiscard]] rhi::TextureUsage textureUsage(GraphTexture texture) const;
 
     // Records the passes into `commands`, in a frame (Device::commandList) or in Device::submitImmediate.
-    // The GPU timers work in frames only. It takes the temporary textures from `pool` first: when one cannot
-    // be created, it records nothing and returns false (logged).
+    // The GPU timers and markers work in frames only. It takes the temporary textures from `pool` first: when
+    // one cannot be created, it records nothing and returns false (logged).
     [[nodiscard]] bool execute(TexturePool& pool, rhi::CommandList& commands);
     // The rhi texture behind a graph texture, for the pass functions (for example for Device::textureIndex).
     // A temporary texture has one from the start of execute: after execute returns, the pool may give it to

@@ -390,6 +390,37 @@ TEST_CASE("render::RenderGraph: execute measures the CPU time of each pass")
     checkNoMessages(*device);
 }
 
+TEST_CASE("render::RenderGraph: in a frame, every pass has a GPU marker with its name")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(false));
+    Device& device = *fixture.device;
+    TexturePool pool(device);
+    RenderGraph graph;
+
+    REQUIRE(fixture.beginFrame());
+    const GraphTexture backbuffer =
+        graph.importTexture(device.backbuffer(), TextureState::ColorAttachment, "Backbuffer");
+    graph.addPass("Clear").colorAttachment(backbuffer, LoadOp::Clear, {0.1f, 0.2f, 0.3f, 1.0f});
+    graph.addPass("Load").colorAttachment(backbuffer, LoadOp::Load);
+    CommandList commands = device.commandList();
+    const bool executed = graph.execute(pool, commands);
+    device.endFrame();
+    REQUIRE(executed);
+    device.waitIdle();
+
+    const std::vector<kay::rhi::FrameProgress> frames = device.gpuProgress();
+    if (frames.empty())
+    {
+        // No markers here, or none that can be read now (tests/rhi/MarkerTests.cpp).
+        MESSAGE("no GPU markers to read on " << device.gpuInfo().name);
+        return;
+    }
+    REQUIRE(frames.size() == 1u);
+    CHECK(toString(frames[0]) == "frame 1: finished Clear, Load");
+    checkNoMessages(device);
+}
+
 TEST_CASE("render::RenderGraph: in a frame, every pass has a GPU timer with its name")
 {
     PresentFixture fixture;

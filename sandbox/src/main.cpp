@@ -1182,11 +1182,15 @@ void applyOptions(const Options& options, RenderSettings& settings)
     settings.exposure.mode = sceneFile ? ExposureMode::Automatic : ExposureMode::Camera;
     settings.emissiveScale = sceneFile ? kSceneEmissiveScale : 1.0f;
     kay::JobSystemDesc jobSystemDesc;
+    bool gpuMarkers = true;
     kay::CVarRegistry variables;
     kay::render::registerCVars(variables, settings);
     variables.addInt({"jobs.maxThreads", "The most threads of the job system, read at the start only",
                       kay::CVarFlags::Saved},
                      jobSystemDesc.maxThreads, 1, static_cast<u32>(kMaxThreads));
+    variables.addBool({"rhi.gpuMarkers", "Notes which pass the GPU is in, for the log of a lost device; read "
+                                         "at the start only"},
+                      gpuMarkers);
     applyOptions(options, settings);
     jobSystemDesc.threadCount = options.threads;
     for (const auto& [name, value] : options.variables)
@@ -1259,6 +1263,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     deviceDesc.applicationName = "KayEngine Sandbox";
     deviceDesc.window = &*window;
     deviceDesc.vsync = settings.vsync;
+    deviceDesc.gpuMarkers = gpuMarkers;
     deviceDesc.anisotropy = settings.anisotropy;
     deviceDesc.frameRateLimit = settings.frameRateLimitFor(window->displayRefreshRate());
     if (userData)

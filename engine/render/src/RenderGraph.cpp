@@ -372,6 +372,7 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
         KAY_PROFILE_ZONE_DYNAMIC(pass.name); // the same name as the GPU timer
         const u64 passStart = monotonicNanoseconds();
         commands.beginDebugLabel(pass.name);
+        commands.beginMarker(pass.name); // around the barriers too: they can hang as well
         commands.beginTimer(pass.name);
         recordBarriers(commands, std::span(m_barriers).subspan(pass.firstBarrier, pass.barrierCount));
         const bool rendering = pass.colorCount > 0 || pass.depth.texture.isValid();
@@ -402,6 +403,7 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
             commands.endRendering();
         }
         commands.endTimer();
+        commands.endMarker();
         commands.endDebugLabel();
         pass.cpuMilliseconds = static_cast<f64>(monotonicNanoseconds() - passStart) / 1e6;
     }

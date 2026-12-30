@@ -221,7 +221,10 @@ std::vector<FrameProgress> Device::Impl::gpuProgress(bool deviceLost) const
     for (usize slot = 0; slot < frames.size(); ++slot)
     {
         const FrameSlot& recorded = frames[slot];
-        const bool recordingNow = frameInProgress && slot == frameSlot;
+        // The current frame counts from its submission on, though the present that follows can still fail.
+        // Before, its slot has the number of an older frame and the markers of the new one.
+        const bool recordingNow =
+            frameInProgress && slot == frameSlot && recorded.completionValue != submittedFrames;
         if (recorded.completionValue == 0 || recordingNow)
         {
             continue; // nothing of it is on the GPU
