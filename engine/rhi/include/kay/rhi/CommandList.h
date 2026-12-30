@@ -18,6 +18,8 @@
 namespace kay::rhi
 {
 
+struct CommandRecording; // private to rhi
+
 // What a texture is about to be used for. A barrier (CommandList::barriers, CommandList::transition) moves a
 // texture into a state; each state needs the matching usage (TextureUsage).
 enum class TextureState : u8
@@ -70,11 +72,19 @@ struct DepthTarget
     TextureHandle resolve;
 };
 
+// The most parts of a rendering (RenderingDesc::parts).
+inline constexpr u32 kMaxRenderingParts = 64;
+
 struct RenderingDesc
 {
     // The color targets, from the first; the first invalid texture ends the list.
     std::array<ColorTarget, kMaxColorTargets> colorTargets{};
     DepthTarget depthTarget;
+    // More than 0, at most kMaxRenderingParts: the draws come in this many parts, each recorded into a list
+    // of its own (CommandList::beginPart), so that several threads can record them at once. The list that
+    // begins the rendering records nothing until endRendering. Worth it for hundreds of draws: a part costs
+    // a command buffer.
+    u32 parts = 0;
 };
 
 enum class IndexType : u8
@@ -94,6 +104,10 @@ enum class IndexType : u8
 // (bufferBarriers), recorded by whoever writes it: the graph knows textures only. Misuse is a programming
 // error (assert): drawing outside a rendering, without a pipeline, with targets the pipeline was not made
 // for, or into a texture in the wrong state.
+//
+// Threads: the list of the frame and that of submitImmediate belong to the main thread. The parts of a
+// rendering (RenderingDesc::parts) can be recorded on any thread, each part by one thread; meanwhile nothing
+// may create or destroy buffers, textures or pipelines.
 class CommandList
 {
 public:
@@ -122,7 +136,15 @@ public:
     // targets; the viewport has a negative height, so Y goes up as in normalized device coordinates
     // (ARCHITECTURE.md §4).
     void beginRendering(const RenderingDesc& desc);
+    // With RenderingDesc::parts, every part must have ended: the GPU runs them in the order of their numbers,
+    // whatever the order they were recorded in. Afterwards no pipeline and no index buffer is bound.
     void endRendering();
+    // In a rendering with RenderingDesc::parts: the list that records part `part`, numbered from 0, from any
+    // thread. Each part begins once. It starts with the whole targets as viewport and scissor and with
+    // nothing bound, and takes draws only: no barriers, dispatches, GPU timers or GPU markers.
+    [[nodiscard]] CommandList beginPart(u32 part) const;
+    // On the list of a part, by the thread that recorded it: the part is complete.
+    void endPart();
     // Limits the draws that follow to a rectangle of the targets, in pixels from their top-left corner (the
     // rows of the image, whatever the viewport's direction): pixels outside it are not touched. The rectangle
     // is clipped to the targets, and an empty one lets nothing through. Inside a rendering, until the next
@@ -181,9 +203,13 @@ public:
 
 private:
     friend class Device;
-    explicit CommandList(Device::Impl& device) : m_device(&device) {}
+    CommandList(Device::Impl& device, CommandRecording& recording)
+        : m_device(&device), m_recording(&recording)
+    {
+    }
 
     Device::Impl* m_device;
+    CommandRecording* m_recording; // of the frame, of submitImmediate or of a part of a rendering
 };
 
 } // namespace kay::rhi

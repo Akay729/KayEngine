@@ -366,7 +366,9 @@ Device::Impl::~Impl()
             vkDestroyQueryPool(device.device, slot.timestampPool, nullptr);
             vkDestroySemaphore(device.device, slot.imageAcquired, nullptr);
             vkDestroyCommandPool(device.device, slot.commandPool, nullptr);
+            destroyRenderingParts(slot.renderingParts);
         }
+        destroyRenderingParts(immediateParts);
         vkDestroySemaphore(device.device, frameTimeline, nullptr);
         vkb::destroy_device(device);
     }
@@ -1164,6 +1166,7 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     {
         impl.failed("vkBeginCommandBuffer", begun);
     }
+    slot.renderingParts.used = 0;
     slot.timerCount = 0;
     slot.openTimerCount = 0;
     slot.markerCount = 0;

@@ -73,7 +73,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.4 Memoria per categorie e allocazioni nel frame | fatto |
 | | M7.5 CVar e console | fatto |
 | | M7.6 Stack trace e marcatori della GPU | fatto |
-| | M7.7 Comandi registrati su più thread | da fare |
+| | M7.7 Comandi registrati su più thread | in corso |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
 | | M8.2 Cooker, database degli asset e mesh | da fare |
 | | M8.3 Texture compresse BC in KTX2 | da fare |
@@ -3928,7 +3928,7 @@ Non verificato:
 
 ### M7.7 · Comandi registrati su più thread (chiude M7 e la v0.1.1)
 
-**Stato:** da fare
+**Stato:** in corso dal 30 dicembre 2026
 
 **Obiettivo.** I pass del render graph registrano i loro comandi in parallelo, nei lavori del job system, e la GPU li riceve nell'ordine del grafo. Su Vulkan, come su D3D12, registrare tutto su un thread diventa il limite quando i disegni crescono; con D3D11 era il contrario. La v0.1.1 si chiude con le misure della tappa.
 
@@ -3939,7 +3939,9 @@ Non verificato:
 - `engine/render/src/GBufferPass.cpp` (i disegni);
 - M7.1 e M7.3.
 
-**Decisioni da prendere**, con la raccomandazione:
+**Decisione del 30 dicembre 2026:** si registrano su più thread **solo i disegni** dei pass che ne hanno molti, sopra una soglia, in command buffer secondari. Barriere, timer, marcatori e pass piccoli restano sul thread principale. Nella stanza 10 pass su 11 si registrano in 0,004–0,026 ms, meno di quanto costa affidarli a un altro thread: il tempo sta nei disegni di "GBuffer" e "Shadow". Così `rhi` non deve seguire su più thread lo stato delle texture, i timer, i marcatori e il contesto di Tracy. La lista di comandi per ogni pass, prevista qui sotto, si riprende se un giorno i pass senza molti disegni peseranno.
+
+**Decisioni da prendere**, con la raccomandazione di partenza:
 
 - **`rhi`:** un command pool per thread e per frame in volo, azzerato quando il frame torna libero. Le regole diventano esplicite: si registra da ogni thread, ognuno nella sua `CommandList`; creare e distruggere risorse, aggiornare il set bindless e inviare restano sul thread principale.
 - **Render graph:** le barriere si calcolano come oggi, sul thread principale; poi ogni pass, o gruppo di pass vicini, registra in una sua `CommandList` dentro un lavoro, e le liste si inviano nell'ordine del grafo. I timer della GPU restano per pass.
@@ -3978,7 +3980,13 @@ Il branch `m7` è pronto per l'unione e per il tag `v0.1.1`, che vanno chiesti.
 
 **Note di lavoro**
 
-—
+- **Parti:** 1) `rhi`, un rendering diviso in parti; 2) `render`, i disegni divisi fra i thread; 3) sandbox, la scena con molte istanze e l'interruttore; 4) misure, ThreadSanitizer, documenti e versione 0.1.1.
+- **Parte 1, `rhi`** (30 dicembre 2026):
+  - `RenderingDesc::parts` divide un rendering in parti (al massimo 64). `CommandList::beginPart(n)` dà la lista della parte `n`, da qualsiasi thread; `endPart` la chiude; `endRendering` le fa eseguire alla GPU nell'ordine dei loro numeri. Una parte accetta solo disegni: barriere, dispatch, timer e marcatori sono errori di programmazione (assert).
+  - Ogni `CommandList` ha ora il suo stato (`CommandRecording`), che prima era uno solo nel device.
+  - Un command pool per parte, non per thread come nella raccomandazione: vale comunque la regola di Vulkan (un pool, un thread alla volta), non serve passare il numero del thread, e la memoria dipende da quante sono le parti, non da quale thread le registra.
+  - Test: `tests/rhi/RenderingPartsTests.cpp`, 5 casi: ordine delle parti registrate al contrario, un thread per parte, job system ripetuto 20 volte, MSAA con profondità e resolve, frame con timer e marcatori.
+  - ThreadSanitizer su questa macchina: `libtsan` non è installata, la build usa quella del pacchetto di Fedora estratta in una cartella temporanea. I casi nuovi non danno segnalazioni sulla Radeon. Su llvmpipe ce n'è una dentro il driver (`lp_fence_destroy`), che c'è anche con i test di prima: è in `tests/tsan.supp`.
 
 ---
 

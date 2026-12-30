@@ -5,11 +5,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "DeviceImpl.h"
 #include "kay/core/Assert.h"
@@ -117,37 +120,117 @@ struct StateInfo
     return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 }
 
-} // namespace
-
-VkCommandBuffer Device::Impl::recordingCommands() const
+// The command buffer of a list, which must be recording.
+[[nodiscard]] VkCommandBuffer openCommands(const CommandRecording& recording)
 {
     KAY_ASSERT_MSG(recording.commands != VK_NULL_HANDLE,
-                   "CommandList used outside its frame or its submitImmediate");
+                   "CommandList used outside its frame, its submitImmediate or its part of a rendering");
     return recording.commands;
 }
 
-void Device::Impl::checkDraw() const
+// As openCommands, for a command about to be recorded: while a rendering is recorded in parts, Vulkan takes
+// nothing from the list that began it.
+[[nodiscard]] VkCommandBuffer recordingCommands(const CommandRecording& recording)
 {
-    KAY_ASSERT_MSG(recording.insideRendering, "draw outside beginRendering and endRendering");
-    const PipelineRecord* pipeline = pipelines.get(recording.pipeline);
+    KAY_ASSERT_MSG(recording.partCount == 0,
+                   "command recorded into a rendering made of parts: record it into a part (beginPart)");
+    return openCommands(recording);
+}
+
+// The viewport and the scissor over the whole targets of the rendering of `recording`.
+void setFullViewport(const CommandRecording& recording)
+{
+    // A negative height flips the viewport, so Y goes up in normalized device coordinates (core since Vulkan
+    // 1.1). Depth spans the whole [0, 1] range: 1 is near, 0 far.
+    VkViewport viewport{};
+    viewport.x = 0.0f;
+    viewport.y = static_cast<f32>(recording.renderHeight);
+    viewport.width = static_cast<f32>(recording.renderWidth);
+    viewport.height = -static_cast<f32>(recording.renderHeight);
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(recording.commands, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, {recording.renderWidth, recording.renderHeight}};
+    vkCmdSetScissor(recording.commands, 0, 1, &scissor);
+}
+
+} // namespace
+
+RenderingParts& Device::Impl::currentRenderingParts()
+{
+    return insideSubmitImmediate ? immediateParts : frames[frameSlot].renderingParts;
+}
+
+u32 Device::Impl::takeRenderingParts(u32 count)
+{
+    RenderingParts& taken = currentRenderingParts();
+    const u32 first = taken.used;
+    taken.used += count;
+    for (u32 i = first; i < taken.used; ++i)
+    {
+        if (i < taken.parts.size())
+        {
+            taken.parts[i]->recording = CommandRecording{};
+            continue;
+        }
+        auto part = std::make_unique<RenderingPart>();
+        VkCommandPoolCreateInfo poolInfo{};
+        poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        poolInfo.queueFamilyIndex = graphicsQueueFamily;
+        if (const VkResult created = vkCreateCommandPool(device.device, &poolInfo, nullptr, &part->pool);
+            created != VK_SUCCESS)
+        {
+            failed("vkCreateCommandPool (part of a rendering)", created);
+        }
+        VkCommandBufferAllocateInfo allocateInfo{};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        allocateInfo.commandPool = part->pool;
+        allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+        allocateInfo.commandBufferCount = 1;
+        if (const VkResult allocated =
+                vkAllocateCommandBuffers(device.device, &allocateInfo, &part->commands);
+            allocated != VK_SUCCESS)
+        {
+            failed("vkAllocateCommandBuffers (part of a rendering)", allocated);
+        }
+        setDebugName(VK_OBJECT_TYPE_COMMAND_BUFFER, std::bit_cast<u64>(part->commands), "Rendering part");
+        taken.parts.push_back(std::move(part));
+    }
+    return first;
+}
+
+void Device::Impl::destroyRenderingParts(RenderingParts& parts)
+{
+    for (const std::unique_ptr<RenderingPart>& part : parts.parts)
+    {
+        vkDestroyCommandPool(device.device, part->pool, nullptr);
+    }
+    parts.parts.clear();
+    parts.used = 0;
+}
+
+void Device::Impl::checkDraw(const CommandRecording& list) const
+{
+    KAY_ASSERT_MSG(list.insideRendering, "draw outside beginRendering and endRendering");
+    const PipelineRecord* pipeline = pipelines.get(list.pipeline);
     KAY_ASSERT_MSG(pipeline != nullptr && pipeline->bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS,
                    "draw without a graphics pipeline bound");
-    KAY_ASSERT_MSG(pipeline->colorCount == recording.colorCount &&
-                       pipeline->colorFormats == recording.colorFormats &&
-                       pipeline->depthFormat == recording.depthFormat,
+    KAY_ASSERT_MSG(pipeline->colorCount == list.colorCount && pipeline->colorFormats == list.colorFormats &&
+                       pipeline->depthFormat == list.depthFormat,
                    "draw with a pipeline made for other target formats than the rendering's");
-    KAY_ASSERT_MSG(pipeline->samples == recording.samples,
+    KAY_ASSERT_MSG(pipeline->samples == list.samples,
                    "draw with a pipeline of {} samples into targets of {} samples", pipeline->samples,
-                   recording.samples);
-    KAY_ASSERT_MSG(!pipeline->depthBias || recording.depthBiasSet,
+                   list.samples);
+    KAY_ASSERT_MSG(!pipeline->depthBias || list.depthBiasSet,
                    "draw with a depthBias pipeline: call setDepthBias after binding it");
 }
 
 void CommandList::barriers(std::span<const TextureBarrier> textures)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(!impl.recording.insideRendering,
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->insideRendering,
                    "barriers inside a rendering: call them before beginRendering");
     KAY_ASSERT_MSG(
         [textures]
@@ -245,8 +328,8 @@ std::optional<TextureState> CommandList::textureState(TextureHandle texture) con
 void CommandList::bufferBarriers(std::span<const BufferHandle> buffers)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(!impl.recording.insideRendering,
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->insideRendering,
                    "bufferBarriers inside a rendering: call them before beginRendering");
     std::array<VkBufferMemoryBarrier2, kBarrierBatchSize> batch{};
     for (usize first = 0; first < buffers.size(); first += kBarrierBatchSize)
@@ -293,9 +376,11 @@ void CommandList::bufferBarriers(std::span<const BufferHandle> buffers)
 void CommandList::beginRendering(const RenderingDesc& desc)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(!impl.recording.insideRendering,
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->insideRendering,
                    "beginRendering inside a rendering: call endRendering first");
+    KAY_ASSERT_MSG(desc.parts <= kMaxRenderingParts, "beginRendering: {} parts, at most {}", desc.parts,
+                   kMaxRenderingParts);
 
     // All targets have the size and the samples of the first one.
     u32 width = 0;
@@ -331,7 +416,7 @@ void CommandList::beginRendering(const RenderingDesc& desc)
         return record->view;
     };
 
-    CommandRecording& recording = impl.recording;
+    CommandRecording& recording = *m_recording;
     recording.colorFormats = {};
     recording.colorCount = 0;
     std::array<VkRenderingAttachmentInfo, kMaxColorTargets> colors{};
@@ -407,40 +492,122 @@ void CommandList::beginRendering(const RenderingDesc& desc)
     rendering.colorAttachmentCount = recording.colorCount;
     rendering.pColorAttachments = colors.data();
     rendering.pDepthAttachment = desc.depthTarget.texture.isValid() ? &depth : nullptr;
+    if (desc.parts > 0)
+    {
+        rendering.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+    }
     vkCmdBeginRendering(commands, &rendering);
-
-    // A negative height flips the viewport, so Y goes up in normalized device coordinates (core since Vulkan
-    // 1.1). Depth spans the whole [0, 1] range: 1 is near, 0 far.
-    VkViewport viewport{};
-    viewport.x = 0.0f;
-    viewport.y = static_cast<f32>(height);
-    viewport.width = static_cast<f32>(width);
-    viewport.height = -static_cast<f32>(height);
-    viewport.minDepth = 0.0f;
-    viewport.maxDepth = 1.0f;
-    vkCmdSetViewport(commands, 0, 1, &viewport);
-    const VkRect2D scissor{{0, 0}, {width, height}};
-    vkCmdSetScissor(commands, 0, 1, &scissor);
     recording.insideRendering = true;
     recording.renderWidth = width;
     recording.renderHeight = height;
     recording.samples = samples;
+    if (desc.parts == 0)
+    {
+        setFullViewport(recording);
+        return;
+    }
+    recording.firstPart = impl.takeRenderingParts(desc.parts);
+    recording.partCount = desc.parts;
 }
 
 void CommandList::endRendering()
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(impl.recording.insideRendering, "endRendering without beginRendering");
+    CommandRecording& recording = *m_recording;
+    const VkCommandBuffer commands = openCommands(recording);
+    KAY_ASSERT_MSG(recording.insideRendering, "endRendering without beginRendering");
+    KAY_ASSERT_MSG(!recording.isPart, "endRendering in a part of a rendering: call endPart");
+    if (recording.partCount > 0)
+    {
+        const RenderingParts& parts = impl.currentRenderingParts();
+        std::array<VkCommandBuffer, kMaxRenderingParts> buffers{};
+        for (u32 i = 0; i < recording.partCount; ++i)
+        {
+            const RenderingPart& part = *parts.parts[recording.firstPart + i];
+            KAY_ASSERT_MSG(part.recording.partEnded,
+                           "endRendering: part {} of {} was not recorded, or not ended", i,
+                           recording.partCount);
+            buffers[i] = part.commands;
+        }
+        vkCmdExecuteCommands(commands, recording.partCount, buffers.data());
+        recording.partCount = 0;
+        // Vulkan forgets what was bound in the command buffer that runs the others.
+        recording.pipeline = {};
+        recording.indexBufferBound = false;
+        recording.depthBiasSet = false;
+        recording.graphicsSetBound = false;
+        recording.computeSetBound = false;
+    }
     vkCmdEndRendering(commands);
-    impl.recording.insideRendering = false;
+    recording.insideRendering = false;
+}
+
+CommandList CommandList::beginPart(u32 part) const
+{
+    Device::Impl& impl = *m_device;
+    const CommandRecording& rendering = *m_recording;
+    KAY_ASSERT_MSG(part < rendering.partCount, "beginPart: part {} of a rendering with {} parts", part,
+                   rendering.partCount);
+    RenderingPart& taken = *impl.currentRenderingParts().parts[rendering.firstPart + part];
+    KAY_ASSERT_MSG(!taken.recording.isPart, "beginPart: part {} was already begun", part);
+    // The GPU has finished with what the pool held: beginFrame has waited for it.
+    if (const VkResult reset = vkResetCommandPool(impl.device.device, taken.pool, 0); reset != VK_SUCCESS)
+    {
+        impl.failed("vkResetCommandPool (part of a rendering)", reset);
+    }
+    VkCommandBufferInheritanceRenderingInfo renderingInfo{};
+    renderingInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO;
+    renderingInfo.colorAttachmentCount = rendering.colorCount;
+    renderingInfo.pColorAttachmentFormats = rendering.colorFormats.data();
+    renderingInfo.depthAttachmentFormat = rendering.depthFormat;
+    renderingInfo.rasterizationSamples = static_cast<VkSampleCountFlagBits>(rendering.samples);
+    VkCommandBufferInheritanceInfo inheritance{};
+    inheritance.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
+    inheritance.pNext = &renderingInfo;
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT |
+                      VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT; // inside the rendering
+    beginInfo.pInheritanceInfo = &inheritance;
+    if (const VkResult begun = vkBeginCommandBuffer(taken.commands, &beginInfo); begun != VK_SUCCESS)
+    {
+        impl.failed("vkBeginCommandBuffer (part of a rendering)", begun);
+    }
+
+    CommandRecording& recording = taken.recording;
+    recording = CommandRecording{};
+    recording.commands = taken.commands;
+    recording.isPart = true;
+    recording.insideRendering = true;
+    recording.renderWidth = rendering.renderWidth;
+    recording.renderHeight = rendering.renderHeight;
+    recording.colorFormats = rendering.colorFormats;
+    recording.colorCount = rendering.colorCount;
+    recording.depthFormat = rendering.depthFormat;
+    recording.samples = rendering.samples;
+    setFullViewport(recording);
+    return CommandList(impl, recording);
+}
+
+void CommandList::endPart()
+{
+    Device::Impl& impl = *m_device;
+    CommandRecording& recording = *m_recording;
+    const VkCommandBuffer commands = openCommands(recording);
+    KAY_ASSERT_MSG(recording.isPart, "endPart on a list that is not of a part of a rendering");
+    KAY_ASSERT_MSG(recording.openDebugLabels == 0, "endPart with a debug label still open");
+    if (const VkResult ended = vkEndCommandBuffer(commands); ended != VK_SUCCESS)
+    {
+        impl.failed("vkEndCommandBuffer (part of a rendering)", ended);
+    }
+    recording.commands = VK_NULL_HANDLE;
+    recording.partEnded = true;
 }
 
 void CommandList::setScissor(u32 x, u32 y, u32 width, u32 height)
 {
-    Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    const CommandRecording& recording = impl.recording;
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    const CommandRecording& recording = *m_recording;
     KAY_ASSERT_MSG(recording.insideRendering, "setScissor outside a rendering");
     // Clipped to the targets, without adding: huge values cannot wrap around. Vulkan accepts an empty
     // scissor, which lets nothing through.
@@ -455,42 +622,42 @@ void CommandList::setScissor(u32 x, u32 y, u32 width, u32 height)
 void CommandList::bindPipeline(PipelineHandle pipeline)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
     const PipelineRecord* record = impl.pipelines.get(pipeline);
     KAY_ASSERT_MSG(record != nullptr, "bindPipeline: invalid or stale pipeline handle");
     vkCmdBindPipeline(commands, record->bindPoint, record->pipeline);
     // Every pipeline shares the layout, so the set stays bound across pipelines of the same bind point.
-    bool& setBound = record->bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS ? impl.recording.graphicsSetBound
-                                                                          : impl.recording.computeSetBound;
+    bool& setBound = record->bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS ? m_recording->graphicsSetBound
+                                                                          : m_recording->computeSetBound;
     if (!setBound)
     {
         vkCmdBindDescriptorSets(commands, record->bindPoint, impl.pipelineLayout, 0, 1, &impl.bindlessSet, 0,
                                 nullptr);
         setBound = true;
     }
-    impl.recording.pipeline = pipeline;
+    m_recording->pipeline = pipeline;
     if (record->bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS && !record->depthBias)
     {
-        impl.recording.depthBiasSet = false;
+        m_recording->depthBiasSet = false;
     }
 }
 
 void CommandList::setDepthBias(f32 constantFactor, f32 slopeFactor)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    const PipelineRecord* pipeline = impl.pipelines.get(impl.recording.pipeline);
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    const PipelineRecord* pipeline = impl.pipelines.get(m_recording->pipeline);
     KAY_ASSERT_MSG(pipeline != nullptr && pipeline->depthBias,
                    "setDepthBias without a pipeline made with depthBias bound");
     // No clamp: depthBiasClamp is an optional feature.
     vkCmdSetDepthBias(commands, constantFactor, 0.0f, slopeFactor);
-    impl.recording.depthBiasSet = true;
+    m_recording->depthBiasSet = true;
 }
 
 void CommandList::pushConstantBytes(std::span<const std::byte> data, u32 offset)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
     KAY_ASSERT_MSG(offset % 4 == 0 && data.size() % 4 == 0,
                    "push constants: offset and size must be multiples of 4");
     KAY_ASSERT_MSG(!data.empty() && offset + data.size() <= kPushConstantSize,
@@ -503,7 +670,7 @@ void CommandList::pushConstantBytes(std::span<const std::byte> data, u32 offset)
 void CommandList::bindIndexBuffer(BufferHandle buffer, IndexType type, u64 offset)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
     const BufferRecord* record = impl.buffers.get(buffer);
     KAY_ASSERT_MSG(record != nullptr, "bindIndexBuffer: invalid or stale buffer handle");
     KAY_ASSERT_MSG(record->indexData, "bindIndexBuffer: the buffer was not created with indexData");
@@ -512,14 +679,14 @@ void CommandList::bindIndexBuffer(BufferHandle buffer, IndexType type, u64 offse
                    "bindIndexBuffer: the offset must be a multiple of the index size, inside the buffer");
     vkCmdBindIndexBuffer(commands, record->buffer, offset,
                          type == IndexType::U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
-    impl.recording.indexBufferBound = true;
+    m_recording->indexBufferBound = true;
 }
 
 void CommandList::draw(u32 vertexCount, u32 instanceCount, u32 firstVertex, u32 firstInstance)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    impl.checkDraw();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    impl.checkDraw(*m_recording);
     vkCmdDraw(commands, vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
@@ -527,18 +694,18 @@ void CommandList::drawIndexed(u32 indexCount, u32 instanceCount, u32 firstIndex,
                               u32 firstInstance)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    impl.checkDraw();
-    KAY_ASSERT_MSG(impl.recording.indexBufferBound, "drawIndexed without an index buffer bound");
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    impl.checkDraw(*m_recording);
+    KAY_ASSERT_MSG(m_recording->indexBufferBound, "drawIndexed without an index buffer bound");
     vkCmdDrawIndexed(commands, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
 }
 
 void CommandList::dispatch(u32 groupsX, u32 groupsY, u32 groupsZ)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(!impl.recording.insideRendering, "dispatch inside a rendering: call endRendering first");
-    const PipelineRecord* pipeline = impl.pipelines.get(impl.recording.pipeline);
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->insideRendering, "dispatch inside a rendering: call endRendering first");
+    const PipelineRecord* pipeline = impl.pipelines.get(m_recording->pipeline);
     KAY_ASSERT_MSG(pipeline != nullptr && pipeline->bindPoint == VK_PIPELINE_BIND_POINT_COMPUTE,
                    "dispatch without a compute pipeline bound");
     vkCmdDispatch(commands, groupsX, groupsY, groupsZ);
@@ -547,7 +714,8 @@ void CommandList::dispatch(u32 groupsX, u32 groupsY, u32 groupsZ)
 void CommandList::beginTimer(std::string_view name)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->isPart, "beginTimer in a part of a rendering");
     if (impl.insideSubmitImmediate)
     {
         return; // no frame to report the time to
@@ -573,7 +741,8 @@ void CommandList::beginTimer(std::string_view name)
 void CommandList::endTimer()
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->isPart, "endTimer in a part of a rendering");
     if (impl.insideSubmitImmediate)
     {
         return;
@@ -593,7 +762,8 @@ void CommandList::endTimer()
 void CommandList::beginMarker(std::string_view name)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->isPart, "beginMarker in a part of a rendering");
     if (impl.insideSubmitImmediate)
     {
         return; // not part of a frame
@@ -611,7 +781,8 @@ void CommandList::beginMarker(std::string_view name)
 void CommandList::endMarker()
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(!m_recording->isPart, "endMarker in a part of a rendering");
     if (impl.insideSubmitImmediate)
     {
         return;
@@ -625,8 +796,8 @@ void CommandList::endMarker()
 void CommandList::beginDebugLabel(std::string_view name)
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    ++impl.recording.openDebugLabels;
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    ++m_recording->openDebugLabels;
     if (!impl.debugUtilsEnabled || vkCmdBeginDebugUtilsLabelEXT == nullptr)
     {
         return;
@@ -643,9 +814,9 @@ void CommandList::beginDebugLabel(std::string_view name)
 void CommandList::endDebugLabel()
 {
     Device::Impl& impl = *m_device;
-    const VkCommandBuffer commands = impl.recordingCommands();
-    KAY_ASSERT_MSG(impl.recording.openDebugLabels > 0, "endDebugLabel without beginDebugLabel");
-    --impl.recording.openDebugLabels;
+    const VkCommandBuffer commands = recordingCommands(*m_recording);
+    KAY_ASSERT_MSG(m_recording->openDebugLabels > 0, "endDebugLabel without beginDebugLabel");
+    --m_recording->openDebugLabels;
     // The same condition as in beginDebugLabel, which does not change while the device lives.
     if (!impl.debugUtilsEnabled || vkCmdEndDebugUtilsLabelEXT == nullptr)
     {
@@ -658,7 +829,7 @@ CommandList Device::commandList()
 {
     KAY_ASSERT(m_impl != nullptr);
     KAY_ASSERT_MSG(m_impl->frameInProgress, "commandList is available between beginFrame and endFrame");
-    return CommandList(*m_impl);
+    return CommandList(*m_impl, m_impl->recording);
 }
 
 bool Device::submitImmediate(const std::function<void(CommandList&)>& record)
@@ -678,8 +849,9 @@ bool Device::submitImmediate(const std::function<void(CommandList&)>& record)
     }
     impl.recording = CommandRecording{};
     impl.recording.commands = impl.immediateCommands;
+    impl.immediateParts.used = 0;
     impl.insideSubmitImmediate = true;
-    CommandList commands(impl);
+    CommandList commands(impl, impl.recording);
     record(commands);
     KAY_ASSERT_MSG(!impl.recording.insideRendering, "submitImmediate: a rendering was not ended");
     KAY_ASSERT_MSG(impl.recording.openDebugLabels == 0, "submitImmediate: a debug label was not ended");

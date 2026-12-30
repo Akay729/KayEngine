@@ -9,3 +9,9 @@
 # first: the dependent cannot start before the count that follows them. Seen with tests/core/JobSystemTests.cpp
 # on 17 December 2026; the fix belongs in enkiTS (memory_order_acq_rel).
 race:enki::TaskScheduler::TaskComplete
+
+# Mesa's llvmpipe (26.3.2): the thread of its queue destroys a fence while a rasterizer thread is leaving the
+# mutex and the condition variable of that same fence. All inside the driver, which is not compiled with
+# ThreadSanitizer: the tests of the render graph that record on one thread show it too. Seen on 30 December
+# 2026.
+race:lp_fence_destroy

@@ -177,12 +177,19 @@ struct PipelineRecord
     std::unique_ptr<PipelineSource> source;
 };
 
-// What a CommandList is recording into, and the state its checks need. Reset at every beginFrame and
-// submitImmediate.
+// What a CommandList is recording into, and the state its checks need. The one of the frame and of
+// submitImmediate is reset when they begin, the one of a part of a rendering at its beginPart.
 struct CommandRecording
 {
     VkCommandBuffer commands = VK_NULL_HANDLE; // null: no CommandList may record now
     bool insideRendering = false;
+    // The parts of the current rendering (RenderingDesc::parts): `partCount` of them, from `firstPart` of
+    // RenderingParts::parts. 0: the draws are recorded here.
+    u32 firstPart = 0;
+    u32 partCount = 0;
+    // For a part of a rendering: begun, and then ended too (commands is null again).
+    bool isPart = false;
+    bool partEnded = false;
     // Size of the targets of the current rendering, which setScissor stays within.
     u32 renderWidth = 0;
     u32 renderHeight = 0;
@@ -200,6 +207,26 @@ struct CommandRecording
     bool graphicsSetBound = false;
     bool computeSetBound = false;
     u32 openDebugLabels = 0; // beginDebugLabel calls not yet ended
+};
+
+// A part of a rendering, recorded into a secondary command buffer. Each has a command pool of its own, since
+// Vulkan lets one thread at a time use a pool: then any thread can record any part, and the memory the parts
+// take depends on how many they are, not on which thread records which. On its own cache lines, because
+// threads write into neighbouring parts at the same time.
+struct alignas(64) RenderingPart
+{
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer commands = VK_NULL_HANDLE;
+    CommandRecording recording;
+};
+
+// The parts of the renderings of a frame, or of a submitImmediate, in the order of the renderings. They are
+// kept and used again once the GPU has finished with them.
+struct RenderingParts
+{
+    std::vector<std::unique_ptr<RenderingPart>>
+        parts; // pointers: a CommandList keeps the address of its part
+    u32 used = 0;
 };
 
 // Vulkan objects released by the engine but possibly still in use by frames in flight.
@@ -224,6 +251,7 @@ struct Device::Impl
     {
         VkCommandPool commandPool = VK_NULL_HANDLE;
         VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+        RenderingParts renderingParts;
         // Signalled when the acquired swapchain image is ready to be drawn; this slot's submit waits for it.
         VkSemaphore imageAcquired = VK_NULL_HANDLE;
         // Frame timeline value reached when this slot's last submission has finished; 0 = never submitted.
@@ -372,10 +400,14 @@ struct Device::Impl
                                            std::span<const std::byte> shader);
 
     // CommandList.cpp
-    // The command buffer a CommandList records into now; asserts that there is one.
-    [[nodiscard]] VkCommandBuffer recordingCommands() const;
     // Asserts that a draw can be recorded: inside a rendering, with a graphics pipeline made for its targets.
-    void checkDraw() const;
+    void checkDraw(const CommandRecording& list) const;
+    // The parts of the renderings recorded now: the frame's, or those of submitImmediate.
+    [[nodiscard]] RenderingParts& currentRenderingParts();
+    // Takes the next `count` parts for a rendering, creating those that are missing; returns the first one's
+    // number. Main thread only.
+    [[nodiscard]] u32 takeRenderingParts(u32 count);
+    void destroyRenderingParts(RenderingParts& parts);
 
     vkb::Instance instance;
     VkSurfaceKHR surface = VK_NULL_HANDLE;    // null for a headless device
@@ -484,8 +516,9 @@ struct Device::Impl
     VkPipelineCache pipelineCache = VK_NULL_HANDLE;
     std::filesystem::path pipelineCachePath; // empty: the cache is not saved
 
-    // Command recording (CommandList.cpp).
+    // Command recording (CommandList.cpp): the frame's list, or that of submitImmediate.
     CommandRecording recording;
+    RenderingParts immediateParts; // of submitImmediate
     // submitImmediate is running its function: the immediate command buffer holds the caller's commands.
     bool insideSubmitImmediate = false;
     // Objects released while submitImmediate records: its commands may use them, so they go to releaseLater

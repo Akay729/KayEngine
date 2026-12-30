@@ -62,6 +62,7 @@ add_executable(kay-tests
     rhi/MarkerTests.cpp
     rhi/PresentFixture.h
     rhi/PresentTests.cpp
+    rhi/RenderingPartsTests.cpp
     rhi/ShaderReloadTests.cpp
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
