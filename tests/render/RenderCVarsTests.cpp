@@ -155,7 +155,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 5u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 42u);
+    CHECK(program.registry.variables().size() == 44u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")

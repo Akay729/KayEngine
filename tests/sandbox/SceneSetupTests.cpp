@@ -174,6 +174,49 @@ TEST_CASE("sandbox::frontView: straight in front of the box, with its front face
     checkNear(kay::sandbox::frontView(Aabb{}, fov).position, Vec3(0.0f));
 }
 
+TEST_CASE("sandbox::setUpScene: many copies of the spheres and of the cube, side by side")
+{
+    const kay::tests::ScratchDirectory scratch("kay-scene-copies");
+    const std::optional<SceneSetup> one = kay::sandbox::setUpScene("spheres", scratch.path(), scratch.path());
+    const std::optional<SceneSetup> five =
+        kay::sandbox::setUpScene("spheres", scratch.path(), scratch.path(), nullptr, 5);
+    REQUIRE(one.has_value());
+    REQUIRE(five.has_value());
+    const auto meshNodes = [](const SceneAsset& asset)
+    {
+        u32 count = 0;
+        for (const kay::assets::Node& node : asset.nodes)
+        {
+            count += node.mesh != kay::assets::kNoIndex ? 1u : 0u;
+        }
+        return count;
+    };
+    CHECK(meshNodes(one->asset) == 49u);
+    CHECK(meshNodes(five->asset) == 5u * 49u);
+    // The same meshes, materials and lights.
+    CHECK(five->asset.meshes.size() == one->asset.meshes.size());
+    CHECK(five->asset.materials.size() == one->asset.materials.size());
+    CHECK(five->lights.size() == one->lights.size());
+    // Three columns and two rows, a quarter of a grid apart, around the origin.
+    const Aabb single = kay::sandbox::sceneBounds(one->asset);
+    const Aabb all = kay::sandbox::sceneBounds(five->asset);
+    CHECK(all.size().x == doctest::Approx(single.size().x * (1.0f + 2.0f * 1.25f)));
+    CHECK(all.size().y == doctest::Approx(single.size().y * (1.0f + 1.25f)));
+    CHECK(all.size().z == doctest::Approx(single.size().z));
+    checkNear(all.center(), single.center());
+    CHECK(five->start.position.z > one->start.position.z);
+
+    // The cube, with the texture it needs, and the limit.
+    const std::filesystem::path content = std::filesystem::path(KAY_TEST_DATA_DIR) / ".." / "content";
+    const std::optional<SceneSetup> cubes =
+        kay::sandbox::setUpScene("", content, content, nullptr, kay::sandbox::kMaxCopiedNodes);
+    REQUIRE(cubes.has_value());
+    CHECK(meshNodes(cubes->asset) == kay::sandbox::kMaxCopiedNodes);
+    const kay::tests::ExpectedErrors expectedErrors;
+    CHECK_FALSE(kay::sandbox::setUpScene("spheres", content, content, nullptr, 409).has_value());
+    CHECK_FALSE(kay::sandbox::setUpScene("room.glb", content, content, nullptr, 2).has_value());
+}
+
 TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with its own")
 {
     const kay::tests::ScratchDirectory scratch("kay-scene-setup");

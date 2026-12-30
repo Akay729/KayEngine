@@ -75,6 +75,45 @@ constexpr f32 kSphereGridFov = math::radians(20.0f);
     return lights;
 }
 
+// Adds `copies` - 1 copies of the nodes with a mesh of `asset`, which have no parent, and moves them all into
+// rows and columns on the XY plane, around the origin.
+void placeCopies(assets::SceneAsset& asset, u32 copies)
+{
+    const math::Vec3 size = sceneBounds(asset).size();
+    constexpr f32 kDistance = 1.25f; // between the centers, in sizes of a copy
+    u32 columns = 1;
+    while (columns * columns < copies)
+    {
+        ++columns;
+    }
+    const u32 rows = (copies + columns - 1) / columns;
+    const std::vector<assets::Node> originals = asset.nodes;
+    asset.nodes.clear();
+    asset.nodes.reserve(originals.size() * copies);
+    for (u32 copy = 0; copy < copies; ++copy)
+    {
+        const f32 x = (static_cast<f32>(copy % columns) - 0.5f * static_cast<f32>(columns - 1)) * size.x;
+        const f32 y = (static_cast<f32>(copy / columns) - 0.5f * static_cast<f32>(rows - 1)) * size.y;
+        for (const assets::Node& original : originals)
+        {
+            if (original.mesh == assets::kNoIndex)
+            {
+                if (copy == 0)
+                {
+                    asset.nodes.push_back(original);
+                }
+                continue;
+            }
+            assets::Node& node = asset.nodes.emplace_back(original);
+            for (std::array<f32, 16>* transform : {&node.localTransform, &node.worldTransform})
+            {
+                (*transform)[12] += kDistance * x;
+                (*transform)[13] += kDistance * y;
+            }
+        }
+    }
+}
+
 // setUpScene for the glTF file in `path`.
 [[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path, JobSystem* jobs)
 {
@@ -188,9 +227,27 @@ bool namesSceneFile(std::string_view argument)
 }
 
 std::optional<SceneSetup> setUpScene(std::string_view argument, const std::filesystem::path& contentFolder,
-                                     const std::filesystem::path& sourceFolder, JobSystem* jobs)
+                                     const std::filesystem::path& sourceFolder, JobSystem* jobs, u32 copies)
 {
     KAY_PROFILE_ZONE("Set up scene");
+    if (copies > 1 && namesSceneFile(argument))
+    {
+        logError("Only the cube and the spheres can be there in many copies, not {}", argument);
+        return std::nullopt;
+    }
+    const auto tooMany = [copies](const assets::SceneAsset& asset)
+    {
+        const auto objects = static_cast<u64>(std::count_if(asset.nodes.begin(), asset.nodes.end(),
+                                                            [](const assets::Node& node)
+                                                            { return node.mesh != assets::kNoIndex; }));
+        if (copies * objects <= kMaxCopiedNodes)
+        {
+            return false;
+        }
+        logError("{} copies of {} objects are too many: at most {} objects", copies, objects,
+                 kMaxCopiedNodes);
+        return true;
+    };
     if (argument.empty())
     {
         std::optional<assets::Image> checker = assets::loadImage(contentFolder / "textures" / "checker.png");
@@ -204,6 +261,15 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const std::files
         // From here it shows its front, right and top faces.
         setup.start.position = math::Vec3(1.6f, 1.3f, 2.4f);
         setup.start.target = math::Vec3(0.0f);
+        if (copies > 1)
+        {
+            if (tooMany(setup.asset))
+            {
+                return std::nullopt;
+            }
+            placeCopies(setup.asset, copies);
+            setup.start = frontView(sceneBounds(setup.asset), kSphereGridFov);
+        }
         return setup;
     }
     if (argument == kSphereGridName)
@@ -212,6 +278,14 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const std::files
         setup.asset = assets::makeSphereGrid();
         setup.lights = takeLights(setup.asset);
         setup.name = kSphereGridName;
+        if (copies > 1)
+        {
+            if (tooMany(setup.asset))
+            {
+                return std::nullopt;
+            }
+            placeCopies(setup.asset, copies);
+        }
         setup.start = frontView(sceneBounds(setup.asset), kSphereGridFov);
         return setup;
     }

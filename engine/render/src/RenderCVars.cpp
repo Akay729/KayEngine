@@ -167,6 +167,17 @@ void registerExposure(CVarRegistry& registry, RenderSettings& settings)
                      settings.dithering);
 }
 
+void registerRecording(CVarRegistry& registry, RenderSettings& settings)
+{
+    RecordingSettings& recording = settings.recording;
+    registry.addBool(
+        {"r.recording.parallel", "Several threads record the passes with many draws", kDevelopment},
+        recording.parallel);
+    registry.addInt(
+        {"r.recording.minDraws", "The fewest draws given to a thread that records a pass", kDevelopment},
+        recording.minDrawsPerPart, 1u, RecordingSettings::kMaxMinDrawsPerPart);
+}
+
 void registerPasses(CVarRegistry& registry, RenderSettings& settings)
 {
     for (const PassSwitch& pass : settings.passes)
@@ -191,6 +202,7 @@ void registerCVars(CVarRegistry& registry, RenderSettings& settings)
     registerAntiAliasing(registry, settings);
     registerLight(registry, settings);
     registerExposure(registry, settings);
+    registerRecording(registry, settings);
     registerPasses(registry, settings);
 }
 

@@ -96,7 +96,10 @@ struct CrashResult
 
     // Through env, which becomes the program it starts, so the signal that ends it is seen here. SDL reads
     // the environment of this process only once: setenv would reach the first child alone.
-    const std::array<std::string, 6> arguments{"/usr/bin/env",
+    // A sanitizer would answer the signals itself and end the process its own way: it leaves them alone.
+    const std::array<std::string, 8> arguments{"/usr/bin/env",
+                                               "TSAN_OPTIONS=handle_segv=0:handle_sigbus=0",
+                                               "ASAN_OPTIONS=handle_segv=0:handle_sigbus=0",
                                                std::format("{}={}", kCrashVariable, name),
                                                std::format("{}={}", kLogVariable, log.string()),
                                                program.string(),

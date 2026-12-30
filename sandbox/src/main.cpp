@@ -156,8 +156,8 @@ constexpr const char* kUsage =
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
-    "                   [--threads N] [--set NAME=VALUE]... [--capture FILE] [--wait-for-profiler]\n"
-    "                   [--version] [--help]\n"
+    "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--capture FILE]\n"
+    "                   [--wait-for-profiler] [--version] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -165,6 +165,8 @@ constexpr const char* kUsage =
     "                  window Scene has saved beside it, in NAME.lights.gltf, replace those of the scene\n"
     "  --scene spheres draw the sphere grid, the check of the materials: from left to right the spheres get\n"
     "                  rougher, from the bottom to the top more metallic\n"
+    "  --copies N      draw the cube (1 to 20000), or the sphere grid (1 to 408), N times side by side, to\n"
+    "                  measure what the CPU spends on many draws\n"
     "  --frames N      exit after N frames and print statistics of the frame, CPU and GPU times, and of\n"
     "                  the GPU and CPU time of each pass; exit code 1 if Vulkan reported validation or\n"
     "                  loader messages, or the video memory went over the budget simulated with\n"
@@ -227,8 +229,8 @@ constexpr const char* kUsage =
     "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
     "  --threads N     the threads of the job system, this one included, from 1 to 256 (default: one per\n"
-    "                  hardware thread): with 1 the images of a scene are decoded one after the other, to\n"
-    "                  compare the loading times\n"
+    "                  hardware thread): with 1 the images of a scene are decoded one after the other,\n"
+    "                  and one thread records the frame, to compare the times\n"
     "  --set NAME=VALUE\n"
     "                  change a variable of the engine before the start, such as r.vsync=off or\n"
     "                  r.exposure.mode=camera; it can be repeated, and comes after the other options. The\n"
@@ -329,6 +331,7 @@ struct Options
     ShadowFilter shadowFilter = ShadowSettings{}.filter;
     u32 circleLights = 0;   // --lights: 0 for none
     u32 threads = 0;        // --threads: the job system's, 0 for one per hardware thread
+    u32 copies = 1;         // --copies
     u32 windowWidth = 1280; // --window, in window coordinates
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
@@ -808,6 +811,25 @@ template <usize Size>
             options.variables.emplace_back(assignment.substr(0, equals), assignment.substr(equals + 1));
             continue;
         }
+        if (argument == "--copies")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --copies needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::optional<u64> copies = parseCount(argv[i]);
+            if (!copies || *copies < 1 || *copies > kay::sandbox::kMaxCopiedNodes)
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid number of copies '%s': give a number from 1 to %u\n",
+                             argv[i], static_cast<unsigned>(kay::sandbox::kMaxCopiedNodes));
+                return std::nullopt;
+            }
+            options.copies = static_cast<u32>(*copies);
+            continue;
+        }
         if (argument == "--threads")
         {
             if (i + 1 >= argc)
@@ -1048,6 +1070,7 @@ struct PassTimes
     std::string name;
     std::vector<f64> gpuMilliseconds; // its GPU timer, in the frames the GPU timed
     std::vector<f64> cpuMilliseconds; // RenderGraph::passCpuMilliseconds
+    u32 parts = 1;                    // RenderGraph::passParts of the last frame
 };
 
 // The times collected with --frames, kept for the statistics at exit.
@@ -1085,7 +1108,9 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     for (PassTimes& pass : statistics.passTimes)
     {
         logTimeStatistics(std::format("GPU time of pass \"{}\"", pass.name), std::move(pass.gpuMilliseconds));
-        logTimeStatistics(std::format("CPU time of pass \"{}\"", pass.name), std::move(pass.cpuMilliseconds));
+        logTimeStatistics(std::format("CPU time of pass \"{}\"", pass.name), std::move(pass.cpuMilliseconds),
+                          pass.parts > 1 ? std::format(" (recorded in {} parts)", pass.parts)
+                                         : std::string());
     }
     if (!gpuTimersSupported)
     {
@@ -1232,7 +1257,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         return 1; // readBinaryFile has already logged why
     }
-    // The job system, for the work that can run on all the cores: for now the images of a scene.
+    // The job system, for the work that can run on all the cores: the images of a scene, and the draws of the
+    // passes that have many.
     std::optional<kay::JobSystem> jobs = kay::JobSystem::create(jobSystemDesc);
     if (!jobs)
     {
@@ -1240,8 +1266,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     }
     kay::logInfo("Job system: {} threads", jobs->threadCount());
     // What the sandbox draws, in CPU memory until the GPU and the scene have their copies.
-    std::optional<SceneSetup> setup =
-        kay::sandbox::setUpScene(options.scene, platform->basePath() / "content", KAY_CONTENT_DIR, &*jobs);
+    std::optional<SceneSetup> setup = kay::sandbox::setUpScene(
+        options.scene, platform->basePath() / "content", KAY_CONTENT_DIR, &*jobs, options.copies);
     if (!setup)
     {
         return 1; // setUpScene has already logged why
@@ -1582,7 +1608,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 imgui->addPass(graph, backbuffer);
             }
             CommandList commands = device->commandList();
-            if (!graph.execute(texturePool, commands))
+            const kay::render::GraphRecording recording{settings.recording.parallel ? &*jobs : nullptr,
+                                                        settings.recording.minDrawsPerPart};
+            if (!graph.execute(texturePool, commands, recording))
             {
                 return 1; // the graph has already logged why
             }
@@ -1605,8 +1633,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 statistics.cullingTimes.push_back(renderer->cullingMilliseconds());
                 for (u32 pass = 0; pass < graph.passCount(); ++pass)
                 {
-                    statistics.pass(graph.passName(pass))
-                        .cpuMilliseconds.push_back(graph.passCpuMilliseconds(pass));
+                    PassTimes& times = statistics.pass(graph.passName(pass));
+                    times.cpuMilliseconds.push_back(graph.passCpuMilliseconds(pass));
+                    times.parts = graph.passParts(pass);
                 }
             }
             frameStopwatch.reset();

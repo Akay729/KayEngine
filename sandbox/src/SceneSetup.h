@@ -73,6 +73,9 @@ inline constexpr std::string_view kSphereGridName = "spheres";
 // SceneSetup::fromFile says once the scene is there.
 [[nodiscard]] bool namesSceneFile(std::string_view argument);
 
+// The most objects that the copies of setUpScene may add up to: 20000 cubes, or 408 grids of 49 spheres.
+inline constexpr u32 kMaxCopiedNodes = 20000;
+
 // Sets up what --scene names in `argument`:
 // - nothing (an empty argument): the cube, with textures/checker.png of `contentFolder` (bin/content/);
 // - kSphereGridName: the grid, seen from the front through a long lens;
@@ -81,9 +84,12 @@ inline constexpr std::string_view kSphereGridName = "spheres";
 //   content/ folder of the repository, for lightsSavePaths.
 // nullopt, after logging why, when a file cannot be loaded, the lights file included. With `jobs` the images
 // of a file are decoded in parallel (assets::loadGltf).
+// With `copies` more than 1, the cube or the spheres are there that many times (at most kMaxCopiedNodes
+// objects), side by side in rows and columns with the same meshes and materials, seen from the front: many
+// draws, to measure what recording them costs. A file has no copies: nullopt.
 [[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument,
                                                    const std::filesystem::path& contentFolder,
                                                    const std::filesystem::path& sourceFolder,
-                                                   JobSystem* jobs = nullptr);
+                                                   JobSystem* jobs = nullptr, u32 copies = 1);
 
 } // namespace kay::sandbox

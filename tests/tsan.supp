@@ -10,8 +10,18 @@
 # on 17 December 2026; the fix belongs in enkiTS (memory_order_acq_rel).
 race:enki::TaskScheduler::TaskComplete
 
-# Mesa's llvmpipe (26.3.2): the thread of its queue destroys a fence while a rasterizer thread is leaving the
-# mutex and the condition variable of that same fence. All inside the driver, which is not compiled with
-# ThreadSanitizer: the tests of the render graph that record on one thread show it too. Seen on 30 December
-# 2026.
-race:lp_fence_destroy
+# Mesa's llvmpipe (26.3.2) and LLVM (22.1), which it compiles the shaders with: neither is compiled with
+# ThreadSanitizer, which does not see how their threads take turns and reports the memory they hand to each
+# other. The tests that record on one thread show it too. What the engine does with a driver from several
+# threads is checked on a GPU, whose driver has no line here. Seen on 30 December 2026.
+race:libvulkan_lvp.so
+race:libLLVM.so
+
+# Mesa's RADV (26.3.2): the threads of its shader cache leave a barrier while one of them destroys it. The
+# driver has no function names to match. The engine and the tests use no pthread barrier: any other race
+# around RADV still shows. Seen on 30 December 2026.
+race:pthread_barrier_destroy
+
+# libdbus, which SDL uses: it locks a connection and the list of the connections in both orders, all on the
+# main thread. Seen on 30 December 2026.
+deadlock:libdbus-1.so.3

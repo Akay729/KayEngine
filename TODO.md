@@ -3953,7 +3953,7 @@ Non verificato:
 
 - [x] `rhi`: `CommandList` secondarie, un command pool per parte, regole dei thread.
 - [x] `render`: divisione dei disegni nei lavori (non dei pass: decisione qui sopra).
-- [ ] Sandbox: la scena con molte istanze e l'interruttore.
+- [x] Sandbox: la scena con molte istanze e l'interruttore.
 - [ ] Chiusura della v0.1.1: versione `0.1.1` in `CMakeLists.txt`, misure della tappa sulle due macchine.
 
 **Test**
@@ -3991,6 +3991,10 @@ Il branch `m7` è pronto per l'unione e per il tag `v0.1.1`, che vanno chiesti.
   - `PassBuilder::executeDraws(quanti, funzione)`: la funzione registra i disegni da `begin` a `end`, e il grafo la chiama una volta per parte, dentro un `parallelFor`. "GBuffer" e "Shadow" la usano. Le parti sono i disegni divisi per la soglia, al massimo una per thread. `RenderGraph::execute` riceve il job system con `GraphRecording`; senza, tutto si registra come prima. `passParts` dice in quante parti è andato un pass.
   - `JobSystem::parallelFor` non alloca più memoria: il lavoro sta sullo stack di chi chiama. Serviva perché il frame del `Renderer` non alloca (M7.4), e il test ora conta le allocazioni di tutti i thread.
   - Il primo frame con l'MSAA è sempre diverso dal secondo, anche con un thread solo (al massimo 3 livelli su 255): i pesi del resolve usano l'esposizione del frame prima. I test che confrontano le immagini ne disegnano uno in più.
+- **Parte 3, impostazioni e sandbox** (30 dicembre 2026):
+  - `RenderSettings::recording`, con `r.recording.parallel` e `r.recording.minDraws` (512): le variabili di `render` sono 44. Nella sandbox `--copies N`, e le statistiche dicono in quante parti è stato registrato un pass.
+  - ThreadSanitizer sull'intera suite: 12 voci di ctest su 12. Ha chiesto tre soppressioni per codice non nostro (RADV, llvmpipe con LLVM, libdbus), spiegate in `tests/tsan.supp`. I test dei crash dicono al sanitizer di non prendere i segnali del processo figlio.
+  - Catture della stanza, delle sfere, del cubo e dell'ombra identiche byte per byte a quelle di prima di M7.7; 5000 cubi e 4900 sfere con l'MSAA identici con 1 e con 8 thread.
 
 ---
 
