@@ -14,6 +14,14 @@
 //                                   engine creates. Never on the main thread: on Linux its name is the
 //                                   process's. Without Tracy it does nothing, so a thread that needs its
 //                                   system name in every build also sets it itself
+//   KAY_PROFILE_ALLOCATION(id, bytes, pool)
+//                                   memory taken from `pool`, which Tracy shows apart from the others; `id`
+//                                   is a pointer that no other live allocation of the pool has, not
+//                                   necessarily its address: for the memory of the GPU any handle will do.
+//                                   `pool` is always the same literal: Tracy tells the pools apart by the
+//                                   address of their name
+//   KAY_PROFILE_FREE(id, pool)      the same memory given back. Tracy ignores what was taken before the
+//                                   profiler connected
 //   KAY_PROFILE_CONNECTED()         whether a profiler is connected; always false without Tracy
 //   kay::kProfilerEnabled           whether the build has Tracy
 //
@@ -75,6 +83,8 @@ private:
             name)
 #    define KAY_PROFILE_FRAME() FrameMark
 #    define KAY_PROFILE_THREAD(name) ::tracy::SetThreadName(name)
+#    define KAY_PROFILE_ALLOCATION(id, bytes, pool) TracyAllocN(id, bytes, pool)
+#    define KAY_PROFILE_FREE(id, pool) TracyFreeN(id, pool)
 #    define KAY_PROFILE_CONNECTED() TracyIsConnected
 
 #else
@@ -87,6 +97,8 @@ template <usize N>
 char profileZoneName(const char (&name)[N]);
 char profileZoneDynamicName(std::string_view name);
 char profileThreadName(const char* name);
+char profileAllocation(const void* id, usize bytes, const char* pool);
+char profileFree(const void* id, const char* pool);
 } // namespace kay::detail
 
 #    define KAY_PROFILE_ZONE(name) static_cast<void>(sizeof(::kay::detail::profileZoneName(name)))
@@ -94,6 +106,9 @@ char profileThreadName(const char* name);
         static_cast<void>(sizeof(::kay::detail::profileZoneDynamicName(name)))
 #    define KAY_PROFILE_FRAME() static_cast<void>(0)
 #    define KAY_PROFILE_THREAD(name) static_cast<void>(sizeof(::kay::detail::profileThreadName(name)))
+#    define KAY_PROFILE_ALLOCATION(id, bytes, pool)                                                          \
+        static_cast<void>(sizeof(::kay::detail::profileAllocation(id, bytes, pool)))
+#    define KAY_PROFILE_FREE(id, pool) static_cast<void>(sizeof(::kay::detail::profileFree(id, pool)))
 #    define KAY_PROFILE_CONNECTED() false
 
 #endif

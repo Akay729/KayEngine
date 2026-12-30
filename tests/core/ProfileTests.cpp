@@ -29,6 +29,9 @@ TEST_CASE("core::Profile: the macros run without a profiler")
             ++count;
         });
     worker.join();
+    constexpr const char* kPool = "Test pool";
+    KAY_PROFILE_ALLOCATION(&count, sizeof(count), kPool);
+    KAY_PROFILE_FREE(&count, kPool);
     KAY_PROFILE_FRAME();
     CHECK(count == 2);
 #if KAY_TRACY_ENABLED

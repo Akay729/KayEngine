@@ -105,6 +105,23 @@ constexpr u64 kVideoMemoryBlockSize = 64 * kBytesPerMiB;
     return offset <= bufferSize && size <= bufferSize - offset;
 }
 
+// The pool of a category in Tracy: always the same literal, as KAY_PROFILE_ALLOCATION asks.
+[[nodiscard, maybe_unused]] const char* profilePool(MemoryCategory category)
+{
+    switch (category)
+    {
+        case MemoryCategory::Textures:
+            return "Video memory: textures";
+        case MemoryCategory::Targets:
+            return "Video memory: targets";
+        case MemoryCategory::Buffers:
+            return "Video memory: buffers";
+        case MemoryCategory::Staging:
+            return "Video memory: staging";
+    }
+    return "Video memory";
+}
+
 } // namespace
 
 std::string_view toString(MemoryCategory category)
@@ -139,17 +156,25 @@ void Device::Impl::countAllocation(VmaAllocation allocation, MemoryCategory cate
                              reinterpret_cast<void*>(static_cast<std::uintptr_t>(category)));
     VmaAllocationInfo info{};
     vmaGetAllocationInfo(allocator, allocation, &info);
-    videoMemoryByCategory[static_cast<usize>(category)] += videoMemoryBytes(info);
+    if (const u64 bytes = videoMemoryBytes(info); bytes > 0)
+    {
+        videoMemoryByCategory[static_cast<usize>(category)] += bytes;
+        KAY_PROFILE_ALLOCATION(allocation, bytes, profilePool(category));
+    }
 }
 
 void Device::Impl::uncountAllocation(VmaAllocation allocation)
 {
     VmaAllocationInfo info{};
     vmaGetAllocationInfo(allocator, allocation, &info);
-    u64& counted = videoMemoryByCategory[reinterpret_cast<std::uintptr_t>(info.pUserData)];
-    const u64 bytes = videoMemoryBytes(info);
-    KAY_ASSERT_MSG(counted >= bytes, "an allocation of {} bytes was never counted", bytes);
-    counted -= bytes;
+    if (const u64 bytes = videoMemoryBytes(info); bytes > 0)
+    {
+        const auto category = static_cast<MemoryCategory>(reinterpret_cast<std::uintptr_t>(info.pUserData));
+        u64& counted = videoMemoryByCategory[static_cast<usize>(category)];
+        KAY_ASSERT_MSG(counted >= bytes, "an allocation of {} bytes was never counted", bytes);
+        counted -= bytes;
+        KAY_PROFILE_FREE(allocation, profilePool(category));
+    }
 }
 
 void Device::Impl::freeBuffer(VkBuffer buffer, VmaAllocation allocation)

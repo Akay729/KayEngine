@@ -535,6 +535,8 @@ La categoria (`MemoryCategory`, con `toString`) si ricava da come la risorsa è 
 
 Una risorsa distrutta resta nel conto finché la GPU non ha finito con lei.
 
+In Tracy ogni categoria è un pool di memoria a sé ([core](core.md#profiling)).
+
 Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per esempio `KAY_VRAM_BUDGET_MB=1740` per la classe della Radeon 610M (circa 1,7 GiB). Le allocazioni riescono comunque, ma ogni volta che la memoria riservata supera il budget il log riporta un errore e `memoryBudgetOverruns()` cresce: come per la validation, test e sandbox falliscono. Se la memoria supera il budget vero del driver, il log mostra un avviso.
 
 ### Variabili d'ambiente

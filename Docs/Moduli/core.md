@@ -308,6 +308,7 @@ KAY_PROFILE_FRAME();                         // la fine del frame, una volta per
   - Frame: `Frame-rate limit`, `Pump events`, `Begin frame` con le attese `Wait for GPU` e `Acquire image`, `Update transforms`, `Add frame passes` con `Frame geometry` e `Frustum culling`, `Compile render graph`, `Execute render graph` con una zona per pass, che ha il nome del suo timer della GPU, `End frame` con `Submit` e `Present`.
   - GPU: una zona per ogni timer di `rhi`, quindi per ogni pass, con lo stesso nome (vedi [rhi](rhi.md#tempi-della-cpu-e-della-gpu)).
   - Lavori: `Job` per ogni gruppo di indici, `Main-thread job`, `Wait for job`. I thread hanno il loro nome, `kay-job-1`, `kay-job-2`...
+- **La memoria video** compare in Tracy ("Memory") divisa per categoria, un pool ciascuna: `Video memory: textures`, `targets`, `buffers` e `staging` (M7.4). Si vedono solo le allocazioni fatte mentre il profiler è collegato: per averle tutte si parte con `--wait-for-profiler`. Per la memoria di un proprio sistema ci sono `KAY_PROFILE_ALLOCATION(id, byte, pool)` e `KAY_PROFILE_FREE(id, pool)`, dove `pool` è sempre lo stesso letterale. La memoria di sistema non c'è: l'engine non intercetta `malloc`.
 - **Catturare e controllare:** in [tools/tracy](../../tools/tracy/README.md) ci sono i comandi per compilare gli strumenti di Tracy e prendere una cattura della sandbox, e `check_alignment.py`, che controlla che le zone della CPU e della GPU siano allineate.
 
 ## Regole

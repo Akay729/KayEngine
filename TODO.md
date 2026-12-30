@@ -3715,6 +3715,10 @@ La build "dopo" di queste prove ordinava ancora le parti per distanza (sotto, sc
   - **Il programma dà le parti al pannello** (`DebugPanel::setSystemMemory`), perché `render` non conosce la scena.
   - **Stanza in `release`, Radeon "Lucienne":** 179,3 MiB di processo, di cui 0,04 la scena e 0,10 `render`. Il resto è soprattutto memoria del caricamento già liberata, 128 MiB, che l'allocatore di sistema non ha restituito; poi LLVM e i driver, circa 33.
   - **Trovato misurando:** gli asset della stanza riservano 356,3 MiB e ne usano 172,7. Con `malloc_trim` dopo il caricamento la sandbox scenderebbe da 168 a 59 MiB. Scritto in `Docs/ottimizzazioni.md`, non applicato; conta anche per la prova di mimalloc (P5).
+- **P4, 30 dicembre 2026: zone di memoria di Tracy.** Le macro `KAY_PROFILE_ALLOCATION` e `KAY_PROFILE_FREE` di `Profile.h`, usate da `countAllocation` e `uncountAllocation` di `rhi`: un pool di Tracy per ogni categoria della memoria video.
+  - **Controllato con una cattura della stanza** e un lettore scritto apposta, fuori dal repository, perché `tracy-csvexport` non esporta la memoria: i massimi dei quattro pool sommano 259,9 MiB, come nel log della sandbox, e tutto ciò che è allocato viene liberato.
+  - **Collegandosi a programma avviato** Tracy ignora ciò che era già allocato, senza errori. Per vedere tutto serve `--wait-for-profiler`.
+  - **Solo la memoria video.** Quella di sistema vorrebbe un `operator new` globale, e il piano dice che l'engine non intercetta le allocazioni.
 
 ### M7.5 · CVar e console
 
