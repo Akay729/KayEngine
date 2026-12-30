@@ -20,6 +20,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 
 namespace kay::rhi
@@ -401,6 +402,7 @@ void Device::Impl::destroyPipelineResources()
 
 VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::span<const std::byte> shader)
 {
+    KAY_PROFILE_ZONE("Build graphics pipeline");
     const std::string_view name = desc.debugName;
     if (!checkTargets(desc))
     {
@@ -549,6 +551,7 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
 
 VkPipeline Device::Impl::buildPipeline(const ComputePipelineDesc& desc, std::span<const std::byte> shader)
 {
+    KAY_PROFILE_ZONE("Build compute pipeline");
     const std::string_view name = desc.debugName;
     const std::optional<std::vector<u32>> words = spirvWords(shader, name);
     if (!words.has_value() || !checkEntryPoint(*words, kExecutionModelGLCompute, desc.entryPoint, name))

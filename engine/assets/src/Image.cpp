@@ -13,6 +13,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 
 namespace kay::assets
 {
@@ -128,6 +129,7 @@ u32 mipLevelCount(u32 width, u32 height)
 
 void generateMips(Image& image)
 {
+    KAY_PROFILE_ZONE("Generate mips");
     KAY_ASSERT(!image.levels.empty());
     const ImageLevel base = image.levels.front();
     const u32 count = mipLevelCount(base.width, base.height);
@@ -205,6 +207,7 @@ Image imageFromPixels(u32 width, u32 height, std::vector<std::byte> pixels, std:
 std::optional<Image> decodeImage(std::span<const std::byte> encoded, std::string_view name,
                                  const ImageLoadOptions& options)
 {
+    KAY_PROFILE_ZONE("Decode image");
     if (encoded.size() > static_cast<usize>(INT_MAX))
     {
         logError("Cannot decode image {}: {} bytes is too large", name, encoded.size());

@@ -27,6 +27,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `Environment.h` | Lettura delle variabili d'ambiente |
 | `Version.h` | Versione dell'engine e commit git della build |
 | `JobSystem.h` | Job system: lavori su più thread, cicli paralleli, dipendenze, lavori del thread principale (M7.1, su enkiTS) |
+| `Profile.h` | Zone, frame e nomi dei thread per il profiler Tracy, vuote fuori dal preset `profile` (M7.3) |
 | `Config.h` | Macro di piattaforma (`KAY_PLATFORM_LINUX`, `KAY_PLATFORM_WINDOWS`), di compilatore e degli assert |
 
 ## Come si usa
@@ -243,6 +244,32 @@ jobs->runMainThreadJobs(); // oppure jobs->wait(mostra)
 - **Costo** (17 dicembre 2026, build `release`, Ryzen 5 7520U con 8 thread, alimentatore collegato, tre prove): un lavoro vuoto inviato e aspettato da solo costa 0,53–0,81 µs; 100.000 lavori vuoti inviati insieme 134–140 ns l'uno; un `parallelFor` di 4 milioni di indici con un po' di conti va da 72–74 ms su un thread a 12,7–14,6 su tutti, 5,0–5,7 volte più veloce, con 4 core fisici. La misura è un test saltato di default: `kay-tests --test-case='core::JobSystem: cost*' --no-skip -s`. Sulla Ryzen 7 2700 (16 thread) va fatta da una persona.
 - **ThreadSanitizer:** `cmake --preset debug -B build/tsan -DKAY_SANITIZERS=thread` (su Fedora chiede `sudo dnf install libtsan`); enkiTS si compila anche lui con il sanitizer, altrimenti segnalerebbe corse che non ci sono. Una corsa formale dentro enkiTS, quando un lavoro finisce e i suoi dipendenti vengono distrutti, è soppressa in `tests/tsan.supp`, con la spiegazione; ctest la passa da solo, a mano serve `TSAN_OPTIONS=suppressions=$PWD/tests/tsan.supp`.
 
+### Profiling
+
+```cpp
+#include "kay/core/Profile.h"
+
+void Mondo::aggiorna()
+{
+    KAY_PROFILE_ZONE("Update world");        // da qui alla fine del blocco; il nome è un letterale
+    for (const Sistema& sistema : m_sistemi)
+    {
+        KAY_PROFILE_ZONE_DYNAMIC(sistema.nome); // un nome noto solo a runtime: Tracy lo copia ogni volta
+        sistema.aggiorna();
+    }
+}
+
+device->endFrame();
+KAY_PROFILE_FRAME();                         // la fine del frame, una volta per frame
+```
+
+- **Solo nel preset `profile`** (`KAY_TRACY=ON`): altrove le macro non fanno nulla e i programmi non contengono Tracy, come controlla la voce di ctest `kay-tracy-symbols`.
+- **Raccolta su richiesta:** Tracy raccoglie dati solo mentre un profiler della stessa versione (0.15.0) è collegato, da questa macchina. Per vedere anche il caricamento si parte con [`--wait-for-profiler`](sandbox.md#opzioni).
+- **Le zone dell'engine** ci sono già, dentro le funzioni dei moduli: un programma che li usa le ha senza scrivere nulla.
+  - Avvio e caricamento: `Start platform`, `Create window`, `Create device`, `Create renderer`, `Build graphics pipeline` e `Build compute pipeline`, `Load glTF`, `Decode images`, `Decode image` e `Generate mips` (una per immagine, sul thread che la decodifica), `Scene to GPU`, `Submit uploads and wait`.
+  - Frame: `Frame-rate limit`, `Pump events`, `Begin frame` con le attese `Wait for GPU` e `Acquire image`, `Update transforms`, `Add frame passes` con `Frame geometry` e `Frustum culling`, `Compile render graph`, `Execute render graph` con una zona per pass, che ha il nome del suo timer della GPU, `End frame` con `Submit` e `Present`.
+  - Lavori: `Job` per ogni gruppo di indici, `Main-thread job`, `Wait for job`. I thread hanno il loro nome, `kay-job-1`, `kay-job-2`...
+
 ## Regole
 
 - Niente stato globale modificabile, tranne la configurazione del log; enkiTS, dietro il job system, ha il suo numero di thread `thread_local`.
@@ -252,6 +279,6 @@ jobs->runMainThreadJobs(); // oppure jobs->wait(mostra)
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Profiler della CPU | M7.3, con Tracy (approvata il 16 dicembre 2026, solo nel preset `profile`) | Tracy, per vedere dove va il tempo della CPU funzione per funzione. Da M3 ci sono già i tempi della CPU e della GPU di ogni frame, in [rhi](rhi.md#tempi-della-cpu-e-della-gpu), e di ogni pass del render graph, in [render](render.md) |
+| Zone della GPU in Tracy | M7.3, parte 3 | Le zone della CPU ci sono (vedi [Profiling](#profiling)). I tempi della GPU di ogni frame e di ogni pass si leggono già senza Tracy, in [rhi](rhi.md#tempi-della-cpu-e-della-gpu) e in [render](render.md) |
 
 La matematica non fa parte di `core`: vettori, matrici e quaternioni sono nel modulo [math](math.md), cioè GLM 1.0.3 con le convenzioni del progetto, da M2.4.

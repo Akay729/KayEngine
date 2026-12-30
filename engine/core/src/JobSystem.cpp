@@ -15,6 +15,7 @@
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 
 namespace kay
 {
@@ -32,6 +33,7 @@ public:
 
     void ExecuteRange(enki::TaskSetPartition range, uint32_t thread) override
     {
+        KAY_PROFILE_ZONE("Job");
         m_function(range.start, range.end, thread);
     }
 
@@ -48,7 +50,11 @@ public:
     {
     }
 
-    void Execute() override { m_function(); }
+    void Execute() override
+    {
+        KAY_PROFILE_ZONE("Main-thread job");
+        m_function();
+    }
 
 private:
     std::function<void()> m_function;
@@ -58,13 +64,12 @@ private:
 // 15 characters.
 void nameJobThread(uint32_t thread)
 {
-#if defined(__linux__)
     char name[16] = {};
     static_cast<void>(std::format_to_n(name, sizeof(name) - 1, "kay-job-{}", thread));
+#if defined(__linux__)
     pthread_setname_np(pthread_self(), name);
-#else
-    static_cast<void>(thread); // Windows (M18.2): SetThreadDescription
-#endif
+#endif // Windows (M18.2): SetThreadDescription
+    KAY_PROFILE_THREAD(name);
 }
 
 } // namespace
@@ -203,6 +208,8 @@ void JobSystem::wait(const Job& job)
 {
     KAY_ASSERT_MSG(m_impl, "JobSystem::wait on a moved-from job system");
     KAY_ASSERT_MSG(threadIndex() != kNoThread, "JobSystem::wait from a thread of no job system");
+    // The jobs that this thread runs meanwhile are zones inside this one.
+    KAY_PROFILE_ZONE("Wait for job");
     m_impl->scheduler.WaitforTask(&job.m_impl->task);
 }
 

@@ -14,6 +14,7 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/math/Math.h"
 #include "kay/rhi/Buffer.h"
 
@@ -92,6 +93,7 @@ FrameGeometry& FrameGeometry::operator=(FrameGeometry&& other) noexcept = defaul
 
 bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
 {
+    KAY_PROFILE_ZONE("Frame geometry");
     KAY_ASSERT_MSG(m_impl != nullptr, "FrameGeometry::update on a moved-from object");
     Impl& impl = *m_impl;
     impl.parts.clear();
@@ -173,6 +175,7 @@ u32 FrameGeometry::skippedInstances() const
 
 void FrameGeometry::partsInside(const std::optional<math::Frustum>& frustum, std::vector<u32>& visible) const
 {
+    KAY_PROFILE_ZONE("Frustum culling");
     KAY_ASSERT(m_impl != nullptr);
     visible.clear();
     for (usize i = 0; i < m_impl->parts.size(); ++i)

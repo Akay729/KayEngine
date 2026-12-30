@@ -26,6 +26,7 @@
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
@@ -237,6 +238,7 @@ public:
     // could not be loaded, which are logged.
     [[nodiscard]] std::vector<u32> decode(JobSystem* jobs, std::vector<SceneImage>& images) const
     {
+        KAY_PROFILE_ZONE("Decode images");
         std::vector<std::optional<Image>> decoded(m_requests.size());
         const auto decodeRange = [&](u32 begin, u32 end, u32)
         {
@@ -759,6 +761,7 @@ void computeBounds(SceneMesh& mesh)
 
 std::optional<SceneAsset> loadGltf(const std::filesystem::path& path, JobSystem* jobs)
 {
+    KAY_PROFILE_ZONE("Load glTF");
     const Stopwatch stopwatch;
     const std::string pathText = toUtf8String(path);
     cgltf_options options{};

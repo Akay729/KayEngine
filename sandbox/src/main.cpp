@@ -52,6 +52,7 @@
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/LogFile.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
@@ -143,7 +144,7 @@ constexpr const char* kUsage =
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
-    "                   [--threads N] [--capture FILE] [--version] [--help]\n"
+    "                   [--threads N] [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -218,6 +219,9 @@ constexpr const char* kUsage =
     "  --capture FILE  at exit, write the last frame as the window shows it, without the interface, to FILE\n"
     "                  as a binary PPM. The background then keeps one color, so that captures can be\n"
     "                  compared\n"
+    "  --wait-for-profiler\n"
+    "                  start only when a profiler has connected, so that it sees the loading too; Ctrl+C\n"
+    "                  gives up. Only in the builds with Tracy (the profile preset)\n"
     "  --version       show the version and the git commit of the build, and exit\n"
     "  --help          show this help and exit\n"
     "\n"
@@ -235,6 +239,8 @@ constexpr const char* kUsage =
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
 // purpose, to measure.
 constexpr std::chrono::milliseconds kIdleSleep{16};
+// --wait-for-profiler: how often it looks for the profiler.
+constexpr std::chrono::milliseconds kProfilerPollInterval{10};
 // Frame times kept for the statistics of --frames, at most.
 constexpr usize kMaxFrameTimes = 1'000'000;
 
@@ -307,6 +313,7 @@ struct Options
     u32 windowWidth = 1280; // --window, in window coordinates
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
+    bool waitForProfiler = false;      // --wait-for-profiler
     bool showHelp = false;
     bool showVersion = false;
 };
@@ -416,6 +423,11 @@ template <usize Size>
         if (argument == "--no-interface")
         {
             options.interfaceShown = false;
+            continue;
+        }
+        if (argument == "--wait-for-profiler")
+        {
+            options.waitForProfiler = true;
             continue;
         }
         if (argument == "--no-culling")
@@ -1095,6 +1107,18 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         kay::logInfo("Log file: {}", kay::toUtf8String(logFile->path()));
     }
 
+    // Before SDL starts: until then Ctrl+C and SIGTERM end the program, later they become events that nobody
+    // would read here.
+    if (options.waitForProfiler)
+    {
+        kay::logInfo("Waiting for a profiler to connect: Ctrl+C gives up");
+        while (!KAY_PROFILE_CONNECTED())
+        {
+            std::this_thread::sleep_for(kProfilerPollInterval);
+        }
+        kay::logInfo("Profiler connected");
+    }
+
     std::optional<Platform> platform = Platform::create(platformDesc);
     if (!platform)
     {
@@ -1383,6 +1407,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
             // mouse is not ImGui's while it turns the camera. The camera's position goes into the panel.
             if (interfaceShown)
             {
+                KAY_PROFILE_ZONE("Interface");
                 imgui->beginFrame(input, {window->size(), window->pixelSize(),
                                           static_cast<f32>(imguiStopwatch.elapsedSeconds()), !looking});
                 imguiStopwatch.reset();
@@ -1469,6 +1494,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                 return 1; // the graph has already logged why
             }
             device->endFrame();
+            KAY_PROFILE_FRAME();
             if (capturing)
             {
                 // The pool keeps the texture after the last frame, until it is destroyed.
@@ -1611,6 +1637,13 @@ int main(int argc, char** argv)
             std::format("kay-sandbox {} ({})\n", kay::versionString(), kay::buildCommit());
         std::fputs(version.c_str(), stdout);
         return 0;
+    }
+    if (options->waitForProfiler && !kay::kProfilerEnabled)
+    {
+        std::fputs("kay-sandbox: --wait-for-profiler needs a build with Tracy: the profile preset, or "
+                   "-DKAY_TRACY=ON\n",
+                   stderr);
+        return 2;
     }
     return runSandbox(*options);
 }

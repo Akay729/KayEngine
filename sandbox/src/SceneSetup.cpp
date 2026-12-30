@@ -17,6 +17,7 @@
 #include "kay/assets/SphereGrid.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/scene/Camera.h"
 
 namespace kay::sandbox
@@ -184,6 +185,7 @@ StartingView frontView(const math::Aabb& bounds, f32 verticalFov)
 std::optional<SceneSetup> setUpScene(std::string_view argument, const std::filesystem::path& contentFolder,
                                      const std::filesystem::path& sourceFolder, JobSystem* jobs)
 {
+    KAY_PROFILE_ZONE("Set up scene");
     if (argument.empty())
     {
         std::optional<assets::Image> checker = assets::loadImage(contentFolder / "textures" / "checker.png");

@@ -12,6 +12,7 @@
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/render/TexturePool.h"
 
@@ -203,6 +204,7 @@ void RenderGraph::clear()
 
 void RenderGraph::compile()
 {
+    KAY_PROFILE_ZONE("Compile render graph");
     m_barriers.clear();
     m_tracked.assign(m_textures.size(), TrackedState{});
     for (usize i = 0; i < m_textures.size(); ++i)
@@ -306,6 +308,7 @@ rhi::TextureUsage RenderGraph::textureUsage(GraphTexture texture) const
 
 bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
 {
+    KAY_PROFILE_ZONE("Execute render graph");
     if (!m_compiled)
     {
         compile();
@@ -363,6 +366,7 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
 
     for (Pass& pass : m_passes)
     {
+        KAY_PROFILE_ZONE_DYNAMIC(pass.name); // the same name as the GPU timer
         const u64 passStart = monotonicNanoseconds();
         commands.beginDebugLabel(pass.name);
         commands.beginTimer(pass.name);

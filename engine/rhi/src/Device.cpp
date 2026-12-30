@@ -23,6 +23,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/Environment.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
@@ -777,6 +778,7 @@ bool Device::Impl::chooseSurfaceFormat()
 
 bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
 {
+    KAY_PROFILE_ZONE("Rebuild swapchain");
     // Until a new swapchain exists, every beginFrame tries again.
     swapchainOutdated = true;
 
@@ -921,6 +923,7 @@ void Device::Impl::destroySwapchainImages()
 
 std::optional<Device> Device::create(const DeviceDesc& desc)
 {
+    KAY_PROFILE_ZONE("Create device");
     // The loader stays loaded until the process exits. vk-bootstrap keeps the first vkGetInstanceProcAddr it
     // is given for the rest of the process, so unloading the library (volkFinalize) would leave it a dangling
     // pointer.
@@ -1020,6 +1023,7 @@ u32 Device::loaderMessageCount() const
 
 void Device::waitIdle()
 {
+    KAY_PROFILE_ZONE("Wait for idle GPU");
     KAY_ASSERT(m_impl != nullptr);
     const VkResult result = vkDeviceWaitIdle(m_impl->device.device);
     if (result != VK_SUCCESS)
@@ -1030,6 +1034,7 @@ void Device::waitIdle()
 
 bool Device::beginFrame(platform::Extent2D drawableSize)
 {
+    KAY_PROFILE_ZONE("Begin frame");
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
     KAY_ASSERT_MSG(impl.surface != VK_NULL_HANDLE, "beginFrame needs a device created with a window");
@@ -1081,6 +1086,7 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
         waitInfo.semaphoreCount = 1;
         waitInfo.pSemaphores = &impl.frameTimeline;
         waitInfo.pValues = &slot.completionValue;
+        KAY_PROFILE_ZONE("Wait for GPU");
         const u64 waitStart = monotonicNanoseconds();
         const VkResult waited =
             vkWaitSemaphores(impl.device.device, &waitInfo, std::numeric_limits<u64>::max());
@@ -1098,9 +1104,12 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     flushUploads();
 
     const u64 acquireStart = monotonicNanoseconds();
-    const VkResult acquired =
-        vkAcquireNextImageKHR(impl.device.device, impl.swapchain.swapchain, kAcquireTimeoutNs,
-                              slot.imageAcquired, VK_NULL_HANDLE, &impl.imageIndex);
+    VkResult acquired = VK_SUCCESS;
+    {
+        KAY_PROFILE_ZONE("Acquire image");
+        acquired = vkAcquireNextImageKHR(impl.device.device, impl.swapchain.swapchain, kAcquireTimeoutNs,
+                                         slot.imageAcquired, VK_NULL_HANDLE, &impl.imageIndex);
+    }
     impl.cpuFrameWaitNs += monotonicNanoseconds() - acquireStart;
     switch (acquired)
     {
@@ -1188,6 +1197,7 @@ void Device::clearBackbuffer(f32 red, f32 green, f32 blue)
 
 void Device::endFrame()
 {
+    KAY_PROFILE_ZONE("End frame");
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
     KAY_ASSERT_MSG(impl.frameInProgress, "endFrame called without a successful beginFrame");
@@ -1250,10 +1260,13 @@ void Device::endFrame()
     submit.pCommandBufferInfos = &commandInfo;
     submit.signalSemaphoreInfoCount = static_cast<u32>(signalInfos.size());
     submit.pSignalSemaphoreInfos = signalInfos.data();
-    if (const VkResult submitted = vkQueueSubmit2(impl.graphicsQueue, 1, &submit, VK_NULL_HANDLE);
-        submitted != VK_SUCCESS)
     {
-        panic("vkQueueSubmit2 failed: {}", toString(submitted));
+        KAY_PROFILE_ZONE("Submit");
+        if (const VkResult submitted = vkQueueSubmit2(impl.graphicsQueue, 1, &submit, VK_NULL_HANDLE);
+            submitted != VK_SUCCESS)
+        {
+            panic("vkQueueSubmit2 failed: {}", toString(submitted));
+        }
     }
     impl.submittedFrames = frameValue;
     slot.completionValue = frameValue;
@@ -1269,7 +1282,11 @@ void Device::endFrame()
     present.swapchainCount = 1;
     present.pSwapchains = &impl.swapchain.swapchain;
     present.pImageIndices = &impl.imageIndex;
-    const VkResult presented = vkQueuePresentKHR(impl.graphicsQueue, &present);
+    VkResult presented = VK_SUCCESS;
+    {
+        KAY_PROFILE_ZONE("Present");
+        presented = vkQueuePresentKHR(impl.graphicsQueue, &present);
+    }
     if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_SUBOPTIMAL_KHR)
     {
         // The present still waits on its semaphore, so the frame is complete; the next one gets a new
@@ -1429,6 +1446,7 @@ void Device::waitForFrameRateLimit()
     u64 now = monotonicNanoseconds();
     if (now < target)
     {
+        KAY_PROFILE_ZONE("Frame-rate limit");
         const u64 waitStart = now;
         // The sleep ends late by a fraction of a millisecond on Linux: precise enough for a frame rate.
         std::this_thread::sleep_for(

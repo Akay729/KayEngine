@@ -23,6 +23,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Types.h"
 #include "kay/platform/Input.h"
 #include "kay/platform/Window.h"
@@ -117,6 +118,7 @@ static_assert(static_cast<u32>(SDL_BUTTON_X2) == kMouseButtonCount);
 
 std::optional<Platform> Platform::create(const PlatformDesc& desc)
 {
+    KAY_PROFILE_ZONE("Start platform");
     // The destructor calls SDL_Quit(), which would pull SDL out from under a second live instance.
     KAY_ASSERT_MSG(SDL_WasInit(SDL_INIT_VIDEO) == 0u, "Only one kay::platform::Platform may exist at a time");
 
@@ -198,6 +200,7 @@ Platform& Platform::operator=(Platform&& other) noexcept
 
 void Platform::pumpEvents(Window& window, Input& input)
 {
+    KAY_PROFILE_ZONE("Pump events");
     KAY_ASSERT(window.m_window != nullptr);
     input.beginFrame();
 

@@ -9,6 +9,7 @@
 
 #include "SceneView.h"
 #include "kay/assets/Image.h"
+#include "kay/core/Profile.h"
 #include "kay/math/Bounds.h"
 
 namespace kay::sandbox
@@ -122,6 +123,7 @@ void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
 
 void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const DebugShapesFrame& frame)
 {
+    KAY_PROFILE_ZONE("Debug shapes");
     if (shapes.boxes && frame.view != nullptr && frame.assets != nullptr)
     {
         addPartBoxes(draw, *frame.view, *frame.assets, frame.cullingClipFromWorld);

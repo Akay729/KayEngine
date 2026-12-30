@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "kay/core/Assert.h"
+#include "kay/core/Profile.h"
 
 namespace kay::scene
 {
@@ -136,6 +137,7 @@ const math::Mat4& Scene::previousWorldTransform(NodeHandle node) const
 
 void Scene::updateTransforms()
 {
+    KAY_PROFILE_ZONE("Update transforms");
     // Parents come first in m_order, so a parent's `changed` is already up to date when its children are
     // reached.
     for (const NodeHandle handle : m_order)

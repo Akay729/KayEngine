@@ -16,6 +16,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/math/Bounds.h"
 #include "kay/render/AmbientOcclusionPass.h"
@@ -81,6 +82,7 @@ struct Renderer::Impl
 
 std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc& desc)
 {
+    KAY_PROFILE_ZONE("Create renderer");
     KAY_ASSERT_MSG(desc.outputFormat != rhi::Format::Undefined && !rhi::isDepthFormat(desc.outputFormat),
                    "RendererDesc::outputFormat must be a color format");
     const std::filesystem::path gbufferPath = desc.shaderFolder / "gbuffer.spv";
@@ -187,6 +189,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
                                               const RenderView& view, const GpuAssets& assets,
                                               const RenderSettings& settings, DebugDraw* debugDraw)
 {
+    KAY_PROFILE_ZONE("Add frame passes");
     KAY_ASSERT_MSG(m_impl != nullptr, "Renderer::addFrame on a moved-from renderer");
     Impl& impl = *m_impl;
     FrameResult result;

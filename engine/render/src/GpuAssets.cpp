@@ -12,6 +12,7 @@
 #include "GpuTypes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/rhi/Texture.h"
 
 namespace kay::render
@@ -190,6 +191,7 @@ GpuAssets& GpuAssets::operator=(GpuAssets&& other) noexcept
 
 std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
 {
+    KAY_PROFILE_ZONE("Scene to GPU");
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
     rhi::Device& device = *impl.device;

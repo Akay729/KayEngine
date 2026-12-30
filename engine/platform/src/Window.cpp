@@ -18,6 +18,7 @@
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 #include "kay/core/Types.h"
 
 namespace kay::platform
@@ -61,6 +62,7 @@ namespace
 // The Platform parameter only proves that SDL video is initialized; nothing else is needed from it.
 std::optional<Window> Window::create(Platform& /*platform*/, const WindowDesc& desc)
 {
+    KAY_PROFILE_ZONE("Create window");
     // Every window is a Vulkan window: rhi presents to it through a swapchain. The flag also makes SDL load
     // the Vulkan loader, which vulkanInstanceExtensions() needs.
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;

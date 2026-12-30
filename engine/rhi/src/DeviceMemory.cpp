@@ -15,6 +15,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/Environment.h"
 #include "kay/core/Log.h"
+#include "kay/core/Profile.h"
 
 namespace kay::rhi
 {
@@ -341,6 +342,7 @@ bool Device::Impl::beginImmediateCommands()
 
 void Device::Impl::submitImmediateCommandsAndWait()
 {
+    KAY_PROFILE_ZONE("Submit uploads and wait");
     KAY_ASSERT(immediateRecording);
     KAY_ASSERT_MSG(!insideSubmitImmediate, "uploads and readbacks cannot be recorded inside submitImmediate");
 

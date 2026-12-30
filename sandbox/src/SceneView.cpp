@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "kay/assets/SceneAsset.h"
+#include "kay/core/Profile.h"
 #include "kay/math/Math.h"
 
 namespace kay::sandbox
@@ -56,6 +57,7 @@ void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count)
 
 void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view)
 {
+    KAY_PROFILE_ZONE("Fill render view");
     view.clear();
     const scene::Camera& camera = scene.camera();
     view.camera.view = camera.viewMatrix();
