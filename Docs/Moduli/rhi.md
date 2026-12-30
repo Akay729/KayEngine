@@ -28,6 +28,7 @@
 - **Pipeline:** grafiche e compute, create dallo SPIR-V della build dopo aver controllato che contenga gli entry point. I vertici non passano dal vertex input: gli shader li leggono tramite l'indirizzo del buffer. Una pipeline che ricorda il suo file si ricostruisce, sotto lo stesso handle, quando il file cambia.
 - **Cache delle pipeline:** su disco, se il device ha un percorso per il file. Sulla RTX 4060 la pipeline del cubo passa da 30 ms a 0,3 ms.
 - **Disegno:** una `CommandList` registra barriere delle texture, rendering (con il dynamic rendering), push constant, scissor, disegni indicizzati e dispatch compute, nel frame o in `submitImmediate`. Le barriere si registrano anche a gruppi, e aspettano solo gli stadi della GPU che hanno usato la texture; `bufferBarriers` (M5.4) è quella dei buffer che gli shader scrivono. Le pipeline possono fondere il colore nuovo con quello del target (blending con l'alpha) o sommarlo (blending additivo). Un rendering a più campioni può risolvere i suoi target in texture a un campione (M6.6).
+- **Più thread:** i disegni di un rendering si registrano in più parti, ognuna da un thread; la GPU le esegue in ordine (M7.7).
 - **Etichette di debug:** regioni di comandi con un nome, visibili in RenderDoc e nei messaggi della validation.
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Marcatori della GPU:** la GPU annota a che punto è del frame, e dopo la perdita del device il log dice in quale parte si trovava (M7.6).
@@ -378,6 +379,35 @@ Con il render graph di [render](render.md) barriere, `beginRendering` ed `endRen
 - `bindIndexBuffer(buffer, tipo, offset)` vuole un buffer creato con `indexData`; il tipo è `IndexType::U16` (default) o `U32`.
 - `draw`, `drawIndexed` e `dispatch` hanno i parametri soliti di Vulkan: numero di istanze, primo indice o vertice, gruppi di lavoro. `dispatch` lancia una pipeline compute e si chiama fuori da un rendering.
 
+#### Disegni registrati da più thread
+
+Un rendering con migliaia di disegni si può registrare in più **parti**, ognuna su un thread diverso (M7.7):
+
+```cpp
+rendering.parts = 4; // al massimo kMaxRenderingParts, 64; 0, il default: tutto nella lista di sempre
+commands.beginRendering(rendering);
+jobs->parallelFor(4, 1, [&](kay::u32 begin, kay::u32 end, kay::u32)
+{
+    for (kay::u32 i = begin; i < end; ++i)
+    {
+        kay::rhi::CommandList part = commands.beginPart(i); // la lista di questa parte, da qualsiasi thread
+        part.bindPipeline(pipeline);                        // ogni parte parte da zero
+        part.bindIndexBuffer(indices);
+        // ... i disegni della parte i
+        part.endPart();
+    }
+});
+commands.endRendering(); // dal thread che ha aperto il rendering, quando tutte le parti sono chiuse
+```
+
+- Ogni parte è un command buffer che riprende il rendering della precedente. Pulizia dei target e resolve avvengono una volta sola, nella prima e nell'ultima.
+- La GPU esegue le parti **nell'ordine dei loro numeri**, qualunque sia l'ordine in cui i thread le registrano o le finiscono. Il risultato è quello di un rendering registrato da un thread solo.
+- Ogni parte si apre una volta sola, e una `CommandList` si usa da un thread alla volta. Parti diverse si registrano insieme.
+- Una parte non eredita nulla: pipeline, index buffer, push constant e scissor vanno dati di nuovo. Dopo `endRendering` anche la lista principale ha dimenticato la sua pipeline.
+- In una parte vanno solo disegni e ciò che serve loro, più le etichette di debug, che si chiudono prima di `endPart`. Barriere, `dispatch`, timer e marcatori restano nella lista principale: in una parte sono un assert.
+- Con `parts` diverso da 0, tra `beginRendering` ed `endRendering` la lista principale non registra nulla.
+- Conviene solo con molti disegni: sotto il migliaio svegliare gli altri thread costa quanto si risparmia ([le misure](render.md#disegni-su-più-thread)). Con il render graph non serve farlo a mano: c'è `PassBuilder::executeDraws`.
+
 ### Stati delle texture e barriere
 
 Le barriere sono esplicite: prima di usare una texture in un modo nuovo, e dopo averla scritta, la si porta nello stato giusto con una barriera, fuori da un rendering. Il render graph le calcola da solo ([render](render.md)); chi usa `rhi` direttamente le registra con `transition` o con `barriers`.
@@ -590,7 +620,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 ## Regole
 
 - **Un solo `Device` per processo alla volta**, perché i puntatori alle funzioni Vulkan sono globali. Distruggi il vecchio prima di crearne un altro.
-- Per ora si usa solo dal thread principale.
+- Si usa dal thread principale. L'eccezione sono le parti di un rendering ([sopra](#disegni-registrati-da-più-thread)): `beginPart`, i disegni ed `endPart` si chiamano da qualsiasi thread. Creare e distruggere risorse, caricare dati e inviare il frame restano sul thread principale, e non mentre altri thread registrano.
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
 - Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, una barriera verso uno stato senza l'uso corrispondente.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
@@ -616,5 +646,5 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | Viste di singoli livelli, texture storage con mipmap, cube map, array | Quando un pass li chiede | Oggi ogni texture ha una sola vista, su tutti i livelli |
 | Fence di presentazione | Da decidere | `VK_KHR_swapchain_maintenance1`, per ricostruire la swapchain senza fermare la GPU |
 | Async compute, più code | Dopo la v0.1 | Nella v0.1 c'è solo la coda grafica |
-| Registrazione dei comandi da più thread | Dopo la v0.1 | Richiede il job system della v0.2 |
+| Un pass intero registrato su un altro thread | Se i pass senza molti disegni peseranno | Da M7.7 si dividono solo i disegni di un rendering; barriere, timer e marcatori restano sul thread principale |
 | Ricarica senza scatti | Se le pipeline diventano molte | `reloadShaders` ricostruisce le pipeline cambiate sul thread principale: con pochi shader dura pochi millisecondi (9 ms per una pipeline sulla Radeon 610M, in Debug), con decine servirà un thread a parte |

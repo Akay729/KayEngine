@@ -128,8 +128,8 @@ struct StateInfo
     return recording.commands;
 }
 
-// As openCommands, for a command about to be recorded: while a rendering is recorded in parts, Vulkan takes
-// nothing from the list that began it.
+// As openCommands, for a command about to be recorded: while a rendering is recorded in parts, the list that
+// began it takes none, since they would run before the parts.
 [[nodiscard]] VkCommandBuffer recordingCommands(const CommandRecording& recording)
 {
     KAY_ASSERT_MSG(recording.partCount == 0,
@@ -186,7 +186,7 @@ u32 Device::Impl::takeRenderingParts(u32 count)
         VkCommandBufferAllocateInfo allocateInfo{};
         allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         allocateInfo.commandPool = part->pool;
-        allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+        allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         allocateInfo.commandBufferCount = 1;
         if (const VkResult allocated =
                 vkAllocateCommandBuffers(device.device, &allocateInfo, &part->commands);
@@ -208,6 +208,34 @@ void Device::Impl::destroyRenderingParts(RenderingParts& parts)
     }
     parts.parts.clear();
     parts.used = 0;
+}
+
+void Device::Impl::beginRenderingPart(RenderingPart& part) const
+{
+    // The GPU has finished with what the pool held: beginFrame has waited for it.
+    if (const VkResult reset = vkResetCommandPool(device.device, part.pool, 0); reset != VK_SUCCESS)
+    {
+        failed("vkResetCommandPool (part of a rendering)", reset);
+    }
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (const VkResult begun = vkBeginCommandBuffer(part.commands, &beginInfo); begun != VK_SUCCESS)
+    {
+        failed("vkBeginCommandBuffer (part of a rendering)", begun);
+    }
+}
+
+void Device::Impl::completeCommands(RenderingParts& parts, VkCommandBuffer commands)
+{
+    if (const VkResult ended = vkEndCommandBuffer(commands); ended != VK_SUCCESS)
+    {
+        failed("vkEndCommandBuffer", ended);
+    }
+    VkCommandBufferSubmitInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    info.commandBuffer = commands;
+    parts.complete.push_back(info);
 }
 
 void Device::Impl::checkDraw(const CommandRecording& list) const
@@ -492,21 +520,24 @@ void CommandList::beginRendering(const RenderingDesc& desc)
     rendering.colorAttachmentCount = recording.colorCount;
     rendering.pColorAttachments = colors.data();
     rendering.pDepthAttachment = desc.depthTarget.texture.isValid() ? &depth : nullptr;
-    if (desc.parts > 0)
-    {
-        rendering.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
-    }
-    vkCmdBeginRendering(commands, &rendering);
     recording.insideRendering = true;
     recording.renderWidth = width;
     recording.renderHeight = height;
     recording.samples = samples;
     if (desc.parts == 0)
     {
+        vkCmdBeginRendering(commands, &rendering);
         setFullViewport(recording);
         return;
     }
-    recording.firstPart = impl.takeRenderingParts(desc.parts);
+    // Each part begins the rendering in its own command buffer (beginPart).
+    RenderingParts& parts = impl.currentRenderingParts();
+    parts.colorTargets = colors;
+    parts.depthTarget = depth;
+    parts.rendering = rendering;
+    parts.rendering.pColorAttachments = parts.colorTargets.data();
+    parts.rendering.pDepthAttachment = rendering.pDepthAttachment != nullptr ? &parts.depthTarget : nullptr;
+    recording.firstPart = impl.takeRenderingParts(desc.parts + 1);
     recording.partCount = desc.parts;
 }
 
@@ -517,29 +548,36 @@ void CommandList::endRendering()
     const VkCommandBuffer commands = openCommands(recording);
     KAY_ASSERT_MSG(recording.insideRendering, "endRendering without beginRendering");
     KAY_ASSERT_MSG(!recording.isPart, "endRendering in a part of a rendering: call endPart");
+    recording.insideRendering = false;
     if (recording.partCount > 0)
     {
-        const RenderingParts& parts = impl.currentRenderingParts();
-        std::array<VkCommandBuffer, kMaxRenderingParts> buffers{};
+        // The commands so far, then the parts; this list goes on in the command buffer after them.
+        RenderingParts& parts = impl.currentRenderingParts();
+        impl.completeCommands(parts, commands);
         for (u32 i = 0; i < recording.partCount; ++i)
         {
             const RenderingPart& part = *parts.parts[recording.firstPart + i];
             KAY_ASSERT_MSG(part.recording.partEnded,
                            "endRendering: part {} of {} was not recorded, or not ended", i,
                            recording.partCount);
-            buffers[i] = part.commands;
+            VkCommandBufferSubmitInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+            info.commandBuffer = part.commands;
+            parts.complete.push_back(info);
         }
-        vkCmdExecuteCommands(commands, recording.partCount, buffers.data());
+        RenderingPart& next = *parts.parts[recording.firstPart + recording.partCount];
+        impl.beginRenderingPart(next);
+        recording.commands = next.commands;
         recording.partCount = 0;
-        // Vulkan forgets what was bound in the command buffer that runs the others.
+        // Nothing is bound in a new command buffer.
         recording.pipeline = {};
         recording.indexBufferBound = false;
         recording.depthBiasSet = false;
         recording.graphicsSetBound = false;
         recording.computeSetBound = false;
+        return;
     }
     vkCmdEndRendering(commands);
-    recording.insideRendering = false;
 }
 
 CommandList CommandList::beginPart(u32 part) const
@@ -550,29 +588,19 @@ CommandList CommandList::beginPart(u32 part) const
                    rendering.partCount);
     RenderingPart& taken = *impl.currentRenderingParts().parts[rendering.firstPart + part];
     KAY_ASSERT_MSG(!taken.recording.isPart, "beginPart: part {} was already begun", part);
-    // The GPU has finished with what the pool held: beginFrame has waited for it.
-    if (const VkResult reset = vkResetCommandPool(impl.device.device, taken.pool, 0); reset != VK_SUCCESS)
+    impl.beginRenderingPart(taken);
+    // The rendering goes on from part to part: only the first one loads or clears the targets, and only the
+    // last one resolves them.
+    VkRenderingInfo info = impl.currentRenderingParts().rendering;
+    if (part > 0)
     {
-        impl.failed("vkResetCommandPool (part of a rendering)", reset);
+        info.flags |= VK_RENDERING_RESUMING_BIT;
     }
-    VkCommandBufferInheritanceRenderingInfo renderingInfo{};
-    renderingInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO;
-    renderingInfo.colorAttachmentCount = rendering.colorCount;
-    renderingInfo.pColorAttachmentFormats = rendering.colorFormats.data();
-    renderingInfo.depthAttachmentFormat = rendering.depthFormat;
-    renderingInfo.rasterizationSamples = static_cast<VkSampleCountFlagBits>(rendering.samples);
-    VkCommandBufferInheritanceInfo inheritance{};
-    inheritance.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
-    inheritance.pNext = &renderingInfo;
-    VkCommandBufferBeginInfo beginInfo{};
-    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT |
-                      VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT; // inside the rendering
-    beginInfo.pInheritanceInfo = &inheritance;
-    if (const VkResult begun = vkBeginCommandBuffer(taken.commands, &beginInfo); begun != VK_SUCCESS)
+    if (part + 1 < rendering.partCount)
     {
-        impl.failed("vkBeginCommandBuffer (part of a rendering)", begun);
+        info.flags |= VK_RENDERING_SUSPENDING_BIT;
     }
+    vkCmdBeginRendering(taken.commands, &info);
 
     CommandRecording& recording = taken.recording;
     recording = CommandRecording{};
@@ -596,6 +624,7 @@ void CommandList::endPart()
     const VkCommandBuffer commands = openCommands(recording);
     KAY_ASSERT_MSG(recording.isPart, "endPart on a list that is not of a part of a rendering");
     KAY_ASSERT_MSG(recording.openDebugLabels == 0, "endPart with a debug label still open");
+    vkCmdEndRendering(commands);
     if (const VkResult ended = vkEndCommandBuffer(commands); ended != VK_SUCCESS)
     {
         impl.failed("vkEndCommandBuffer (part of a rendering)", ended);
@@ -856,8 +885,9 @@ bool Device::submitImmediate(const std::function<void(CommandList&)>& record)
     KAY_ASSERT_MSG(!impl.recording.insideRendering, "submitImmediate: a rendering was not ended");
     KAY_ASSERT_MSG(impl.recording.openDebugLabels == 0, "submitImmediate: a debug label was not ended");
     impl.insideSubmitImmediate = false;
+    const VkCommandBuffer last = impl.recording.commands;
     impl.recording = CommandRecording{};
-    impl.submitImmediateCommandsAndWait();
+    impl.submitImmediateCommandsAndWait(last);
     // The commands have run: what `record` destroyed can go, as soon as the frames in flight are done with
     // it.
     for (const PendingDestruction& objects : impl.immediateReleases)

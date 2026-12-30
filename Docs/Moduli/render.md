@@ -96,6 +96,7 @@ if (device->beginFrame(window->pixelSize()))
 
 - `load` è `Load` (di default: conserva il contenuto), `Clear` (pulisce al colore o alla profondità data) o `DontCare` (ogni pixel verrà ridisegnato). La profondità si pulisce di default a 0, il piano lontano con la Z invertita.
 - `execute(funzione)` dà la funzione che registra i comandi del pass. Se il pass ha attachment, il grafo apre il rendering prima della funzione e lo chiude dopo; altrimenti la funzione gira fuori da un rendering, come serve ai compute shader. Un pass senza funzione si limita a pulire i suoi attachment.
+- `executeDraws(quanti, funzione)` serve ai pass con molti disegni, numerati da 0: la funzione riceve i comandi e l'intervallo da registrare, `begin` ed `end` (escluso), e il grafo può dividerla fra più thread ([sotto](#disegni-su-più-thread)).
 - La funzione può catturare valori, puntatori e riferimenti, non tipi con un distruttore come `std::vector`, `std::string` o `std::function`: è un errore di compilazione. Il grafo la tiene, con ciò che cattura, in una `LinearArena` che riusa a ogni frame, e nessuno la distrugge.
 - Dentro la funzione, `graph.texture(t)` dà la texture di `rhi` dietro una `GraphTexture`, per esempio per passarne l'indice bindless a uno shader: `device->textureIndex(graph.texture(t))`. Per una temporanea l'handle vale solo durante `execute`, perché dopo il pool può darla a un altro grafo.
 - Ogni metodo restituisce il pass, quindi le chiamate si concatenano; si dichiara sempre l'ultimo pass aggiunto. La stessa texture può comparire una volta sola per pass: leggerla e disegnarci nello stesso pass sarebbe un ciclo, ed è un assert. Per leggere e scrivere una texture storage basta `write`.
@@ -112,7 +113,7 @@ if (device->beginFrame(window->pixelSize()))
 
 ### Esecuzione
 
-`execute(pool, commands)` registra il grafo in un frame (`device->commandList()`) o in `device->submitImmediate`, che i test usano senza finestra.
+`execute(pool, commands)` registra il grafo in un frame (`device->commandList()`) o in `device->submitImmediate`, che i test usano senza finestra. Un terzo parametro facoltativo, `GraphRecording`, gli dà il job system con cui [dividere i disegni](#disegni-su-più-thread).
 
 1. Controlla, con un assert, che ogni importata sia nello stato dichiarato.
 2. Prende dal pool tutte le texture temporanee. Se una non si può creare, per esempio per mancanza di memoria, non registra nulla e restituisce `false` (con il motivo nel log).
@@ -122,6 +123,46 @@ if (device->beginFrame(window->pixelSize()))
 I tempi della GPU dei pass arrivano con quelli del frame, in `Device::frameTimings().timers`, con il nome del pass ([rhi](rhi.md#tempi-della-cpu-e-della-gpu)). In `submitImmediate` i timer non registrano nulla. In RenderDoc i comandi di ogni pass sono raggruppati sotto il suo nome.
 
 I tempi della CPU si leggono subito dopo `execute`: `passCpuMilliseconds(i)` per il pass `i` (contati da 0 nell'ordine di `addPass`), con il suo nome in `passName(i)`; `passCount()` dice quanti sono. Sono il costo di registrare il pass, non di eseguirlo: la GPU lo esegue dopo. Valgono 0 prima di `execute`, e dopo un `execute` fallito.
+
+### Disegni su più thread
+
+Da M7.7 i pass con molti disegni, "GBuffer" e "Shadow", si registrano su più thread. L'immagine è la stessa, byte per byte: cambia solo il tempo della CPU.
+
+```cpp
+kay::render::GraphRecording recording;
+recording.jobs = &*jobs;                                              // senza, registra tutto il thread chiamante
+recording.minDrawsPerPart = settings.recording.minDrawsPerPart;       // il minimo di disegni per thread
+graph.execute(pool, commands, recording);
+```
+
+```cpp
+graph.addPass("GBuffer").colorAttachment(albedo, kay::rhi::LoadOp::Clear)
+    .executeDraws(drawCount, [=](kay::rhi::CommandList& commands, kay::u32 begin, kay::u32 end)
+    {
+        commands.bindPipeline(pipeline); // ogni chiamata dà tutto ciò che le serve, come se fosse la prima
+        for (kay::u32 i = begin; i < end; ++i) { /* il disegno i */ }
+    });
+```
+
+- Il grafo divide i disegni in parti uguali, ognuna di almeno `minDrawsPerPart`, e al massimo una per thread. Un pass con meno del doppio della soglia lo registra il thread chiamante, come prima. `passParts(i)` dice in quante parti è andato il pass `i`, e la sandbox lo scrive nelle statistiche.
+- La funzione gira su più thread insieme: legge ciò che ha catturato e non cambia nulla che le altre chiamate leggano. Una lambda `mutable` non compila.
+- Barriere, timer, marcatori e tutti gli altri pass restano sul thread che chiama `execute`: nella stanza un pass senza molti disegni si registra in 0,004–0,026 ms, meno di quanto costa affidarlo a un altro thread.
+- Le impostazioni sono in `RenderSettings::recording`: `parallel` (variabile `r.recording.parallel`) e `minDrawsPerPart` (`r.recording.minDraws`, 512 di default). Le passa al grafo chi lo esegue; nella sandbox, `main.cpp`.
+
+Misurato il 31 dicembre 2026 in `release` sulla Ryzen 3 5300U (4 core, 8 thread) con la Radeon "Lucienne", finestra `offscreen`, senza vsync e senza pannello: per ogni riga la mediana della migliore di tre prove alternate, in millisecondi, con 1 e con 8 thread.
+
+| Scena | CPU del frame | CPU di "GBuffer" | GPU di "GBuffer" |
+| --- | --- | --- | --- |
+| 10.000 cubi, 1280×720 | 3,26 → 2,83 (−13%) | 1,09 → 0,70 (−36%) | 0,75 → 0,75 |
+| 10.000 cubi, 1920×1080 | 3,69 → 3,16 (−14%) | 1,16 → 0,62 (−47%) | 1,68 → 1,71 |
+| 9800 sfere, 1280×720 | 3,60 → 3,13 (−13%) | 1,29 → 0,67 (−48%) | 19,1 → 19,1 |
+| 2048 cubi, 1280×720 | 0,96 → 0,75 (−21%) | 0,28 → 0,20 (−29%) | 0,48 → 0,48 |
+| La stanza con 64 luci (56 disegni, sotto la soglia), 1280×720 | 0,43 → 0,43 | 0,08 → 0,08 | 2,5 → 2,5 |
+
+- Il guadagno si ferma presto: 4 thread fanno quasi quanto 8, e il resto del frame, dal culling alla copia della scena nella `RenderView`, resta sul thread principale ([ottimizzazioni](../ottimizzazioni.md#cpu)).
+- La soglia di 512 disegni per thread viene da qui: con 1024 cubi in due parti la CPU del frame passa da 0,67 a 0,58 ms, mentre con 512 e 256 il guadagno è nullo o negativo. Dividere a forza i 56 disegni della stanza in 8 parti costa 0,16 ms di CPU in più.
+- Con la validation accesa, cioè in `debug`, dividere rallenta: con 5000 cubi "GBuffer" passa da 19,4 a 24,9 ms.
+- Sulla RTX 4060 è da misurare.
 
 ### Il pool delle texture temporanee
 
@@ -363,7 +404,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 | `r.shadow.resolution`, `.filter`; `r.pass.Shadow` | `Saved` |
 | `r.exposure.mode`, `.ev100`, `.compensation`, `.minEv100`, `.maxEv100`, `.lowPercentile`, `.highPercentile`, `.speedToLight`, `.speedToDark`; `r.tonemapper`, `r.dithering` | `Saved` |
 | `r.ambientLuminance`, `r.emissiveScale` | nessuno: dipendono dalla scena |
-| `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
+| `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`, `r.recording.parallel`, `.minDraws`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
 
 - Un campo nuovo di `RenderSettings` va aggiunto anche in `RenderCVars.cpp`, con la sua riga nel test.
 - `r.anisotropy`, `r.msaa.samples` e `r.shadow.resolution` accettano solo i numeri della loro lista (`help NOME` la mostra).

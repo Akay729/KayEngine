@@ -1167,6 +1167,7 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
         impl.failed("vkBeginCommandBuffer", begun);
     }
     slot.renderingParts.used = 0;
+    slot.renderingParts.complete.clear();
     slot.timerCount = 0;
     slot.openTimerCount = 0;
     slot.markerCount = 0;
@@ -1240,23 +1241,23 @@ void Device::endFrame()
     // is submitted first.
     flushUploads();
 
+    // The last of the frame's command buffers: slot.commandBuffer, or the one after the last rendering that
+    // was recorded in parts.
+    const VkCommandBuffer commands = impl.recording.commands;
     // Hand the image to the presentation engine. No later command uses it: the submit's semaphore signal,
     // which covers all commands, orders the transition before the present.
-    transitionColorImage(slot.commandBuffer, impl.swapchainImages[impl.imageIndex],
+    transitionColorImage(commands, impl.swapchainImages[impl.imageIndex],
                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
     backbufferRecord.layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     if (impl.gpuTimers)
     {
-        vkCmdWriteTimestamp2(slot.commandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.timestampPool,
                              kFrameEndQuery);
     }
     impl.recording = CommandRecording{};
-    if (const VkResult ended = vkEndCommandBuffer(slot.commandBuffer); ended != VK_SUCCESS)
-    {
-        impl.failed("vkEndCommandBuffer", ended);
-    }
+    impl.completeCommands(slot.renderingParts, commands);
 
     const u64 frameValue = impl.submittedFrames + 1;
     VkSemaphoreSubmitInfo waitInfo{};
@@ -1275,16 +1276,13 @@ void Device::endFrame()
     signalInfos[1].value = frameValue;
     signalInfos[1].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
-    VkCommandBufferSubmitInfo commandInfo{};
-    commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    commandInfo.commandBuffer = slot.commandBuffer;
-
     VkSubmitInfo2 submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.waitSemaphoreInfoCount = 1;
     submit.pWaitSemaphoreInfos = &waitInfo;
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &commandInfo;
+    // In one submission, as Vulkan asks of a rendering that goes on from a command buffer to the next.
+    submit.commandBufferInfoCount = static_cast<u32>(slot.renderingParts.complete.size());
+    submit.pCommandBufferInfos = slot.renderingParts.complete.data();
     submit.signalSemaphoreInfoCount = static_cast<u32>(signalInfos.size());
     submit.pSignalSemaphoreInfos = signalInfos.data();
     {

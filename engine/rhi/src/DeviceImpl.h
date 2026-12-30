@@ -209,10 +209,15 @@ struct CommandRecording
     u32 openDebugLabels = 0; // beginDebugLabel calls not yet ended
 };
 
-// A part of a rendering, recorded into a secondary command buffer. Each has a command pool of its own, since
+// A part of a rendering, recorded into a command buffer of its own. Each has its command pool too, since
 // Vulkan lets one thread at a time use a pool: then any thread can record any part, and the memory the parts
 // take depends on how many they are, not on which thread records which. On its own cache lines, because
 // threads write into neighbouring parts at the same time.
+//
+// The parts are primary command buffers, submitted one after the other: each resumes the rendering that the
+// one before suspended. Secondary ones, run by the list that began the rendering, would not know the images
+// they draw into: on RADV that made the draws of the test room 20% slower on the GPU
+// (Docs/ottimizzazioni.md).
 struct alignas(64) RenderingPart
 {
     VkCommandPool pool = VK_NULL_HANDLE;
@@ -221,12 +226,20 @@ struct alignas(64) RenderingPart
 };
 
 // The parts of the renderings of a frame, or of a submitImmediate, in the order of the renderings. They are
-// kept and used again once the GPU has finished with them.
+// kept and used again once the GPU has finished with them. After its parts, each rendering takes one more
+// element: the command buffer where the list that began it goes on.
 struct RenderingParts
 {
     std::vector<std::unique_ptr<RenderingPart>>
         parts; // pointers: a CommandList keeps the address of its part
     u32 used = 0;
+    // The command buffers already complete, in the order the GPU runs them. The one being recorded follows.
+    std::vector<VkCommandBufferSubmitInfo> complete;
+    // The targets of the rendering that is being recorded in parts, for the vkCmdBeginRendering of each. The
+    // threads only read them; `rendering` points to the other two.
+    std::array<VkRenderingAttachmentInfo, kMaxColorTargets> colorTargets{};
+    VkRenderingAttachmentInfo depthTarget{};
+    VkRenderingInfo rendering{};
 };
 
 // Vulkan objects released by the engine but possibly still in use by frames in flight.
@@ -355,7 +368,9 @@ struct Device::Impl
     [[nodiscard]] bool beginImmediateCommands();
     // Submits the immediate command buffer and waits for it; panics if the GPU fails. Its writes are visible
     // to the work submitted after it and to the CPU.
-    void submitImmediateCommandsAndWait();
+    // `last` is the command buffer they end in, when renderings recorded in parts have moved them out of
+    // immediateCommands.
+    void submitImmediateCommandsAndWait(VkCommandBuffer last = VK_NULL_HANDLE);
     // Creates the staging buffer, on the first upload.
     [[nodiscard]] bool createStagingBuffer();
     // Sums the VMA statistics of the device-local heaps.
@@ -408,6 +423,10 @@ struct Device::Impl
     // number. Main thread only.
     [[nodiscard]] u32 takeRenderingParts(u32 count);
     void destroyRenderingParts(RenderingParts& parts);
+    // Resets the pool of `part` and begins its command buffer. Any thread.
+    void beginRenderingPart(RenderingPart& part) const;
+    // Ends `commands` and adds it to the complete ones of `parts`.
+    void completeCommands(RenderingParts& parts, VkCommandBuffer commands);
 
     vkb::Instance instance;
     VkSurfaceKHR surface = VK_NULL_HANDLE;    // null for a headless device

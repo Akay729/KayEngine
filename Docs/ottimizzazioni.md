@@ -469,7 +469,7 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 
 1. **Ricalcolare solo ciò che si è mosso:** `scene` sa già quali nodi sono cambiati. La `RenderView` porterebbe un numero di versione per istanza.
 2. **Un buffer che resta sulla GPU**, aggiornato solo dove serve. È ciò che chiede il culling sulla GPU (M24).
-3. **Dividere il ciclo tra i lavori** del job system (M7.1): ogni istanza è indipendente.
+3. **Dividere il ciclo tra i lavori** del job system (M7.1): ogni istanza è indipendente. Da M7.7 `parallelFor` non alloca, quindi si può chiamare a ogni frame. È il passo con più da guadagnare: con 10.000 cubi, sulla Ryzen 3 5300U, il culling costa 0,88 ms e la copia della scena nella `RenderView` con il resto del frame 1,08, contro gli 0,70 di "GBuffer" registrato su 8 thread (misurato, 31 dicembre 2026).
 4. **Otto box alla volta con le istruzioni SIMD**, o un albero di box, se il test del frustum pesa da solo.
 
 ### Disegni registrati uno per uno
@@ -480,7 +480,7 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 
 1. **Disegni indiretti:** tutte le mesh in un solo buffer dei vertici e uno degli indici, e una lista di disegni in un buffer (`vkCmdDrawIndexedIndirect`; il device chiede già `multiDrawIndirect`). Una chiamata per pipeline. È la base del culling sulla GPU (M24.2).
 2. **Istanze:** una chiamata per tutte le copie di una mesh. Nella stanza renderebbe poco, perché una mesh sola è usata due volte.
-3. **Più thread che registrano**, con i command buffer secondari, dopo M7.
+3. **Più thread che registrano:** fatto in M7.7, da 1024 disegni in su ([Già fatte](#già-fatte)).
 
 ### Ricostruzione della swapchain
 
@@ -616,6 +616,7 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 | La TAA come compute shader, con il riquadro di ogni gruppo nella memoria condivisa, i pesi del filtro dalla CPU e la storia ferma letta con un `Load` | `taa.slang`, `TaaPass`, dopo M6.5 | Da 3,30–3,38 a 2,26–2,28 ms a camera ferma, da 3,44–3,48 a 2,59–2,60 in movimento, con il filtro e il blocco in più (610M) |
 | L'occlusione ambientale Alta a mezza risoluzione come default, con la copia della profondità e della normale di ogni blocco di 2 × 2 pixel ("AmbientOcclusionDepth") | `ambient_occlusion.slang`, `AmbientOcclusionPass`, `RenderSettings`, M7.0 | Tutti i pass dell'occlusione da 10,6–11,6 a 5,2–5,5 ms a 1920×1080 dalla spot, più vicina a Ultra (610M, con l'alimentatore, 17 dicembre 2026) |
 | La velocity solo per ciò che si muove; per il resto la TAA la ricava dalla profondità, con una matrice calcolata dalla CPU | `GBufferPass`, `FrameGeometry`, `taa.slang`, `TaaPass`, `rhi::GraphicsPipelineDesc::keptColorTargets`, M7.0 | "GBuffer" con la TAA −0,5 ms dalla spot, −1,5 dall'angolo, −0,6 con la camera che gira e −0,8 camminando dal divano; "TAA" uguale da ferma, +0,2 ms in movimento (610M a 1920×1080, 16 dicembre 2026, a batteria) |
+| I disegni di "GBuffer" e "Shadow" registrati su più thread, con almeno 512 disegni per thread | `RenderGraph`, `rhi::CommandList::beginPart`, M7.7 | CPU di "GBuffer" −36% e del frame −13% con 10.000 cubi, a 1280×720; niente nella stanza, che ne disegna 56 (Ryzen 3 5300U, Radeon "Lucienne") |
 
 ## Provate e scartate
 
@@ -640,6 +641,7 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 | Lo sharpening di "Tonemap" con il campionamento nearest invece del bilineare (M7.0) | Nessun guadagno sulla 610M a 1920×1080: 1,61 ms contro 1,55; il costo sono le letture, non il filtro |
 | Le parti di "GBuffer" ordinate per distanza dalla camera, per l'angolo più lontano o per il punto più vicino del box (M7.0) | Sulla 610M a 1920×1080 l'angolo più lontano toglie 0,8 ms dall'angolo e ne aggiunge 1,4 quando la camera gira; il punto più vicino peggiora quasi ovunque ([Ordine dei disegni](#ordine-dei-disegni)) |
 | GTAO: la salita a piena risoluzione dentro "Lighting", senza il pass "AmbientOcclusionUpsample" e la sua immagine (M7.0) | Sulla 610M a 1920×1080, con l'alimentatore, "Lighting" passava da 6,6–6,9 a 7,6–8,8 ms, quanto costava il pass tolto (1,1–1,4 ms): sulle sette viste le mediane del frame cambiavano in media di −0,06 ms, nel rumore, e "Lighting" variava di più tra le prove. "Lighting" è limitato dai calcoli, e i 93 conti per pixel della salita gli pesano più che in un pass a sé. L'immagine era la stessa, a meno dell'arrotondamento a 8 bit dell'occlusione (al massimo lo 0,6% della luce, con un test che lo confrontava) |
+| I disegni su più thread in command buffer secondari, invece che in primari con il rendering sospeso e ripreso (M7.7) | "GBuffer" della stanza a 1920×1080 da 4,5 a 5,4–5,5 ms di GPU sulla Radeon "Lucienne", già con due parti; con i primari 4,4–4,5, e la CPU guadagna uguale |
 | LTO, `-march=x86-64-v3` e le due insieme nella build `release` (M7.3) | La CPU per frame non cambia oltre il rumore, e il resto non vale il prezzo: i numeri sono [qui sotto](#lto-e-x86-64-v3) |
 
 ### LTO e x86-64-v3

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 30 dicembre 2026 (M7.6 fatta; la prossima è M7.7, comandi registrati su più thread, che chiude M7, sul branch `m7`).
+Ultimo aggiornamento: 31 dicembre 2026 (M7.7 fatta: M7 è chiusa e la v0.1.1 è pronta sul branch `m7`, da unire a `main`; la prossima è M8.1, il modulo `io`, sul branch `m8`).
 
 ## Come si usa
 
@@ -73,7 +73,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.4 Memoria per categorie e allocazioni nel frame | fatto |
 | | M7.5 CVar e console | fatto |
 | | M7.6 Stack trace e marcatori della GPU | fatto |
-| | M7.7 Comandi registrati su più thread | in corso |
+| | M7.7 Comandi registrati su più thread | fatto |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | da fare |
 | | M8.2 Cooker, database degli asset e mesh | da fare |
 | | M8.3 Texture compresse BC in KTX2 | da fare |
@@ -3928,7 +3928,7 @@ Non verificato:
 
 ### M7.7 · Comandi registrati su più thread (chiude M7 e la v0.1.1)
 
-**Stato:** in corso dal 30 dicembre 2026
+**Stato:** fatto (31 dicembre 2026)
 
 **Obiettivo.** I pass del render graph registrano i loro comandi in parallelo, nei lavori del job system, e la GPU li riceve nell'ordine del grafo. Su Vulkan, come su D3D12, registrare tutto su un thread diventa il limite quando i disegni crescono; con D3D11 era il contrario. La v0.1.1 si chiude con le misure della tappa.
 
@@ -3939,7 +3939,7 @@ Non verificato:
 - `engine/render/src/GBufferPass.cpp` (i disegni);
 - M7.1 e M7.3.
 
-**Decisione del 30 dicembre 2026:** si registrano su più thread **solo i disegni** dei pass che ne hanno molti, sopra una soglia, in command buffer secondari. Barriere, timer, marcatori e pass piccoli restano sul thread principale. Nella stanza 10 pass su 11 si registrano in 0,004–0,026 ms, meno di quanto costa affidarli a un altro thread: il tempo sta nei disegni di "GBuffer" e "Shadow". Così `rhi` non deve seguire su più thread lo stato delle texture, i timer, i marcatori e il contesto di Tracy. La lista di comandi per ogni pass, prevista qui sotto, si riprende se un giorno i pass senza molti disegni peseranno.
+**Decisione del 30 dicembre 2026:** si registrano su più thread **solo i disegni** dei pass che ne hanno molti, sopra una soglia, in command buffer secondari (diventati primari il giorno dopo, misurando: parte 4 delle note). Barriere, timer, marcatori e pass piccoli restano sul thread principale. Nella stanza 10 pass su 11 si registrano in 0,004–0,026 ms, meno di quanto costa affidarli a un altro thread: il tempo sta nei disegni di "GBuffer" e "Shadow". Così `rhi` non deve seguire su più thread lo stato delle texture, i timer, i marcatori e il contesto di Tracy. La lista di comandi per ogni pass, prevista qui sotto, si riprende se un giorno i pass senza molti disegni peseranno.
 
 **Decisioni da prendere**, con la raccomandazione di partenza:
 
@@ -3954,7 +3954,7 @@ Non verificato:
 - [x] `rhi`: `CommandList` secondarie, un command pool per parte, regole dei thread.
 - [x] `render`: divisione dei disegni nei lavori (non dei pass: decisione qui sopra).
 - [x] Sandbox: la scena con molte istanze e l'interruttore.
-- [ ] Chiusura della v0.1.1: versione `0.1.1` in `CMakeLists.txt`, misure della tappa sulle due macchine.
+- [x] Chiusura della v0.1.1: versione `0.1.1` in `CMakeLists.txt`, misure della tappa, sulla sola macchina disponibile.
 
 **Test**
 
@@ -3995,6 +3995,12 @@ Il branch `m7` è pronto per l'unione e per il tag `v0.1.1`, che vanno chiesti.
   - `RenderSettings::recording`, con `r.recording.parallel` e `r.recording.minDraws` (512): le variabili di `render` sono 44. Nella sandbox `--copies N`, e le statistiche dicono in quante parti è stato registrato un pass.
   - ThreadSanitizer sull'intera suite: 12 voci di ctest su 12. Ha chiesto tre soppressioni per codice non nostro (RADV, llvmpipe con LLVM, libdbus), spiegate in `tests/tsan.supp`. I test dei crash dicono al sanitizer di non prendere i segnali del processo figlio.
   - Catture della stanza, delle sfere, del cubo e dell'ombra identiche byte per byte a quelle di prima di M7.7; 5000 cubi e 4900 sfere con l'MSAA identici con 1 e con 8 thread.
+- **Parte 4, misure e chiusura** (31 dicembre 2026):
+  - Con i command buffer secondari "GBuffer" costava di più alla GPU: nella stanza a 1920×1080, dividendo a forza i suoi 56 disegni, 5,4–5,5 ms invece di 4,5, già con due parti, e il sovrapprezzo cresceva con i pixel. Spegnere il binning di RADV non lo spiega (la versione divisa rallenta anche lei). Probabilmente in un secondario il driver non conosce le immagini su cui disegna; non verificato nel suo codice.
+  - Le parti sono ora command buffer primari: ognuna riprende il rendering che la precedente ha sospeso, e il frame si invia come un elenco. L'API di `rhi` non è cambiata. Il sovrapprezzo sulla GPU è sparito: 4,42–4,54 ms con 8 parti, 4,46–4,56 con una.
+  - Le misure sono nella scheda [render](Docs/Moduli/render.md#disegni-su-più-thread) e in ARCHITECTURE.md §9. Con 10.000 disegni la CPU del frame scende del 13%, non di più: restano sul thread principale il culling (0,88 ms) e la copia della scena nella `RenderView` con il resto (1,08 ms).
+  - Con la validation accesa registrare su più thread è più lento (5000 cubi in `debug`: "GBuffer" 24,9 ms con 8 thread, 19,4 con uno): probabilmente i layer si aspettano a vicenda. In `debug` si può spegnere con `r.recording.parallel`.
+  - Da provare sulla RTX 4060: tutta M7.7. Il portatile con la Radeon 610M non c'è più, quindi le misure "sulle due macchine" sono su una sola.
 
 ---
 

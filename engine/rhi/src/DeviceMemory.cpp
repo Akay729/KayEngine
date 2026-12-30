@@ -437,7 +437,7 @@ bool Device::Impl::beginImmediateCommands()
     return true;
 }
 
-void Device::Impl::submitImmediateCommandsAndWait()
+void Device::Impl::submitImmediateCommandsAndWait(VkCommandBuffer last)
 {
     KAY_PROFILE_ZONE("Submit uploads and wait");
     KAY_ASSERT(immediateRecording);
@@ -456,19 +456,14 @@ void Device::Impl::submitImmediateCommandsAndWait()
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.memoryBarrierCount = 1;
     dependency.pMemoryBarriers = &barrier;
-    vkCmdPipelineBarrier2(immediateCommands, &dependency);
+    const VkCommandBuffer commands = last != VK_NULL_HANDLE ? last : immediateCommands;
+    vkCmdPipelineBarrier2(commands, &dependency);
 
-    if (const VkResult ended = vkEndCommandBuffer(immediateCommands); ended != VK_SUCCESS)
-    {
-        failed("vkEndCommandBuffer (immediate)", ended);
-    }
-    VkCommandBufferSubmitInfo commandInfo{};
-    commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-    commandInfo.commandBuffer = immediateCommands;
+    completeCommands(immediateParts, commands);
     VkSubmitInfo2 submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &commandInfo;
+    submit.commandBufferInfoCount = static_cast<u32>(immediateParts.complete.size());
+    submit.pCommandBufferInfos = immediateParts.complete.data();
     if (const VkResult submitted = vkQueueSubmit2(graphicsQueue, 1, &submit, immediateFence);
         submitted != VK_SUCCESS)
     {
@@ -488,6 +483,7 @@ void Device::Impl::submitImmediateCommandsAndWait()
     {
         failed("vkResetCommandPool (immediate)", reset);
     }
+    immediateParts.complete.clear();
     immediateRecording = false;
     stagingOffset = 0; // the GPU has read every staged byte
 }

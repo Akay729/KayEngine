@@ -308,7 +308,7 @@ const bool allowed = kay::environmentFlag("KAY_ALLOW_NO_VALIDATION"); // true so
 ```cpp
 #include "kay/core/Version.h"
 
-kay::logInfo("KayEngine {}, commit {}", kay::versionString(), kay::buildCommit()); // 0.1.0, 35f2b06
+kay::logInfo("KayEngine {}, commit {}", kay::versionString(), kay::buildCommit()); // 0.1.1, 35f2b06
 const kay::Version version = kay::engineVersion(); // {0, 1, 0}
 ```
 
@@ -352,7 +352,8 @@ jobs->runMainThreadJobs(); // oppure jobs->wait(mostra)
 - **Il thread principale.** Un `MainThreadJob` gira solo sul thread principale, quando chiama `runMainThreadJobs` o aspetta: l'eccezione per le chiamate che SDL vuole lì.
 - **La distruzione** aspetta tutti i lavori inviati, poi ferma i thread; la fa il thread principale.
 - **Un solo job system alla volta per processo:** enkiTS tiene il numero di ogni thread in una variabile `thread_local` (ARCHITECTURE.md §8). I test ne creano uno per caso.
-- **Nei lavori** niente `rhi` (non è thread-safe), niente finestra né input; il log sì, ha un mutex.
+- **Nei lavori** niente finestra né input, e di `rhi` solo la registrazione di una [parte di un rendering](rhi.md#disegni-registrati-da-più-thread); il log sì, ha un mutex.
+- **Memoria:** `parallelFor` non alloca, quindi si può chiamare a ogni frame (M7.7). Creare un `Job` alloca, e così una `std::function` che cattura più di due puntatori: nel frame si cattura un riferimento a una struct.
 - **Costo** (17 dicembre 2026, build `release`, Ryzen 5 7520U con 8 thread, alimentatore collegato, tre prove): un lavoro vuoto inviato e aspettato da solo costa 0,53–0,81 µs; 100.000 lavori vuoti inviati insieme 134–140 ns l'uno; un `parallelFor` di 4 milioni di indici con un po' di conti va da 72–74 ms su un thread a 12,7–14,6 su tutti, 5,0–5,7 volte più veloce, con 4 core fisici. La misura è un test saltato di default: `kay-tests --test-case='core::JobSystem: cost*' --no-skip -s`. Sulla Ryzen 7 2700 (16 thread) va fatta da una persona.
 - **ThreadSanitizer:** `cmake --preset debug -B build/tsan -DKAY_SANITIZERS=thread` (su Fedora chiede `sudo dnf install libtsan`); enkiTS si compila anche lui con il sanitizer, altrimenti segnalerebbe corse che non ci sono. Una corsa formale dentro enkiTS, quando un lavoro finisce e i suoi dipendenti vengono distrutti, è soppressa in `tests/tsan.supp`, con la spiegazione; ctest la passa da solo, a mano serve `TSAN_OPTIONS=suppressions=$PWD/tests/tsan.supp`.
 
