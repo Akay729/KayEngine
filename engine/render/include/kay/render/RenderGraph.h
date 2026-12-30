@@ -12,9 +12,15 @@
 #include "kay/core/Handle.h"
 #include "kay/core/LinearArena.h"
 #include "kay/core/Types.h"
+#include "kay/render/RenderSettings.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
 #include "kay/rhi/Texture.h"
+
+namespace kay
+{
+class JobSystem;
+}
 
 namespace kay::render
 {
@@ -82,6 +88,13 @@ public:
     // destructor, such as a std::vector or a std::string.
     template <typename Function>
     void execute(Function function);
+    // As execute, for a pass with attachments that records `drawCount` draws, numbered from 0:
+    // function(commands, begin, end) records those from `begin` to `end` (excluded). When they are many the
+    // graph splits them between several threads (GraphRecording) and calls the function once for each part,
+    // at the same time: every call binds all it needs, as if it were the first, and changes nothing that the
+    // others read. The GPU runs the draws in the order of their numbers in any case.
+    template <typename Function>
+    void executeDraws(u32 drawCount, Function function);
 
 private:
     friend class RenderGraph;
@@ -89,9 +102,23 @@ private:
 
     // `invoke` calls the function that `closure` points to.
     void setFunction(void* closure, void (*invoke)(void*, rhi::CommandList&));
+    void setDrawFunction(u32 drawCount, const void* closure,
+                         void (*invoke)(const void*, rhi::CommandList&, u32, u32));
 
     RenderGraph* m_graph;
     u32 m_pass;
+};
+
+// How RenderGraph::execute records the passes with many draws (PassBuilder::executeDraws). The image is the
+// same in any case: only the CPU time changes.
+struct GraphRecording
+{
+    // The threads that record them. nullptr, or a job system with one thread: the calling thread records
+    // everything.
+    JobSystem* jobs = nullptr;
+    // The fewest draws given to a thread: a pass with less than twice as many is recorded by the calling
+    // thread, since waking the others would cost more than it saves.
+    u32 minDrawsPerPart = RecordingSettings{}.minDrawsPerPart;
 };
 
 // The GPU work of a frame as a list of passes, each declaring the textures it reads and writes. The graph
@@ -151,7 +178,10 @@ public:
     // Records the passes into `commands`, in a frame (Device::commandList) or in Device::submitImmediate.
     // The GPU timers and markers work in frames only. It takes the temporary textures from `pool` first: when
     // one cannot be created, it records nothing and returns false (logged).
-    [[nodiscard]] bool execute(TexturePool& pool, rhi::CommandList& commands);
+    // `recording` tells whether other threads help; the calling one belongs to their job system, and waits
+    // for them.
+    [[nodiscard]] bool execute(TexturePool& pool, rhi::CommandList& commands,
+                               const GraphRecording& recording = {});
     // The rhi texture behind a graph texture, for the pass functions (for example for Device::textureIndex).
     // A temporary texture has one from the start of execute: after execute returns, the pool may give it to
     // another graph.
@@ -171,6 +201,9 @@ public:
     // label, timer and barriers, the beginning and the end of its rendering, and its function. 0 before
     // execute, and after an execute that returned false.
     [[nodiscard]] f64 passCpuMilliseconds(u32 pass) const;
+    // After execute: the parts that pass `pass` was recorded in, each by one thread (GraphRecording); 1 when
+    // the calling thread recorded it by itself.
+    [[nodiscard]] u32 passParts(u32 pass) const;
 
 private:
     friend class PassBuilder;
@@ -232,9 +265,14 @@ private:
         DepthAttachmentUse depth;
         void* closure = nullptr; // the function of the pass, in m_arena; nullptr: none
         void (*invoke)(void*, rhi::CommandList&) = nullptr; // calls it
-        u32 firstBarrier = 0;                               // into m_barriers, set by compile
+        // Instead of the two above, for executeDraws.
+        const void* drawClosure = nullptr;
+        void (*invokeDraws)(const void*, rhi::CommandList&, u32, u32) = nullptr;
+        u32 drawCount = 0;
+        u32 firstBarrier = 0; // into m_barriers, set by compile
         u32 barrierCount = 0;
         f64 cpuMilliseconds = 0.0; // set by execute
+        u32 parts = 1;             // set by execute
     };
 
     // What compile knows about a texture while it walks the passes.
@@ -251,6 +289,8 @@ private:
     void addUse(u32 pass, GraphTexture texture, Access access, rhi::LoadOp load);
     // Records `barriers` into `commands`, with the rhi textures behind them.
     void recordBarriers(rhi::CommandList& commands, std::span<const GraphBarrier> barriers);
+    // Records the draws of `pass` into `commands`, inside its rendering, in pass.parts parts.
+    static void recordDraws(const Pass& pass, rhi::CommandList& commands, JobSystem* jobs);
 
     // The names and the functions of the passes, until the next clear.
     LinearArena m_arena;
@@ -275,6 +315,20 @@ void PassBuilder::execute(Function function)
     setFunction(m_graph->m_arena.create<Function>(std::move(function)),
                 [](void* closure, rhi::CommandList& commands)
                 { (*static_cast<Function*>(closure))(commands); });
+}
+
+template <typename Function>
+void PassBuilder::executeDraws(u32 drawCount, Function function)
+{
+    // Called through a const reference: a `mutable` lambda, whose captures the threads would share, does not
+    // compile.
+    static_assert(std::is_invocable_v<const Function&, rhi::CommandList&, u32, u32>,
+                  "the function of executeDraws takes a CommandList& and two u32, and is not mutable");
+    static_assert(std::is_trivially_destructible_v<Function>,
+                  "the function of a pass cannot capture by value a type with a destructor");
+    setDrawFunction(drawCount, m_graph->m_arena.create<Function>(std::move(function)),
+                    [](const void* closure, rhi::CommandList& commands, u32 begin, u32 end)
+                    { (*static_cast<const Function*>(closure))(commands, begin, end); });
 }
 
 } // namespace kay::render

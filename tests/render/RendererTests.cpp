@@ -29,6 +29,7 @@
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 #include "kay/render/AmbientOcclusionPass.h"
@@ -165,6 +166,8 @@ struct RendererFixture
     RenderView view;
     RenderSettings settings;
     DebugDraw* debugDraw = nullptr; // given to addFrame
+    kay::render::GraphRecording recording;
+    std::vector<u32> passParts; // RenderGraph::passParts of the last drawFrame
 
     explicit RendererFixture(bool capture = false)
     {
@@ -203,7 +206,8 @@ struct RendererFixture
 };
 
 // Executes `graph`, which ends in `output`, and reads `output` back.
-[[nodiscard]] Pixels execute(Device& device, RenderGraph& graph, TexturePool& pool, TextureHandle output)
+[[nodiscard]] Pixels execute(Device& device, RenderGraph& graph, TexturePool& pool, TextureHandle output,
+                             const kay::render::GraphRecording& recording = {})
 {
     bool executed = false;
     REQUIRE(device.submitImmediate(
@@ -211,7 +215,7 @@ struct RendererFixture
         {
             // The graph imports the output in this state.
             commands.transition(output, TextureState::ColorAttachment);
-            executed = graph.execute(pool, commands);
+            executed = graph.execute(pool, commands, recording);
         }));
     REQUIRE(executed);
     std::optional<Pixels> pixels = device.readTexture(output, 0);
@@ -235,7 +239,12 @@ struct RendererFixture
     const std::optional<FrameResult> frame = fixture.renderer->addFrame(
         graph, {output, {kSize, kSize}}, fixture.view, *fixture.assets, fixture.settings, fixture.debugDraw);
     REQUIRE(frame.has_value());
-    Pixels pixels = execute(device, graph, pool, fixture.output);
+    Pixels pixels = execute(device, graph, pool, fixture.output, fixture.recording);
+    fixture.passParts.clear();
+    for (u32 pass = 0; pass < graph.passCount(); ++pass)
+    {
+        fixture.passParts.push_back(graph.passParts(pass));
+    }
     if (result != nullptr)
     {
         *result = *frame;
@@ -986,6 +995,71 @@ TEST_CASE("render::Renderer: the capture holds the same pixels as the output")
     CHECK(passes[passes.size() - 2] == "Tonemap");
     CHECK(capture.size() == pixels.size()); // as large as the output, whatever the resolution
     CHECK(capture == pixels);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: a frame recorded by several threads has the pixels of one recorded by one")
+{
+    RendererFixture fixture;
+    // Many cubes one behind the other and side by side, some of them moving, in the light of a spot that
+    // casts their shadows.
+    fixture.settings.ambientLuminance = 0.1f;
+    fixture.settings.frustumCulling = false;
+    const u32 mesh = fixture.view.instances[0].mesh;
+    fixture.view.instances.clear();
+    for (u32 i = 0; i < 120; ++i)
+    {
+        const Vec3 place(-1.5f + 0.35f * static_cast<f32>(i % 10),
+                         -1.0f + 0.4f * static_cast<f32>(i / 10 % 6), -1.5f * static_cast<f32>(i / 60));
+        kay::render::RenderInstance instance{
+            mesh, glm::scale(glm::translate(Mat4(1.0f), place), Vec3(0.2f + 0.001f * static_cast<f32>(i)))};
+        if (i % 3 == 0)
+        {
+            instance.previousWorld = glm::translate(instance.world, Vec3(0.1f, 0.0f, 0.0f));
+        }
+        fixture.view.instances.push_back(instance);
+    }
+    kay::render::RenderLight spot;
+    spot.type = kay::assets::LightType::Spot;
+    spot.position = Vec3(1.0f, 3.0f, 3.0f);
+    spot.direction = glm::normalize(-spot.position);
+    spot.intensity = 50.0f;
+    spot.castsShadow = true;
+    fixture.view.lights.push_back(spot);
+    SUBCASE("without antialiasing") {}
+    SUBCASE("with the MSAA")
+    {
+        fixture.settings.antiAliasing = kay::render::AntiAliasing::Msaa;
+    }
+    SUBCASE("with the velocity")
+    {
+        fixture.settings.gbufferView = GBufferView::Velocity;
+    }
+
+    // The first frame has no exposure of the frame before, which weighs the samples of the MSAA: it differs
+    // from the others.
+    static_cast<void>(drawFrame(fixture));
+    std::vector<std::string> passes;
+    const Pixels expected = drawFrame(fixture, nullptr, nullptr, &passes);
+    CHECK(std::all_of(fixture.passParts.begin(), fixture.passParts.end(),
+                      [](u32 parts) { return parts == 1; }));
+    CHECK(fixture.renderer->drawCount() == 120u);
+
+    kay::JobSystemDesc desc;
+    desc.threadCount = 4;
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create(desc);
+    REQUIRE(jobs.has_value());
+    fixture.recording = {&*jobs, /*minDrawsPerPart=*/10};
+    for (u32 run = 0; run < 5; ++run)
+    {
+        CHECK(drawFrame(fixture) == expected);
+    }
+    for (usize pass = 0; pass < passes.size(); ++pass)
+    {
+        CAPTURE(passes[pass]);
+        const bool split = passes[pass] == GBufferPass::kName || passes[pass] == ShadowPass::kName;
+        CHECK(fixture.passParts[pass] == (split ? 4u : 1u));
+    }
     checkNoMessages(*fixture.device);
 }
 

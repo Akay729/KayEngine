@@ -41,6 +41,26 @@ private:
     Job::Function m_function;
 };
 
+// The task set of JobSystem::parallelFor, on the stack: it only refers to the function of its caller, who
+// waits for it.
+class BorrowedTaskSet final : public enki::ITaskSet
+{
+public:
+    BorrowedTaskSet(const Job::Function& function, u32 count, u32 minBatch)
+        : enki::ITaskSet(count, std::max(minBatch, 1u)), m_function(function)
+    {
+    }
+
+    void ExecuteRange(enki::TaskSetPartition range, uint32_t thread) override
+    {
+        KAY_PROFILE_ZONE("Job");
+        m_function(range.start, range.end, thread);
+    }
+
+private:
+    const Job::Function& m_function;
+};
+
 // A main-thread job is an enkiTS pinned task on thread 0, the one that initialized the scheduler.
 class PinnedTask final : public enki::IPinnedTask
 {
@@ -219,9 +239,13 @@ void JobSystem::parallelFor(u32 count, u32 minBatch, const Job::Function& functi
     {
         return;
     }
-    Job job(function, count, minBatch);
-    submit(job);
-    wait(job);
+    KAY_ASSERT_MSG(m_impl, "JobSystem::parallelFor on a moved-from job system");
+    KAY_ASSERT_MSG(function, "JobSystem::parallelFor needs a function");
+    KAY_ASSERT_MSG(threadIndex() != kNoThread, "JobSystem::parallelFor from a thread of no job system");
+    BorrowedTaskSet task(function, count, minBatch);
+    m_impl->scheduler.AddTaskSetToPipe(&task);
+    KAY_PROFILE_ZONE("Wait for job");
+    m_impl->scheduler.WaitforTask(&task);
 }
 
 void JobSystem::submit(MainThreadJob& job)

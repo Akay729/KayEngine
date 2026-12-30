@@ -3,6 +3,7 @@
 // the device keep the memory of the frames before. Each kind of frame the Renderer builds runs for 10 frames,
 // in which the memory grows to what the frame needs, and then for 100 in which nothing may allocate, from
 // Device::beginFrame to Device::endFrame.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -14,6 +15,7 @@
 #include "AllocationCounter.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 #include "kay/render/AmbientOcclusionPass.h"
@@ -108,7 +110,13 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     RenderSettings settings;
     settings.resolutionScale = 0.5f;
     bool debugShapes = false;
+    // With more than one, several threads record the draws of "GBuffer" and "Shadow".
+    u32 threads = 1;
     SUBCASE("the default settings, with the TAA") {}
+    SUBCASE("the draws recorded by several threads")
+    {
+        threads = 4;
+    }
     SUBCASE("the ambient occlusion at full resolution, and the lines of the debug drawing")
     {
         settings.ambientOcclusion.halfResolution = false;
@@ -141,6 +149,12 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     REQUIRE(renderer.has_value());
     renderer->declarePasses(settings);
 
+    kay::JobSystemDesc jobsDesc;
+    jobsDesc.threadCount = threads;
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create(jobsDesc);
+    REQUIRE(jobs.has_value());
+    const kay::render::GraphRecording recording{&*jobs, /*minDrawsPerPart=*/1};
+
     RenderView view = sceneView(*mesh);
     DebugDraw debugDraw;
     kay::render::RenderGraph graph;
@@ -159,7 +173,7 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
         const std::optional<kay::render::FrameResult> result = renderer->addFrame(
             graph, {backbuffer, device.backbufferSize()}, view, assets, settings, &debugDraw);
         kay::rhi::CommandList commands = device.commandList();
-        return result.has_value() && graph.execute(pool, commands);
+        return result.has_value() && graph.execute(pool, commands, recording);
     };
 
     for (u32 frame = 0; frame < kSettlingFrames; ++frame)
@@ -168,8 +182,10 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
         REQUIRE(drawFrame(frame));
         device.endFrame();
     }
+    CHECK(graph.passParts(0) == std::min(threads, 2u)); // "GBuffer" draws the cube and the wall
     u32 drawn = 0;
-    kay::tests::AllocationCounter counter;
+    kay::tests::AllocationCounter counter(threads > 1 ? kay::tests::AllocationCounter::Threads::Every
+                                                      : kay::tests::AllocationCounter::Threads::This);
     for (u32 frame = 0; frame < kCountedFrames; ++frame)
     {
         if (!fixture.beginFrame() || !drawFrame(kSettlingFrames + frame))

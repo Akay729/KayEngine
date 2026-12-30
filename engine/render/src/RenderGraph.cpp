@@ -2,6 +2,7 @@
 // RenderGraph: declaring passes, computing their barriers (compile) and recording them (execute).
 #include "kay/render/RenderGraph.h"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "kay/core/Assert.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
@@ -106,6 +108,18 @@ void PassBuilder::setFunction(void* closure, void (*invoke)(void*, rhi::CommandL
     RenderGraph::Pass& pass = m_graph->m_passes[m_pass];
     pass.closure = closure;
     pass.invoke = invoke;
+}
+
+void PassBuilder::setDrawFunction(u32 drawCount, const void* closure,
+                                  void (*invoke)(const void*, rhi::CommandList&, u32, u32))
+{
+    KAY_ASSERT_MSG(m_pass + 1 == m_graph->m_passes.size(), "PassBuilder used after another pass was added");
+    RenderGraph::Pass& pass = m_graph->m_passes[m_pass];
+    KAY_ASSERT_MSG(pass.colorCount > 0 || pass.depth.texture.isValid(),
+                   "pass {}: executeDraws comes after the attachments, and needs one", pass.name);
+    pass.drawClosure = closure;
+    pass.invokeDraws = invoke;
+    pass.drawCount = drawCount;
 }
 
 // RenderGraph: declarations
@@ -309,7 +323,41 @@ rhi::TextureUsage RenderGraph::textureUsage(GraphTexture texture) const
 
 // RenderGraph: execution
 
-bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
+void RenderGraph::recordDraws(const Pass& pass, rhi::CommandList& commands, JobSystem* jobs)
+{
+    if (pass.parts == 1)
+    {
+        pass.invokeDraws(pass.drawClosure, commands, 0, pass.drawCount);
+        return;
+    }
+    // One reference to capture: the std::function that parallelFor takes then allocates nothing.
+    const struct
+    {
+        const Pass& pass;
+        const rhi::CommandList& commands;
+    } shared{pass, commands};
+    jobs->parallelFor(pass.parts, 1,
+                      [&shared](u32 begin, u32 end, u32 /*thread*/)
+                      {
+                          const Pass& drawn = shared.pass;
+                          for (u32 part = begin; part < end; ++part)
+                          {
+                              KAY_PROFILE_ZONE_DYNAMIC(drawn.name);
+                              rhi::CommandList list = shared.commands.beginPart(part);
+                              const auto firstDraw = [&drawn](u32 number)
+                              {
+                                  return static_cast<u32>(u64{drawn.drawCount} * number / drawn.parts);
+                              };
+                              list.beginDebugLabel(drawn.name);
+                              drawn.invokeDraws(drawn.drawClosure, list, firstDraw(part),
+                                                firstDraw(part + 1));
+                              list.endDebugLabel();
+                              list.endPart();
+                          }
+                      });
+}
+
+bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands, const GraphRecording& recording)
 {
     KAY_PROFILE_ZONE("Execute render graph");
     if (!m_compiled)
@@ -319,7 +367,9 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
     for (Pass& pass : m_passes)
     {
         pass.cpuMilliseconds = 0.0;
+        pass.parts = 1;
     }
+    const u32 threads = recording.jobs != nullptr ? recording.jobs->threadCount() : 1;
 
     // An imported texture that has never been in a state, just created, goes into its import state before the
     // passes, with its contents undefined; any other must already be in it.
@@ -392,11 +442,21 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands)
                     entry(pass.depth.texture).physical, pass.depth.load, pass.depth.clearDepth,
                     pass.depth.resolve.isValid() ? entry(pass.depth.resolve).physical : rhi::TextureHandle{}};
             }
+            if (pass.invokeDraws != nullptr && threads > 1)
+            {
+                pass.parts = std::clamp(pass.drawCount / std::max(recording.minDrawsPerPart, 1u), 1u,
+                                        std::min(threads, rhi::kMaxRenderingParts));
+                desc.parts = pass.parts > 1 ? pass.parts : 0;
+            }
             commands.beginRendering(desc);
         }
         if (pass.invoke != nullptr)
         {
             pass.invoke(pass.closure, commands);
+        }
+        if (pass.invokeDraws != nullptr)
+        {
+            recordDraws(pass, commands, recording.jobs);
         }
         if (rendering)
         {
@@ -442,6 +502,12 @@ f64 RenderGraph::passCpuMilliseconds(u32 pass) const
 {
     KAY_ASSERT_MSG(pass < m_passes.size(), "passCpuMilliseconds: pass {} of {}", pass, m_passes.size());
     return m_passes[pass].cpuMilliseconds;
+}
+
+u32 RenderGraph::passParts(u32 pass) const
+{
+    KAY_ASSERT_MSG(pass < m_passes.size(), "passParts: pass {} of {}", pass, m_passes.size());
+    return m_passes[pass].parts;
 }
 
 rhi::TextureHandle RenderGraph::texture(GraphTexture texture) const

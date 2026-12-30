@@ -3951,8 +3951,8 @@ Non verificato:
 
 **Lavoro**
 
-- [ ] `rhi`: command pool per thread, `CommandList` secondarie, regole dei thread.
-- [ ] `render`: registrazione dei pass nei lavori, divisione dei disegni.
+- [x] `rhi`: `CommandList` secondarie, un command pool per parte, regole dei thread.
+- [x] `render`: divisione dei disegni nei lavori (non dei pass: decisione qui sopra).
 - [ ] Sandbox: la scena con molte istanze e l'interruttore.
 - [ ] Chiusura della v0.1.1: versione `0.1.1` in `CMakeLists.txt`, misure della tappa sulle due macchine.
 
@@ -3987,6 +3987,10 @@ Il branch `m7` è pronto per l'unione e per il tag `v0.1.1`, che vanno chiesti.
   - Un command pool per parte, non per thread come nella raccomandazione: vale comunque la regola di Vulkan (un pool, un thread alla volta), non serve passare il numero del thread, e la memoria dipende da quante sono le parti, non da quale thread le registra.
   - Test: `tests/rhi/RenderingPartsTests.cpp`, 5 casi: ordine delle parti registrate al contrario, un thread per parte, job system ripetuto 20 volte, MSAA con profondità e resolve, frame con timer e marcatori.
   - ThreadSanitizer su questa macchina: `libtsan` non è installata, la build usa quella del pacchetto di Fedora estratta in una cartella temporanea. I casi nuovi non danno segnalazioni sulla Radeon. Su llvmpipe ce n'è una dentro il driver (`lp_fence_destroy`), che c'è anche con i test di prima: è in `tests/tsan.supp`.
+- **Parte 2, `core` e `render`** (30 dicembre 2026):
+  - `PassBuilder::executeDraws(quanti, funzione)`: la funzione registra i disegni da `begin` a `end`, e il grafo la chiama una volta per parte, dentro un `parallelFor`. "GBuffer" e "Shadow" la usano. Le parti sono i disegni divisi per la soglia, al massimo una per thread. `RenderGraph::execute` riceve il job system con `GraphRecording`; senza, tutto si registra come prima. `passParts` dice in quante parti è andato un pass.
+  - `JobSystem::parallelFor` non alloca più memoria: il lavoro sta sullo stack di chi chiama. Serviva perché il frame del `Renderer` non alloca (M7.4), e il test ora conta le allocazioni di tutti i thread.
+  - Il primo frame con l'MSAA è sempre diverso dal secondo, anche con un thread solo (al massimo 3 livelli su 255): i pesi del resolve usano l'esposizione del frame prima. I test che confrontano le immagini ne disegnano uno in più.
 
 ---
 

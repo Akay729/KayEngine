@@ -143,42 +143,44 @@ GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geomet
     {
         return shadowMap; // a pass without a function only clears its targets
     }
-    ShadowPushConstants constants;
-    constants.shadowFromWorld = camera.clipFromWorld;
-    constants.instances = geometry.instanceData();
-    constants.materials = impl.device->bufferAddress(assets.materialBuffer());
+    ShadowPushConstants shared;
+    shared.shadowFromWorld = camera.clipFromWorld;
+    shared.instances = geometry.instanceData();
+    shared.materials = impl.device->bufferAddress(assets.materialBuffer());
     // Away from the light, which with reversed Z lowers the depth.
     const f32 depthBias = -std::clamp(settings.depthBias, 0.0f, ShadowSettings::kMaxDepthBias);
     const f32 slopeBias = -std::clamp(settings.slopeBias, 0.0f, ShadowSettings::kMaxSlopeBias);
-    pass.execute(
-        [&impl, &geometry, &assets, constants, depthBias, slopeBias](rhi::CommandList& commands) mutable
-        {
-            const std::span<const FramePart> parts = geometry.parts();
-            u32 boundVariant = kPartVariantCount;
-            u32 boundMesh = std::numeric_limits<u32>::max();
-            for (const u32 number : impl.visible)
-            {
-                const FramePart& part = parts[number];
-                if (part.variant != boundVariant)
-                {
-                    commands.bindPipeline(impl.pipelines[part.variant]);
-                    commands.setDepthBias(depthBias, slopeBias);
-                    boundVariant = part.variant;
-                }
-                const GpuMesh& mesh = assets.mesh(part.mesh);
-                if (part.mesh != boundMesh)
-                {
-                    commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
-                    constants.vertices = impl.device->bufferAddress(mesh.vertices);
-                    boundMesh = part.mesh;
-                }
-                const GpuMeshPart& range = mesh.parts[part.part];
-                constants.instance = part.instance;
-                constants.material = range.material;
-                commands.pushConstants(constants);
-                commands.drawIndexed(range.indexCount, 1, range.firstIndex);
-            }
-        });
+    pass.executeDraws(static_cast<u32>(impl.visible.size()),
+                      [&impl, &geometry, &assets, shared, depthBias, slopeBias](rhi::CommandList& commands,
+                                                                                u32 begin, u32 end)
+                      {
+                          ShadowPushConstants constants = shared; // every part of the draws changes its own
+                          const std::span<const FramePart> parts = geometry.parts();
+                          u32 boundVariant = kPartVariantCount;
+                          u32 boundMesh = std::numeric_limits<u32>::max();
+                          for (const u32 number : std::span(impl.visible).subspan(begin, end - begin))
+                          {
+                              const FramePart& part = parts[number];
+                              if (part.variant != boundVariant)
+                              {
+                                  commands.bindPipeline(impl.pipelines[part.variant]);
+                                  commands.setDepthBias(depthBias, slopeBias);
+                                  boundVariant = part.variant;
+                              }
+                              const GpuMesh& mesh = assets.mesh(part.mesh);
+                              if (part.mesh != boundMesh)
+                              {
+                                  commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
+                                  constants.vertices = impl.device->bufferAddress(mesh.vertices);
+                                  boundMesh = part.mesh;
+                              }
+                              const GpuMeshPart& range = mesh.parts[part.part];
+                              constants.instance = part.instance;
+                              constants.material = range.material;
+                              commands.pushConstants(constants);
+                              commands.drawIndexed(range.indexCount, 1, range.firstIndex);
+                          }
+                      });
     return shadowMap;
 }
 

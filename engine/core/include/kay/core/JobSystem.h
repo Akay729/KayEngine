@@ -24,8 +24,9 @@ struct JobSystemDesc
 /// at least `minBatch` indices and runs on its threads. Submit it with JobSystem::submit, and wait for it
 /// with JobSystem::wait before destroying it, or before submitting it again: the job system keeps its address
 /// while it runs, so a Job does not move. The function runs on any thread of the job system, several batches
-/// at the same time: what it writes must not overlap between batches, and it must not use rhi, the window or
-/// the input. It may submit and wait for other jobs.
+/// at the same time: what it writes must not overlap between batches, and it must not use the window, the
+/// input or rhi, except to record a part of a rendering (rhi::CommandList::beginPart). It may submit and wait
+/// for other jobs.
 class Job
 {
 public:
@@ -104,7 +105,8 @@ public:
     /// Returns when `job` has finished; meanwhile the calling thread runs other jobs.
     void wait(const Job& job);
     /// Calls `function` over the indices from 0 to `count` in batches of at least `minBatch`, on all the
-    /// threads, the calling one included, and returns when every batch has run.
+    /// threads, the calling one included, and returns when every batch has run. It allocates no memory, so a
+    /// frame can call it.
     void parallelFor(u32 count, u32 minBatch, const Job::Function& function);
 
     /// Queues `job` for the main thread; from any thread of the job system.

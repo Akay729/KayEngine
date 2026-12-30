@@ -2,10 +2,12 @@
 #include "AllocationCounter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <iterator>
+#include <mutex>
 #include <new>
 #include <string>
 
@@ -28,6 +30,9 @@ namespace
 {
 
 thread_local AllocationCounter* g_counter = nullptr;
+// The counter of every thread; a thread that adds to it holds the mutex.
+std::atomic<AllocationCounter*> g_everyThreadCounter = nullptr;
+std::mutex g_everyThreadMutex;
 
 #if KAY_TEST_CALL_STACKS
 // Where the library or program that contains `address` is loaded; nullptr when it is unknown.
@@ -63,7 +68,7 @@ thread_local AllocationCounter* g_counter = nullptr;
 
 } // namespace
 
-AllocationCounter::AllocationCounter()
+AllocationCounter::AllocationCounter(Threads threads)
 {
     REQUIRE(g_counter == nullptr);
 #if KAY_TEST_CALL_STACKS
@@ -74,6 +79,12 @@ AllocationCounter::AllocationCounter()
     static_cast<void>(standardLibraryModule());
 #endif
     m_running = true;
+    if (threads == Threads::Every)
+    {
+        REQUIRE(g_everyThreadCounter.load() == nullptr);
+        g_everyThreadCounter = this;
+        return;
+    }
     g_counter = this;
 }
 
@@ -87,6 +98,12 @@ void AllocationCounter::stop()
     if (m_running)
     {
         m_running = false;
+        if (g_everyThreadCounter.load() == this)
+        {
+            const std::lock_guard lock(g_everyThreadMutex);
+            g_everyThreadCounter = nullptr;
+            return;
+        }
         g_counter = nullptr;
     }
 }
@@ -173,6 +190,15 @@ void countAllocation(usize bytes, const void* caller)
     if (g_counter != nullptr)
     {
         g_counter->add(bytes, caller);
+    }
+    else if (g_everyThreadCounter.load(std::memory_order_acquire) != nullptr)
+    {
+        const std::lock_guard lock(g_everyThreadMutex);
+        // It may have stopped meanwhile.
+        if (AllocationCounter* const counter = g_everyThreadCounter.load())
+        {
+            counter->add(bytes, caller);
+        }
     }
 }
 

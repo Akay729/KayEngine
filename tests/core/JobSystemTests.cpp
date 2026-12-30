@@ -13,6 +13,7 @@
 
 #include <doctest/doctest.h>
 
+#include "../AllocationCounter.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
@@ -90,6 +91,21 @@ TEST_CASE("core::JobSystem: parallelFor visits every index exactly once")
         jobs.parallelFor(0, 1, [&](u32, u32, u32) { called = true; });
         CHECK_FALSE(called);
     }
+}
+
+TEST_CASE("core::JobSystem: parallelFor allocates no memory")
+{
+    JobSystem jobs = createJobSystem(4);
+    std::atomic<u32> sum = 0;
+    kay::tests::AllocationCounter counter(kay::tests::AllocationCounter::Threads::Every);
+    for (u32 run = 0; run < 100; ++run)
+    {
+        jobs.parallelFor(16, 1, [&sum](u32 begin, u32 end, u32) { sum.fetch_add(end - begin); });
+    }
+    counter.stop();
+    CHECK(sum.load() == 1600u);
+    INFO(counter.report());
+    CHECK(counter.count() == 0u);
 }
 
 TEST_CASE("core::JobSystem: dependencies run in order and nested jobs run inside a job")

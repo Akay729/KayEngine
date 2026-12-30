@@ -17,6 +17,7 @@
 #include <doctest/doctest.h>
 
 #include "kay/core/File.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/TexturePool.h"
@@ -290,6 +291,99 @@ TEST_CASE("render::RenderGraph: an imported texture without a state enters it be
         wrongPixels += actual == kRectPixel ? 0u : 1u;
     }
     CHECK(wrongPixels == 0u);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("render::RenderGraph: the draws split between threads give the image of one thread")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const std::vector<std::byte> shader = readTestShader("graph_test.spv");
+    REQUIRE_FALSE(shader.empty());
+    const GraphPipelines pipelines = createPipelines(*device, shader);
+    REQUIRE(pipelines.rect.isValid());
+    const TextureHandle output = device->createTexture(
+        TextureDesc{kSize, kSize, 1, Format::Rgba8Unorm,
+                    TextureUsage::ColorAttachment | TextureUsage::CopySource, "test: graph output", 1});
+    REQUIRE(output.isValid());
+
+    // Two passes of overlapping rectangles, the second over the first. `slowParts`: the parts with the lowest
+    // numbers take the longest to record, so they finish last.
+    constexpr u32 kDraws = 100;
+    TexturePool pool(*device);
+    RenderGraph graph;
+    const auto draw = [&](kay::JobSystem* jobs, u32 minDrawsPerPart, bool slowParts)
+    {
+        graph.clear();
+        const GraphTexture target =
+            graph.importTexture(output, TextureState::ColorAttachment, "test: output");
+        for (u32 pass = 0; pass < 2; ++pass)
+        {
+            graph.addPass(pass == 0 ? "First" : "Second")
+                .colorAttachment(target, pass == 0 ? LoadOp::Clear : LoadOp::Load)
+                .executeDraws(kDraws,
+                              [&pipelines, pass, slowParts](CommandList& commands, u32 begin, u32 end)
+                              {
+                                  if (slowParts)
+                                  {
+                                      std::this_thread::sleep_for(
+                                          std::chrono::microseconds(20 * (kDraws - begin)));
+                                  }
+                                  commands.bindPipeline(pipelines.rect);
+                                  for (u32 i = begin; i < end; ++i)
+                                  {
+                                      GraphConstants constants;
+                                      constants.color = {static_cast<f32>(i) / 255.0f, static_cast<f32>(pass),
+                                                         0.0f, 1.0f};
+                                      const f32 x = -1.0f + 0.1f * static_cast<f32>((i * 7) % 16);
+                                      const f32 y = -1.0f + 0.1f * static_cast<f32>((i * 3 + pass) % 16);
+                                      constants.rect = {x, y, x + 0.4f, y + 0.4f};
+                                      commands.pushConstants(constants);
+                                      commands.draw(6);
+                                  }
+                              });
+        }
+        bool executed = false;
+        REQUIRE(device->submitImmediate(
+            [&](CommandList& commands)
+            {
+                commands.transition(output, TextureState::ColorAttachment);
+                executed = graph.execute(pool, commands, {jobs, minDrawsPerPart});
+            }));
+        REQUIRE(executed);
+        std::optional<std::vector<std::byte>> pixels = device->readTexture(output, 0);
+        REQUIRE(pixels.has_value());
+        return std::move(*pixels);
+    };
+
+    const std::vector<std::byte> expected = draw(nullptr, 1, false);
+    CHECK(graph.passParts(0) == 1u);
+    {
+        kay::JobSystemDesc desc;
+        desc.threadCount = 1;
+        std::optional<kay::JobSystem> one = kay::JobSystem::create(desc);
+        REQUIRE(one.has_value());
+        CHECK(draw(&*one, 1, false) == expected);
+        CHECK(graph.passParts(0) == 1u); // nobody to share the draws with
+    }
+    kay::JobSystemDesc desc;
+    desc.threadCount = 4;
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create(desc);
+    REQUIRE(jobs.has_value());
+    // A part for each thread at most, and none with fewer draws than asked for.
+    for (const auto& [minDrawsPerPart, parts] :
+         {std::array{0u, 4u}, std::array{1u, 4u}, std::array{25u, 4u}, std::array{26u, 3u},
+          std::array{50u, 2u}, std::array{51u, 1u}, std::array{1000u, 1u}})
+    {
+        CAPTURE(minDrawsPerPart);
+        CHECK(draw(&*jobs, minDrawsPerPart, false) == expected);
+        CHECK(graph.passParts(0) == parts);
+        CHECK(graph.passParts(1) == parts);
+    }
+    for (u32 run = 0; run < 5; ++run)
+    {
+        CHECK(draw(&*jobs, 1, true) == expected);
+    }
     checkNoMessages(*device);
 }
 

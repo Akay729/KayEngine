@@ -375,48 +375,51 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
         impl.putMovingPartsLast(geometry.parts());
     }
 
-    GBufferPushConstants constants;
-    constants.frame = frameConstants;
-    constants.instances = geometry.instanceData();
-    constants.materials = impl.device->bufferAddress(assets.materialBuffer());
-    constants.emissiveScale = params.emissiveScale;
-    constants.samples = targets.samples;
-    pass.execute(
-        [&impl, &geometry, &assets, constants, withVelocity, movingOnly](rhi::CommandList& commands) mutable
-        {
-            const PipelineSet& set = impl.pipelines[sampleCountIndex(constants.samples)];
-            const auto& none = set[static_cast<usize>(VelocityMode::None)];
-            const auto& written = set[static_cast<usize>(VelocityMode::Written)];
-            const auto& kept = set[static_cast<usize>(VelocityMode::Kept)];
-            const std::span<const FramePart> parts = geometry.parts();
-            rhi::PipelineHandle bound;
-            u32 boundMesh = std::numeric_limits<u32>::max();
-            for (const u32 number : impl.visible)
-            {
-                const FramePart& part = parts[number];
-                const rhi::PipelineHandle pipeline =
-                    !withVelocity ? none[part.variant]
-                                  : (movingOnly && !part.moving ? kept[part.variant] : written[part.variant]);
-                if (pipeline != bound)
-                {
-                    commands.bindPipeline(pipeline);
-                    bound = pipeline;
-                }
-                const GpuMesh& mesh = assets.mesh(part.mesh);
-                if (part.mesh != boundMesh)
-                {
-                    commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
-                    constants.vertices = impl.device->bufferAddress(mesh.vertices);
-                    boundMesh = part.mesh;
-                }
-                const GpuMeshPart& range = mesh.parts[part.part];
-                constants.instance = part.instance;
-                constants.material = range.material;
-                constants.flags = part.mirrored ? kInstanceMirrored : 0u;
-                commands.pushConstants(constants);
-                commands.drawIndexed(range.indexCount, 1, range.firstIndex);
-            }
-        });
+    GBufferPushConstants shared;
+    shared.frame = frameConstants;
+    shared.instances = geometry.instanceData();
+    shared.materials = impl.device->bufferAddress(assets.materialBuffer());
+    shared.emissiveScale = params.emissiveScale;
+    shared.samples = targets.samples;
+    pass.executeDraws(static_cast<u32>(impl.visible.size()),
+                      [&impl, &geometry, &assets, shared, withVelocity,
+                       movingOnly](rhi::CommandList& commands, u32 begin, u32 end)
+                      {
+                          GBufferPushConstants constants = shared; // every part of the draws changes its own
+                          const PipelineSet& set = impl.pipelines[sampleCountIndex(constants.samples)];
+                          const auto& none = set[static_cast<usize>(VelocityMode::None)];
+                          const auto& written = set[static_cast<usize>(VelocityMode::Written)];
+                          const auto& kept = set[static_cast<usize>(VelocityMode::Kept)];
+                          const std::span<const FramePart> parts = geometry.parts();
+                          rhi::PipelineHandle bound;
+                          u32 boundMesh = std::numeric_limits<u32>::max();
+                          for (const u32 number : std::span(impl.visible).subspan(begin, end - begin))
+                          {
+                              const FramePart& part = parts[number];
+                              const rhi::PipelineHandle pipeline =
+                                  !withVelocity ? none[part.variant]
+                                                : (movingOnly && !part.moving ? kept[part.variant]
+                                                                              : written[part.variant]);
+                              if (pipeline != bound)
+                              {
+                                  commands.bindPipeline(pipeline);
+                                  bound = pipeline;
+                              }
+                              const GpuMesh& mesh = assets.mesh(part.mesh);
+                              if (part.mesh != boundMesh)
+                              {
+                                  commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
+                                  constants.vertices = impl.device->bufferAddress(mesh.vertices);
+                                  boundMesh = part.mesh;
+                              }
+                              const GpuMeshPart& range = mesh.parts[part.part];
+                              constants.instance = part.instance;
+                              constants.material = range.material;
+                              constants.flags = part.mirrored ? kInstanceMirrored : 0u;
+                              commands.pushConstants(constants);
+                              commands.drawIndexed(range.indexCount, 1, range.firstIndex);
+                          }
+                      });
 }
 
 u32 GBufferPass::drawCount() const

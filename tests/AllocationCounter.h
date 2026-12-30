@@ -13,12 +13,18 @@
 namespace kay::tests
 {
 
-// Counts the allocations of the thread that created it, from the constructor to stop() or the destructor. One
-// at a time on each thread.
+// Counts the allocations of the thread that created it, or of every thread, from the constructor to stop() or
+// the destructor. One at a time on each thread, and one of every thread in the program.
 class AllocationCounter
 {
 public:
-    AllocationCounter();
+    enum class Threads
+    {
+        This,
+        Every, // for code that gives work to a job system
+    };
+
+    explicit AllocationCounter(Threads threads = Threads::This);
     ~AllocationCounter();
     AllocationCounter(const AllocationCounter&) = delete;
     AllocationCounter& operator=(const AllocationCounter&) = delete;

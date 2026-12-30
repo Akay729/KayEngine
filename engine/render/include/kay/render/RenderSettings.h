@@ -287,6 +287,19 @@ struct TaaSettings
     f32 sharpness = 0.25f;
 };
 
+// How the CPU records the passes with many draws; the image does not change. The program that executes the
+// graph passes them on (GraphRecording in RenderGraph.h).
+struct RecordingSettings
+{
+    static constexpr u32 kMaxMinDrawsPerPart = 100000;
+    // Splits their draws between the threads of the job system. Off, one thread records them all.
+    bool parallel = true;
+    // The fewest draws given to a thread, between 1 and kMaxMinDrawsPerPart: a pass with less than twice as
+    // many is recorded by one thread. Measured on a CPU with 4 cores: below 1000 draws waking the others
+    // costs as much as it saves (Docs/Moduli/render.md).
+    u32 minDrawsPerPart = 512;
+};
+
 // A pass that can be turned off (RenderSettings::declarePass).
 struct PassSwitch
 {
@@ -362,6 +375,7 @@ struct RenderSettings
     // Adds to the final image a noise of half a step of its 8 bits, too weak to be seen, that turns the bands
     // of dark gradients into a grain.
     bool dithering = true;
+    RecordingSettings recording;
 
     // Adds a pass that can be turned off, switched on. A name already declared keeps its state.
     void declarePass(std::string_view name);
