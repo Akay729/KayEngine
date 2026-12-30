@@ -6,6 +6,7 @@ target_sources(kay-core
     PRIVATE
         src/Log.cpp
         src/LogFile.cpp
+        src/LogHistory.cpp
         src/Assert.cpp
         src/CVar.cpp
         src/Environment.cpp
@@ -28,6 +29,7 @@ target_sources(kay-core
             include/kay/core/LinearArena.h
             include/kay/core/Log.h
             include/kay/core/LogFile.h
+            include/kay/core/LogHistory.h
             include/kay/core/Memory.h
             include/kay/core/Profile.h
             include/kay/core/Time.h

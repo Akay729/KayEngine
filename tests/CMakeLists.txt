@@ -16,6 +16,7 @@ add_executable(kay-tests
     core/LinearArenaTests.cpp
     core/LogTests.cpp
     core/LogFileTests.cpp
+    core/LogHistoryTests.cpp
     core/MemoryTests.cpp
     core/ProfileTests.cpp
     core/FileTests.cpp
@@ -29,6 +30,7 @@ add_executable(kay-tests
     render/AmbientOcclusionTests.cpp
     render/BrdfReference.h
     render/BrdfTests.cpp
+    render/ConsoleTests.cpp
     render/DebugDrawTests.cpp
     render/DebugPanelTests.cpp
     render/ExposureTests.cpp

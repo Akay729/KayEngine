@@ -5,6 +5,7 @@ add_library(kay::render ALIAS kay-render)
 target_sources(kay-render
     PRIVATE
         src/AmbientOcclusionPass.cpp
+        src/Console.cpp
         src/DebugDraw.cpp
         src/DebugDrawPass.cpp
         src/DebugPanel.cpp
@@ -34,6 +35,7 @@ target_sources(kay-render
         BASE_DIRS include
         FILES
             include/kay/render/AmbientOcclusionPass.h
+            include/kay/render/Console.h
             include/kay/render/DebugDraw.h
             include/kay/render/DebugDrawPass.h
             include/kay/render/DebugPanel.h
