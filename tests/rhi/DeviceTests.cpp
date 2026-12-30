@@ -7,10 +7,9 @@
 
 #include <doctest/doctest.h>
 
+#include "ScopedLogLevel.h"
 #include "kay/core/Log.h"
 #include "kay/rhi/Device.h"
-
-#include "ScopedLogLevel.h"
 
 namespace
 {
@@ -88,8 +87,8 @@ TEST_CASE("rhi::Device: a moved device keeps working")
 }
 
 // The next three cases change the machine through environment variables, so a normal run skips them.
-// tests/CMakeLists.txt runs each one in its own ctest entry, with the environment it needs. Their names have no
-// commas: doctest's --test-case filter would split the name there and match nothing.
+// tests/CMakeLists.txt runs each one in its own ctest entry, with the environment it needs. Their names have
+// no commas: doctest's --test-case filter would split the name there and match nothing.
 
 // Run with VK_LAYER_PATH set to an empty directory, which hides the validation layer from the loader.
 TEST_CASE("rhi::Device: asking for validation without the layer fails" * doctest::skip())
@@ -133,8 +132,7 @@ TEST_CASE("rhi::Device: a driver that does not run on this machine is skipped wi
     std::vector<std::string> messages;
     const kay::LogSinkId sink = kay::addLogSink(
         [](const kay::LogRecord& entry, void* userData)
-        { static_cast<std::vector<std::string>*>(userData)->emplace_back(entry.message); },
-        &messages);
+        { static_cast<std::vector<std::string>*>(userData)->emplace_back(entry.message); }, &messages);
     {
         DeviceDesc desc = testDeviceDesc();
         desc.enableValidation = true;

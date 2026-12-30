@@ -4,14 +4,14 @@
 // Dozen on a machine without Direct3D 12: the loader skips it with a warning. The test entry
 // kay-tests-incompatible-driver adds it to the real drivers through VK_ADD_DRIVER_FILES.
 
-#include <vulkan/vulkan.h>
-
 #include <cstring>
 
+#include <vulkan/vulkan.h>
+
 #if defined(_WIN32)
-#define KAY_ICD_EXPORT extern "C" __declspec(dllexport)
+#    define KAY_ICD_EXPORT extern "C" __declspec(dllexport)
 #else
-#define KAY_ICD_EXPORT extern "C" __attribute__((visibility("default")))
+#    define KAY_ICD_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
 
 namespace
