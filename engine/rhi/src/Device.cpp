@@ -1046,6 +1046,7 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     {
         impl.cpuFrameStart = monotonicNanoseconds();
         impl.cpuFrameStarted = true;
+        impl.cpuFrameFollowsFrame = false;
         impl.frameRateWaitNs = 0;
     }
     impl.cpuFrameWaitNs = std::exchange(impl.frameRateWaitNs, 0);
@@ -1298,9 +1299,14 @@ void Device::endFrame()
 
     impl.frameSlot = (impl.frameSlot + 1) % kFramesInFlight;
     impl.frameInProgress = false;
-    // The next frame's CPU time starts here.
-    impl.cpuFrameStart = monotonicNanoseconds();
+    // The frame ends here, and the next one's CPU time starts.
+    const u64 frameEnd = monotonicNanoseconds();
+    slot.intervalAvailable = impl.cpuFrameFollowsFrame;
+    slot.intervalMilliseconds =
+        slot.intervalAvailable ? static_cast<f64>(frameEnd - impl.cpuFrameStart) / 1e6 : 0.0;
+    impl.cpuFrameStart = frameEnd;
     impl.cpuFrameStarted = true;
+    impl.cpuFrameFollowsFrame = true;
 }
 
 platform::Extent2D Device::backbufferSize() const
@@ -1318,6 +1324,8 @@ void Device::Impl::readFrameTimings(FrameSlot& slot)
     slot.timingsPending = false;
     frameTimings.frameNumber = slot.completionValue;
     frameTimings.cpuMilliseconds = slot.cpuMilliseconds;
+    frameTimings.intervalAvailable = slot.intervalAvailable;
+    frameTimings.intervalMilliseconds = slot.intervalMilliseconds;
     frameTimings.gpuTimesAvailable = false;
     frameTimings.gpuMilliseconds = 0.0;
     if (!gpuTimers)

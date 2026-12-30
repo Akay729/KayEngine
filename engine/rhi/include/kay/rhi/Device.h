@@ -108,6 +108,11 @@ struct FrameTimings
     // beginFrame, so the pause before the next attempt does not count. A pause in which the application does
     // not call beginFrame at all does count: call it at every iteration.
     f64 cpuMilliseconds = 0.0;
+    // Time between the end of the previous endFrame and the end of this frame's: the pace of the frame loop,
+    // with its work and all its waits, where a stutter shows. False, and zero, when there is no previous
+    // frame to measure from: for the first frame, and after a skipped one, whose pause is not a slow frame.
+    bool intervalAvailable = false;
+    f64 intervalMilliseconds = 0.0;
     // False when the GPU cannot time its work (Device::gpuTimersSupported): the GPU time is zero and there
     // are no timers.
     bool gpuTimesAvailable = false;

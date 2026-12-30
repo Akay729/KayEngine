@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The debug panel (kay::render::DebugPanel), drawn without a window into a texture read back afterwards. They
 // need a Vulkan 1.3 driver; a software one (Mesa's llvmpipe) is enough. The shader is the engine's
-// shaders/imgui.slang. The averages it shows are tested on their own in TimingAveragesTests.cpp.
+// shaders/imgui.slang. The averages it shows are tested on their own in TimingAveragesTests.cpp, the last
+// frames in FrameHistoryTests.cpp.
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -18,12 +19,14 @@
 #include "kay/core/Types.h"
 #include "kay/platform/Input.h"
 #include "kay/render/DebugPanel.h"
+#include "kay/render/FrameHistory.h"
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
+#include "rhi/PresentFixture.h"
 
 #ifndef KAY_SHADER_DIR
 #    error "KAY_SHADER_DIR must name the compiled engine shaders (defined in tests/CMakeLists.txt)"
@@ -41,6 +44,8 @@ using kay::render::DebugPanel;
 using kay::render::ExposureMode;
 using kay::render::ExposureReading;
 using kay::render::FrameFigures;
+using kay::render::FrameHistory;
+using kay::render::FrameTime;
 using kay::render::GraphTexture;
 using kay::render::ImGuiFrameDesc;
 using kay::render::ImGuiRenderer;
@@ -85,7 +90,8 @@ public:
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
         io.IniFilename = nullptr;
-        io.DisplaySize = ImVec2(1280.0f, 720.0f);
+        // Tall enough for the whole panel: ImGui ignores the controls scrolled out of view.
+        io.DisplaySize = ImVec2(1280.0f, 2160.0f);
         io.DeltaTime = 1.0f / 60.0f;
         io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // the fonts need no texture here
         frame();
@@ -342,4 +348,27 @@ TEST_CASE("render::DebugPanel: update averages the CPU times of the graph's pass
     // A new interval has begun.
     CHECK_FALSE(panel.update(*device, nullptr));
     checkNoMessages(*device);
+}
+
+TEST_CASE("render::DebugPanel: update keeps the times of the frames the device has finished")
+{
+    kay::tests::PresentFixture fixture;
+    REQUIRE(fixture.create(/*vsync=*/false));
+    Device& device = *fixture.device;
+    DebugPanel panel;
+    constexpr u32 kFrames = 6;
+    for (u32 frame = 0; frame < kFrames; ++frame)
+    {
+        REQUIRE(fixture.renderFrame(0.5f));
+        // Twice, as after a skipped frame: the same frame does not count again.
+        static_cast<void>(panel.update(device, nullptr));
+        static_cast<void>(panel.update(device, nullptr));
+    }
+    const FrameHistory& history = panel.history();
+    REQUIRE(device.frameTimings().frameNumber > 1);
+    REQUIRE(history.frameCount() == device.frameTimings().frameNumber);
+    CHECK_FALSE(history.milliseconds(FrameTime::Interval, 0).has_value());
+    CHECK(history.milliseconds(FrameTime::Gpu, 0).has_value() == device.gpuTimersSupported());
+    device.waitIdle();
+    checkNoMessages(device);
 }

@@ -58,6 +58,20 @@ constexpr std::array<u32, 4> kFrameRateChoices = {30, 60, 120, 240};
     return {};
 }
 
+// The frame budgets drawn as lines over the graphs of the last frames: 60 and 30 frames per second.
+constexpr f64 kBudget60Fps = 1000.0 / 60.0;
+constexpr f64 kBudget30Fps = 1000.0 / 30.0;
+// A frame is late when it goes over a budget by more than this factor. With vsync at 60 Hz the intervals
+// waver around 16.7 ms (up to 18.7 measured without a stutter): counting from the budget itself would call
+// half of the frames late. A missed refresh, at least 1.25 times the budget up to 240 Hz, still counts.
+constexpr f64 kLateFactor = 1.2;
+// The graphs share a scale that never changes, so that heights can be compared; a longer time fills its
+// column, and its value is in the text.
+constexpr f32 kGraphMilliseconds = 50.0f;
+// One pixel wide each.
+constexpr u32 kGraphColumns = FrameHistory::kFrameCount / 2;
+constexpr f32 kGraphHeight = 54.0f;
+
 } // namespace
 
 bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph)
@@ -70,6 +84,7 @@ bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph
         m_memory = device.memoryStats();
     }
     m_averages.addFrameTimings(device.frameTimings());
+    m_history.addFrameTimings(device.frameTimings());
     if (drawnGraph != nullptr)
     {
         m_passTimes.clear();
@@ -87,6 +102,12 @@ bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph
         return false;
     }
     m_figures = m_averages.takeAverages(elapsed);
+    for (const FrameTime time : kFrameTimes)
+    {
+        m_historyFigures.times[static_cast<usize>(time)] = m_history.figures(time);
+    }
+    m_historyFigures.lateFor60Fps = m_history.framesOver(FrameTime::Interval, kLateFactor * kBudget60Fps);
+    m_historyFigures.lateFor30Fps = m_history.framesOver(FrameTime::Interval, kLateFactor * kBudget30Fps);
     // Reading the memory statistics walks the allocator's blocks: once a second is enough.
     m_memory = device.memoryStats();
     m_interval.reset();
@@ -101,6 +122,7 @@ void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings,
     if (ImGui::Begin(kWindowName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         drawFrameFigures();
+        drawFrameHistory();
         drawPasses(settings);
         drawSettings(device, settings);
         drawExposure(settings, exposure);
@@ -143,6 +165,59 @@ void DebugPanel::drawFrameFigures()
     {
         text("CPU {:.3f} ms per frame, GPU time not available", figures.cpuMilliseconds);
     }
+}
+
+void DebugPanel::drawFrameHistory()
+{
+    if (!ImGui::CollapsingHeader("Last frames", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        return;
+    }
+    const auto graph = [this](FrameTime time, const char* name)
+    {
+        const FrameTimeFigures& figures = m_historyFigures.times[static_cast<usize>(time)];
+        if (figures.frames > 0)
+        {
+            text("{}: median {:.2f}, p99 {:.2f}, max {:.2f} ms", name, figures.medianMilliseconds,
+                 figures.p99Milliseconds, figures.maxMilliseconds);
+        }
+        else
+        {
+            text("{}: -", name);
+        }
+
+        std::array<f32, kGraphColumns> columns{};
+        m_history.columnMaxima(time, columns);
+        const ImVec2 padding = ImGui::GetStyle().FramePadding;
+        ImGui::PushID(name);
+        ImGui::PlotHistogram("##graph", columns.data(), static_cast<int>(columns.size()), 0, nullptr, 0.0f,
+                             kGraphMilliseconds,
+                             ImVec2(static_cast<f32>(kGraphColumns) + 2.0f * padding.x, kGraphHeight));
+        ImGui::PopID();
+
+        // The budgets: a line over the columns, and its value beside the graph.
+        const ImVec2 low = ImGui::GetItemRectMin();
+        const ImVec2 high = ImGui::GetItemRectMax();
+        const ImU32 color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+        const f32 bottom = high.y - padding.y;
+        const f32 height = bottom - (low.y + padding.y);
+        for (const f64 budget : {kBudget60Fps, kBudget30Fps})
+        {
+            const f32 y = bottom - height * static_cast<f32>(budget) / kGraphMilliseconds;
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(low.x, y), ImVec2(high.x, y), color);
+            m_text.clear();
+            std::format_to(std::back_inserter(m_text), "{:.1f}", budget);
+            ImGui::GetWindowDrawList()->AddText(
+                ImVec2(high.x + padding.x, y - 0.5f * ImGui::GetTextLineHeight()), color, m_text.data(),
+                m_text.data() + m_text.size());
+        }
+    };
+    graph(FrameTime::Interval, "Interval");
+    const HistoryFigures& figures = m_historyFigures;
+    text("Late for 60 fps: {}, for 30 fps: {}, of {} frames", figures.lateFor60Fps, figures.lateFor30Fps,
+         figures.times[static_cast<usize>(FrameTime::Interval)].frames);
+    graph(FrameTime::Cpu, "CPU");
+    graph(FrameTime::Gpu, "GPU");
 }
 
 void DebugPanel::drawPasses(RenderSettings& settings)

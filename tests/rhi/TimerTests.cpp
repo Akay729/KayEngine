@@ -96,6 +96,10 @@ TEST_CASE("rhi::Device measures the CPU and GPU time of every frame")
             {
                 CHECK(timings.cpuMilliseconds >= static_cast<f64>(kPause.count()));
             }
+            // The interval between two frames holds the CPU time and the waits; the first has none before it.
+            CHECK(timings.intervalAvailable == (timings.frameNumber > 1));
+            CHECK(timings.intervalMilliseconds >=
+                  (timings.intervalAvailable ? timings.cpuMilliseconds : 0.0));
             CHECK(timings.gpuTimesAvailable == device.gpuTimersSupported());
             CHECK(timings.gpuMilliseconds >= 0.0);
             // The even frames have a timer around the clear, the odd ones none.
@@ -126,6 +130,46 @@ TEST_CASE("rhi::Device measures the CPU and GPU time of every frame")
     }
     // The last frames are still in flight: their times come with the next beginFrame calls.
     CHECK(lastTimedFrame >= kFrames - 2);
+    device.waitIdle();
+    checkNoMessages(device);
+}
+
+TEST_CASE("rhi::Device measures no interval across a skipped frame")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(/*vsync=*/false));
+    Device& device = *fixture.device;
+
+    constexpr std::chrono::milliseconds kPause{20};
+    constexpr u32 kFrames = 8;
+    constexpr u32 kSkippedBefore = 4;
+    u64 lastTimedFrame = 0;
+    for (u32 frame = 1; frame <= kFrames; ++frame)
+    {
+        CAPTURE(frame);
+        if (frame == kSkippedBefore)
+        {
+            // What the loop of a program does while its window is minimized.
+            CHECK_FALSE(device.beginFrame({0, 0}));
+            std::this_thread::sleep_for(kPause);
+        }
+        // Not PresentFixture::beginFrame, which would hide a second skipped frame.
+        fixture.platform->pumpEvents(*fixture.window, fixture.input);
+        REQUIRE(device.beginFrame(fixture.window->pixelSize()));
+        const FrameTimings& timings = device.frameTimings();
+        if (timings.frameNumber != lastTimedFrame)
+        {
+            lastTimedFrame = timings.frameNumber;
+            CAPTURE(lastTimedFrame);
+            const bool follows = lastTimedFrame != 1 && lastTimedFrame != kSkippedBefore;
+            CHECK(timings.intervalAvailable == follows);
+            CHECK((timings.intervalMilliseconds > 0.0) == follows);
+        }
+        device.clearBackbuffer(0.2f, 0.2f, 0.2f);
+        device.endFrame();
+    }
+    // The frames around the skipped one have been read.
+    CHECK(lastTimedFrame > kSkippedBefore);
     device.waitIdle();
     checkNoMessages(device);
 }

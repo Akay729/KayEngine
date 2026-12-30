@@ -232,7 +232,10 @@ struct Device::Impl
         u32 timerCount = 0;                          // timers begun in the frame
         std::array<u32, kMaxGpuTimers> openTimers{}; // indices into timers of the open ones, innermost last
         u32 openTimerCount = 0;
-        f64 cpuMilliseconds = 0.0; // see FrameTimings::cpuMilliseconds
+        // See the members of FrameTimings with the same names.
+        f64 cpuMilliseconds = 0.0;
+        bool intervalAvailable = false;
+        f64 intervalMilliseconds = 0.0;
         // The frame has been submitted and its times not yet copied into Impl::frameTimings.
         bool timingsPending = false;
     };
@@ -383,7 +386,10 @@ struct Device::Impl
     FrameTimings frameTimings;    // the most recent finished frame's, see Device::frameTimings
     bool cpuFrameStarted = false; // cpuFrameStart holds when the CPU work of the next frame began
     u64 cpuFrameStart = 0;        // monotonicNanoseconds
-    u64 cpuFrameWaitNs = 0;       // time the current frame's beginFrame spent waiting
+    // cpuFrameStart is the end of the previous frame, with no skipped frame since: the interval between the
+    // two frames can be measured from it.
+    bool cpuFrameFollowsFrame = false;
+    u64 cpuFrameWaitNs = 0; // time the current frame's beginFrame spent waiting
 
     // Frame-rate limit (Device.cpp).
     f64 frameRateLimit = 0.0;       // frames per second; 0 = no limit

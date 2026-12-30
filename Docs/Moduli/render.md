@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::render` (porta con sé `kay::rhi`, `kay::platform`, `kay::assets`, `kay::math`, `kay::core` e Dear ImGui) |
-| Header | `#include "kay/render/Renderer.h"`, `#include "kay/render/FrameConstantsBuffer.h"`, `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/FrameGeometry.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/ShadowPass.h"`, `#include "kay/render/AmbientOcclusionPass.h"`, `#include "kay/render/LightingPass.h"`, `#include "kay/render/ExposurePass.h"`, `#include "kay/render/TonemapPass.h"`, `#include "kay/render/GBufferViewPass.h"`, `#include "kay/render/DebugDraw.h"`, `#include "kay/render/DebugDrawPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
+| Header | `#include "kay/render/Renderer.h"`, `#include "kay/render/FrameConstantsBuffer.h"`, `#include "kay/render/RenderGraph.h"`, `#include "kay/render/TexturePool.h"`, `#include "kay/render/ImGuiRenderer.h"`, `#include "kay/render/RenderSettings.h"`, `#include "kay/render/DebugPanel.h"` (che include `kay/render/TimingAverages.h` e `kay/render/FrameHistory.h`), `#include "kay/render/RenderView.h"`, `#include "kay/render/GpuAssets.h"`, `#include "kay/render/FrameGeometry.h"`, `#include "kay/render/GBufferPass.h"`, `#include "kay/render/ShadowPass.h"`, `#include "kay/render/AmbientOcclusionPass.h"`, `#include "kay/render/LightingPass.h"`, `#include "kay/render/ExposurePass.h"`, `#include "kay/render/TonemapPass.h"`, `#include "kay/render/GBufferViewPass.h"`, `#include "kay/render/DebugDraw.h"`, `#include "kay/render/DebugDrawPass.h"`; per le funzioni di ImGui `#include <imgui.h>` |
 | Namespace | `kay::render` |
 | Dipende da | `core`, `math` (le matrici della `RenderView`), `platform` (l'input per ImGui), `rhi`, `assets` (mesh, materiali, immagini e tipi delle luci) |
 
@@ -20,7 +20,7 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - Il calcolo delle barriere è logica pura, provata senza GPU; l'esecuzione è provata sulla GPU con la sync validation attiva.
 - **Dear ImGui** (`ImGuiRenderer`): passa a ImGui l'input di [platform](platform.md), crea e aggiorna le texture che ImGui chiede (l'atlante dei font) e disegna le sue finestre in un pass del grafo, di solito sulla swapchain. Il programma sa quando ImGui vuole per sé mouse, tastiera e testo.
 - **Impostazioni** (`RenderSettings`): vsync, anisotropia, risoluzione dell'immagine 3D e interruttori dei pass, dati semplici che il codice del frame legge. Vsync e anisotropia arrivano al device con `applyDeviceSettings`.
-- **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, logica pura provata senza GPU.
+- **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i grafici degli ultimi 600 frame, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, gli ultimi frame li tiene `FrameHistory`: logica pura, provata senza GPU.
 - **Mesh e materiali sulla GPU** (`GpuAssets`): le mesh, i materiali e le immagini di una `assets::SceneAsset` in buffer e texture della GPU, con le mesh numerate come le istanze della scena.
 - **Cosa si disegna** (`FrameGeometry`): l'elenco di ciò che un frame può disegnare, una parte di mesh alla volta, con il suo box nel mondo, e il frustum culling, che lascia fuori le parti che la camera non può vedere.
 - **G-buffer** (`GBufferPass`): il pass "GBuffer" disegna le parti visibili nei cinque target di ARCHITECTURE.md §5, con i materiali PBR metallic-roughness: texture, normal map, alpha mask, materiali a doppia faccia, istanze specchiate. Quando serve scrive anche la velocity, quanto si è mosso ogni pixel dal frame prima, per la camera e per gli oggetti.
@@ -342,6 +342,7 @@ I campi di `TaaSettings`:
 `DebugPanel` disegna la finestra "KayEngine" (`DebugPanel::kWindowName`), in alto a sinistra la prima volta:
 
 - gli fps a schermo, quelli possibili e chi limita, tra CPU e GPU; i tempi di CPU e GPU del frame;
+- la sezione "Last frames": i grafici degli [ultimi frame](#gli-ultimi-frame), dove si vedono gli scatti;
 - la tabella dei pass: ms della GPU, ms della CPU e, per i pass dichiarati in `RenderSettings`, la casella che li accende e spegne. Un timer annidato dentro un altro è rientrato. Un pass che non gira ha "-" al posto dei tempi, ma resta in tabella al suo posto, così si può riaccendere;
 - le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final, un target del G-buffer o l'occlusione ambientale) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); l'antialiasing ("Antialiasing": None, TAA o MSAA) e, con la TAA, la nitidezza ("Sharpness", da 0 a 1), con l'MSAA i campioni ("Samples", solo i conteggi che la GPU supporta per tutto il G-buffer), la casella "Every sample" e la memoria del G-buffer, con quella a un campione accanto; il culling ("Frustum culling") e la casella che ne ferma l'inquadratura ("Freeze its view"); la luce ambiente ("Ambient", da 0 a 10000 cd/m²) e il fattore della luce emessa ("Emissive"), su scale logaritmiche;
 - la sezione "Ambient occlusion": qualità ("Quality"), raggio ("Radius"), intensità ("Intensity") e mezza risoluzione ("Half resolution"), grigie quando il pass è spento, e i rimbalzi multipli ("Multiple bounces"), che restano attivi perché valgono anche per l'occlusione della mappa. L'interruttore è la casella della riga "AmbientOcclusion" nella tabella dei pass;
@@ -372,6 +373,22 @@ ImGui::End();
 - I pass restano nella lista anche quando smettono di girare, nell'ordine del frame: uno che compare dopo prende il suo posto dopo il pass che lo precede, invece di finire in fondo.
 - Gli fps possibili sono `1000 / max(ms CPU, ms GPU)`, come nel titolo della sandbox (vedi [rhi](rhi.md#tempi-della-cpu-e-della-gpu) per i limiti della stima).
 
+### Gli ultimi frame
+
+Una media nasconde il singolo frame lento, quello che l'occhio vede come uno scatto. La sezione "Last frames" del pannello mostra gli ultimi 600 frame uno per uno, in tre grafici: l'intervallo tra i frame, il tempo della CPU e quello della GPU ([rhi](rhi.md#tempi-della-cpu-e-della-gpu)).
+
+- I tre grafici hanno la stessa scala, fissa, da 0 a 50 ms: le altezze si possono confrontare. Un tempo più lungo riempie la colonna, e il suo valore è nel massimo scritto sopra. Il frame più nuovo è a destra.
+- Ogni colonna vale due frame e mostra il più lento dei due: nessuno scatto va perso. Le due linee sono i budget di 60 e 30 fps, 16,7 e 33,3 ms.
+- Sopra ogni grafico, aggiornati una volta al secondo, la mediana, il 99° percentile ("p99": l'1% dei frame più lenti dura almeno così) e il massimo.
+- "Late for 60 fps" e "for 30 fps" contano i frame il cui intervallo supera il budget di più del 20%, cioè 20 e 40 ms. Il margine serve: con il vsync a 60 Hz gli intervalli oscillano attorno a 16,7 ms (fino a 18,7 misurati su Wayland, senza scatti), e contando dal budget esatto metà dei frame risulterebbe in ritardo.
+- Passando il mouse su un grafico si legge il valore di una colonna.
+
+`FrameHistory` tiene i dati, ed è usabile da sola; quella del pannello è `panel.history()`:
+
+- `addFrameTimings(tempi)` aggiunge un frame finito, con le stesse regole di `TimingAverages`; quando è piena (`kFrameCount`, 600) il nuovo prende il posto del più vecchio.
+- `figures(FrameTime::Interval)`, o `Cpu` o `Gpu`, dà mediana, 99° percentile e massimo; `framesOver(tempo, limite)` conta i frame oltre un limite in millisecondi; `milliseconds(tempo, frame)` dà il valore di un frame, dal più vecchio. Un tempo che il frame non ha, come l'intervallo dopo un frame saltato, resta fuori dai conti.
+- `columnMaxima(tempo, colonne)` riempie le colonne di un grafico, ciascuna con il massimo dei suoi frame. Un frame resta sempre con gli stessi vicini, quindi le colonne non cambiano altezza mentre scorrono.
+
 ### Costo del pannello
 
 Misurato il 14 dicembre 2026 nella sandbox, confrontando prove con e senza interfaccia (`--no-interface`), senza vsync, a 1280×720:
@@ -384,6 +401,8 @@ Misurato il 14 dicembre 2026 nella sandbox, confrontando prove con e senza inter
 | llvmpipe, `release` | 1,3 ms | 0,1 ms |
 
 Il pannello costa circa il doppio della piccola finestra di M3.3, per il testo e la tabella in più. La CPU va quasi tutta nel costruire l'interfaccia con le funzioni di ImGui; il pass "ImGui" registra i suoi comandi in 0,004 ms (`release`). Con F1 il pannello sparisce, e con lui il suo costo, ma `update` continua a misurare per il titolo.
+
+I grafici degli ultimi frame aggiungono circa 0,05 ms di CPU e 0,01 ms di GPU per frame: misurato il 30 dicembre 2026 sulla Radeon "Lucienne", in `release`, con la stanza di prova a 1280×720 e l'immagine 3D al 25%, tre prove alternate da 700 frame. L'intero pannello costa lì 0,27–0,32 ms di CPU e 0,09–0,10 ms di GPU. Con la sezione chiusa i grafici non si disegnano.
 
 ## Il frame standard
 

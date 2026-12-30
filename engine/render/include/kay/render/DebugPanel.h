@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
 #include <format>
 #include <optional>
 #include <string>
@@ -9,6 +10,7 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/render/ExposurePass.h"
+#include "kay/render/FrameHistory.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/TimingAverages.h"
 #include "kay/rhi/Device.h"
@@ -19,12 +21,13 @@ namespace kay::render
 class RenderGraph;
 
 // The engine's debug panel, an ImGui window. It shows the frame rate on screen and the one the machine could
-// reach; the CPU and GPU time of the frame and of each pass; the video memory; and the GPU and its driver.
-// Its controls change a RenderSettings: vsync, the frame-rate limit, anisotropy, the resolution of the 3D
-// image, what the frame shows (its image or a target of the G-buffer), the antialiasing (with the MSAA's
-// samples and the memory of its G-buffer), the exposure and the tonemapping, the emitted and the ambient
-// light with its occlusion, and the passes that can be turned off. The figures are averages over one second.
-// Every iteration of the frame loop:
+// reach; graphs of the last frames, where a stutter shows; the CPU and GPU time of the frame and of each
+// pass; the video memory; and the GPU and its driver. Its controls change a RenderSettings: vsync, the
+// frame-rate limit, anisotropy, the resolution of the 3D image, what the frame shows (its image or a target
+// of the G-buffer), the antialiasing (with the MSAA's samples and the memory of its G-buffer), the exposure
+// and the tonemapping, the emitted and the ambient light with its occlusion, and the passes that can be
+// turned off. The figures are averages over one second, except those of the graphs, which are about the
+// frames in them. Every iteration of the frame loop:
 //
 //     applyDeviceSettings(device, settings);
 //     const bool drawing = device.beginFrame(window.pixelSize());
@@ -51,6 +54,8 @@ public:
     bool update(const rhi::Device& device, const RenderGraph* drawnGraph);
     // The figures of the last whole second; all zero during the first.
     [[nodiscard]] const FrameFigures& figures() const { return m_figures; }
+    // The last finished frames one by one, those of the graphs.
+    [[nodiscard]] const FrameHistory& history() const { return m_history; }
     // Draws the panel, after ImGuiRenderer::beginFrame and before addPass. Its controls write `settings`:
     // the code that builds the frame reads them, and applyDeviceSettings passes vsync and anisotropy on.
     // `exposure` is the exposure value in use, shown next to its settings: Renderer::exposure.
@@ -59,6 +64,7 @@ public:
 
 private:
     void drawFrameFigures();
+    void drawFrameHistory();
     void drawPasses(RenderSettings& settings);
     void drawSettings(const rhi::Device& device, RenderSettings& settings);
     void drawExposure(RenderSettings& settings, const std::optional<ExposureReading>& exposure);
@@ -68,8 +74,18 @@ private:
     template <typename... Args>
     void text(std::format_string<Args...> format, Args&&... args);
 
+    // The figures written over the graphs, computed once a second like the averages, to be readable.
+    struct HistoryFigures
+    {
+        std::array<FrameTimeFigures, kFrameTimes.size()> times; // in the order of kFrameTimes
+        u32 lateFor60Fps = 0;
+        u32 lateFor30Fps = 0;
+    };
+
     TimingAverages m_averages;
     FrameFigures m_figures;
+    FrameHistory m_history;
+    HistoryFigures m_historyFigures;
     rhi::MemoryStats m_memory;
     bool m_started = false;               // update has run: m_interval and m_memory hold something
     Stopwatch m_interval;                 // since the figures were last computed
