@@ -590,6 +590,38 @@ void CommandList::endTimer()
     }
 }
 
+void CommandList::beginMarker(std::string_view name)
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    if (impl.insideSubmitImmediate)
+    {
+        return; // not part of a frame
+    }
+    Device::Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    KAY_ASSERT_MSG(!slot.markerOpen, "beginMarker inside another marker: call endMarker first");
+    KAY_ASSERT_MSG(slot.markerCount < kMaxGpuMarkers, "beginMarker: more than {} GPU markers in a frame",
+                   kMaxGpuMarkers);
+    slot.markerNames[slot.markerCount].assign(name);
+    impl.recordMarker(commands, slot.markerCount, /*finished=*/false);
+    ++slot.markerCount;
+    slot.markerOpen = true;
+}
+
+void CommandList::endMarker()
+{
+    Device::Impl& impl = *m_device;
+    const VkCommandBuffer commands = impl.recordingCommands();
+    if (impl.insideSubmitImmediate)
+    {
+        return;
+    }
+    Device::Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
+    KAY_ASSERT_MSG(slot.markerOpen, "endMarker without beginMarker");
+    impl.recordMarker(commands, slot.markerCount - 1, /*finished=*/true);
+    slot.markerOpen = false;
+}
+
 void CommandList::beginDebugLabel(std::string_view name)
 {
     Device::Impl& impl = *m_device;

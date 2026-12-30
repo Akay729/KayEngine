@@ -106,6 +106,33 @@ inline constexpr u32 kFramesInFlight = 2;
 // GPU timers a frame can hold, at most (CommandList::beginTimer).
 inline constexpr u32 kMaxGpuTimers = 64;
 
+// GPU markers a frame can hold, at most (CommandList::beginMarker).
+inline constexpr u32 kMaxGpuMarkers = 64;
+
+// How far the GPU has got with the work between beginMarker and endMarker.
+enum class GpuMarkerState : u8
+{
+    Waiting,  // not begun
+    Running,  // begun and not finished; more than one marker can be, since the GPU overlaps its work
+    Finished, // done, with everything before it
+};
+
+struct GpuMarkerStatus
+{
+    std::string name;
+    GpuMarkerState state = GpuMarkerState::Waiting;
+};
+
+// How far the GPU has got in a submitted frame (Device::gpuProgress).
+struct FrameProgress
+{
+    u64 frameNumber = 0;                  // as FrameTimings::frameNumber
+    std::vector<GpuMarkerStatus> markers; // in the order they were recorded
+};
+
+// For logs: "frame 12: finished Shadow, GBuffer; running Lighting; not begun TAA, ImGui".
+[[nodiscard]] std::string toString(const FrameProgress& progress);
+
 // A GPU timer of a finished frame (CommandList::beginTimer).
 struct GpuTimerResult
 {
@@ -181,6 +208,9 @@ struct DeviceDesc
 #else
     bool enableValidation = true;
 #endif
+    // GPU markers (CommandList::beginMarker), where the driver has them: after a lost device the log says
+    // which part of the frame the GPU was in. Cheap enough to stay on in a shipped game.
+    bool gpuMarkers = true;
     // File that keeps the compiled pipelines between runs (a Vulkan pipeline cache), so that later starts
     // create them faster. Read by create when the same GPU and driver wrote it, otherwise ignored with a
     // message; written by the destructor. Empty: the cache lives only as long as the device.
@@ -378,6 +408,15 @@ public:
     // True when the GPU can time its work, for CommandList timers and FrameTimings: the graphics queue writes
     // timestamps. A few GPUs cannot; then timers record nothing.
     [[nodiscard]] bool gpuTimersSupported() const;
+
+    // How far the GPU has got in the latest frames submitted, at most kFramesInFlight, the oldest first. It
+    // does not wait: the GPU moves on meanwhile. Empty without markers (gpuMarkersSupported), and on NVIDIA,
+    // whose driver tells only once the device is lost. For tests and for looking at a GPU that seems stuck:
+    // when the device is lost the engine writes the same in the log by itself, then panics.
+    [[nodiscard]] std::vector<FrameProgress> gpuProgress() const;
+    // True when frames record GPU markers: DeviceDesc::gpuMarkers is on and the driver has an extension for
+    // them, as Mesa's for AMD and NVIDIA's do.
+    [[nodiscard]] bool gpuMarkersSupported() const;
 
 private:
     friend class CommandList;

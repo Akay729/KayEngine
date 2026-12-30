@@ -219,6 +219,10 @@ bool Device::Impl::createAllocator()
     {
         info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
     }
+    if (deviceCoherentMemory)
+    {
+        info.flags |= VMA_ALLOCATOR_CREATE_AMD_DEVICE_COHERENT_MEMORY_BIT;
+    }
     info.physicalDevice = device.physical_device.physical_device;
     info.device = device.device;
     info.instance = instance.instance;
@@ -260,6 +264,11 @@ void Device::Impl::destroyMemoryResources()
     {
         freeBuffer(staging.buffer, staging.allocation);
         staging = BufferRecord{};
+    }
+    if (markerBuffer.buffer != VK_NULL_HANDLE)
+    {
+        freeBuffer(markerBuffer.buffer, markerBuffer.allocation);
+        markerBuffer = BufferRecord{};
     }
     vkDestroyFence(device.device, immediateFence, nullptr);
     vkDestroyCommandPool(device.device, immediatePool, nullptr);
@@ -307,7 +316,7 @@ u64 Device::Impl::completedFrameValue() const
     if (const VkResult result = vkGetSemaphoreCounterValue(device.device, frameTimeline, &value);
         result != VK_SUCCESS)
     {
-        panic("vkGetSemaphoreCounterValue failed: {}", toString(result));
+        failed("vkGetSemaphoreCounterValue", result);
     }
     return value;
 }
@@ -451,7 +460,7 @@ void Device::Impl::submitImmediateCommandsAndWait()
 
     if (const VkResult ended = vkEndCommandBuffer(immediateCommands); ended != VK_SUCCESS)
     {
-        panic("vkEndCommandBuffer (immediate) failed: {}", toString(ended));
+        failed("vkEndCommandBuffer (immediate)", ended);
     }
     VkCommandBufferSubmitInfo commandInfo{};
     commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
@@ -463,21 +472,21 @@ void Device::Impl::submitImmediateCommandsAndWait()
     if (const VkResult submitted = vkQueueSubmit2(graphicsQueue, 1, &submit, immediateFence);
         submitted != VK_SUCCESS)
     {
-        panic("vkQueueSubmit2 (immediate) failed: {}", toString(submitted));
+        failed("vkQueueSubmit2 (immediate)", submitted);
     }
     if (const VkResult waited =
             vkWaitForFences(device.device, 1, &immediateFence, VK_TRUE, std::numeric_limits<u64>::max());
         waited != VK_SUCCESS)
     {
-        panic("Waiting for immediate commands failed: {}", toString(waited));
+        failed("Waiting for immediate commands", waited);
     }
     if (const VkResult reset = vkResetFences(device.device, 1, &immediateFence); reset != VK_SUCCESS)
     {
-        panic("vkResetFences failed: {}", toString(reset));
+        failed("vkResetFences", reset);
     }
     if (const VkResult reset = vkResetCommandPool(device.device, immediatePool, 0); reset != VK_SUCCESS)
     {
-        panic("vkResetCommandPool (immediate) failed: {}", toString(reset));
+        failed("vkResetCommandPool (immediate)", reset);
     }
     immediateRecording = false;
     stagingOffset = 0; // the GPU has read every staged byte

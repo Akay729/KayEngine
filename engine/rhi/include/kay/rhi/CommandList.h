@@ -165,6 +165,14 @@ public:
     void beginTimer(std::string_view name);
     void endTimer();
 
+    // GPU markers: the GPU notes when it begins and when it has finished the work recorded between the two,
+    // so that after a lost device the log says where it was (Device::gpuProgress). One after the other, never
+    // one inside another; at most kMaxGpuMarkers per frame, and all ended before endFrame. The render graph
+    // puts one around each pass. They make no work wait. They record nothing in submitImmediate, and without
+    // the driver's support (Device::gpuMarkersSupported).
+    void beginMarker(std::string_view name);
+    void endMarker();
+
     // Debug labels: a named region of commands, shown by RenderDoc and in validation messages. Labels nest;
     // each one must end in the frame or submitImmediate where it began. They record nothing when Vulkan's
     // debug utilities are not available. Names longer than 127 bytes are cut.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Private to rhi: the state behind Device, shared by the files that implement it.
 //   Device.cpp          instance, GPU selection, device, swapchain, frame loop and frame timing
+//   DeviceMarkers.cpp   GPU markers, the report of a lost device
 //   DeviceMemory.cpp    VMA, buffers, uploads and readback, deferred destruction, memory budget
 //   DeviceTexture.cpp   textures, the bindless descriptor set, samplers, the pipeline layout
 //   DevicePipeline.cpp  graphics and compute pipelines, the pipeline cache
@@ -109,6 +110,14 @@ struct DebugMessageCounters
     std::atomic<u32> validation{0};
     // From the Vulkan loader: usually a problem of the installed drivers or layers.
     std::atomic<u32> loader{0};
+};
+
+// How the GPU markers are written (DeviceMarkers.cpp).
+enum class GpuMarkerMethod : u8
+{
+    None,          // switched off, or the driver has no extension for them
+    BufferMarkers, // VK_AMD_buffer_marker
+    Checkpoints,   // VK_NV_device_diagnostic_checkpoints
 };
 
 struct BufferRecord
@@ -232,6 +241,11 @@ struct Device::Impl
         u32 timerCount = 0;                          // timers begun in the frame
         std::array<u32, kMaxGpuTimers> openTimers{}; // indices into timers of the open ones, innermost last
         u32 openTimerCount = 0;
+        // The GPU markers of the slot's last frame, in the order they were recorded. The names are kept
+        // between frames, like those of the timers.
+        std::array<std::string, kMaxGpuMarkers> markerNames{};
+        u32 markerCount = 0;
+        bool markerOpen = false; // the last one has not ended yet
         // See the members of FrameTimings with the same names.
         f64 cpuMilliseconds = 0.0;
         bool intervalAvailable = false;
@@ -264,6 +278,21 @@ struct Device::Impl
     // Copies the times of the slot's last frame into frameTimings, unless they were copied already. The GPU
     // must have finished the frame.
     void readFrameTimings(FrameSlot& slot);
+
+    // DeviceMarkers.cpp
+    // Creates the buffer the GPU writes its markers into, when markerMethod needs one.
+    [[nodiscard]] bool createMarkerResources();
+    // Records the beginning or the end of marker `marker` of the current frame.
+    void recordMarker(VkCommandBuffer commands, u32 marker, bool finished) const;
+    // See Device::gpuProgress; some drivers tell only when `deviceLost`.
+    [[nodiscard]] std::vector<FrameProgress> gpuProgress(bool deviceLost) const;
+    // Logs what is known of a device that has just been lost: the markers and the driver's own account.
+    void reportDeviceLost() const;
+    // A Vulkan call that the engine cannot do without has failed: panics, after the report when the device is
+    // lost. `call` is the subject of the message, "<call> failed: <result>".
+    [[noreturn]] void failed(std::string_view call, VkResult result) const;
+    // Waits for the GPU to finish everything. A failure is logged only: the destructor goes through here.
+    void waitUntilIdle();
 
     // DeviceMemory.cpp
     // Every VMA allocation is counted in its category (MemoryStats::videoMemoryByCategory) right after it is
@@ -398,6 +427,14 @@ struct Device::Impl
     // two frames can be measured from it.
     bool cpuFrameFollowsFrame = false;
     u64 cpuFrameWaitNs = 0; // time the current frame's beginFrame spent waiting
+
+    // GPU markers and lost devices (DeviceMarkers.cpp).
+    bool gpuMarkersWanted = true; // DeviceDesc::gpuMarkers
+    GpuMarkerMethod markerMethod = GpuMarkerMethod::None;
+    BufferRecord markerBuffer;         // only with BufferMarkers
+    bool deviceCoherentMemory = false; // VK_AMD_device_coherent_memory is enabled
+    bool deviceFaultInfo = false;      // VK_EXT_device_fault is enabled
+    bool deviceLostReported = false;
 
     // Frame-rate limit (Device.cpp).
     f64 frameRateLimit = 0.0;       // frames per second; 0 = no limit

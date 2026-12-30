@@ -349,11 +349,7 @@ Device::Impl::~Impl()
     if (device.device != VK_NULL_HANDLE)
     {
         // Nothing may still be running on the GPU when the objects it uses are destroyed.
-        const VkResult result = vkDeviceWaitIdle(device.device);
-        if (result != VK_SUCCESS)
-        {
-            logError("vkDeviceWaitIdle failed during shutdown: {}", toString(result));
-        }
+        waitUntilIdle();
         gpuProfiler.shutDown();
         // The swapchain textures first: destroyMemoryResources destroys only the textures rhi owns.
         destroySwapchainImages();
@@ -622,6 +618,30 @@ bool Device::Impl::createDevice()
     // Optional: the driver's estimate of the video memory available to the process, for memoryStats.
     vkb::PhysicalDevice selected = *chosen;
     memoryBudgetExtension = selected.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    // Optional: GPU markers, one way or the other, and the driver's account of a lost device. The markers are
+    // for the frames, which a headless device does not have.
+    if (gpuMarkersWanted && surface != VK_NULL_HANDLE)
+    {
+        if (selected.enable_extension_if_present(VK_AMD_BUFFER_MARKER_EXTENSION_NAME))
+        {
+            markerMethod = GpuMarkerMethod::BufferMarkers;
+            VkPhysicalDeviceCoherentMemoryFeaturesAMD coherentMemory{};
+            coherentMemory.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COHERENT_MEMORY_FEATURES_AMD;
+            coherentMemory.deviceCoherentMemory = VK_TRUE;
+            deviceCoherentMemory =
+                selected.enable_extension_if_present(VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME) &&
+                selected.enable_extension_features_if_present(coherentMemory);
+        }
+        else if (selected.enable_extension_if_present(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME))
+        {
+            markerMethod = GpuMarkerMethod::Checkpoints;
+        }
+    }
+    VkPhysicalDeviceFaultFeaturesEXT fault{};
+    fault.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
+    fault.deviceFault = VK_TRUE;
+    deviceFaultInfo = selected.enable_extension_if_present(VK_EXT_DEVICE_FAULT_EXTENSION_NAME) &&
+                      selected.enable_extension_features_if_present(fault);
 #if KAY_TRACY_ENABLED
     // Optional: the clocks of the CPU and of the GPU read together, to align their zones in the profiler.
     const bool calibratedTimestamps =
@@ -795,9 +815,9 @@ bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
 
     // Rare (the window was resized), so waiting for the GPU is simpler than tracking which frames still use
     // the old images.
-    if (!succeeded(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle"))
+    if (const VkResult idle = vkDeviceWaitIdle(device.device); idle != VK_SUCCESS)
     {
-        return false;
+        failed("vkDeviceWaitIdle", idle); // trying again at every frame would never end
     }
 
     vkb::SwapchainBuilder builder(device.physical_device.physical_device, device.device, surface,
@@ -945,6 +965,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     auto impl = std::make_unique<Impl>();
     impl->vsync = desc.vsync;
     impl->anisotropy = desc.anisotropy; // clamped by createBindlessResources
+    impl->gpuMarkersWanted = desc.gpuMarkers;
     impl->frameRateLimit = validFrameRateLimit(desc.frameRateLimit);
     impl->frameIntervalNs = frameIntervalNanoseconds(impl->frameRateLimit);
     // Each step logs why it failed; ~Impl releases whatever the earlier steps created.
@@ -969,11 +990,16 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     {
         return std::nullopt;
     }
-    if (impl->surface != VK_NULL_HANDLE && !impl->createFrameResources())
+    if (impl->surface != VK_NULL_HANDLE && (!impl->createFrameResources() || !impl->createMarkerResources()))
     {
         return std::nullopt;
     }
 
+    logDebug("GPU markers: {}",
+             impl->markerMethod == GpuMarkerMethod::BufferMarkers
+                 ? "written into a buffer"
+                 : (impl->markerMethod == GpuMarkerMethod::Checkpoints ? "kept by the driver as checkpoints"
+                                                                       : "off"));
     const GpuInfo& gpu = impl->gpuInfo;
     constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
     logInfo("GPU: {} ({}, Vulkan {}.{}.{}, {}, {:.0f} MiB of video memory)", gpu.name, toString(gpu.type),
@@ -1022,11 +1048,7 @@ void Device::waitIdle()
 {
     KAY_PROFILE_ZONE("Wait for idle GPU");
     KAY_ASSERT(m_impl != nullptr);
-    const VkResult result = vkDeviceWaitIdle(m_impl->device.device);
-    if (result != VK_SUCCESS)
-    {
-        logError("vkDeviceWaitIdle failed: {}", toString(result));
-    }
+    m_impl->waitUntilIdle();
 }
 
 bool Device::beginFrame(platform::Extent2D drawableSize)
@@ -1090,7 +1112,7 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
             vkWaitSemaphores(impl.device.device, &waitInfo, std::numeric_limits<u64>::max());
         if (waited != VK_SUCCESS)
         {
-            panic("Waiting for frame {} failed: {}", slot.completionValue, toString(waited));
+            impl.failed(std::format("Waiting for frame {}", slot.completionValue), waited);
         }
         impl.cpuFrameWaitNs += monotonicNanoseconds() - waitStart;
     }
@@ -1127,23 +1149,25 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
             logTrace("No swapchain image available yet ({})", toString(acquired));
             return skipFrame();
         default:
-            panic("vkAcquireNextImageKHR failed: {}", toString(acquired));
+            impl.failed("vkAcquireNextImageKHR", acquired);
     }
 
     if (const VkResult reset = vkResetCommandPool(impl.device.device, slot.commandPool, 0);
         reset != VK_SUCCESS)
     {
-        panic("vkResetCommandPool failed: {}", toString(reset));
+        impl.failed("vkResetCommandPool", reset);
     }
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (const VkResult begun = vkBeginCommandBuffer(slot.commandBuffer, &beginInfo); begun != VK_SUCCESS)
     {
-        panic("vkBeginCommandBuffer failed: {}", toString(begun));
+        impl.failed("vkBeginCommandBuffer", begun);
     }
     slot.timerCount = 0;
     slot.openTimerCount = 0;
+    slot.markerCount = 0;
+    slot.markerOpen = false;
     impl.gpuProfiler.beginFrame(slot.commandBuffer);
     if (impl.gpuTimers)
     {
@@ -1203,6 +1227,7 @@ void Device::endFrame()
     KAY_ASSERT_MSG(!impl.recording.insideRendering, "endFrame called inside a rendering: call endRendering");
     Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
     KAY_ASSERT_MSG(slot.openTimerCount == 0, "endFrame with a GPU timer still open: call endTimer");
+    KAY_ASSERT_MSG(!slot.markerOpen, "endFrame with a GPU marker still open: call endMarker");
     KAY_ASSERT_MSG(impl.recording.openDebugLabels == 0,
                    "endFrame with a debug label still open: call endDebugLabel");
     TextureRecord& backbufferRecord = *impl.textures.get(impl.swapchainTextures[impl.imageIndex]);
@@ -1227,7 +1252,7 @@ void Device::endFrame()
     impl.recording = CommandRecording{};
     if (const VkResult ended = vkEndCommandBuffer(slot.commandBuffer); ended != VK_SUCCESS)
     {
-        panic("vkEndCommandBuffer failed: {}", toString(ended));
+        impl.failed("vkEndCommandBuffer", ended);
     }
 
     const u64 frameValue = impl.submittedFrames + 1;
@@ -1264,7 +1289,7 @@ void Device::endFrame()
         if (const VkResult submitted = vkQueueSubmit2(impl.graphicsQueue, 1, &submit, VK_NULL_HANDLE);
             submitted != VK_SUCCESS)
         {
-            panic("vkQueueSubmit2 failed: {}", toString(submitted));
+            impl.failed("vkQueueSubmit2", submitted);
         }
     }
     impl.submittedFrames = frameValue;
@@ -1294,7 +1319,7 @@ void Device::endFrame()
     }
     else if (presented != VK_SUCCESS)
     {
-        panic("vkQueuePresentKHR failed: {}", toString(presented));
+        impl.failed("vkQueuePresentKHR", presented);
     }
 
     impl.frameSlot = (impl.frameSlot + 1) % kFramesInFlight;
