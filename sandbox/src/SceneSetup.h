@@ -69,6 +69,10 @@ struct SceneSetup
 // The name that --scene gives to the sphere grid (assets::makeSphereGrid).
 inline constexpr std::string_view kSphereGridName = "spheres";
 
+// True when `argument` of --scene names a glTF file, not the cube (empty) or the spheres: what
+// SceneSetup::fromFile says once the scene is there.
+[[nodiscard]] bool namesSceneFile(std::string_view argument);
+
 // Sets up what --scene names in `argument`:
 // - nothing (an empty argument): the cube, with textures/checker.png of `contentFolder` (bin/content/);
 // - kSphereGridName: the grid, seen from the front through a long lens;

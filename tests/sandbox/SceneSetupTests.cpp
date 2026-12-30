@@ -187,6 +187,7 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     REQUIRE(cube.has_value());
     CHECK(cube->name == "cube");
     CHECK_FALSE(cube->fromFile);
+    CHECK_FALSE(kay::sandbox::namesSceneFile(""));
     REQUIRE(cube->asset.meshes.size() == 1);
     CHECK((cube->asset.meshes[0].bounds == box(Vec3(-0.5f), Vec3(0.5f))));
     CHECK((cube->asset.meshes[0].parts[0].bounds == cube->asset.meshes[0].bounds));
@@ -199,6 +200,8 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     REQUIRE(spheres.has_value());
     CHECK(spheres->name == "spheres");
     CHECK_FALSE(spheres->fromFile);
+    CHECK_FALSE(kay::sandbox::namesSceneFile("spheres"));
+    CHECK(kay::sandbox::namesSceneFile("room.glb"));
     CHECK(spheres->asset.meshes.size() == 49);
     CHECK(spheres->lights.size() == 2);
     CHECK(spheres->asset.lights.empty());

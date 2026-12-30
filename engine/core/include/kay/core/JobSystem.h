@@ -16,7 +16,7 @@ struct JobSystemDesc
     /// at most maxThreads. 1: no thread is created, and the jobs run on the calling thread while it waits for
     /// them (JobSystem::wait, parallelFor): for tests and comparisons.
     u32 threadCount = 0;
-    /// The most threads the default count gives (threadCount 0). From M7.5 a setting of the console.
+    /// The most threads the default count gives (threadCount 0).
     u32 maxThreads = 32;
 };
 

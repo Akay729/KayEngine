@@ -182,6 +182,11 @@ StartingView frontView(const math::Aabb& bounds, f32 verticalFov)
     return view;
 }
 
+bool namesSceneFile(std::string_view argument)
+{
+    return !argument.empty() && argument != kSphereGridName;
+}
+
 std::optional<SceneSetup> setUpScene(std::string_view argument, const std::filesystem::path& contentFolder,
                                      const std::filesystem::path& sourceFolder, JobSystem* jobs)
 {

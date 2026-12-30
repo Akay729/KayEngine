@@ -16,9 +16,10 @@
 // the tonemapping, the emitted and the ambient light with its occlusion, the passes "GBuffer",
 // "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the scene and
 // saves them into a file beside it (SceneLights.h); a scene without lights gets a directional light from
-// above (SceneView.h). A free camera explores the scene with mouse and keyboard, when ImGui does not want
-// them. The title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the
-// pipelines without restarting.
+// above (SceneView.h). The console (F2) shows the log and changes the same settings by name, as --set does. A
+// free camera explores the scene with mouse and keyboard, when ImGui does not want them. The title shows the
+// frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without
+// restarting.
 
 #include <algorithm>
 #include <array>
@@ -49,10 +50,12 @@
 #include "SceneView.h"
 #include "SceneWindow.h"
 #include "kay/assets/LightsFile.h"
+#include "kay/core/CVar.h"
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/LogFile.h"
+#include "kay/core/LogHistory.h"
 #include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
@@ -64,12 +67,14 @@
 #include "kay/platform/Process.h"
 #include "kay/platform/Window.h"
 #include "kay/render/AmbientOcclusionPass.h"
+#include "kay/render/Console.h"
 #include "kay/render/DebugDraw.h"
 #include "kay/render/DebugDrawPass.h"
 #include "kay/render/DebugPanel.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/ImGuiRenderer.h"
+#include "kay/render/RenderCVars.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -113,6 +118,7 @@ using kay::render::AmbientOcclusionPass;
 using kay::render::AmbientOcclusionQuality;
 using kay::render::AmbientOcclusionSettings;
 using kay::render::AntiAliasing;
+using kay::render::Console;
 using kay::render::DebugDrawPass;
 using kay::render::DebugPanel;
 using kay::render::ExposureMode;
@@ -149,7 +155,8 @@ constexpr const char* kUsage =
     "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
-    "                   [--threads N] [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
+    "                   [--threads N] [--set NAME=VALUE]... [--capture FILE] [--wait-for-profiler]\n"
+    "                   [--version] [--help]\n"
     "\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
@@ -221,6 +228,11 @@ constexpr const char* kUsage =
     "  --threads N     the threads of the job system, this one included, from 1 to 256 (default: one per\n"
     "                  hardware thread): with 1 the images of a scene are decoded one after the other, to\n"
     "                  compare the loading times\n"
+    "  --set NAME=VALUE\n"
+    "                  change a variable of the engine before the start, such as r.vsync=off or\n"
+    "                  r.exposure.mode=camera; it can be repeated, and comes after the other options. The\n"
+    "                  console (F2) shows them all with the command list. Exit code 1 if the variable does\n"
+    "                  not exist or does not take the value\n"
     "  --capture FILE  at exit, write the last frame as the window shows it, without the interface, to FILE\n"
     "                  as a binary PPM. The background then keeps one color, so that captures can be\n"
     "                  compared\n"
@@ -232,7 +244,8 @@ constexpr const char* kUsage =
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up,\n"
     "Shift to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and\n"
-    "the keyboard while the cursor is over them or a text field is active; F1 hides and shows them. The\n"
+    "the keyboard while the cursor is over them or a text field is active; F1 hides and shows them. F2\n"
+    "opens and closes the console: the log, and the variables of --set, to read and change. The\n"
     "debug panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of\n"
     "the G-buffer, the frustum culling, the exposure and the tonemapping, the antialiasing, the emitted\n"
     "and the ambient light with its occlusion, and turns the passes \"GBuffer\", \"AmbientOcclusion\" and\n"
@@ -319,6 +332,8 @@ struct Options
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
     bool waitForProfiler = false;      // --wait-for-profiler
+    // --set, in order: the names and the values of the variables, checked by the registry.
+    std::vector<std::pair<std::string, std::string>> variables;
     bool showHelp = false;
     bool showVersion = false;
 };
@@ -779,6 +794,19 @@ template <usize Size>
             options.antiAliasing = *antiAliasing;
             continue;
         }
+        if (argument == "--set")
+        {
+            const std::string_view assignment = i + 1 < argc ? argv[i + 1] : "";
+            const usize equals = assignment.find('=');
+            if (equals == std::string_view::npos || equals == 0)
+            {
+                std::fputs("kay-sandbox: --set needs NAME=VALUE, such as r.vsync=off\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.variables.emplace_back(assignment.substr(0, equals), assignment.substr(equals + 1));
+            continue;
+        }
         if (argument == "--threads")
         {
             if (i + 1 >= argc)
@@ -1069,6 +1097,27 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     }
 }
 
+// The settings that have an option of their own.
+void applyOptions(const Options& options, RenderSettings& settings)
+{
+    settings.vsync = options.vsync;
+    settings.frameRateLimit = options.frameRateLimit;
+    settings.customFrameRate = options.customFrameRate;
+    settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
+    settings.gbufferView = options.view;
+    settings.exposure.mode = options.exposureMode.value_or(settings.exposure.mode);
+    settings.exposure.ev100 = options.ev100;
+    settings.tonemapper = options.tonemapper;
+    settings.antiAliasing = options.antiAliasing;
+    settings.msaa.samples = options.msaaSamples;
+    settings.frustumCulling = options.frustumCulling;
+    settings.setPassEnabled(AmbientOcclusionPass::kName, options.ambientOcclusion);
+    settings.ambientOcclusion.quality = options.ambientOcclusionQuality;
+    settings.ambientOcclusion.halfResolution = options.ambientOcclusionHalf;
+    settings.shadow.resolution = options.shadowResolution;
+    settings.shadow.filter = options.shadowFilter;
+}
+
 // The camera as --camera takes it.
 [[nodiscard]] std::string cameraArgument(const Camera& camera)
 {
@@ -1106,10 +1155,45 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         logFile = kay::LogFile::open(*userData / "kay-sandbox.log");
     }
+    // The last lines, for the console.
+    const std::optional<kay::LogHistory> logHistory = kay::LogHistory::create();
+    if (!logHistory)
+    {
+        return 1; // LogHistory::create has already logged why
+    }
     kay::logInfo("KayEngine {} sandbox, commit {}", kay::versionString(), kay::buildCommit());
     if (logFile)
     {
         kay::logInfo("Log file: {}", kay::toUtf8String(logFile->path()));
+    }
+
+    // The settings, which the debug panel changes, and their variables, which the console and --set change by
+    // name. The defaults of the variables are those of the engine and of the scene: the options come after.
+    // First of all, so that a mistake in --set shows at once.
+    RenderSettings settings;
+    Renderer::declarePasses(settings);
+    // The cube and the spheres leave much of the image to the dark background, which would set the automatic
+    // exposure.
+    const bool sceneFile = kay::sandbox::namesSceneFile(options.scene);
+    settings.exposure.mode = sceneFile ? ExposureMode::Automatic : ExposureMode::Camera;
+    settings.emissiveScale = sceneFile ? kSceneEmissiveScale : 1.0f;
+    kay::JobSystemDesc jobSystemDesc;
+    kay::CVarRegistry variables;
+    kay::render::registerCVars(variables, settings);
+    variables.addInt({"jobs.maxThreads", "The most threads of the job system, read at the start only",
+                      kay::CVarFlags::Saved},
+                     jobSystemDesc.maxThreads, 1, static_cast<u32>(kMaxThreads));
+    applyOptions(options, settings);
+    jobSystemDesc.threadCount = options.threads;
+    for (const auto& [name, value] : options.variables)
+    {
+        const kay::CVarReply reply = variables.setFromText(name, value);
+        if (!reply.succeeded)
+        {
+            kay::logError("--set {}={}: {}", name, value, reply.text);
+            return 1;
+        }
+        kay::logInfo("--set: {}", reply.text);
     }
 
     // Before SDL starts: until then Ctrl+C and SIGTERM end the program, later they become events that nobody
@@ -1141,8 +1225,6 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         return 1; // readBinaryFile has already logged why
     }
     // The job system, for the work that can run on all the cores: for now the images of a scene.
-    kay::JobSystemDesc jobSystemDesc;
-    jobSystemDesc.threadCount = options.threads;
     std::optional<kay::JobSystem> jobs = kay::JobSystem::create(jobSystemDesc);
     if (!jobs)
     {
@@ -1167,26 +1249,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         return 1; // Window::create has already logged why
     }
 
-    // The settings the debug panel changes. Vsync, anisotropy and the frame-rate limit go to the device at
-    // every iteration.
-    RenderSettings settings;
-    settings.vsync = options.vsync;
-    settings.frameRateLimit = options.frameRateLimit;
-    settings.customFrameRate = options.customFrameRate;
-    settings.resolutionScale = static_cast<f32>(options.resolutionPercent) / 100.0f;
-    settings.gbufferView = options.view;
-    // The cube and the spheres leave much of the image to the dark background, which would set the automatic
-    // exposure.
-    settings.exposure.mode =
-        options.exposureMode.value_or(setup->fromFile ? ExposureMode::Automatic : ExposureMode::Camera);
-    settings.exposure.ev100 = options.ev100;
-    settings.tonemapper = options.tonemapper;
-    settings.antiAliasing = options.antiAliasing;
-    settings.msaa.samples = options.msaaSamples;
-    settings.frustumCulling = options.frustumCulling;
-    settings.emissiveScale = setup->fromFile ? kSceneEmissiveScale : 1.0f;
-
     // Declared after the window, so it is destroyed first: the Vulkan surface must go before the window does.
+    // Vsync, anisotropy and the frame-rate limit go to the device again at every iteration.
     DeviceDesc deviceDesc;
     deviceDesc.applicationName = "KayEngine Sandbox";
     deviceDesc.window = &*window;
@@ -1229,13 +1293,6 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     {
         return 1; // the device or the Renderer has already logged why
     }
-    // The panel lists the passes that can be turned off.
-    renderer->declarePasses(settings);
-    settings.setPassEnabled(AmbientOcclusionPass::kName, options.ambientOcclusion);
-    settings.ambientOcclusion.quality = options.ambientOcclusionQuality;
-    settings.ambientOcclusion.halfResolution = options.ambientOcclusionHalf;
-    settings.shadow.resolution = options.shadowResolution;
-    settings.shadow.filter = options.shadowFilter;
     // The frame's passes, rebuilt every frame, and their temporary textures (the G-buffer), kept between
     // frames. The pool is declared after the device, so it goes first.
     RenderGraph graph;
@@ -1259,6 +1316,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     // panel keeps measuring meanwhile, for the title.
     DebugPanel panel;
     bool interfaceShown = options.interfaceShown;
+    // F2 opens it: the last lines of the log, and a line that changes the variables.
+    Console console(variables, *logHistory);
     // F5 and the panel's button start a shader build; one still running when the sandbox closes is stopped.
     ShaderReloader shaderReloader;
 
@@ -1366,6 +1425,12 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
         {
             interfaceShown = !interfaceShown;
         }
+        // F2 opens and closes the console, which is part of the interface: a hidden one comes back with it.
+        if (input.wasKeyPressed(Key::F2))
+        {
+            console.setShown(!interfaceShown || !console.isShown());
+            interfaceShown = true;
+        }
         // F5 too: it rebuilds the shaders while the frames go on, and the pipelines change between two
         // frames.
         if (input.wasKeyPressed(Key::F5))
@@ -1411,10 +1476,10 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                                         2.0f * kay::math::kPi);
         }
 
-        // The settings changed by the panel in the previous iteration: a new present mode takes effect in
-        // this beginFrame, a new anisotropy waits for the GPU first, a new frame-rate limit applies from the
-        // next iteration's wait. The display's refresh rate is asked every time: the window can move to
-        // another display.
+        // The settings changed by the panel or the console in the previous iteration: a new present mode
+        // takes effect in this beginFrame, a new anisotropy waits for the GPU first, a new frame-rate limit
+        // applies from the next iteration's wait. The display's refresh rate is asked every time: the window
+        // can move to another display.
         kay::render::applyDeviceSettings(*device, settings, window->displayRefreshRate());
         // beginFrame decides whether there is anything to draw into: not while the window is minimized or has
         // zero size. Calling it at every iteration also keeps the pauses out of the CPU times.
@@ -1449,6 +1514,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
                 }
                 ImGui::End();
                 sceneWindow.draw(scene);
+                console.draw();
             }
 
             // The 3D image has the backbuffer's proportions, at the resolution of the settings: the
