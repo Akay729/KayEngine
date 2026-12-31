@@ -17,6 +17,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 
 | Header | Contenuto |
 | --- | --- |
+| `Hash.h`, `Guid.h` | Hash XXH3 a 64 e 128 bit; identificatori a 128 bit, a caso o derivati da un altro |
 | `Types.h` | Tipi a larghezza fissa: `i8`…`i64`, `u8`…`u64`, `f32`, `f64`, `usize` |
 | `Log.h` | Messaggi con livello e formato controllato in compilazione; destinazioni personalizzate |
 | `LogFile.h` | Copia del log in un file, che tiene quello precedente come `.old` |
@@ -269,7 +270,7 @@ const bool saved = kay::writeBinaryFile(path, *bytes);
 - In caso di errore le funzioni scrivono un `logError` e restituiscono `std::nullopt` o `false`: non serve un secondo messaggio.
 - `readTextFile` restituisce i byte così come sono, senza convertire gli a capo.
 - `writeBinaryFile` crea il file, o lo svuota se esiste già.
-- `replaceBinaryFile`, con gli stessi argomenti, cambia il file tutto in una volta o per niente: scrive accanto un file temporaneo (il nome più `.tmp`), poi gli fa prendere il posto del vecchio. Se qualcosa fallisce, o il programma muore a metà, il file di prima resta com'era. È da preferire per ciò che non si vuole perdere: la usano la cache delle pipeline di [rhi](rhi.md) e il file delle luci di [assets](assets.md#salvare-le-luci).
+- `replaceBinaryFile`, con gli stessi argomenti, cambia il file tutto in una volta o per niente: scrive accanto un file temporaneo (il nome più `.tmp`), poi gli fa prendere il posto del vecchio. Se qualcosa fallisce, o il programma muore a metà, il file di prima resta com'era. È da preferire per ciò che non si vuole perdere: la usano la cache delle pipeline di [rhi](rhi.md) e il file delle luci di [import](import.md#salvare-le-luci).
 - Per scrivere un percorso nel log usa `kay::toUtf8String(path)`, che funziona anche su Windows.
 - Un percorso relativo parte dalla cartella di lavoro. Per i file accanto all'eseguibile, come gli shader, usa `Platform::basePath()` (vedi [platform](platform.md)).
 
@@ -316,6 +317,26 @@ const kay::Version version = kay::engineVersion(); // {0, 1, 0}
 - `buildCommit()` è il commit da cui viene la build, con le prime 7 cifre come le scrive git, seguito da `-dirty` se c'erano file modificati non ancora nel commit; `unknown` se i sorgenti non sono un clone git o git manca.
 - CMake legge il commit a ogni build, non solo quando configura, e scrive un file sorgente generato (`build/<preset>/engine/core/generated/Version.cpp`, dal modello `engine/core/src/Version.cpp.in`) solo quando cambia. Un header generato farebbe ricompilare a ogni commit tutti i file che lo includono: così si ricompila un file e i programmi vengono ricollegati.
 - La sandbox lo scrive nella prima riga del log e con `--version`.
+
+### Hash e GUID
+
+```cpp
+#include "kay/core/Guid.h"
+#include "kay/core/Hash.h"
+
+kay::Hasher hasher; // XXH3 a 128 bit
+hasher.add("stanza");
+hasher.addBytes(contenuto);
+const kay::Hash128 chiave = hasher.finish();
+
+const kay::Guid scena = kay::createGuid();                              // 128 bit a caso
+const kay::Guid mesh = kay::derivedGuid(scena, "mesh", "Divano");       // sempre lo stesso, dagli stessi argomenti
+kay::logInfo("{}", kay::toString(mesh));                                // 32 cifre esadecimali
+```
+
+- `hash64` e `hash128` calcolano l'hash di un blocco di byte in un colpo solo. Servono a riconoscere contenuti uguali o rovinati, non a proteggerli: non sono hash crittografici.
+- `Hasher::add` di un testo ne conta anche la lunghezza, quindi `"ab"` e `"c"` non danno lo stesso hash di `"a"` e `"bc"`.
+- `guidFromText` e `hash128FromText` leggono ciò che `toString` scrive, e danno `std::nullopt` per ogni altro testo.
 
 ### Job system
 

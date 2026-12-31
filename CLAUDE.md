@@ -38,7 +38,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 | `sandbox/` | eseguibile di prova |
 | `tests/` | test doctest, una cartella per modulo; i file di prova in `tests/<modulo>/data/`, gli shader dei test in `tests/shaders/` |
 | `tools/` | programmi e script per chi sviluppa: `tools/cook/` è `kay-cook`, `tools/tracy/` serve alle catture di Tracy |
-| `content/` | file del gioco di prova, copiati in `bin/content/` dalla build; `content/textures/make_textures.py` rigenera le texture |
+| `content/` | file del gioco di prova, cotti dalla build in `content/.cooked/` e copiati in `bin/content/`; `content/textures/make_textures.py` rigenera le texture |
 | `cmake/` | opzioni del compilatore, dipendenze, compilazione shader |
 
 - Un modulo dipende solo da quelli precedenti nella tabella dei moduli di ARCHITECTURE.md.

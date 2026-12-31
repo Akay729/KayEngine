@@ -320,6 +320,8 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | `passes` | vuoto | Gli interruttori dei pass (`PassSwitch`: nome e acceso), nell'ordine in cui sono dichiarati |
 | `frustumCulling` | `true` | Lascia fuori le parti delle mesh che la camera non può vedere ([Cosa si disegna](#cosa-si-disegna)). L'immagine è la stessa anche senza: spegnerlo serve a misurare quanto fa risparmiare |
 | `freezeCulling` | `false` | Ferma l'inquadratura del culling dov'è la camera, mentre la camera continua a muoversi: da fuori si vede che cosa resta della scena |
+| `levelsOfDetail` | `true` | Disegna le parti lontane o piccole con meno triangoli ([Livelli di dettaglio](#livelli-di-dettaglio)). Spegnerlo serve a misurare quanto fa risparmiare |
+| `maxDetailError` | `1` | Di quanti pixel dell'immagine 3D una superficie più semplice può stare lontana da dove dovrebbe, da `kMinDetailError` (0,1) a `kMaxDetailError` (50). Alzarlo rende i livelli visibili, per controllarli |
 | `gbufferView` | `GBufferView::Final` | Cosa mostra il frame: la sua immagine o un target del G-buffer ([vista del G-buffer](#la-vista-del-g-buffer)) |
 | `depthViewRange` | `20` | Distanza in metri che la vista `Depth` mostra bianca, da `kMinDepthViewRange` (1) a `kMaxDepthViewRange` (1000) |
 | `ambientLuminance` | `5` | Luminanza della luce ambiente uniforme del pass "Lighting", in cd/m², da 0 a `kMaxAmbientLuminance` (10000, un cielo coperto luminoso). Fa le veci della luce che rimbalza nella stanza, finché non arrivano lightmap e sonde (v0.3). Il default è circa quella che le lampade di un soggiorno lasciano sulle pareti la sera: con molta di più, gli aloni attorno alle lampade spariscono. Fino a M5.4 era 20 |
@@ -651,12 +653,15 @@ if (!geometry.update(renderView, gpuAssets))
 // In un pass: solo ciò che la sua camera può vedere.
 const kay::math::Frustum frustum = kay::math::Frustum::fromViewProjection(
     renderView.camera.projection * renderView.camera.view);
-std::vector<kay::u32> visible; // tenuto tra un frame e l'altro: conserva la memoria
-geometry.partsInside(frustum, visible);
-for (const kay::u32 number : visible)
+const kay::render::DetailView detail = kay::render::DetailView::of(
+    renderView.camera.position, renderView.camera.projection, altezzaImmagine, 1.0f); // errore massimo in pixel
+kay::render::VisibleParts visible; // tenuto tra un frame e l'altro: conserva la memoria
+geometry.partsInside(gpuAssets, frustum, detail, visible);
+for (const kay::render::VisiblePart& drawn : visible.parts)
 {
-    const kay::render::FramePart& part = geometry.parts()[number];
-    // part.variant dice la pipeline; part.mesh e part.part quali indici; part.instance di quale istanza
+    const kay::render::FramePart& part = geometry.parts()[drawn.part];
+    // part.variant dice la pipeline; part.mesh quali buffer; part.instance quale istanza;
+    // drawn.firstIndex e drawn.indexCount quali indici, del livello di dettaglio scelto
 }
 ```
 
@@ -664,9 +669,31 @@ for (const kay::u32 number : visible)
 
 - `update` scrive i dati delle istanze (matrice nel mondo e matrice delle normali) in un buffer del frame, di cui `instanceData()` dà l'indirizzo, ed elenca le loro parti (`FramePart`), ognuna con il suo box nel mondo. Si chiama una volta per frame: i buffer ruotano sui `rhi::kFramesInFlight` frame e crescono quando servono. Un'istanza la cui mesh non è in `GpuAssets` si salta, e `skippedInstances()` le conta.
 - `parts()` mette vicine le parti che usano la stessa pipeline (`PartVariant`: quali facce scartare, e se c'è l'alpha mask), così un pass cambia pipeline al massimo sei volte; dentro ogni gruppo resta l'ordine della `RenderView`.
-- `partsInside(frustum, visible)` è il **frustum culling**: dà i numeri delle parti il cui box sta, almeno in parte, dentro il [frustum](math.md#volumi-e-frustum). Si lavora per parte e non per mesh, perché una mesh può essere grande quanto la stanza. Una parte senza box (nessuno lo ha calcolato) c'è sempre. Senza frustum ci sono tutte.
+- `partsInside(assets, frustum, detail, visible)` è il **frustum culling**: dà le parti il cui box sta, almeno in parte, dentro il [frustum](math.md#volumi-e-frustum). Si lavora per parte e non per mesh, perché una mesh può essere grande quanto la stanza. Una parte senza box (nessuno lo ha calcolato) c'è sempre. Senza frustum ci sono tutte.
 - L'immagine con il culling è identica a quella senza: il test può tenere una parte che non si vede, mai scartarne una che si vede. Non scarta ciò che è nascosto dietro un muro o un mobile: per quello servono i portali (M9.2) e il culling sulla GPU (M24).
 - **Guardarlo da fuori:** con `RenderSettings::freezeCulling` ("Freeze its view" nel pannello) l'inquadratura del culling resta dov'è mentre la camera si sposta, e si vede la scena ritagliata. Dopo aver riacceso il culling o tolto il fermo, l'inquadratura torna quella della camera.
+
+### Livelli di dettaglio
+
+Le mesh preparate da [kay-cook](cook.md) hanno per ogni parte fino a 4 versioni più semplici, ognuna con il suo errore in metri. A ogni frame `partsInside` sceglie, per ogni parte, la più semplice il cui errore, visto dalla distanza del punto più vicino del suo box, resta sotto `RenderSettings::maxDetailError` pixel dell'immagine 3D (1 di default). La shadow map fa lo stesso con i suoi texel, dalla posizione della luce.
+
+- La distanza non dipende da dove guarda la camera: girandola nessun livello cambia.
+- Un'istanza ingrandita ha un errore ingrandito altrettanto.
+- `r.levelsOfDetail off` nella [console](#la-console), o la casella "Levels of detail" del pannello, li spegne: ogni parte torna intera. `r.maxDetailError 20` li rende evidenti, per controllarli.
+- Una mesh letta dal sorgente non ha livelli, e si disegna sempre intera.
+
+**I solidi chiusi.** Di una parte che il cooker ha riconosciuto come solido chiuso, con un materiale opaco, la GPU scarta le facce interne anche se il materiale è a doppia faccia: da fuori non si vedono mai. Con una maschera restano, perché dai buchi l'interno si vede. Se la camera entra in un solido del genere, non ne vede l'interno: per quei modelli si mette `"closedParts": false` nel [`.meta`](cook.md#il-file-meta).
+
+**Quanto si guadagna.** Stanza di prova, Radeon integrata "Lucienne", `release`, 1280×720, TAA, 31 dicembre 2026; mediana di tre prove alternate di 150 frame, ognuna con la sua mediana. Le viste sono la spot (`--camera 1.5,1.6,2.0,41,-12`) e il centro (`--camera 0,1.6,0,0,-10`).
+
+| | "GBuffer", spot | "Shadow", spot | Tutta la GPU, spot | "GBuffer", centro | "Shadow", centro | Tutta la GPU, centro |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dal sorgente | 2,56 ms | 2,20 ms | 8,54 ms | 2,86 ms | 2,30 ms | 9,06 ms |
+| Cotta, senza livelli né solidi chiusi | 2,51 ms | 2,26 ms | 8,64 ms | 2,70 ms | 2,09 ms | 8,75 ms |
+| Con i solidi chiusi | 2,42 ms | 1,83 ms | 8,29 ms | 2,47 ms | 1,91 ms | 8,39 ms |
+| Con i solidi chiusi e i livelli | 1,98 ms | 1,71 ms | 7,70 ms | 2,21 ms | 1,80 ms | 7,96 ms |
+
+Dalla spot i triangoli del G-buffer passano da 640.000 a 144.000, e quelli della shadow map da 277.000 a 179.000. L'immagine cambia di più di 8 livelli su 255 in meno dello 0,07% dei pixel, quasi tutti sui bordi (senza antialiasing). Scegliere i livelli costa alla CPU 2–4 µs.
 
 ### Costo del culling
 

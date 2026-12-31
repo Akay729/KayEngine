@@ -6,11 +6,13 @@ Le scene glTF che la sandbox carica con `--scene`, e le loro luci. Le scene non 
 cmake -P content/scenes/download.cmake
 ```
 
-Lo script mette i file in questa cartella e ne controlla lo SHA256; un file già scaricato non si scarica di nuovo. La build successiva copia le scene in `bin/content/scenes/`, dove la sandbox le trova per nome:
+Lo script mette i file in questa cartella e ne controlla lo SHA256; un file già scaricato non si scarica di nuovo. La build successiva le cuoce con [`kay-cook`](../../Docs/Moduli/cook.md), in `content/.cooked/`, e la sandbox le trova per nome:
 
 ```sh
 ./build/release/bin/kay-sandbox --scene shapespark-example-room.glb
 ```
+
+Accanto a ogni scena c'è il suo file `.meta`, che sta nel repository anche se la scena non ci sta: contiene il GUID dell'asset e come cuocerlo.
 
 Le luci invece sono nostre e stanno nel repository. Ogni scena può avere accanto un file `<nome>.lights.gltf`, un glTF di sole luci: la sandbox lo carica con la scena, e le sue luci prendono il posto di quelle del file. Lo scrive il pulsante "Save lights" della finestra "Scene" della sandbox, in questa cartella ([scheda della sandbox](../../Docs/Moduli/sandbox.md#il-file-delle-luci)).
 
@@ -34,8 +36,9 @@ Un soggiorno con balcone, esportato da Blender 3.2. L'interno misura circa 8 × 
 | Mancano | normal map, mappe metallic-roughness e di occlusione, luci e camere |
 | Estensioni | solo `KHR_materials_clearcoat`, usata e non richiesta |
 
-Cosa ne fa l'engine nella v0.1:
+Cosa ne fa l'engine:
 
+- `kay-cook` ne riordina i triangoli, calcola i livelli di dettaglio di 84 primitive e ne riconosce 18 come solidi chiusi, di cui non si disegnano le facce interne anche se i materiali sono double-sided;
 - le 17 immagini con un lato oltre 1024 pixel perdono i livelli più grandi, con un avviso ciascuna (`assets::kMaxImageSize`);
 - i 9 materiali `BLEND` si disegnano come maschere con soglia 0,5, con un avviso ciascuno, finché non ci sarà un pass per le superfici trasparenti;
 - il vetro delle finestre e quello dei bicchieri sono materiali `OPAQUE` con alpha 0,1 e 0,02: glTF ignora l'alpha dei materiali opachi, e l'engine li disegna opachi;

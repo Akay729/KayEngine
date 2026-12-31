@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M8.1 fatta sul branch `m8`; la prossima è M8.2, il cooker. M7 è chiusa e la v0.1.1 è pronta sul branch `m7`, da unire a `main`).
+Ultimo aggiornamento: 31 dicembre 2026 (M8.1 e M8.2 fatte sul branch `m8`; la prossima è M8.3, le texture compresse. M7 è chiusa e la v0.1.1 è pronta sul branch `m7`, da unire a `main`).
 
 ## Come si usa
 
@@ -75,7 +75,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.6 Stack trace e marcatori della GPU | fatto |
 | | M7.7 Comandi registrati su più thread | fatto |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | fatto |
-| | M8.2 Cooker, database degli asset e mesh | in corso |
+| | M8.2 Cooker, database degli asset e mesh | fatta |
 | | M8.3 Texture compresse BC in KTX2 | da fare |
 | | M8.4 Pacchetti e thread di I/O | da fare |
 | | M8.5 Caricamento asincrono sulla GPU | da fare |
@@ -4085,7 +4085,7 @@ Struttura:
 
 ### M8.2 · Cooker, database degli asset e mesh
 
-**Stato:** in corso
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Nasce `kay-cook`, che trasforma i sorgenti di `content/` nei formati di runtime in `content/.cooked/` e ricostruisce solo ciò che è cambiato. Qui cuoce scene e mesh; le texture arrivano in M8.3.
 
@@ -4129,8 +4129,8 @@ Struttura:
 - [x] `kay::import` (con il codice che esce da `assets`) e `tools/cook/`.
 - [x] Il formato cotto di scene e mesh, con la lettura in `assets`.
 - [x] La sandbox apre la scena cotta.
-- [ ] I livelli di dettaglio, nel cooker e nel renderer.
-- [ ] La doppia faccia tolta alle parti chiuse.
+- [x] I livelli di dettaglio, nel cooker e nel renderer.
+- [x] La doppia faccia tolta alle parti chiuse.
 
 **Test**
 
@@ -4156,12 +4156,27 @@ Struttura:
 
 **Note di lavoro**
 
-- Fatte le parti 1 (`kay::import` separato da `assets`), 2 (formato cotto) e 3 (`kay-cook`, la build che cuoce, la sandbox che apre la scena cotta). Resta la parte 4: i livelli di dettaglio e le parti chiuse nel renderer, le misure e le schede.
+- Fatta in quattro parti: `kay::import` separato da `assets`, il formato cotto, `kay-cook` con la build e la sandbox, i livelli di dettaglio e i solidi chiusi nel renderer.
 - `kay-cook` tratta le scene per prime, perché dicono quali immagini sono loro: solo le altre diventano asset a sé, con un `.meta`. Mesh e immagini di una scena hanno un GUID derivato da quello della scena e dal loro nome.
-- La chiave di un sorgente sta nell'indice, quella di ogni mesh e immagine nell'intestazione del suo file: così un sorgente cambiato rifà solo i file che cambiano davvero, anche se l'indice manca.
+- La chiave di un sorgente sta nell'indice, quella di ogni mesh e immagine nell'intestazione del suo file: così un sorgente cambiato rifà solo i file che cambiano davvero, anche se l'indice manca. Quando il cooker cambia ciò che produce va alzata `kCookerVersion` in `tools/cook/src/Cooker.cpp`; quando cambia un formato, la sua versione in `CookedFile.cpp`.
 - Tutte le cartelle di build usano la stessa `content/.cooked/`, e un lucchetto sulla cartella fa aspettare due cotture contemporanee. `bin/content/.cooked` è un collegamento, fino ai pacchetti di M8.4.
 - I file `.lights.gltf` non sono scene per il cooker: li scrive la sandbox, e valgono al posto delle luci cotte.
-- Prima lettura della stanza su workstation1 (una prova sola, da rimisurare a fine tappa): 147 ms cotta contro 1255 ms dal `.glb` in `release`; cottura completa in 4,2 s, seconda cottura in 0,06 s. Le due immagini differiscono di 74 dB di PSNR.
+- **Il peso delle normali nell'errore dei livelli** è stato scelto guardando le immagini: con 0,02 le poltrone avevano chiazze di luce, da 0,3 in su la differenza cala, a 1 cambia di più di 8 livelli su 255 al massimo lo 0,064% dei pixel, nelle tre viste provate. A 2 i triangoli crescono e l'immagine non migliora.
+- **Quantizzazione dei vertici:** rimandata, la memoria video non manca (voce in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#vertici-e-indici-più-piccoli)).
+- **Misure**, Ryzen 3 5300U e Radeon "Lucienne", `release`, mediane di tre prove:
+
+| | Dal `.glb` | Cotta |
+| --- | --- | --- |
+| Lettura della stanza | 573 ms | 67 ms |
+| Memoria di sistema dopo il caricamento | 229 MiB | 98 MiB |
+| Memoria video | 259,9 MiB | 267,7 MiB |
+| Su disco | 60 MiB | 140 MiB: 120 di immagini non compresse, 20 di mesh |
+| Vertici trasformati per triangolo | 1,35 | 0,87 |
+| Frame della GPU a 1280×720, spot e centro | 8,54 e 9,06 ms | 7,70 e 7,96 ms |
+
+  La cottura completa dura 2,4 s con 8 thread e 5,5 con uno; senza cambiamenti 0,06 s.
+- **Verifiche:** quattro preset senza warning e con tutti i test; ThreadSanitizer sull'intera suite e su `kay-cook`; cubo, sfere e stanza dal sorgente identici byte per byte a M7.7; la stanza cotta in `debug` senza messaggi della validation. ThreadSanitizer ha segnalato una volta un mutex dentro llvmpipe: è in `tests/tsan.supp`.
+- **Da verificare:** ASan sui file cotti rovinati (manca `libasan` su questa macchina), tutto M8 sulla RTX 4060, le caselle nuove del pannello con il mouse.
 
 ### M8.3 · Texture compresse BC in KTX2
 

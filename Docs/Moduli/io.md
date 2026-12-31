@@ -14,7 +14,7 @@
 È la strada tra il programma e i suoi file:
 
 - **`FileSystem`:** i file hanno un percorso logico, come `content:/textures/muro.png`, e il programma decide quale cartella c'è dietro ogni nome. Chi legge un file non sa dov'è sul disco: in M8.4 dietro lo stesso percorso ci sarà un pacchetto.
-- **`Json`:** legge e scrive JSON, per i file che anche una persona apre: le impostazioni, i metadati degli asset (M8.2), i livelli (M12).
+- **`Json`:** legge e scrive JSON, per i file che anche una persona apre: le impostazioni, i file `.meta` e l'indice degli asset ([cook](cook.md)), i livelli (M12).
 - **`SettingsFile`:** ricorda da un avvio all'altro le [variabili](core.md#variabili-e-comandi) con il flag `Saved`.
 
 ## Come si usa

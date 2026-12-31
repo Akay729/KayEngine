@@ -16,6 +16,9 @@ race:enki::TaskScheduler::TaskComplete
 # threads is checked on a GPU, whose driver has no line here. Seen on 30 December 2026.
 race:libvulkan_lvp.so
 race:libLLVM.so
+# The same driver: the thread that lets go of a fence destroys its mutex while the one that signalled it is about to
+# unlock it, all inside lp_fence. Seen on 31 December 2026, not at every run.
+mutex:libvulkan_lvp.so
 
 # Mesa's RADV (26.3.2): the threads of its shader cache leave a barrier while one of them destroys it. The
 # driver has no function names to match. The engine and the tests use no pthread barrier: any other race

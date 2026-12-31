@@ -70,18 +70,17 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 
 | Voce | Cosa migliora | Guadagno atteso | Lavoro | Quando |
 | --- | --- | --- | --- | --- |
-| [Livelli di dettaglio](#livelli-di-dettaglio-delle-mesh) | "GBuffer", poi "Shadow" | Metà del pass o più | Medio | M8.2 |
+| [Livelli di dettaglio](#livelli-di-dettaglio-delle-mesh) | "Shadow" | Fatti in M8.2; altri 0,25 ms con livelli apposta per la shadow map | Piccolo | Quando si vuole |
 | [Occlusione ambientale](#occlusione-ambientale) | I pass del GTAO | Le soluzioni 1 e 3 fatte in M7.0 (metà del costo a 1080p sulla 610M); restano la 2, la 5 e la 6 | Da piccolo a medio | Quando si vuole |
 | [Il pass della TAA](#il-pass-della-taa) | "TAA", soprattutto sulla 610M | Una parte dei 2,3–2,6 ms che il pass costa sulla 610M dopo il passaggio al compute | Medio | Quando si vuole |
 | [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 2,6–2,8 ms sulla 610M, 0,19 sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.5 |
 | [Texture compresse](#texture-compresse) | Memoria video, banda | 90 MiB su 206 | Medio, già pianificato | M8.3 |
 | [Ordine dei disegni](#ordine-dei-disegni) | "GBuffer" | Dall'1 al 18% del pass sulla RTX 4060 da ferma; sulla 610M peggio in movimento, scartato in M7.0 | Piccolo | Da riprovare con la camera in movimento |
-| [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Dal 10 al 14% del pass, misurato | Piccolo | M8.2 |
-| [Ordine degli indici](#ordine-degli-indici) | "GBuffer", poi "Shadow" | Dal 5 al 10% del pass, misurato | Piccolo | M8.2 |
+| [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Fatto in M8.2 per i solidi chiusi; il resto sta nei modelli | Piccolo, per modello | Con i contenuti nuovi |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | Poco nella stanza, molto in un livello | Medio, già pianificato | M9.3 |
 | [Conti a 16 bit](#conti-a-16-bit-in-lighting-e-taa) | "Lighting" e "TAA" sulle GPU che li fanno veloci, come la 610M | Dal 5 al 25% dei due pass, stimato | Medio: una variante degli shader e una regola per GPU | Rimandata il 17 dicembre 2026 (era M7.0b) |
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | 0,3 ms con la mappa a 2048, quasi niente a 1024; sulla RTX 4060 niente | Piccolo | Con i preset (M17.3) |
-| [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda della 610M | 30 MiB su 206 | Medio | M8.2 |
+| [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda delle GPU integrate | Circa 33 MiB su 268 | Medio | Quando si vuole |
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
 | [Memoria di sistema dopo il caricamento](#memoria-di-sistema-dopo-il-caricamento) | RAM del processo | Nella stanza 180 MiB sul picco e 100–125 dopo | Piccolo | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
@@ -95,7 +94,12 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 
 ### Livelli di dettaglio delle mesh
 
-**Oggi.** Ogni mesh si disegna sempre con tutti i suoi triangoli. La stanza ne ha 1,16 milioni, più dei 920.000 pixel di un'immagine 1280×720. Calcolato sui triangoli inquadrati:
+**Fatti in M8.2** (31 dicembre 2026) con la soluzione 1: costi e guadagni sono nella [scheda di render](Moduli/render.md#livelli-di-dettaglio). Restano due idee:
+
+- **Livelli apposta per la shadow map.** L'errore dei livelli conta anche le normali, che alla shadow map non servono: con un peso delle normali di 0,3 al posto di 1 i suoi triangoli scendono, nella stanza, da 179.000 a 113.000, e "Shadow" di 0,24 ms sulla "Lucienne" (misurato). Costa altri indici in memoria video, circa 8 MiB.
+- **Una soglia più alta sulle GPU deboli.** `r.maxDetailError` si può legare ai preset (M17.3).
+
+**Com'era prima.** Ogni mesh si disegnava sempre con tutti i suoi triangoli. La stanza ne ha 1,16 milioni, più dei 920.000 pixel di un'immagine 1280×720. Calcolato sui triangoli inquadrati:
 
 | Vista | Triangoli disegnati, con il culling | Più piccoli di un pixel a 1280×720 | a 2560×1440 |
 | --- | --- | --- | --- |
@@ -117,7 +121,9 @@ Un triangolo più piccolo di un pixel costa quanto uno grande nella parte di geo
 
 ### Materiali a doppia faccia
 
-**Oggi.** Tutti i 74 materiali della stanza sono a doppia faccia (`doubleSided` nel glTF), quindi la GPU non scarta mai le facce che voltano le spalle alla camera. Calcolato: sono il 49% dei triangoli inquadrati dal divano, il 45% dalla parete, il 49% dall'angolo. Quasi nessuna si vede, perché quasi tutti gli oggetti sono chiusi e la faccia davanti le copre.
+**Fatto in M8.2** (31 dicembre 2026) con la soluzione 1, per le parti e non per le mesh intere. Nella stanza sono chiuse solo 18 parti su 138, il 13% dei triangoli: le altre hanno bordi aperti o pezzi rovesciati. Bastano a togliere 0,35 ms al frame sulla "Lucienne", tra "GBuffer" e "Shadow". Il resto si guadagna correggendo i modelli (soluzione 2).
+
+**Com'era prima.** Tutti i 74 materiali della stanza sono a doppia faccia (`doubleSided` nel glTF), quindi la GPU non scarta mai le facce che voltano le spalle alla camera. Calcolato: sono il 49% dei triangoli inquadrati dal divano, il 45% dalla parete, il 49% dall'angolo. Quasi nessuna si vede, perché quasi tutti gli oggetti sono chiusi e la faccia davanti le copre.
 
 **Soluzioni.**
 
@@ -131,7 +137,9 @@ Un triangolo più piccolo di un pixel costa quanto uno grande nella parte di geo
 
 ### Ordine degli indici
 
-**Oggi.** I triangoli si disegnano nell'ordine del file. La GPU ricorda solo gli ultimi vertici trasformati. Calcolato con una memoria di 16 vertici: la stanza ne trasforma 1,35 per triangolo, quando ne basterebbero 0,75 se nessuno si ripetesse.
+**Fatto in M8.2** (31 dicembre 2026) con la soluzione 1. Sulla stanza, con una memoria di 16 vertici, i vertici trasformati scendono da 1,35 a 0,87 per triangolo, l'overdraw dentro le parti da 1,15 a 1,03, i byte di vertici letti da 62 a 43 MiB. Sulla "Lucienne" da solo vale poco: tra −0,3 e +0,1 ms sul frame.
+
+**Com'era prima.** I triangoli si disegnano nell'ordine del file. La GPU ricorda solo gli ultimi vertici trasformati. Calcolato con una memoria di 16 vertici: la stanza ne trasforma 1,35 per triangolo, quando ne basterebbero 0,75 se nessuno si ripetesse.
 
 **Soluzioni.**
 
@@ -435,7 +443,7 @@ La stanza usa 206 MiB di memoria video a 1280×720 e 288 a 2560×1440 (misurato 
 
 **Guadagno.** Calcolato: da 53 a circa 22 MiB. Sul tempo conta soprattutto sulla 610M, dove i vertici arrivano dalla RAM di sistema: da misurare.
 
-**Quando.** M8.2, insieme all'[ordine degli indici](#ordine-degli-indici).
+**Quando.** Rimandata in M8.2 (31 dicembre 2026). Con i livelli di dettaglio gli indici sono 5,6 milioni, 21 MiB: a 16 bit scenderebbero a circa 11. Ma la memoria video non manca, e M8.3 ne libera molta di più con le texture. Si fa quando una misura dice che i vertici pesano sulla banda.
 
 ### Memoria delle temporanee
 
@@ -617,6 +625,8 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 | L'occlusione ambientale Alta a mezza risoluzione come default, con la copia della profondità e della normale di ogni blocco di 2 × 2 pixel ("AmbientOcclusionDepth") | `ambient_occlusion.slang`, `AmbientOcclusionPass`, `RenderSettings`, M7.0 | Tutti i pass dell'occlusione da 10,6–11,6 a 5,2–5,5 ms a 1920×1080 dalla spot, più vicina a Ultra (610M, con l'alimentatore, 17 dicembre 2026) |
 | La velocity solo per ciò che si muove; per il resto la TAA la ricava dalla profondità, con una matrice calcolata dalla CPU | `GBufferPass`, `FrameGeometry`, `taa.slang`, `TaaPass`, `rhi::GraphicsPipelineDesc::keptColorTargets`, M7.0 | "GBuffer" con la TAA −0,5 ms dalla spot, −1,5 dall'angolo, −0,6 con la camera che gira e −0,8 camminando dal divano; "TAA" uguale da ferma, +0,2 ms in movimento (610M a 1920×1080, 16 dicembre 2026, a batteria) |
 | I disegni di "GBuffer" e "Shadow" registrati su più thread, con almeno 512 disegni per thread | `RenderGraph`, `rhi::CommandList::beginPart`, M7.7 | CPU di "GBuffer" −36% e del frame −13% con 10.000 cubi, a 1280×720; niente nella stanza, che ne disegna 56 (Ryzen 3 5300U, Radeon "Lucienne") |
+| Mesh riordinate, livelli di dettaglio e solidi chiusi, calcolati dal cooker | `import::optimizeMesh`, `FrameGeometry::partsInside`, M8.2 | GPU del frame −0,8 e −1,1 ms a 1280×720 rispetto alla scena letta dal sorgente (Radeon "Lucienne", 31 dicembre 2026) |
+| Immagini già decodificate e con le mipmap, lette dai file cotti | `kay-cook`, `assets::loadCookedScene`, M8.2 | Lettura della stanza da 573 a 67 ms, memoria di sistema dopo il caricamento da 229 a 98 MiB (Ryzen 3 5300U) |
 
 ## Provate e scartate
 

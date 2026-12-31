@@ -204,7 +204,7 @@ for (kay::u32 level = 0; level < desc.mipLevels; ++level)
 const kay::u32 index = device->textureIndex(texture); // da passare agli shader
 ```
 
-Le immagini PNG e JPEG con le loro mipmap si caricano con [assets](assets.md#caricare-unimmagine).
+Le immagini PNG e JPEG con le loro mipmap si caricano con [import](import.md#caricare-unimmagine), o già pronte con [assets](assets.md#leggere-i-file-cotti).
 
 | `Format` | Uso | Byte per pixel |
 | --- | --- | --- |
