@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. Anche M10 è chiusa e unita, senza un tag, perché la v0.2.0 si chiude con M11: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game` e si guida con azioni collegate a tastiera, mouse e gamepad, la fisica è di Jolt, e nella stanza e nel livello si cammina in prima e in terza persona, spingendo sedie e casse. M11 è in corso sul branch `m11`: con M11.1 c'è il modulo `audio`, sopra miniaudio, che suona sul dispositivo del sistema e mescola i suoni in sei bus, e con M11.2 gli eventi sonori, descritti in un file, con le voci virtuali. La prossima è M11.3).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. La prossima è M12.1, la reflection. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -91,7 +91,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | fatta |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | fatta |
 | | M11.2 Eventi, bus e voci | fatta |
-| | M11.3 Suono 3D, streaming e collegamento al gioco | in corso |
+| | M11.3 Suono 3D, streaming e collegamento al gioco | fatta |
 | M12 | M12.1 Reflection | da fare |
 | | M12.2 Serializzazione | da fare |
 | | M12.3 Formato dei livelli | da fare |
@@ -5315,7 +5315,7 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 ### M11.3 · Suono 3D, streaming e collegamento al gioco (chiude M11 e la v0.2)
 
-**Stato:** in corso (parti 1, 2 e 3 fatte: la direzione dei suoni, lo streaming, i suoni del gioco)
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.**
 
@@ -5395,6 +5395,13 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 - **Troppo forti insieme:** camminando tra gli oggetti che cadono il segnale arrivava a 1,08 volte il massimo, cioè distorto. Gli urti ora sono più bassi e al massimo quattro per superficie: si arriva a 0,80. Il mixer non ha un limitatore, e la scheda `audio.md` lo dice.
 - **Costi** (Ryzen 3 5300U, `release`, per frame): camminare 0,7 µs sul thread principale e 11 µs su quello dell'audio; con 41 entità che suonano 4 e 31; con 200 casse che cadono 5 e 80, lo 0,5% di un core.
 - **Controlli:** 773 test su 773 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche. Nel livello si è camminato per 600 frame con il dispositivo vero, a volume zero.
+
+*Parte 4, la chiusura della v0.2* (1º gennaio 2027)
+
+- **Le misure** sono in ARCHITECTURE.md §9, "Misure della v0.2", prese solo su questo portatile (Ryzen 3 5300U): tutti i sistemi stanno nei budget, la CPU con un frame intero in 1,0 ms e l'audio sotto l'1% di un core.
+- **Manca una macchina:** il criterio dice "sulle due macchine", ma la RTX 4060 non è disponibile e il portatile con la 610M è guasto.
+- **Da fare da una persona:** ascoltare passi, urti, la ventola, le macchine e la musica, con gli altoparlanti e con le cuffie; muovere i volumi; cambiare finestra mentre suona. Io ho controllato i suoni sui campioni che escono dal mixer, non con le orecchie.
+- La versione è `0.2.0`. L'unione a `main` e il tag `v0.2.0` sono stati approvati il 1º gennaio 2027.
 
 ---
 

@@ -1,6 +1,6 @@
 # import
 
-> **Stato: completo per la v0.1.3.** Nato in M8.2 dalla divisione di [assets](assets.md): legge i formati sorgente (glTF, PNG, JPEG), salva le luci di una scena, ottimizza le mesh, prepara e comprime le texture e scrive i formati cotti.
+> **Stato: completo per la v0.2.** Nato in M8.2 dalla divisione di [assets](assets.md): legge i formati sorgente (glTF, PNG, JPEG), salva le luci di una scena, ottimizza le mesh, prepara e comprime le texture e scrive i formati cotti.
 
 | | |
 | --- | --- |

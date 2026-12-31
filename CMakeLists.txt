@@ -14,7 +14,7 @@ unset(_kaySourceDir)
 unset(_kayBinaryDir)
 
 project(KayEngine
-    VERSION 0.1.3
+    VERSION 0.2.0
     DESCRIPTION "Vulkan game engine for indoor games"
     LANGUAGES C CXX)
 
