@@ -765,9 +765,20 @@ Misurato il 30 dicembre 2026 su un Ryzen 3 5300U (8 thread) con la Radeon "Lucie
 | Build dopo la modifica di un file | 2,8 s | 7,4 | 2,8 | 7,4 |
 
 - Le suite di test passano in tutte e tre le varianti.
-- Le opzioni valgono per i moduli dell'engine, la sandbox e i test, non per le librerie di terzi compilate a parte. stb_image, che decodifica le immagini, è compilata dentro `assets` e quindi le prende: il guadagno nella lettura viene da lì e dalle mipmap, che ne sono la parte più lunga.
+- Le opzioni valgono per i moduli dell'engine, la sandbox e i test, non per le librerie di terzi compilate a parte, tranne Jolt, che da M10.4 segue x86-64-v3. stb_image, che decodifica le immagini, è compilata dentro `assets` e quindi le prende: il guadagno nella lettura viene da lì e dalle mipmap, che ne sono la parte più lunga.
 - Con LTO GCC 16 dà al link tre `-Wstringop-overread` in `Process::readOutput`: falsi allarmi, perché non sa che `SDL_ReadIO` non restituisce mai più byte di quanti ne ha chiesti. Se un giorno si adotta LTO vanno tolti.
-- **Quando riprovare:** quando la CPU per frame farà conti veri. Con M10.4 non ancora: la fisica costa meno di 0,01 ms a frame nella stanza e nel livello, e 0,16 nella sua scena di prova. Si riguarda con il personaggio e gli oggetti dinamici (M10.5).
+
+**Riprovata x86-64-v3 il 31 dicembre 2026**, con la fisica e il personaggio di M10.5, sulla stessa macchina. Mediana di sei prove alternate da 500 frame, un passo del gioco per frame, `--no-interface --resolution 25`:
+
+| | Fisica: `release` | Fisica: x86-64-v3 | CPU per frame: `release` | CPU per frame: x86-64-v3 |
+| --- | --- | --- | --- | --- |
+| Stanza, camminando contro sedie e tavolo | 0,325 ms | 0,243 (−25%) | 0,76 ms | 0,69 (−8%) |
+| Scena della fisica, camminando | 0,133 | 0,113 (−15%) | 0,30 | 0,26 (−12%) |
+| Livello, tutti gli oggetti mossi dal gioco | 0,315 | 0,311 (−1%) | 0,77 | 0,67 (−14%) |
+
+- Ora il guadagno si misura, ma vale al più 0,1 ms per frame, e l'engine non partirebbe più sulle CPU senza AVX2. L'opzione resta spenta.
+- LTO non è stata riprovata: vale per i nostri moduli, che nel passo contano poco.
+- **Quando riprovare:** quando fisica, animazione o intelligenza artificiale peseranno almeno 1 ms per frame.
 
 ## Fonti
 

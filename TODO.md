@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2, M10.3 e M10.4 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. M10.4 ha portato la fisica con Jolt, con le forme di collisione cotte e una scena per provarla. La prossima è M10.5, che chiude M10).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. Anche M10 è chiusa e unita, senza un tag, perché la v0.2.0 si chiude con M11: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game` e si guida con azioni collegate a tastiera, mouse e gamepad, la fisica è di Jolt, e nella stanza e nel livello si cammina in prima e in terza persona, spingendo sedie e casse. La prossima è M11.1, l'audio, con le sue decisioni da prendere prima).
 
 ## Come si usa
 
@@ -88,7 +88,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M10.2 Modulo game e passo fisso | fatta |
 | | M10.3 Gamepad e input ad azioni | fatta |
 | | M10.4 Fisica con Jolt | fatta |
-| | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | in corso |
+| | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | fatta |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
 | | M11.2 Eventi, bus e voci | da fare |
 | | M11.3 Suono 3D, streaming e collegamento al gioco | da fare |
@@ -5062,7 +5062,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 
-**Stato:** in corso
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Si cammina nei livelli con il `CharacterVirtual` di Jolt: muri, gradini, pendenze, salto e accovacciamento. La camera è in prima persona, all'altezza degli occhi, o in terza persona, dietro il personaggio, e un'azione passa dall'una all'altra. Alcuni oggetti si spingono e cadono. Un tasto riporta alla camera libera. Personaggio, camere e oggetti sono componenti riusabili da qualunque gioco.
 
@@ -5095,7 +5095,7 @@ Il lavoro è in quattro parti, ognuna con il suo commit: il personaggio e gli ur
 - [x] `physics`: il personaggio (`physics::Character`) e gli urti di un passo (`PhysicsWorld::impacts`).
 - [x] `game`: il personaggio, le camere in prima e in terza persona, il passaggio dall'una all'altra e alla camera libera.
 - [x] Oggetti dinamici nella stanza e nel livello, con i pezzi riusabili del livello di M9.1.
-- [ ] Gli eventi dei passi e degli urti.
+- [x] Gli eventi dei passi e degli urti.
 - [x] La scena `--scene physics` di M10.4 con ciò che serve al personaggio: gradini di altezze diverse, pendenze da 15° a 60°, un bordo da cui cadere, oggetti da spingere.
 
 **Test**, in un mondo del test:
@@ -5113,7 +5113,7 @@ Il lavoro è in quattro parti, ognuna con il suo commit: il personaggio e gli ur
 - si cammina a mano nella stanza e nel livello, in prima e in terza persona, con tastiera e mouse e con un gamepad;
 - logica e fisica restano nei budget di partenza (2 + 2 ms sulla Ryzen 7 2700, 2,7 + 2,7 ms sulla 7520U).
 
-Il branch `m10` è pronto per l'unione, che va chiesta.
+Il branch `m10` è unito a `main` dal 31 dicembre 2026, su richiesta del progetto.
 
 **Documenti:**
 
@@ -5146,6 +5146,15 @@ Il branch `m10` è pronto per l'unione, che va chiesta.
   - `physics::SurfaceId` è il nome della superficie ridotto a un numero. Sta in ogni triangolo delle mesh di collisione e in ogni solido, dentro i dati di Jolt.
   - La pianta segue il vaso e i libri i fermalibri: i loro involucri si compenetrerebbero, e la fisica li farebbe schizzare via.
   - Prova di ogni oggetto svegliato e lasciato fermo per 5 s: 13 nella stanza e 50 casse nel livello. Le sedie si inclinavano di 2°, perché il solido nasceva dai triangoli semplificati e le zampe erano corte fino a un centimetro: ora nasce dalla mesh intera. Quattro casse si spostavano di 15 cm: il generatore le metteva dentro le console a parete. Lo script è corretto; un livello generato prima va rifatto. Dopo, tutto resta entro 5 mm, tranne la lampada del ripiano, che si alza di 1,8 cm.
+- **Parte 4, i passi, gli urti, "Interact" e le misure.**
+  - `game::Character::footstep()` dà il passo appena fatto, con la superficie sotto il piede: 1,8 al secondo da accovacciati, 2,3 camminando, 2,7 di corsa. Dopo una caduta di almeno 11 cm è un atterraggio; scendendo le scale no.
+  - Nella sandbox `GameEvents` raccoglie passi e urti a ogni passo del gioco: la sezione "Events" del pannello mostra gli ultimi otto, con i nomi delle superfici. È il punto a cui M11.3 collegherà i suoni.
+  - "Interact" (E, o `West`) cerca con un raggio che cosa c'è al centro dell'immagine, fino a 2 m dagli occhi, e ne disegna il box. In terza persona parte dalla camera, ma la portata si conta dagli occhi.
+  - Con `--player`, `--camera-move` fa camminare il personaggio da quella parte: così le misure e le catture lo provano senza tasti.
+  - Una sedia da 7 kg spinta a 3 m/s contro il tavolo dà un urto di circa 20 N·s, cioè il suo peso per la velocità. La spinta di chi cammina non è un urto: se in M11 dovrà sentirsi, va aggiunta.
+  - Misure in `release`, Ryzen 3 5300U, 60 fps, gioco e fisica insieme: 0,11 ms fermi in piedi nella stanza, 0,33 contro le sedie e il tavolo, 0,15 nel livello, 0,25 nella scena della fisica; il frame peggiore 0,9. I budget del piano sono 2 + 2 ms sulla Ryzen 7 2700, che non è disponibile, e 2,7 + 2,7 sulla 7520U, che è guasta: qui anche il frame peggiore ne usa meno di un quarto.
+  - x86-64-v3 riprovata: −15% e −25% sul passo mentre si cammina, meno di 0,1 ms per frame. Resta spenta ([ottimizzazioni](Docs/ottimizzazioni.md#lto-e-x86-64-v3)).
+- **Restano da provare**, perché da qui non si può: camminare a mano in una finestra vera, con mouse e tastiera e con un gamepad; la RTX 4060.
 - **Un difetto di M10.4, corretto qui.** Ogni tanto un passo si fermava su un assert di Jolt. `JobSystem::submit` esegue il lavoro subito, dentro la chiamata, quando la coda del thread non ha posto; succede anche con la coda quasi vuota, se un altro thread sta ancora leggendo quel posto. Per Jolt era un lavoro dentro un altro, che non ammette. Ora `JoltJobs` lo riconosce e lascia quel lavoro a chi aspetta la fine del passo. Il test "a step from a thread whose queue fills up" riempie la coda in ogni punto del passo: con il codice di prima si ferma sempre.
 
 ---

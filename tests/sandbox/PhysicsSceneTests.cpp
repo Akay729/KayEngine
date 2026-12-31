@@ -134,7 +134,8 @@ TEST_CASE("sandbox::makePhysicsScene: a scene that the program makes, with its l
         u32 indexCount = 0;
         for (const kay::assets::MeshPart& part : mesh.parts)
         {
-            CHECK(part.material < setup.asset.materials.size());
+            REQUIRE(part.material < setup.asset.materials.size());
+            CHECK_FALSE(setup.asset.materials[part.material].surface.empty()); // for the sounds
             CHECK(part.firstIndex == indexCount);
             indexCount += part.indexCount;
         }

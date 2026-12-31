@@ -5,6 +5,7 @@
 
 #include <imgui.h>
 
+#include "GameEvents.h"
 #include "PhysicsScene.h"
 #include "Player.h"
 #include "kay/core/Profile.h"
@@ -123,6 +124,10 @@ void GameLoop::step()
         const Stopwatch stopwatch;
         game::stepPhysics(world, *m_physics);
         m_physicsMilliseconds += stopwatch.elapsedMilliseconds();
+        if (m_events != nullptr)
+        {
+            m_events->collect(world, *m_physics);
+        }
     }
 }
 

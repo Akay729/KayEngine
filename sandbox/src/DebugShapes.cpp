@@ -116,6 +116,16 @@ void addPartBoxes(render::DebugDraw& draw, const render::RenderView& view, const
     }
 }
 
+void addHighlight(render::DebugDraw& draw, const scene::World& world, scene::Entity entity)
+{
+    const auto* const mesh = world.get<scene::MeshInstance>(entity);
+    const auto* const place = world.get<scene::WorldTransform>(entity);
+    if (mesh != nullptr && place != nullptr)
+    {
+        draw.box(place->matrix(), mesh->bounds(), render::kDebugWhite); // nothing for an empty box
+    }
+}
+
 void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
 {
     scene.world().each<const scene::LightSource, const scene::WorldTransform>(

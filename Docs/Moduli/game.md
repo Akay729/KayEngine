@@ -25,7 +25,7 @@
 - **`BindingsFile`:** i collegamenti tra tasti e azioni, quelli del gioco e quelli cambiati dal giocatore, in JSON.
 - **`InputSettings`:** sensibilità, inversione, zona morta e curva degli stick.
 - **`FlyCamera`:** la camera libera, per gli strumenti e il debug.
-- **`Character`:** il componente di chi cammina: velocità, corsa, salto, accovacciamento. Lo muove `stepPhysics`.
+- **`Character`:** il componente di chi cammina: velocità, corsa, salto, accovacciamento, e i suoi passi. Lo muove `stepPhysics`.
 - **`ThirdPersonCamera`:** la camera dietro il personaggio, che i muri avvicinano. In prima persona basta `Character::eyes`.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
 - **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
@@ -302,6 +302,7 @@ behind.update(camera, character.eyes(clock.alpha()), physics, view, seconds);
 - **Chi è accovacciato si rialza quando c'è posto.** Sotto un soffitto basso resta giù, e riprova a ogni passo.
 - **Gli occhi salgono con dolcezza** quando i piedi salgono un gradino di colpo. Non oscillano camminando.
 - L'entità gira verso dove va. Il suo `Motion` ha i piedi.
+- **I suoi passi sono eventi.** Dopo ogni passo del gioco `character.footstep()` dice se ha messo giù un piede: dove, su quale [superficie](fisica.md#le-superfici) e a che velocità. Il tratto tra un piede e l'altro cresce con la velocità: 1,3 m camminando, 2 di corsa. Dopo un salto o una caduta di almeno 11 cm è un atterraggio (`landing`), con la velocità della caduta; scendendo le scale no.
 - `findStandingPlace` cerca dove può stare in piedi sotto un punto, o lì vicino.
 - **In terza persona** una sfera va dagli occhi indietro: se incontra qualcosa la camera si avvicina subito, e quando la strada è libera torna indietro piano. `restart` la mette alla distanza giusta quando la vista cambia.
 - `CharacterSettings` riunisce ciò che si regola, con i suoi limiti: `registerCVars` ne fa le variabili `player.*`. Il campo visivo e la posizione della camera si ricordano, le velocità no.
@@ -340,7 +341,7 @@ Quasi tutto è l'interpolazione delle rotazioni, a ogni frame. Come ridurla è i
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| I passi e gli urti come eventi | M10.5 | |
 | Un personaggio animato | v0.6 | Oggi una capsula |
-| Suono delle entità | M11 | |
+| Il suono dei passi, degli urti e delle entità | M11 | I passi sono in `Character::footstep`, gli urti in [`PhysicsWorld::impacts`](fisica.md#gli-urti) |
+| Usare ciò che si ha davanti | M20.2 | L'azione `Interact` c'è; oggi la [sandbox](sandbox.md#la-sezione-player) mostra soltanto che cosa si toccherebbe |
 | Schermata per cambiare i tasti | v0.5 | Con l'interfaccia di gioco; oggi file e console |

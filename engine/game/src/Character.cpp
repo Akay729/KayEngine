@@ -35,6 +35,12 @@ constexpr f32 kCrouchSeconds = 0.15f; // for the eyes to come down, or up
 // The eyes make up for a step climbed by the feet in about this time, and lag behind by no more than this.
 constexpr f32 kEyeSmoothing = 0.07f; // seconds
 constexpr f32 kMaxEyeOffset = 0.5f;  // meters
+// The way between two footsteps grows with the speed, and so does their number: 1.8 per second crouched, 2.3
+// walking and 2.7 running, about those of a person.
+constexpr f32 kShortestStride = 0.4f;  // meters
+constexpr f32 kStrideSeconds = 0.3f;   // more for each m/s
+constexpr f32 kMinStrideSpeed = 0.3f;  // m/s: slower it only shifts its weight
+constexpr f32 kMinLandingSpeed = 1.5f; // m/s, after a fall of 11 cm: going down stairs it falls less
 
 [[nodiscard]] Vec2 horizontal(const Vec3& v)
 {
@@ -154,6 +160,34 @@ void Character::crouch()
     m_eyeHeight = approach(m_eyeHeight, m_body.height() - m_eyesBelowTop, speed * kStepSeconds);
 }
 
+void Character::putFootDown(f32 landing)
+{
+    m_footstep.reset();
+    const physics::Ground ground = m_body.ground();
+    if (ground.state != physics::Ground::State::Walkable)
+    {
+        return;
+    }
+    const f32 speed = glm::length(horizontal(m_body.velocity() - ground.velocity));
+    if (landing > kMinLandingSpeed)
+    {
+        m_footstep = Footstep{ground.position, ground.surface, landing, true};
+        m_stride = 0.0f;
+        return;
+    }
+    if (speed < kMinStrideSpeed)
+    {
+        m_stride = 0.5f; // the first foot is already half way when it starts again
+        return;
+    }
+    m_stride += speed * kStepSeconds / (kShortestStride + kStrideSeconds * speed);
+    if (m_stride >= 1.0f)
+    {
+        m_stride -= 1.0f;
+        m_footstep = Footstep{ground.position, ground.surface, speed, false};
+    }
+}
+
 void Character::keepVelocity(const Vec3& asked)
 {
     const Vec3 done = m_body.velocity();
@@ -179,6 +213,7 @@ void Character::step(Motion& motion, f32 gravity)
     const bool wasOnGround = m_onGround;
     m_onGround = ground.state == physics::Ground::State::Walkable &&
                  (wasOnGround || m_velocity.y - ground.velocity.y < kLeavingSpeed);
+    const f32 landing = m_onGround && !wasOnGround ? m_fallSpeed + ground.velocity.y : 0.0f;
     crouch();
     walk(ground);
     if (startsJump(ground))
@@ -198,10 +233,12 @@ void Character::step(Motion& motion, f32 gravity)
         const f32 falling = std::max(m_velocity.y - gravity * kStepSeconds, -kMaxFallSpeed);
         asked.y = 0.5f * (m_velocity.y + falling);
         m_velocity.y = falling;
+        m_fallSpeed = -falling;
     }
     const Vec3 from = m_body.position();
     m_body.move(asked, kStepSeconds);
     keepVelocity(asked);
+    putFootDown(landing);
 
     // What the feet have climbed, or gone down, beyond what the velocity explains.
     const Vec3 feet = m_body.position();

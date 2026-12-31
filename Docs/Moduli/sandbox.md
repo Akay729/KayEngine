@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `physics`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -51,6 +51,7 @@ P, o Back sul gamepad (`sandbox.Walk`), fa entrare nella scena un [personaggio](
 | `Run` | Shift, tenuto premuto | Stick sinistro premuto | Corre, a 5,5 m/s |
 | `Jump` | Spazio | Pulsante in basso (`South`) | Salta un metro |
 | `Crouch` | C o Ctrl, tenuto premuto | Pulsante a destra (`East`) | Si accovaccia, e va a 1,5 m/s |
+| `Interact` | E | Pulsante a sinistra (`West`) | Dice che cosa c'è al centro dell'immagine, fino a 2 m dagli occhi: il suo box si disegna in bianco per un secondo e mezzo, e il pannello ne scrive il nome |
 | `SwitchView` | V | Stick destro premuto | Passa dalla prima alla terza persona, e torna |
 | `sandbox.FreeMouse` | Tab | | Libera il mouse per il pannello, e lo riprende |
 
@@ -103,7 +104,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--shadow NOME` | La spot che si chiama NOME fa ombra, al posto di quella che sceglie il [file delle luci](#il-file-delle-luci) (vedi [L'ombra della spot](render.md#lombra-della-spot)). Esce con codice 1 se la scena non ha una spot con quel nome. Serve alle misure e alle catture, dove nessuno può scegliere la luce nella [finestra "Scene"](#la-finestra-scene): per la stanza di prova `--shadow "Ceiling spot"` |
 | `--shadow-map LATO` | Il lato della shadow map: `512`, `1024` o `2048` (il default). Con `-single` in fondo la filtra con un confronto solo invece che con 3 × 3: `1024-single`. Serve a misurarne il costo; il pannello li cambia |
 | `--camera X,Y,Z` o `--camera X,Y,Z,YAW,PITCH` | Da dove parte la camera, in metri, e dove guarda, in gradi: `0,0`, il default, è verso -Z; uno yaw positivo gira a sinistra, un pitch positivo guarda in alto (da −89 a 89). Il pannello e il log mostrano la camera in questa forma, da copiare. Serve a misurare e a catturare sempre la stessa vista |
-| `--camera-move X,Y,Z` o `--camera-move X,Y,Z,YAW` | Sposta la camera di tanto a ogni frame, disegnato o no, in metri lungo gli assi della scena, e la gira di YAW gradi a sinistra. Con `--frames` ogni prova finisce nello stesso punto: serve a catture e misure con la camera in movimento, come la vista `velocity` (con `0,0,0,0.2` il centro dell'immagine si sposta di 2,2 pixel per frame) e la TAA |
+| `--camera-move X,Y,Z` o `--camera-move X,Y,Z,YAW` | Sposta la camera di tanto a ogni frame, disegnato o no, in metri lungo gli assi della scena, e la gira di YAW gradi a sinistra. Con `--frames` ogni prova finisce nello stesso punto: serve a catture e misure con la camera in movimento, come la vista `velocity` (con `0,0,0,0.2` il centro dell'immagine si sposta di 2,2 pixel per frame) e la TAA. Con `--player` è chi cammina ad andare da quella parte, alla sua velocità e finché i muri lo lasciano |
 | `--player first` o `--player third` | Parte camminando, in prima o in terza persona, come con P. Esce con codice 1 se sotto la camera nessuno può stare in piedi |
 | `--spin GRADI` | Fa girare ogni oggetto della scena su sé stesso, di quei gradi al secondo (da −3600 a 3600; positivi a sinistra, visti dall'alto), attorno alla verticale che passa per il centro del suo box. Gira a [passo fisso](game.md), quindi la sezione ["Game"](#la-sezione-game) lo ferma e lo rallenta. Con `--copies 20000` misura quanto costano gli oggetti in movimento. Con `--capture` ogni frame vale un passo, qualunque sia la sua durata, così due catture si confrontano |
 | `--window LARGHEZZAxALTEZZA` | Apre la finestra di quella dimensione, in coordinate della finestra, ogni lato da 320 a 7680 (di default `1280x720`): per esempio `--window 2560x1440` per le misure sulla RTX 4060. Il sistema delle finestre può darne una più piccola: KWin, sul monitor 2560×1440 con il pannello di Plasma, la ferma a 2560×1366. In una [sessione virtuale](#misurare-senza-disturbare-il-desktop) più grande la dà intera |
@@ -159,6 +160,8 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - la sezione "Content", con le ultime sei [ricariche dei contenuti](#la-ricarica-dei-contenuti) e, se `kay-cook` è fallito, ciò che ha scritto;
 - la sezione ["Game"](#la-sezione-game), chiusa all'avvio, che ferma e rallenta il tempo;
 - la sezione ["Physics"](#la-sezione-physics), chiusa all'avvio, con i corpi e quanto costano;
+- la sezione ["Player"](#la-sezione-player), chiusa all'avvio, con il personaggio e le sue camere;
+- la sezione ["Events"](#la-sezione-events), chiusa all'avvio, con i passi e gli urti;
 - la sezione ["Input"](#la-sezione-input), chiusa all'avvio, con il gamepad, la sensibilità e le azioni;
 - la sezione "Debug" della sandbox, chiusa all'avvio, con le caselle del [disegno di debug](#il-disegno-di-debug).
 
@@ -193,9 +196,18 @@ Le forme si vedono con ["Collision shapes"](#il-disegno-di-debug). Una scena cot
 - **"First person" e "Third person"** scelgono la vista, anche prima di entrare.
 - **"Field of view", "Camera distance" e "Camera height"** sono il campo visivo verticale di chi cammina e la posizione della camera in terza persona. Si ricordano.
 - **"Walking speed", "Running speed" e "Jump"** servono a trovare i valori giusti, e non si ricordano.
-- Mentre si cammina dice se è a terra o in aria, se è accovacciato e a che velocità va.
+- Mentre si cammina dice se è a terra o in aria, se è accovacciato, a che velocità va e che cosa ha trovato `Interact`.
 
 Con il mouse preso dalla vista il pannello non si può toccare: Tab lo libera. Dalla console e con `--set` sono le variabili `player.*`. Chi cade fuori dalla scena torna dove era entrato.
+
+### La sezione "Events"
+
+Gli ultimi otto eventi che da M11 avranno un suono, il più recente in alto:
+
+- **i passi e gli atterraggi** di chi cammina, con la superficie e la velocità: "Footstep on wood, 3.0 m/s";
+- **gli urti** tra gli oggetti, con i loro nomi, di che cosa sono fatti e l'impulso: "__chair01__02 (fabric) on Table (wood), 21.2 N s".
+
+Le superfici vengono dal `.meta` della scena ([cook](cook.md#il-file-meta)): dove nessuno le ha dette c'è un punto interrogativo.
 
 ### La sezione "Input"
 
@@ -406,6 +418,7 @@ cmake --build --preset release               # la copia in build/release/bin/con
 
 - La build la [cuoce](cook.md), e la sandbox legge i file cotti in circa 60 ms. Dal sorgente (`--content source`) ne servono circa 600 in `release` con 8 thread, quasi tutti per decodificare le immagini e generare le mipmap. Il log lo riporta, con il numero di nodi, mesh, triangoli, materiali e immagini.
 - I vetri di finestre, tavolo, stufa, lampada e bicchieri sono trasparenti. Il file li dichiara opachi, e li corregge il `.meta` della scena ([cook](cook.md#il-file-meta)): dal sorgente restano opachi.
+- **Alcuni oggetti si muovono**, quando chi cammina li spinge o qualcosa li colpisce: le sette sedie, il vaso con la pianta, l'altro vaso, la candela, i libri sul tavolo e due lampade. Stanno nel `.meta` con il loro peso. La luce di una lampada spostata resta dov'era, perché il file delle luci non sa a chi appartiene. Dal sorgente non si muove niente.
 - Dal sorgente il log elenca i 9 materiali `BLEND` che diventano opachi ([import](import.md)) e avvisa per ognuna delle 17 immagini più grandi di 1024 pixel, che si riducono: quelle cotte arrivano a 2048.
 - Il file non ha luci: le sue lampade sono accese da un [file delle luci](#il-file-delle-luci) che sta nel repository. In ognuna delle cinque lampade c'è una luce dal colore caldo: tre puntiformi da 64 candele, cioè lampadine da circa 800 lumen, e due spot rivolte verso il basso. Una spot dal soffitto, "Ceiling spot", illumina il divano e il tappeto, ed è quella che fa ombra: per darla a un'altra spot servono `--shadow Lamp_04`, per esempio, o la casella "Casts the shadow" nella finestra "Scene". L'elenco completo è nel [README delle scene](../../content/scenes/README.md#le-luci-della-stanza).
 - Nessuna luce fa ancora ombra: la luce attraversa i paralumi, i mobili e i muri. Il paralume di una lampada accesa non si illumina da dentro, perché il suo materiale non lascia passare la luce.
@@ -425,6 +438,7 @@ cmake --build --preset release                                     # lo cuoce
 ```
 
 - `--rooms N` e `--lights N` arrivano alle centinaia, per le prove di carico: con `--rooms 400 --lights 2000` sono 938 celle e 30.000 oggetti. `--seed N` dà un altro livello, e le stesse opzioni danno sempre lo stesso file.
+- **Le casse si spingono**, camminando: sono 50, da 40 kg. Un livello generato prima del 31 dicembre 2026 va rigenerato, perché alcune nascevano dentro le pareti.
 - La camera parte al centro della prima stanza, a 1,7 m da terra (`kEyeHeight`), rivolta verso la sua prima porta (`sandbox::levelView`). Il pannello dice in quale cella sta.
 - Le stanze sono fatte di pezzi che si ripetono: 19 mesh per 891 oggetti. Come se ne aggiunge uno è scritto in testa allo script e nel [README delle scene](../../content/scenes/README.md#livello-di-prova).
 - I vetri sono materiali `BLEND`, con alpha 0,18: li disegna il pass ["Transparent"](render.md#i-trasparenti), dopo la luce. La sua casella nella tabella dei pass li toglie.

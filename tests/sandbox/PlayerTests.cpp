@@ -224,6 +224,59 @@ TEST_CASE("sandbox::Player: where nobody can stand it does not start, and who fa
     CHECK(sandbox.meshes() == 1u);
 }
 
+TEST_CASE("sandbox::Player: what is in front, within reach, for a moment")
+{
+    Sandbox sandbox;
+    kay::scene::EntityDesc desc;
+    desc.name = "Box";
+    desc.transform = glm::translate(kay::math::Mat4(1.0f), Vec3(1.0f, 1.65f, -1.0f));
+    const kay::scene::Entity box = sandbox.scene.createEntity(desc);
+    kay::physics::BodyDesc body;
+    body.shape = kay::physics::CollisionShape::box(Vec3(0.5f));
+    REQUIRE(kay::game::addBody(sandbox.scene.world(), sandbox.physics.world, box, body));
+
+    sandbox.press(Key::E);
+    CHECK_FALSE(sandbox.player.reached().has_value()); // nobody walks
+    for (const PlayerView view : {PlayerView::FirstPerson, PlayerView::ThirdPerson})
+    {
+        CAPTURE(static_cast<int>(view));
+        REQUIRE(sandbox.player.enter(view));
+        sandbox.run(5);
+        CHECK_FALSE(sandbox.player.reached().has_value());
+        sandbox.press(Key::E);
+        REQUIRE(sandbox.player.reached().has_value());
+        CHECK((sandbox.player.reached()->entity == box));
+        const f32 fromCamera = view == PlayerView::FirstPerson ? 1.5f : 4.0f;
+        CHECK(sandbox.player.reached()->distance == doctest::Approx(fromCamera).epsilon(0.03));
+        sandbox.run(100);
+        CHECK_FALSE(sandbox.player.reached().has_value());
+        sandbox.player.leave();
+        sandbox.scene.camera().position = {1.0f, 2.5f, 1.0f};
+    }
+    // Too far.
+    sandbox.scene.camera().position = {1.0f, 2.5f, 2.0f};
+    REQUIRE(sandbox.player.enter(PlayerView::FirstPerson));
+    sandbox.run(5);
+    sandbox.press(Key::E);
+    CHECK_FALSE(sandbox.player.reached().has_value());
+}
+
+TEST_CASE("sandbox::Player: it walks where it is told, wherever it looks")
+{
+    Sandbox sandbox;
+    REQUIRE(sandbox.player.enter(PlayerView::FirstPerson));
+    sandbox.scene.camera().yaw = 1.0f;
+    sandbox.player.walkTowards({0.02f, 0.0f, 0.0f}); // how far does not count
+    sandbox.run(60);
+    CHECK(sandbox.camera().position.x == doctest::Approx(3.9f).epsilon(0.05));
+    CHECK(sandbox.camera().position.z == doctest::Approx(1.0f).epsilon(0.02));
+    sandbox.player.walkTowards(Vec3(0.0f));
+    sandbox.run(30);
+    const Vec3 stopped = sandbox.camera().position;
+    sandbox.run(30);
+    CHECK(glm::distance(sandbox.camera().position, stopped) < 0.001f);
+}
+
 TEST_CASE("sandbox::Player: the hand does not reach through a wall")
 {
     Sandbox sandbox;

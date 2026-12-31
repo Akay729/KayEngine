@@ -331,6 +331,77 @@ TEST_CASE("game::Character: it pushes a crate")
     CHECK(push.feet().z < -1.8f);
 }
 
+TEST_CASE("game::Character: its footsteps, on what it walks on, and its landings")
+{
+    Walk walk;
+    const kay::physics::SurfaceId wood = kay::physics::surfaceId("wood");
+    BodyDesc rug; // from two meters ahead on
+    rug.shape = CollisionShape::box({5.0f, 0.005f, 4.0f}, Vec3(0.0f), wood);
+    rug.pose.position = {0.0f, 0.005f, -6.0f};
+    REQUIRE(walk.physics.world.createBody(rug).isValid());
+    std::vector<kay::game::Footstep> steps;
+    const auto run = [&](CharacterInput input, u32 count)
+    {
+        steps.clear();
+        for (u32 i = 0; i < count; ++i)
+        {
+            walk.step(input);
+            input.jump = false;
+            if (const auto& footstep = walk.character().footstep())
+            {
+                steps.push_back(*footstep);
+            }
+        }
+    };
+    CharacterInput input;
+    run(input, 60);
+    CHECK(steps.empty());
+
+    // Two seconds at 3 m/s, a foot every 1.3 meters, the first after half of it.
+    input = forward();
+    run(input, 120);
+    REQUIRE(steps.size() == 5);
+    CHECK((steps[0].surface == kay::physics::SurfaceId::None));
+    CHECK((steps[4].surface == wood));
+    CHECK(steps[4].speed == doctest::Approx(3.0f).epsilon(0.02));
+    CHECK_FALSE(steps[4].landing);
+    CHECK(steps[0].position.z == doctest::Approx(-0.65f).epsilon(0.15));
+    CHECK(steps[4].position.z - steps[3].position.z == doctest::Approx(-1.3f).epsilon(0.1));
+
+    // A jump on the spot: nothing in the air, then both feet, as fast as a fall of a meter.
+    run(CharacterInput{}, 30);
+    input = CharacterInput{};
+    input.jump = true;
+    run(input, 120);
+    REQUIRE(steps.size() == 1);
+    CHECK(steps[0].landing);
+    CHECK((steps[0].surface == wood));
+    CHECK(steps[0].speed == doctest::Approx(4.43f).epsilon(0.05));
+}
+
+TEST_CASE("game::Character: going down stairs it puts its feet down, and never lands")
+{
+    Walk walk({0.0f, 1.6f, 3.0f});
+    walk.addBox({2.0f, 1.6f, 2.0f}, {0.0f, 0.8f, 3.0f});
+    for (u32 i = 0; i < 7; ++i)
+    {
+        const f32 height = 0.2f * static_cast<f32>(7 - i);
+        walk.addBox({2.0f, height, 0.3f}, {0.0f, 0.5f * height, 1.85f - 0.3f * static_cast<f32>(i)});
+    }
+    u32 footsteps = 0;
+    for (u32 i = 0; i < 120; ++i)
+    {
+        walk.step(forward());
+        if (const auto& footstep = walk.character().footstep())
+        {
+            ++footsteps;
+            CHECK_FALSE(footstep->landing);
+        }
+    }
+    CHECK(footsteps >= 4);
+    CHECK(std::abs(walk.character().body().position().y) < 0.03f);
+}
+
 TEST_CASE("game::findStandingPlace: on the floor, beside what is in the way, or nowhere")
 {
     Walk walk({5.0f, 0.0f, 5.0f});

@@ -71,6 +71,21 @@ public:
     // (FixedStepClock::alpha) between the last two. `seconds` is the time since the last frame.
     void endFrame(f32 alpha, f32 seconds);
 
+    // Walks this way too, in the axes of the scene and as fast as the keys would, until it is told otherwise:
+    // for who measures (--camera-move). 0 for nowhere.
+    void walkTowards(const math::Vec3& direction) { m_towards = {direction.x, direction.z}; }
+
+    // What the key "Interact" has found in the middle of the image, within kReach of the eyes; for
+    // kReachSeconds after it was pressed. Until there is something to do with it, it is only shown.
+    struct Reached
+    {
+        scene::Entity entity;
+        f32 distance = 0.0f; // from the camera
+    };
+    static constexpr f32 kReach = 2.0f;        // meters
+    static constexpr f32 kReachSeconds = 1.5f; // seconds
+    [[nodiscard]] const std::optional<Reached>& reached() const { return m_reached; }
+
     // Where something leaves the hands of who walks, going where the camera looks; `radius` is its size. As
     // far as the arm reaches, or less when a wall is nearer.
     [[nodiscard]] math::Vec3 hand(f32 radius) const;
@@ -82,6 +97,7 @@ private:
     void show(PlayerView view);
     [[nodiscard]] game::Character& character() const;
     void create(const math::Vec3& feet);
+    void reach();
 
     scene::Scene* m_scene;
     physics::PhysicsWorld* m_physics;
@@ -99,6 +115,9 @@ private:
     math::Vec3 m_eyes{0.0f};      // in the last frame
     f32 m_freeFieldOfView = 0.0f; // of the free camera, in radians
     bool m_mouseFree = false;
+    math::Vec2 m_towards{0.0f}; // walkTowards, along X and Z
+    std::optional<Reached> m_reached;
+    f32 m_reachedSeconds = 0.0f; // for which it is still shown
 };
 
 } // namespace kay::sandbox

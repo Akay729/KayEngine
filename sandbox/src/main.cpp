@@ -48,6 +48,7 @@
 
 #include "ContentReloader.h"
 #include "DebugShapes.h"
+#include "GameEvents.h"
 #include "GameLoop.h"
 #include "PhysicsScene.h"
 #include "Player.h"
@@ -199,7 +200,7 @@ constexpr const char* kUsage =
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
     "NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
-    "                   [--spin DEGREES]\n"
+    "                   [--player first|third] [--spin DEGREES]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
     "                   [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
@@ -279,7 +280,8 @@ constexpr const char* kUsage =
     "  --camera-move X,Y,Z[,YAW]\n"
     "                  move the camera this far at every frame, in meters along the axes of the scene,\n"
     "                  and turn it YAW degrees to the left: with --frames every run ends at the same\n"
-    "                  place, for captures and measurements with the camera moving\n"
+    "                  place, for captures and measurements with the camera moving. With --player, who\n"
+    "                  walks goes that way instead, as fast as with the keys and as far as the walls allow\n"
     "  --player first|third\n"
     "                  start walking on the floor under the camera, in first or in third person, as the key "
     "P\n"
@@ -331,9 +333,9 @@ constexpr const char* kUsage =
     "Shift to go faster. With a gamepad: the right stick looks around, the left one moves and, pressed,\n"
     "goes faster, the triggers go down and up. P, or Back on the gamepad, starts walking, and stops: the\n"
     "mouse then turns the view without a button, W A S D walk, Shift runs, Space jumps, C or Ctrl crouches,\n"
-    "V goes from first to third person and Tab frees the mouse for the panel; on the gamepad South jumps,\n"
-    "East crouches and the right stick, pressed, changes the view. The command input.bind of the console\n"
-    "changes them all.\n"
+    "E shows what is in front, V goes from first to third person and Tab frees the mouse for the panel;\n"
+    "on the gamepad South jumps, East crouches, West shows what is in front and the right stick, pressed,\n"
+    "changes the view. The command input.bind of the console changes them all.\n"
     "Space brightens the background; Esc quits. The ImGui windows take the mouse and the keyboard while\n"
     "the cursor is over them or a text field is active; F1 hides and shows them. F2 opens and closes the\n"
     "console: the log, and the variables of --set, to read and change. The debug panel changes vsync, the\n"
@@ -1712,6 +1714,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // Who walks, in place of the free camera, when the key P or --player says so.
     Player player(scene, physicsWorld, playerInput, characterSettings, *playerMesh);
     game.setPlayer(&player);
+    // What it all sounds like, for the panel.
+    kay::sandbox::GameEvents gameEvents(setup->asset.materials);
+    game.setEvents(&gameEvents);
     if (options.player && !player.enter(*options.player))
     {
         kay::logError("--player: there is no place to stand under the camera");
@@ -1852,7 +1857,14 @@ void applyOptions(const Options& options, RenderSettings& settings)
         // --frames ends at the same place every time.
         if (options.cameraMove)
         {
-            camera.position += options.cameraMove->step;
+            if (player.isWalking())
+            {
+                player.walkTowards(options.cameraMove->step);
+            }
+            else
+            {
+                camera.position += options.cameraMove->step;
+            }
             camera.yaw = std::remainder(camera.yaw + kay::math::radians(options.cameraMove->yawDegrees),
                                         2.0f * kay::math::kPi);
         }
@@ -1946,6 +1958,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                                                      game.shownPhysicsMilliseconds(),
                                                      playground ? &*playground : nullptr, &player);
                     player.drawPanelSection();
+                    gameEvents.drawPanelSection(scene.world());
                     playerInput.drawPanelSection(input, *platform);
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
@@ -2010,6 +2023,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
             debugFrame.visibleClipFromWorld = visibleClipFromWorld;
             debugFrame.physics = &physicsWorld;
             kay::sandbox::addDebugShapes(debugDraw, debugShapes, debugFrame);
+            if (player.reached())
+            {
+                kay::sandbox::addHighlight(debugDraw, scene.world(), player.reached()->entity);
+            }
             const std::optional<kay::render::FrameResult> frame = renderer->addFrame(
                 graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw);
             if (!frame)

@@ -10,6 +10,7 @@
 #include "kay/assets/Mesh.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/game/Body.h"
 #include "kay/scene/Components.h"
 
 namespace kay::sandbox
@@ -22,7 +23,7 @@ using math::Vec3;
 // How far below the start is out of the scene: who falls there goes back.
 constexpr f32 kFallDepth = 20.0f; // meters
 // From the middle of the character to its hand.
-constexpr f32 kReach = 0.55f; // meters
+constexpr f32 kArm = 0.55f; // meters
 constexpr f32 kHandBelowEyes = 0.1f;
 
 constexpr u32 kSlices = 32;
@@ -152,6 +153,22 @@ void Player::leave()
     m_mouseFree = false;
     m_scene->camera().verticalFov = m_freeFieldOfView;
     m_input->enablePlayer(false);
+    m_reached.reset();
+}
+
+void Player::reach()
+{
+    // From behind, in third person, the way to the eyes is not counted; the character is not in the way.
+    const scene::Camera& camera = m_scene->camera();
+    const std::optional<physics::QueryHit> hit =
+        m_physics->castRay(camera.position, camera.forward(), glm::distance(camera.position, m_eyes) + kReach,
+                           physics::kSolidLayers.without(physics::CollisionLayer::Character));
+    m_reached.reset();
+    if (hit)
+    {
+        m_reached = Reached{game::entityOf(hit->userData), hit->distance};
+        m_reachedSeconds = kReachSeconds;
+    }
 }
 
 void Player::show(PlayerView view)
@@ -200,6 +217,10 @@ void Player::beginFrame()
         show(m_view == PlayerView::FirstPerson ? PlayerView::ThirdPerson : PlayerView::FirstPerson);
     }
     game::turnCamera(m_scene->camera(), m_input->look());
+    if (m_input->interacts())
+    {
+        reach();
+    }
 }
 
 void Player::step()
@@ -217,7 +238,16 @@ void Player::step()
         create(m_start);
         show(view);
     }
-    character().setInput(m_input->character(m_scene->camera().yaw));
+    const f32 yaw = m_scene->camera().yaw;
+    game::CharacterInput input = m_input->character(yaw);
+    if (m_towards != math::Vec2(0.0f))
+    {
+        const math::Vec2 forward(-std::sin(yaw), -std::cos(yaw));
+        const math::Vec2 right(-forward.y, forward.x);
+        const math::Vec2 towards = glm::normalize(m_towards);
+        input.move += math::Vec2(glm::dot(towards, right), glm::dot(towards, forward));
+    }
+    character().setInput(input);
     character().movement() = m_settings->movement;
 }
 
@@ -235,6 +265,11 @@ void Player::endFrame(f32 alpha, f32 seconds)
     scene::Camera& camera = m_scene->camera();
     camera.verticalFov = math::radians(m_settings->fieldOfView);
     m_eyes = character().eyes(alpha);
+    m_reachedSeconds -= seconds;
+    if (m_reachedSeconds <= 0.0f)
+    {
+        m_reached.reset();
+    }
     if (m_view == PlayerView::FirstPerson)
     {
         camera.position = m_eyes;
@@ -256,10 +291,9 @@ Vec3 Player::hand(f32 radius) const
     const f32 yaw = m_scene->camera().yaw;
     const Vec3 ahead(-std::sin(yaw), 0.0f, -std::cos(yaw));
     const Vec3 shoulder = m_eyes - Vec3(0.0f, kHandBelowEyes, 0.0f);
-    const std::optional<physics::QueryHit> wall =
-        m_physics->sweep(physics::CollisionShape::sphere(radius), {shoulder}, ahead, kReach,
-                         m_settings->thirdPerson.obstacles);
-    return shoulder + ahead * (wall ? wall->distance : kReach);
+    const std::optional<physics::QueryHit> wall = m_physics->sweep(
+        physics::CollisionShape::sphere(radius), {shoulder}, ahead, kArm, m_settings->thirdPerson.obstacles);
+    return shoulder + ahead * (wall ? wall->distance : kArm);
 }
 
 void Player::drawPanelSection()
@@ -311,6 +345,16 @@ void Player::drawPanelSection()
         ImGui::Text("%s%s, %.2f m/s", who.isOnGround() ? "On the ground" : "In the air",
                     who.isCrouched() ? ", crouched" : "",
                     static_cast<f64>(std::hypot(velocity.x, velocity.z)));
+        if (m_reached)
+        {
+            const auto* const name = m_scene->world().get<scene::Name>(m_reached->entity);
+            ImGui::Text("Interact: %s, %.2f m", name != nullptr ? name->text.c_str() : "?",
+                        static_cast<f64>(m_reached->distance));
+        }
+        else
+        {
+            ImGui::TextUnformatted("Interact (E): nothing");
+        }
         ImGui::TextUnformatted(m_mouseFree ? "Tab: the mouse turns the view"
                                            : "Tab: the mouse is for the panel");
     }

@@ -115,6 +115,7 @@ add_executable(kay-tests
     sandbox/GameLoopTests.cpp
     sandbox/PhysicsSceneTests.cpp
     sandbox/PlayerInputTests.cpp
+    sandbox/GameEventsTests.cpp
     sandbox/PlayerTests.cpp
     sandbox/SceneLightsTests.cpp
     sandbox/SceneLoaderTests.cpp
@@ -147,6 +148,7 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloa
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameLoop.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/PhysicsScene.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/GameEvents.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/Player.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/PlayerInput.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"

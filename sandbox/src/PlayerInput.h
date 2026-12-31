@@ -48,6 +48,8 @@ public:
     // How far they turn the view since the last update, in radians to the right and up.
     [[nodiscard]] math::Vec2 look() const { return m_actions.state(m_player.look).value; }
     [[nodiscard]] bool switchesView() const { return m_actions.state(m_player.switchView).pressed; }
+    // Whether they ask what is in front.
+    [[nodiscard]] bool interacts() const { return m_actions.state(m_player.interact).pressed; }
     // At the beginning of each step of the game, and what the player asks of the character in it, in the
     // direction of `yaw`.
     void beginStep() { m_actions.beginStep(); }

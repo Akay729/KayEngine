@@ -12,6 +12,7 @@
 #include "kay/math/Math.h"
 #include "kay/physics/Character.h"
 #include "kay/physics/PhysicsWorld.h"
+#include "kay/physics/Surface.h"
 #include "kay/scene/Entity.h"
 #include "kay/scene/World.h"
 
@@ -46,6 +47,15 @@ struct CharacterInput
     bool run = false;
     bool crouch = false; // it stands up again where there is room
     bool jump = false;   // true in the step in which it is asked for
+};
+
+// A foot that a character puts on the ground: for the sounds, and for who listens to them.
+struct Footstep
+{
+    math::Vec3 position{0.0f};
+    physics::SurfaceId surface = physics::SurfaceId::None; // of the ground there
+    f32 speed = 0.0f;     // m/s: at which it walks or, for a landing, at which it was falling
+    bool landing = false; // with both feet, after a jump or a fall
 };
 
 // The actions of who moves a character, in the context "player" (content/input/default.json).
@@ -87,6 +97,8 @@ public:
     [[nodiscard]] bool isCrouched() const { return m_body.height() < m_standingHeight; }
     [[nodiscard]] math::Vec3 velocity() const { return m_body.velocity(); }
     [[nodiscard]] const physics::Character& body() const { return m_body; }
+    // The one of the last step, when there was one: every stretch of way, longer the faster it goes.
+    [[nodiscard]] const std::optional<Footstep>& footstep() const { return m_footstep; }
 
 private:
     friend void stepPhysics(scene::World& world, physics::PhysicsWorld& physics);
@@ -96,6 +108,8 @@ private:
     void walk(const physics::Ground& ground);
     [[nodiscard]] bool startsJump(const physics::Ground& ground);
     void crouch();
+    // Puts a foot down, when it is time to: `landing` has the speed of a fall that has just ended, or 0.
+    void putFootDown(f32 landing);
     // What the walls, the ceiling and the ground have left of the velocity asked for.
     void keepVelocity(const math::Vec3& asked);
 
@@ -112,8 +126,11 @@ private:
     bool m_canJump = false; // it has not jumped since it was on the ground
     f32 m_airSeconds = 0.0f;
     f32 m_jumpSeconds = 0.0f; // for which a jump that was asked for still waits for the ground
-    f32 m_eyeHeight;          // above the feet
-    f32 m_eyeOffset = 0.0f;   // what is left of the steps that the feet have climbed
+    f32 m_fallSpeed = 0.0f;   // in the last step in the air
+    f32 m_stride = 0.0f;      // how much of the way to the next footstep is done, from 0 to 1
+    std::optional<Footstep> m_footstep;
+    f32 m_eyeHeight;        // above the feet
+    f32 m_eyeOffset = 0.0f; // what is left of the steps that the feet have climbed
     math::Vec3 m_eyes{0.0f};
     math::Vec3 m_previousEyes{0.0f};
 };

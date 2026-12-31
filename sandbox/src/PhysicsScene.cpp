@@ -17,6 +17,7 @@
 #include "kay/import/LightsFile.h"
 #include "kay/math/Pose.h"
 #include "kay/physics/Character.h"
+#include "kay/physics/Surface.h"
 #include "kay/scene/Components.h"
 
 namespace kay::sandbox
@@ -54,6 +55,7 @@ constexpr f32 kCrateSide = 0.5f;
 constexpr f32 kCrateMass = 6.0f; // kilograms: empty, so that a ball can move them
 constexpr f32 kRollerRadius = 0.22f;
 constexpr f32 kCapsuleHalfHeight = 0.2f;
+constexpr const char* kRollerSurface = "plastic"; // and of everything else that is brightly colored
 constexpr Vec3 kPlatformSize{2.2f, 0.2f, 2.2f};
 
 constexpr f32 kPyramidX = 0.6f;
@@ -101,10 +103,12 @@ constexpr u32 kStacks = 17;
 // The colored stripes of the round meshes, which show how they turn.
 constexpr u32 kStripes = 8;
 
-[[nodiscard]] u32 addMaterial(assets::SceneAsset& asset, std::string name, const Vec3& color, f32 roughness)
+[[nodiscard]] u32 addMaterial(assets::SceneAsset& asset, std::string name, const char* surface,
+                              const Vec3& color, f32 roughness)
 {
     assets::Material& material = asset.materials.emplace_back();
     material.name = std::move(name);
+    material.surface = surface;
     material.baseColorFactor = {color.r, color.g, color.b, 1.0f};
     material.metallicFactor = 0.0f;
     material.roughnessFactor = roughness;
@@ -391,17 +395,17 @@ SceneSetup makePhysicsScene()
     setup.name = kPhysicsSceneName;
     assets::SceneAsset& asset = setup.asset;
 
-    const u32 concrete = addMaterial(asset, "Concrete", {0.32f, 0.32f, 0.33f}, 0.8f);
-    const u32 plaster = addMaterial(asset, "Plaster", {0.42f, 0.44f, 0.47f}, 0.9f);
-    const u32 steel = addMaterial(asset, "Painted steel", {0.10f, 0.12f, 0.15f}, 0.5f);
-    const u32 wood = addMaterial(asset, "Wood", {0.52f, 0.27f, 0.10f}, 0.7f);
-    const u32 darkWood = addMaterial(asset, "Dark wood", {0.30f, 0.13f, 0.05f}, 0.7f);
-    const u32 white = addMaterial(asset, "White", {0.80f, 0.80f, 0.78f}, 0.3f);
-    const u32 red = addMaterial(asset, "Red", {0.62f, 0.04f, 0.03f}, 0.3f);
-    const u32 green = addMaterial(asset, "Green", {0.05f, 0.38f, 0.10f}, 0.3f);
-    const u32 violet = addMaterial(asset, "Violet", {0.28f, 0.07f, 0.50f}, 0.3f);
-    const u32 yellow = addMaterial(asset, "Yellow", {0.75f, 0.48f, 0.03f}, 0.4f);
-    const u32 blue = addMaterial(asset, "Blue", {0.03f, 0.18f, 0.60f}, 0.4f);
+    const u32 concrete = addMaterial(asset, "Concrete", "stone", {0.32f, 0.32f, 0.33f}, 0.8f);
+    const u32 plaster = addMaterial(asset, "Plaster", "plaster", {0.42f, 0.44f, 0.47f}, 0.9f);
+    const u32 steel = addMaterial(asset, "Painted steel", "metal", {0.10f, 0.12f, 0.15f}, 0.5f);
+    const u32 wood = addMaterial(asset, "Wood", "wood", {0.52f, 0.27f, 0.10f}, 0.7f);
+    const u32 darkWood = addMaterial(asset, "Dark wood", "wood", {0.30f, 0.13f, 0.05f}, 0.7f);
+    const u32 white = addMaterial(asset, "White", kRollerSurface, {0.80f, 0.80f, 0.78f}, 0.3f);
+    const u32 red = addMaterial(asset, "Red", kRollerSurface, {0.62f, 0.04f, 0.03f}, 0.3f);
+    const u32 green = addMaterial(asset, "Green", kRollerSurface, {0.05f, 0.38f, 0.10f}, 0.3f);
+    const u32 violet = addMaterial(asset, "Violet", kRollerSurface, {0.28f, 0.07f, 0.50f}, 0.3f);
+    const u32 yellow = addMaterial(asset, "Yellow", kRollerSurface, {0.75f, 0.48f, 0.03f}, 0.4f);
+    const u32 blue = addMaterial(asset, "Blue", kRollerSurface, {0.03f, 0.18f, 0.60f}, 0.4f);
 
     addBox(asset, Mesh::Floor, "Floor", {kFloorWidth, kFloorThickness, kFloorDepth}, concrete);
     const f32 outerWidth = kFloorWidth + 2.0f * kWallThickness;
@@ -482,9 +486,11 @@ PhysicsPlayground::PhysicsPlayground(scene::Scene& scene, physics::PhysicsWorld&
         m_bounds.push_back(mesh.solid.bounds());
     }
     // The hull of a round mesh has flat sides, and would not roll as well.
-    m_shapes[indexOf(Mesh::Sphere)] = physics::CollisionShape::sphere(kRollerRadius);
-    m_shapes[indexOf(Mesh::Capsule)] = physics::CollisionShape::capsule(kRollerRadius, kCapsuleHalfHeight);
-    m_shapes[indexOf(Mesh::Ball)] = physics::CollisionShape::sphere(kBallRadius);
+    const physics::SurfaceId surface = physics::surfaceId(kRollerSurface);
+    m_shapes[indexOf(Mesh::Sphere)] = physics::CollisionShape::sphere(kRollerRadius, surface);
+    m_shapes[indexOf(Mesh::Capsule)] =
+        physics::CollisionShape::capsule(kRollerRadius, kCapsuleHalfHeight, surface);
+    m_shapes[indexOf(Mesh::Ball)] = physics::CollisionShape::sphere(kBallRadius, surface);
     placeObjects();
 }
 

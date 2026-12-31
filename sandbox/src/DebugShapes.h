@@ -103,6 +103,9 @@ void addPortalRects(render::DebugDraw& draw, const scene::VisibleCells& visible,
                     const math::Mat4& clipFromWorld, f32 nearPlane);
 void addCollisionShapes(render::DebugDraw& draw, const physics::PhysicsWorld& physics, const math::Vec3& eye);
 
+// The box of the mesh of `entity`, turned as it is, in white: nothing without a mesh.
+void addHighlight(render::DebugDraw& draw, const scene::World& world, scene::Entity entity);
+
 // The section "Debug" of the debug panel, within its window: a box for each shape.
 void drawDebugShapesSection(DebugShapes& shapes);
 
