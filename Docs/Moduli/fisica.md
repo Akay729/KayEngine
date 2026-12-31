@@ -16,14 +16,14 @@
 
 ## Cosa c'è già
 
-Niente. Fino ad allora la camera di M2 si muove libera, senza collisioni.
+Niente che urti o cada. La camera si muove libera, senza collisioni. Il ciclo che farà avanzare la fisica c'è già: il passo fisso di [game](game.md), con `Motion`, il componente in cui i corpi scriveranno la loro posa.
 
 ## Quando arriva
 
 Nella v0.2, con la tappa M10, divisa in quattro sotto-tappe nel piano ([TODO.md](../../TODO.md)):
 
-- M10.1: ECS, con la scena che diventa un mondo di entità;
-- M10.2: passo fisso;
+- M10.1, fatta: ECS, con la scena che diventa un mondo di entità;
+- M10.2, fatta: passo fisso, con il movimento disegnato tra un passo e l'altro ([game](game.md));
 - M10.3: input ad azioni e gamepad;
 - M10.4: mondo, corpi statici e query (Jolt si chiede al progetto prima di cominciare);
 - M10.5: personaggio in prima e in terza persona, oggetti dinamici.

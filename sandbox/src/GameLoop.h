@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// The part of the sandbox that is a game: what moves in the scene, in fixed steps (game::FixedStepClock), and
+// the section "Game" of the debug panel, which stops the time and slows it down. Compiled into the tests too
+// (tests/sandbox/).
+
+#include "kay/core/Types.h"
+#include "kay/game/FixedStepClock.h"
+#include "kay/math/Math.h"
+#include "kay/math/Pose.h"
+#include "kay/scene/Scene.h"
+
+namespace kay::sandbox
+{
+
+// The largest value of --spin, in degrees per second: ten turns.
+inline constexpr f32 kMaxSpin = 3600.0f;
+
+// The component of an object that turns on itself (--spin), around the vertical through the middle of its
+// box. Center, axis and pose are relative to the parent of the entity.
+struct Spin
+{
+    math::Pose start;
+    math::Vec3 center{0.0f};
+    math::Vec3 axis{0.0f, 1.0f, 0.0f};
+    f32 radiansPerSecond = 0.0f; // positive turns left, seen from above
+    f32 angle = 0.0f;            // since the start, within [-pi, pi]
+};
+
+// Runs the fixed steps of each frame and places what they move. The camera is not part of the game: it flies
+// around it on its own (game::FlyCamera).
+class GameLoop
+{
+public:
+    // Registers the components of the game in the world of `scene`. The scene and `time`, which the variables
+    // of the engine change too (game::registerCVars), must outlive the loop.
+    GameLoop(scene::Scene& scene, game::TimeControl& time);
+
+    // --spin: every mesh that the scene has now begins to turn on itself. The transforms must be up to date
+    // (Scene::updateTransforms).
+    void spinMeshes(f32 degreesPerSecond);
+
+    // Once per frame, before Scene::updateTransforms: runs the steps due `frameNanoseconds` after the last
+    // call, then puts what they move between the last two (game::interpolateMotion).
+    void update(u64 frameNanoseconds);
+
+    [[nodiscard]] const game::FixedStepClock& clock() const { return m_clock; }
+    // The CPU time of the last update.
+    [[nodiscard]] f64 milliseconds() const { return m_milliseconds; }
+
+    // The section "Game", in the current ImGui window.
+    void drawPanelSection();
+
+private:
+    // Averages over about a second of real time: from a frame to the next the figures change too quickly to
+    // be read.
+    struct Averages
+    {
+        u64 nanoseconds = 0;
+        u64 steps = 0;
+        u32 frames = 0;
+        f64 milliseconds = 0.0;
+    };
+
+    // The systems, in order.
+    void step();
+
+    scene::Scene* m_scene;
+    game::TimeControl* m_time;
+    game::FixedStepClock m_clock;
+    f64 m_milliseconds = 0.0;
+    Averages m_measuring;
+    Averages m_shown;
+};
+
+} // namespace kay::sandbox

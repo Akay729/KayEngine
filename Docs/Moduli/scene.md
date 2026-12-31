@@ -20,9 +20,9 @@ Descrive il mondo del gioco:
 - **Camera:** la posizione, la direzione e l'esposizione, come in una macchina fotografica: apertura, tempo e ISO.
 - **Celle e portali:** le stanze di un livello e le aperture tra loro, che dicono da dove si vede cosa.
 
-A ogni frame il programma copia da `scene` ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci), e la passa a [render](render.md), che non conosce `scene`. Così il renderer si può provare da solo, e in futuro potrà girare su un altro thread.
+A ogni frame [game](game.md#la-copia-per-render) copia da `scene` ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci), per [render](render.md), che non conosce `scene`. Così il renderer si può provare da solo, e in futuro potrà girare su un altro thread.
 
-`scene` non conosce nemmeno `platform`: tasti e mouse li traduce il programma (vedi sotto).
+`scene` non conosce nemmeno `platform`, e non fa muovere niente: il passo fisso, il movimento degli oggetti e la camera libera sono in [game](game.md).
 
 ## Cosa fa già
 
@@ -31,7 +31,6 @@ A ogni frame il programma copia da `scene` ciò che serve in una struttura sempl
 - **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita. Da apertura, tempo e ISO dà l'esposizione in EV100.
 - **`CellGraph`** (M9.1): le celle e i portali di un livello; in quale cella sta un punto, e quali celle toccano un box o una sfera. La `Scene` ne ha uno, che `addAsset` riempie.
 - **`VisibleCells`** (M9.2): le celle che si vedono da un punto attraverso i portali, e la parte dell'immagine in cui si vedono. Chi disegna lascia fuori il resto.
-- **Movimento libero:** `applyFlyInput` gira e sposta la camera a partire da un `FlyCameraInput`, cioè da ciò che il giocatore chiede in un frame.
 
 ## Come si usa
 
@@ -98,7 +97,7 @@ La sandbox mette ogni luce su un'entità sua, così spostarla non sposta altro: 
 | `parent` | nessuna | L'entità da cui dipendono le radici della `SceneAsset` |
 | `firstMesh` | 0 | Si somma ai numeri delle mesh della `SceneAsset`: quando il programma tiene in un solo elenco le mesh di più file, l'inizio di quelle di questo file |
 
-**Ogni frame verso render.** Due query, una per le istanze e una per le luci, riempiono la `RenderView` di [render](render.md#renderview); la sandbox lo fa in `sandbox/src/SceneView.cpp`, un esempio da copiare.
+**Ogni frame verso render.** Due query, una per le istanze e una per le luci, riempiono la `RenderView` di [render](render.md#renderview): lo fa `fillRenderView` di [game](game.md#la-copia-per-render).
 
 ### Entità, componenti e query
 
@@ -263,19 +262,7 @@ const kay::f32 ev100 = camera.ev100(); // 4,9
 
 ### Il movimento libero
 
-```cpp
-kay::scene::FlyCameraInput fly;
-fly.move = kay::math::Vec3(right, up, forward); // ogni componente da -1 a 1
-fly.yawDelta = -mouseDeltaX * 0.0025f;          // radianti: il mouse a destra gira a destra
-fly.pitchDelta = -mouseDeltaY * 0.0025f;        // il mouse in basso guarda in basso
-fly.speed = fast ? 12.0f : 3.0f;                // metri al secondo
-kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame precedente
-```
-
-- `move.z` sposta lungo la direzione dello sguardo, quindi anche in alto o in basso se la camera è inclinata; `move.x` va a destra, in orizzontale; `move.y` sale e scende lungo la Y del mondo.
-- Un `move` più lungo di 1 viene accorciato: in diagonale non si va più veloci.
-- Prima si gira, poi ci si sposta. Il pitch si ferma a ±89°, così la vista non si capovolge mai; lo yaw resta tra -π e π anche dopo molti giri.
-- Come la sandbox traduce tasti e mouse in un `FlyCameraInput` è descritto nella sua [scheda](sandbox.md#comandi).
+È in [game](game.md#la-camera-libera), con `game::FlyCamera`.
 
 ## Regole
 
@@ -292,6 +279,5 @@ kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame prece
 | Traslazione, rotazione e scala separate | Con l'editor | Oggi un `Transform` è una matrice, come nei nodi glTF che la danno così |
 | Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`), o nella prima cella (`sandbox::levelView`) |
 | Portali chiusi | Quando il gioco avrà le porte | Oggi un portale è sempre aperto |
-| Componenti e sistemi di gioco | M10.2 | Li porta il modulo `game`, con il passo fisso; la copia nella `RenderView` passa lì dalla sandbox |
 | Un pianificatore dei sistemi | Se serve | Oggi il programma li chiama nell'ordine che vuole, uno alla volta |
 | Componenti salvati e modificati nell'editor | M12, M20 | Con la reflection |

@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 31 dicembre 2026, con M9.4 (il pass dei trasparenti).
+Ultimo aggiornamento: 31 dicembre 2026, con M10.2 (il passo fisso).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -89,6 +89,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Dati delle istanze](#dati-delle-istanze-a-ogni-frame) e [disegni uno per uno](#disegni-registrati-uno-per-uno) | CPU del frame | Niente oggi; conta da qualche migliaio di parti | Medio | M7, M24 |
 | [Copia della scena](#la-copia-della-scena) | CPU del frame, nei livelli con decine di migliaia di oggetti | 0,05 ms con 900 oggetti, 0,4 con 34.000 | Piccolo | Se servono livelli così grandi |
 | [Quando si muove tutto](#quando-si-muove-tutto) | CPU del frame, con decine di migliaia di entità in movimento | 1,2 ms ogni 30.000 | Medio | Con gli oggetti dinamici (M10.5), se sono così tanti |
+| [L'interpolazione di ciò che si muove](#linterpolazione-di-ciò-che-si-muove) | CPU del frame, con migliaia di oggetti in movimento | 1,3 ms ogni 20.000 | Piccolo | Con gli oggetti dinamici (M10.5), se sono così tanti |
 | [Celle degli oggetti che si muovono](#le-celle-degli-oggetti-che-si-muovono) | CPU del frame, nei livelli con centinaia di stanze | Niente con una ventina di celle; 2 ms ogni mille oggetti in movimento con 900 | Piccolo | Con gli oggetti dinamici (M10.5), se servono livelli così grandi |
 | [Durata dei test](#durata-dei-test) | Il lavoro di ogni giorno | Da un minuto a una ventina di secondi | Piccolo | Quando si vuole |
 | [Sovrapposizione del disegno di debug](#la-sovrapposizione-del-disegno-di-debug) | "Tonemap" con le linee, sulla 610M | 0,16–0,22 ms, solo nel debug | Piccolo | Se dà fastidio |
@@ -537,6 +538,15 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 
 1. **Un lavoro per gruppo di rami:** due rami non hanno entità in comune, quindi si calcolano su più thread. Un sistema da quattro prodotti di matrici per entità, su 8 thread, va circa quattro volte più veloce (misurato).
 2. **Entità ordinate per profondità:** i genitori prima dei figli nell'array, come in M9. Va rifatto a ogni cambio di genitore.
+
+### L'interpolazione di ciò che si muove
+
+**Oggi.** `game::interpolateMotion` calcola a ogni frame la posa di ogni oggetto in movimento tra gli ultimi due passi, e la scrive nel suo `Transform`: 0,07 ms con 1.000 oggetti che girano, 1,3 ms con 20.000 (misurato con `--copies N --spin 90`, passi compresi, Ryzen 3 5300U, `release`, 31 dicembre 2026). Quasi tutto è l'interpolazione sferica delle rotazioni (`glm::slerp`), con un arcocoseno e tre seni per oggetto. Poi `updateTransforms` ricalcola le posizioni nel mondo ([Quando si muove tutto](#quando-si-muove-tutto)).
+
+**Soluzioni.**
+
+1. **Rotazioni vicine, conto semplice:** tra due passi un oggetto gira quasi sempre di pochi gradi, e lì la media normalizzata dei due quaternioni è indistinguibile da quella sferica. Quella sferica resta per gli angoli grandi.
+2. **Su più thread:** `World::parallelEach`, perché ogni oggetto è indipendente.
 
 ### Ricostruzione della swapchain
 

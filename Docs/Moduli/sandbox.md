@@ -5,15 +5,15 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `SceneView.cpp` copia la scena nella `RenderView`; `SceneLights.cpp` sposta le luci e le salva; `SceneWindow.cpp` è la finestra "Scene" |
-| Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `import`, gli shader compilati e i file di `content/` |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin`, ed è la sezione "Game" del pannello; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
 1. Apre il [log su file](#file-che-scrive) e scrive versione e commit della build. Prepara le impostazioni, prima i default dell'engine e della scena, poi quelle [ricordate](#le-impostazioni-ricordate), poi le opzioni, poi `--set`: un errore in `--set` ferma tutto qui. Poi legge `shaders/imgui.spv` e prepara la scena (`sandbox::setUpScene`): il file glTF di `--scene`, con il suo [file delle luci](#il-file-delle-luci) se c'è, la griglia di sfere con `--scene spheres` o, senza `--scene`, il cubo, con `content/textures/checker.png`. Scena e scacchiera si leggono come le ha preparate [kay-cook](cook.md): in `release` dal pacchetto `bin/content.kpak`, negli altri preset da `bin/content/.cooked`, due collegamenti a `content/.cooked/`; con `--content source`, o se non sono state cotte, dai sorgenti, che la build copia accanto all'eseguibile. Una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720, o grande come dice `--window`, e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
 3. Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato. Una scena cotta si carica [mentre i frame vanno avanti](#il-caricamento-della-scena), se non c'è `--frames`. Anche il cubo e le sfere sono `assets::SceneAsset`, come se venissero da un file glTF: il cubo è la mesh di `assets::makeCube`, con la scacchiera come colore di base e un nodo nell'origine. Poi mette le [luci](#le-luci), ognuna su un nodo suo, e libera la copia della scena nella memoria della CPU. Crea il `render::Renderer` ([render](render.md#il-frame-standard)), che legge da `shaders/` gli shader dei suoi pass (`gbuffer.spv`, `shadow.spv`, `ambient_occlusion.spv`, `lighting.spv`, `taa.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv`, `debug_draw.spv`) e dichiara nelle impostazioni gli interruttori dei pass "GBuffer", "Shadow", "AmbientOcclusion", "Lighting" e "DebugDraw"; poi il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
-4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, muove la camera (`scene::Camera`), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor) aggiorna le trasformazioni della scena e la copia nella `RenderView` (`fillRenderView`, in `SceneView.cpp`: camera, istanze e luci nel mondo, ogni istanza con la trasformazione del frame prima), le aggiunge la vista e la proiezione della camera del frame prima (`RenderCamera::previousClipFromWorld`, per la [velocity](render.md#il-jitter-e-la-velocity)), poi disegna la scena sopra uno sfondo che cambia lentamente colore (fermo con `--capture`, così due catture si confrontano): lo mette nella `RenderView` (`background`), insieme al tempo passato dal frame precedente (`deltaSeconds`), che serve all'esposizione automatica. Per il cubo la camera parte da un punto da cui si vedono tre facce; per le sfere, di fronte; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena; con `--camera`, da dove dice l'opzione. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
+4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, esegue i [passi fissi](game.md#il-ciclo-di-un-frame) del gioco e mette ciò che si muove tra gli ultimi due (`GameLoop::update`), muove la [camera libera](game.md#la-camera-libera), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor), aggiorna le trasformazioni della scena e la copia nella `RenderView` ([`game::fillRenderView`](game.md#la-copia-per-render): camera, istanze e luci nel mondo, ogni istanza con la trasformazione del frame prima), le aggiunge la vista e la proiezione della camera del frame prima (`RenderCamera::previousClipFromWorld`, per la [velocity](render.md#il-jitter-e-la-velocity)), poi disegna la scena sopra uno sfondo che cambia lentamente colore (fermo con `--capture`, così due catture si confrontano): lo mette nella `RenderView` (`background`), insieme al tempo passato dal frame precedente (`deltaSeconds`), che serve all'esposizione automatica. Per il cubo la camera parte da un punto da cui si vedono tre facce; per le sfere, di fronte; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena; con `--camera`, da dove dice l'opzione. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
 5. Il frame passa dal [render graph](render.md#render-graph), ricostruito a ogni frame: il `Renderer` vi aggiunge il frame standard, che finisce sull'immagine della swapchain, e la sandbox il pass di ImGui:
    - "GBuffer" disegna nel G-buffer ([render](render.md#il-g-buffer)) ciò che la camera può vedere della `RenderView`, scelto dal frustum culling ([render](render.md#cosa-si-disegna)): cinque texture temporanee alla risoluzione delle impostazioni. Nel target `hdr` scrive la luce emessa dalle superfici. Spento dal pannello, pulisce soltanto.
    - "AmbientOcclusion" e "AmbientOcclusionFilter" calcolano quanta luce ambiente arriva a ogni pixel, date le superfici vicine ([render](render.md#locclusione-ambientale)). Spenti dal pannello, con la sola casella "AmbientOcclusion", la luce ambiente arriva intera anche negli angoli.
@@ -47,7 +47,7 @@ La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto 
 
 Mouse e tastiera vanno a ImGui quando li vuole: il mouse mentre il cursore è sopra una sua finestra, la tastiera mentre un suo campo di testo è attivo. In quei momenti la camera li ignora, ed Esc e Spazio non agiscono. Il tasto destro fa guardare intorno solo se premuto fuori dalle finestre di ImGui, e mentre si guarda ImGui non vede il mouse.
 
-I tasti sono posizioni fisiche: su una tastiera francese i tasti di W, A e Q sono Z, Q e A. Lo sguardo non supera ±89° in alto e in basso. Se la sandbox si blocca per un attimo (per esempio trascinando la finestra), al frame dopo la camera si sposta al massimo di 0,1 secondi di movimento, senza saltare via. Le regole del movimento sono in [scene](scene.md#il-movimento-libero).
+I tasti sono posizioni fisiche: su una tastiera francese i tasti di W, A e Q sono Z, Q e A. Lo sguardo non supera ±89° in alto e in basso. Se la sandbox si blocca per un attimo (per esempio trascinando la finestra), al frame dopo la camera si sposta al massimo di 0,1 secondi di movimento, senza saltare via. Le regole del movimento sono in [game](game.md#la-camera-libera).
 
 Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da disegnare la sandbox salta il frame e aspetta 16 ms, per non consumare CPU. Senza vsync e senza limite agli fps disegna invece più frame che può, apposta: serve a misurare.
 
@@ -77,6 +77,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--shadow-map LATO` | Il lato della shadow map: `512`, `1024` o `2048` (il default). Con `-single` in fondo la filtra con un confronto solo invece che con 3 × 3: `1024-single`. Serve a misurarne il costo; il pannello li cambia |
 | `--camera X,Y,Z` o `--camera X,Y,Z,YAW,PITCH` | Da dove parte la camera, in metri, e dove guarda, in gradi: `0,0`, il default, è verso -Z; uno yaw positivo gira a sinistra, un pitch positivo guarda in alto (da −89 a 89). Il pannello e il log mostrano la camera in questa forma, da copiare. Serve a misurare e a catturare sempre la stessa vista |
 | `--camera-move X,Y,Z` o `--camera-move X,Y,Z,YAW` | Sposta la camera di tanto a ogni frame, disegnato o no, in metri lungo gli assi della scena, e la gira di YAW gradi a sinistra. Con `--frames` ogni prova finisce nello stesso punto: serve a catture e misure con la camera in movimento, come la vista `velocity` (con `0,0,0,0.2` il centro dell'immagine si sposta di 2,2 pixel per frame) e la TAA |
+| `--spin GRADI` | Fa girare ogni oggetto della scena su sé stesso, di quei gradi al secondo (da −3600 a 3600; positivi a sinistra, visti dall'alto), attorno alla verticale che passa per il centro del suo box. Gira a [passo fisso](game.md), quindi la sezione ["Game"](#la-sezione-game) lo ferma e lo rallenta. Con `--copies 20000` misura quanto costano gli oggetti in movimento. Con `--capture` ogni frame vale un passo, qualunque sia la sua durata, così due catture si confrontano |
 | `--window LARGHEZZAxALTEZZA` | Apre la finestra di quella dimensione, in coordinate della finestra, ogni lato da 320 a 7680 (di default `1280x720`): per esempio `--window 2560x1440` per le misure sulla RTX 4060. Il sistema delle finestre può darne una più piccola: KWin, sul monitor 2560×1440 con il pannello di Plasma, la ferma a 2560×1366. In una [sessione virtuale](#misurare-senza-disturbare-il-desktop) più grande la dà intera |
 | `--threads N` | I thread del job system, compreso il principale, da 1 a 256; di default uno per thread hardware. Decodificano le immagini di una scena (M7.2) e registrano i [pass con molti disegni](render.md#disegni-su-più-thread) (M7.7): con 1 fa tutto il thread principale, per confrontare i tempi. Il log dice quanti sono |
 | `--copies N` | Disegna N volte il cubo (da 1 a 20000) o la griglia di sfere (da 1 a 408, cioè fino a 19992 sfere), affiancati: la scena con migliaia di disegni che serve a misurare la CPU, per esempio con `--threads 1` e poi senza, o con `--set r.recording.parallel=off`. Non vale per un file di `--scene`. All'uscita, le statistiche dicono in quante parti è stato registrato ogni pass |
@@ -128,9 +129,21 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - durante il [caricamento della scena](#il-caricamento-della-scena), una barra con i pezzi arrivati ("Loading: 40 of 95"), che poi sparisce;
 - in fondo, dopo le righe della sandbox, la sezione "Shaders" della sandbox: il pulsante "Rebuild (F5)", che fa ciò che fa F5, l'esito dell'ultima ricompilazione e, se è fallita, l'output del compilatore in un riquadro che scorre;
 - la sezione "Content", con le ultime sei [ricariche dei contenuti](#la-ricarica-dei-contenuti) e, se `kay-cook` è fallito, ciò che ha scritto;
+- la sezione ["Game"](#la-sezione-game), chiusa all'avvio, che ferma e rallenta il tempo;
 - la sezione "Debug" della sandbox, chiusa all'avvio, con le caselle del [disegno di debug](#il-disegno-di-debug).
 
 Le impostazioni valgono dal frame successivo. Quelle della qualità, dell'esposizione, del vsync e degli fps si ricordano da un avvio all'altro ([sotto](#le-impostazioni-ricordate)); le altre tornano ai valori di default. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
+
+### La sezione "Game"
+
+Ferma e rallenta ciò che si muove, per guardarlo. Oggi si muovono solo gli oggetti di `--spin`; da M10.5 anche quelli della fisica.
+
+- **"Pause"** ferma il tempo del gioco. La camera libera continua a volare.
+- **"One step"**, con il gioco in pausa, lo fa avanzare di un passo, cioè 1/60 di secondo.
+- **"Speed"**, da 0,05 a 2, è la velocità del tempo.
+- Sotto: i passi fatti e il tempo del gioco, i passi al secondo e i millisecondi della CPU per frame, in media sull'ultimo secondo, e il tempo perso nei frame troppo lunghi (sotto i 15 fps il gioco rallenta).
+
+Dalla console e con `--set` sono `game.paused`, `game.speed` e il comando `game.step`. Non si ricordano da un avvio all'altro.
 
 ### Le impostazioni ricordate
 
@@ -238,6 +251,7 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 ```
 
 - **Frame time:** i millisecondi tra un frame disegnato e il successivo, quindi il ritmo reale, vsync e limite agli fps compresi. Tra parentesi lo stato del vsync e, se c'è, il limite: per esempio "(vsync off, limit 144 fps)". Gli intervalli che comprendono frame saltati, per esempio con la finestra ridotta a icona, non contano: sono pause, non frame. **CPU time** e **GPU time:** i tempi di [rhi](rhi.md#tempi-della-cpu-e-della-gpu). Il primo frame non conta, perché crea anche la swapchain, e gli ultimi due non hanno ancora i tempi quando la sandbox esce.
+- **CPU time of the game** (da M10.2): il tempo della CPU speso nei [passi fissi](game.md) e nell'interpolazione. È compreso in quello della CPU.
 - **CPU time of the culling** (da M6.1): il tempo della CPU speso, a ogni frame, a elencare le parti delle mesh e a scegliere quelle che la camera può vedere. È compreso in quello della CPU.
 - **GPU time of pass** e **CPU time of pass:** il tempo della GPU di ogni pass del grafo, dal suo timer, e quello che la CPU ha speso a registrarlo, nell'ordine in cui i pass compaiono. Un pass che manca in alcuni frame, come "ImGui" quando il pannello è nascosto, ha meno frame degli altri.
 - Per ogni serie: media, mediana, 95° e 99° percentile, massimo. I percentili dicono quanto sono regolari i frame: un p99 molto più alto della mediana vuol dire scatti.
@@ -377,7 +391,7 @@ La luce ambiente non viene dalla scena: è `RenderSettings::ambientLuminance`, 5
 
 ### Le luci che aggiunge la sandbox
 
-Le crea `sandbox/src/SceneView.cpp`, prima del primo frame:
+Le crea `sandbox/src/SceneLights.cpp`, prima del primo frame:
 
 - **La luce di riserva** (`addFallbackLight`): se la scena non ha luci, un'entità "Fallback light" con una luce direzionale bianca di 200 lux (`kFallbackLightIlluminance`), quelli di una stanza con le lampade accese, che scende inclinata verso -X e -Z (`fallbackLightDirection`), così le tre facce del cubo che la camera vede all'inizio hanno luminosità diverse. Il log lo dice. Serve al cubo e alle scene che non hanno luci, né nel loro file né in uno accanto. Nella finestra "Scene" è una luce come le altre: chi ne aggiunge di proprie la toglie con "Delete", altrimenti si salva con loro.
 - **Le luci di `--lights N`** (`addLightCircle`): N luci puntiformi bianche, senza `range`, su un cerchio orizzontale di 0,5 m (`kLightCircleRadius`) attorno al punto da cui parte la camera, con 1500 candele in tutto (`kLightCircleIntensity`), circa 24 lampadine da 800 lumen, divise in parti uguali: l'immagine ha circa la stessa luminosità con qualunque N, e solo il costo cambia. Prendono il posto delle luci della scena, così una misura con N luci ne ha proprio N. Fino a M5.4 si aggiungevano a quelle.
@@ -497,7 +511,7 @@ if (device->beginFrame(window->pixelSize()))
     const Extent2D size = device->backbufferSize();
     scene.updateTransforms();
     const kay::f32 aspect = static_cast<kay::f32>(size.width) / static_cast<kay::f32>(size.height);
-    kay::sandbox::fillRenderView(scene, aspect, view);
+    kay::game::fillRenderView(scene, aspect, view);
     graph.clear();
     const kay::render::GraphTexture backbuffer =
         graph.importTexture(device->backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
@@ -514,7 +528,7 @@ if (device->beginFrame(window->pixelSize()))
 }
 ```
 
-`fillRenderView` viene da `sandbox/src/SceneView.cpp`, da copiare nel programma ([più sotto](#aggiungere-un-programma-tuo)); la camera della scena va messa dove guarda la stanza, per esempio con `sandbox::startingView`. Gli include sono quelli dei moduli nominati: `kay/assets/SceneAsset.h`, `kay/render/GpuAssets.h`, `kay/render/Renderer.h`, `kay/render/RenderGraph.h`, `kay/render/TexturePool.h`, `kay/scene/Scene.h`. Il resto della sandbox, cioè pannello, comandi della camera, F5 e cattura, si aggiunge sopra questo.
+`fillRenderView` viene da [game](game.md#la-copia-per-render), che ha anche il ciclo per ciò che si muove; la camera della scena va messa dove guarda la stanza, per esempio con `sandbox::startingView`. Gli include sono quelli dei moduli nominati: `kay/assets/SceneAsset.h`, `kay/game/SceneView.h`, `kay/render/GpuAssets.h`, `kay/render/Renderer.h`, `kay/render/RenderGraph.h`, `kay/render/TexturePool.h`, `kay/scene/Scene.h`. Il resto della sandbox, cioè pannello, comandi della camera, F5 e cattura, si aggiunge sopra questo.
 
 ## Aggiungere un programma tuo
 
@@ -529,7 +543,7 @@ Per ora un programma nuovo vive nel repository, accanto alla sandbox:
    add_dependencies(demo kay-shaders kay-content)            # se il programma carica shader e file di content/
    ```
 
-   `kay::render` serve per il `Renderer` e il render graph; chi disegna solo con `rhi` collega `kay::rhi`. Per una scena serve anche `kay::scene`. `kay::assets` serve solo per caricare immagini e mesh. `kay-content` copia i file di `content/` in `bin/content/`, e c'è quando si compila anche la sandbox (`KAY_BUILD_SANDBOX`, acceso di default).
+   `kay::render` serve per il `Renderer` e il render graph; chi disegna solo con `rhi` collega `kay::rhi`. Per una scena si collega `kay::game`, che porta con sé `kay::scene` e `kay::render`. `kay::assets` serve solo per caricare immagini e mesh. `kay-content` copia i file di `content/` in `bin/content/`, e c'è quando si compila anche la sandbox (`KAY_BUILD_SANDBOX`, acceso di default).
 
 3. Aggiungi `add_subdirectory(demo)` al `CMakeLists.txt` principale, dopo `add_subdirectory(shaders)`.
 4. Compila con `cmake --build --preset debug`. L'eseguibile finisce in `build/debug/bin/`, accanto agli shader.
@@ -538,7 +552,7 @@ Per avere le stesse regole dell'engine (avvisi trattati come errori nei preset, 
 
 Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirectory` o `FetchContent`, non è ancora provato.
 
-Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view, &visibili)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo; con le [celle visibili](scene.md#cosa-si-vede-da-qui), che si possono omettere, lascia fuori ciò che sta solo in quelle che non si vedono, tranne gli oggetti che la luce con l'ombra raggiunge, segnati `shadowOnly`, e dice quanti ne ha tolti; ogni istanza porta anche la trasformazione del frame prima (`scene::WorldTransform::previous`). La camera del frame prima la ricorda il programma, come fa `main.cpp`. `sandbox/src/SceneSetup.h` e `SceneSetup.cpp` danno il box di una `assets::SceneAsset` e una vista iniziale da cui guardarla; `SceneLights.h` e `SceneLights.cpp` aggiungono le luci lette da un file e le salvano.
+Un programma che disegna una scena copia [scene](scene.md) in [render](render.md#renderview), che non si conoscono, con `fillRenderView` di [game](game.md#la-copia-per-render). Dalla sandbox si possono copiare altri pezzi: `sandbox/src/SceneSetup.h` e `SceneSetup.cpp` danno il box di una `assets::SceneAsset` e una vista iniziale da cui guardarla; `SceneLights.h` e `SceneLights.cpp` aggiungono le luci lette da un file e le salvano.
 
 ## Cosa manca
 

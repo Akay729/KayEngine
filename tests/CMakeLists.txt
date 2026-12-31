@@ -29,6 +29,7 @@ add_executable(kay-tests
     core/VersionTests.cpp
     game/FixedStepClockTests.cpp
     game/FlyCameraTests.cpp
+    game/GameCVarsTests.cpp
     game/MotionTests.cpp
     game/SceneViewTests.cpp
     import/CellsTests.cpp
@@ -95,6 +96,7 @@ add_executable(kay-tests
     rhi/UploadTests.cpp
     sandbox/ContentReloaderTests.cpp
     sandbox/DebugShapesTests.cpp
+    sandbox/GameLoopTests.cpp
     sandbox/SceneLightsTests.cpp
     sandbox/SceneLoaderTests.cpp
     sandbox/SceneSetupTests.cpp
@@ -117,9 +119,11 @@ target_link_libraries(kay-tests
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
-# the setup of the scenes, their lights, the window "Scene" and the shapes of the debug drawing.
+# the setup of the scenes, their lights, what moves in them, the window "Scene" and the shapes of the debug
+# drawing.
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/GameLoop.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLoader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"

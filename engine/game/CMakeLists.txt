@@ -6,6 +6,7 @@ target_sources(kay-game
     PRIVATE
         src/FixedStepClock.cpp
         src/FlyCamera.cpp
+        src/GameCVars.cpp
         src/Motion.cpp
         src/SceneView.cpp
     PUBLIC
@@ -14,6 +15,7 @@ target_sources(kay-game
         FILES
             include/kay/game/FixedStepClock.h
             include/kay/game/FlyCamera.h
+            include/kay/game/GameCVars.h
             include/kay/game/Motion.h
             include/kay/game/SceneView.h)
 

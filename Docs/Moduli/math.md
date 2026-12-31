@@ -1,11 +1,11 @@
 # math
 
-> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita, la matrice di vista e la matrice delle normali. Da M6.1 anche i volumi con cui si decide cosa la camera può vedere: box, sfere, piani e frustum. Coperto da test.
+> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita, la matrice di vista e la matrice delle normali. Da M6.1 anche i volumi con cui si decide cosa la camera può vedere: box, sfere, piani e frustum. Da M10.2 le pose, per ciò che si muove. Coperto da test.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::math` (porta con sé `kay::core` e GLM) |
-| Header | `#include "kay/math/Math.h"`; `kay/math/Bounds.h` per i volumi |
+| Header | `#include "kay/math/Math.h"`; `kay/math/Bounds.h` per i volumi; `kay/math/Pose.h` per le pose |
 | Namespace | `kay::math` |
 | Dipende da | `core` |
 | Librerie | GLM 1.0.3, solo header |
@@ -22,6 +22,7 @@ Dà a tutti i moduli gli stessi tipi matematici, con le stesse convenzioni della
 - **Normali:** `normalMatrix(transform)`, l'inversa trasposta della parte 3×3 di una trasformazione. Porta le normali attraverso la trasformazione e le tiene perpendicolari alla superficie anche con una scala non uniforme; i risultati vanno normalizzati. Una trasformazione che schiaccia lo spazio (determinante 0) non ha inversa: torna la sua parte 3×3. Il G-buffer la usa per ogni istanza.
 - **Matrici dai file:** `matrixFromColumns(valori)`, da 16 `f32` elencati colonna per colonna, come li scrive glTF e li tengono i nodi di `assets::SceneAsset`.
 - **Volumi** (`Bounds.h`, M6.1): il box allineato agli assi (`Aabb`), la sfera, il piano e il `Frustum`, cioè lo spazio che una camera vede. Servono al [culling](render.md#cosa-si-disegna) e alla vista iniziale della sandbox.
+- **Pose** (`Pose.h`, M10.2): posizione, rotazione e scala al posto di una matrice, e la strada tra due pose.
 - **Angoli:** `radians` e `degrees` (anche in `constexpr`), e la costante `kPi`.
 - **Sequenze di Halton:** `halton(indice, base)`, il numero `indice` della sequenza in quella base, in [0, 1): l'indice scritto nella base con le cifre specchiate dopo la virgola, così `halton(1, 2)` è 1/2, `halton(2, 2)` 1/4 e `halton(3, 2)` 3/4. I punti di due sequenze in basi prime diverse coprono un quadrato in modo uniforme, quanti che se ne prendano: il jitter della TAA usa le basi 2 e 3 ([render](render.md#il-jitter-e-la-velocity)).
 - **Mezza precisione:** `halfToFloat(u16)`, il valore di un float a 16 bit IEEE 754 come lo tengono le texture `RGBA16_SFLOAT`, esatto, infiniti e NaN compresi. Serve a rileggere `hdr`: la usano la cattura della sandbox (`--capture`) e i test.
@@ -102,6 +103,20 @@ if (frustum.intersects(world))
 - **Il test non scarta mai ciò che si vede.** Può dire di sì a un volume appena fuori da uno spigolo del frustum, e allora si disegna qualcosa in più: nella stanza di prova succede in media a 1,6 parti su 42 ([ottimizzazioni](../ottimizzazioni.md#provate-e-scartate)). Con una trasformazione che non è fatta di numeri il box diventa vuoto, e chi disegna tratta un box vuoto come visibile.
 - I piani sono nello spazio da cui parte la matrice: con `proiezione * vista` nel mondo, con `proiezione * vista * modello` nello spazio dell'oggetto.
 
+## Pose
+
+```cpp
+#include "kay/math/Pose.h"
+
+const kay::math::Pose from = kay::math::poseFromMatrix(transform); // position, rotation, scale
+kay::math::Pose to = from;
+to.rotation = glm::angleAxis(kay::math::radians(90.0f), Vec3(0.0f, 1.0f, 0.0f)) * from.rotation;
+const Mat4 halfway = kay::math::interpolate(from, to, 0.5f).matrix(); // girato di 45 gradi
+```
+
+- Ciò che si muove si descrive così e non con una matrice: la media di due matrici girate deforma l'oggetto. Posizione e scala vanno in linea retta, la rotazione a velocità costante lungo l'arco più corto.
+- `poseFromMatrix` dà a una matrice specchiata una scala negativa lungo x. Un taglio (*shear*), che nasce girando dentro un genitore con una scala non uniforme, si perde.
+
 ## Regole
 
 - GLM si usa solo attraverso `kay::math`: collega il target `kay::math` e includi `kay/math/Math.h`, così arrivano anche le macro.
@@ -112,5 +127,5 @@ if (frustum.intersects(world))
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Tipi per le trasformazioni della scena (posizione, rotazione, scala) | Con l'editor (v0.3, M13) | `scene` usa matrici, come i nodi glTF che le danno così; i tipi separati servono a un editor |
+| Pose al posto delle matrici nel `Transform` della scena | Con l'editor (v0.3, M13) | `scene` usa matrici, come i nodi glTF che le danno così; le pose servono a un editor |
 | Versioni SIMD, anche del test del frustum | Se il profiler lo chiede | GLM resta in C++ semplice; si sostituisce solo se serve (ARCHITECTURE.md §2). Oggi il culling di 140 parti costa un centesimo di millisecondo |

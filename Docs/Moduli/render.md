@@ -1476,7 +1476,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060, con la sandbox `release` e la stanz
 #include "kay/render/RenderView.h"
 
 kay::render::RenderView view; // tenuta tra un frame e l'altro: le liste conservano la memoria
-// A ogni frame il programma la riempie dalla sua scena, per esempio così (sandbox/src/SceneView.cpp):
+// A ogni frame la riempie game::fillRenderView dalla scena; a mano si fa così:
 view.clear();
 view.camera.view = camera.viewMatrix();
 view.camera.projection = camera.projectionMatrix(aspect);
@@ -1489,7 +1489,7 @@ view.deltaSeconds = secondi; // dal frame precedente: l'esposizione automatica s
 view.cameraCut = salto; // la camera è saltata altrove: la TAA riparte da zero
 ```
 
-`render` non conosce [scene](scene.md): a ogni frame il programma copia ciò che serve in una `RenderView`, fatta solo di dati semplici. Così il renderer si prova da solo, con viste costruite a mano, e in futuro potrà girare su un altro thread, su una copia della vista.
+`render` non conosce [scene](scene.md): a ogni frame [game](game.md#la-copia-per-render) copia ciò che serve in una `RenderView`, fatta solo di dati semplici. Così il renderer si prova da solo, con viste costruite a mano, e in futuro potrà girare su un altro thread, su una copia della vista.
 
 | Campo | Contenuto |
 | --- | --- |

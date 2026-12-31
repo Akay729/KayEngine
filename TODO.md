@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1 è chiusa, sul branch `m10`: la scena è un ECS. La prossima è M10.2, il modulo `game` e il passo fisso).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1 e M10.2 sono chiuse, sul branch `m10`: la scena è un ECS, e il gioco avanza a passo fisso con il modulo `game`. La prossima è M10.3, gamepad e input ad azioni).
 
 ## Come si usa
 
@@ -85,7 +85,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M9.3 Luci clustered | fatta |
 | | M9.4 Pass dei trasparenti | fatta |
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | fatta |
-| | M10.2 Modulo game e passo fisso | in corso |
+| | M10.2 Modulo game e passo fisso | fatta |
 | | M10.3 Gamepad e input ad azioni | da fare |
 | | M10.4 Fisica con Jolt | da fare |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
@@ -4836,7 +4836,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.2 · Modulo game e passo fisso
 
-**Stato:** in corso
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Nasce `game`. La logica, e da M10.4 la fisica, avanzano a passo fisso. Ciò che si muove viene disegnato con una trasformazione interpolata tra gli ultimi due passi, così il movimento resta fluido a ogni frame rate.
 
@@ -4856,9 +4856,9 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Lavoro**
 
-- [ ] Il modulo `game`: `FixedStepClock` e l'interpolazione.
-- [ ] Sandbox: il ciclo nuovo.
-- [ ] La sezione "Game" del pannello.
+- [x] Il modulo `game`: `FixedStepClock` e l'interpolazione.
+- [x] Sandbox: il ciclo nuovo.
+- [x] La sezione "Game" del pannello.
 
 **Test**
 
@@ -4885,6 +4885,13 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - `game::Motion` è il componente di ciò che si muove. `beginStep` apre un passo, i sistemi chiamano `move`, `interpolateMotion` scrive il `Transform` del frame. Chi sta fermo non viene toccato, quindi la scena non lo ricalcola. La velocity non ha bisogno di altro: `WorldTransform::previous` è la trasformazione disegnata nel frame prima.
   - `game::FlyCamera` prende il posto di `scene::applyFlyInput`. Ha un orologio suo, che la pausa del gioco non tocca (scelta del 31 dicembre 2026), e fino a 6 passi per frame, cioè il limite di 0,1 s che la sandbox aveva già. Il mouse gira la camera subito, senza aspettare il passo.
   - `game/SceneView.h` è la copia nella `RenderView`, che stava nella sandbox; la luce di riserva e il cerchio di luci sono passati in `sandbox/src/SceneLights.h`.
+- **Parte 2, 31 dicembre 2026: la sandbox.**
+  - `GameLoop` (`sandbox/src/GameLoop.h`) esegue i passi, interpola ed è la sezione "Game" del pannello: pausa, passo singolo, velocità, passi al secondo, millisecondi per frame e tempo perso. Il ciclo è eventi → passi fissi → interpolazione → camera → frame.
+  - `game::registerCVars`: `game.paused`, `game.speed` e il comando `game.step`, che servono anche a `--set`. Non si ricordano da un avvio all'altro.
+  - `--spin GRADI` (scelta del 31 dicembre 2026) fa girare ogni oggetto su sé stesso: senza, fino a M10.5 non si muoverebbe nulla. Con `--capture` ogni frame vale un passo, così due catture sono uguali byte per byte.
+  - Senza oggetti in movimento il gioco costa 0,001 ms per frame; con 1.000 0,07 e con 20.000 1,3 (Ryzen 3 5300U, `release`). È quasi tutta l'interpolazione delle rotazioni: la voce è in [ottimizzazioni](Docs/ottimizzazioni.md#linterpolazione-di-ciò-che-si-muove).
+  - Test: `tests/math/PoseTests.cpp`, `tests/game/` (orologio, movimento, camera, variabili, copia della scena) e `tests/sandbox/GameLoopTests.cpp`. La camera arriva nello stesso punto a 10, 30, 60, 75, 144 e 1000 fps, e lo stato di un gioco con gravità e attrito è uguale all'ultimo bit a 30, 50, 60, 144 e 500.
+  - Da provare a mano, in una finestra vera: la camera con mouse e tastiera e i comandi della sezione "Game".
 
 ### M10.3 · Gamepad e input ad azioni
 

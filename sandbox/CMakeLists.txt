@@ -5,6 +5,8 @@ add_executable(kay-sandbox
     src/ContentReloader.h
     src/DebugShapes.cpp
     src/DebugShapes.h
+    src/GameLoop.cpp
+    src/GameLoop.h
     src/SceneLights.cpp
     src/SceneLights.h
     src/SceneLoader.cpp

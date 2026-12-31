@@ -16,10 +16,11 @@
 // culling, the exposure and the tonemapping, the emitted and the ambient light with its occlusion, the passes
 // "GBuffer", "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the
 // scene and saves them into a file beside it; a scene without lights gets a directional light from above
-// (SceneLights.h). The console (F2) shows the log and changes the same settings by name, as
-// --set does. A free camera explores the scene with mouse and keyboard, when ImGui does not want them. The
-// title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines
-// without restarting.
+// (SceneLights.h). The console (F2) shows the log and changes the same settings by name, as --set does. What
+// moves in the scene (--spin) advances in fixed steps and is drawn between the last two (GameLoop.h). A free
+// camera explores the scene with mouse and keyboard, when ImGui does not want them. The title shows the
+// frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without
+// restarting.
 
 #include <algorithm>
 #include <array>
@@ -46,6 +47,7 @@
 
 #include "ContentReloader.h"
 #include "DebugShapes.h"
+#include "GameLoop.h"
 #include "SceneLights.h"
 #include "SceneLoader.h"
 #include "SceneSetup.h"
@@ -63,7 +65,9 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
+#include "kay/game/FixedStepClock.h"
 #include "kay/game/FlyCamera.h"
+#include "kay/game/GameCVars.h"
 #include "kay/game/SceneView.h"
 #include "kay/import/LightsFile.h"
 #include "kay/io/FileSystem.h"
@@ -155,6 +159,7 @@ using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
 using kay::sandbox::ContentReloader;
+using kay::sandbox::GameLoop;
 using kay::sandbox::SceneLoader;
 using kay::sandbox::SceneSetup;
 using kay::sandbox::SceneWindow;
@@ -181,6 +186,7 @@ constexpr const char* kUsage =
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
     "NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
+    "                   [--spin DEGREES]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
     "                   [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
@@ -258,6 +264,12 @@ constexpr const char* kUsage =
     "                  move the camera this far at every frame, in meters along the axes of the scene,\n"
     "                  and turn it YAW degrees to the left: with --frames every run ends at the same\n"
     "                  place, for captures and measurements with the camera moving\n"
+    "  --spin DEGREES  turn every object of the scene on itself, by DEGREES every second (up to 3600; below "
+    "0\n"
+    "                  to the right): something that moves in the fixed steps of the game, which the "
+    "section\n"
+    "                  Game of the debug panel pauses and slows down. With --capture a frame is one step\n"
+    "                  long, however long it takes, so that captures can be compared\n"
     "  --debug-draw LIST\n"
     "                  draw these shapes over the image, names separated by commas: boxes (of the parts\n"
     "                  of the meshes: green drawn, red left out by the culling), culling (the frustum of\n"
@@ -385,6 +397,7 @@ struct Options
     std::optional<bool> watchContent; // --watch: without it, only without --frames
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
+    f32 spin = 0.0f;                        // --spin, in degrees per second: 0 without it
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
     std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
     u32 circleLights = 0;                   // --lights: 0 for none
@@ -623,6 +636,26 @@ template <usize Size>
                     argv[i]);
                 return std::nullopt;
             }
+            continue;
+        }
+        if (argument == "--spin")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --spin needs a value\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            const std::optional<f32> degrees = parseNumber(argv[i]);
+            if (!degrees || std::abs(*degrees) > kay::sandbox::kMaxSpin)
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid spin '%s': give the degrees per second, from -%g to %g\n",
+                             argv[i], static_cast<f64>(kay::sandbox::kMaxSpin),
+                             static_cast<f64>(kay::sandbox::kMaxSpin));
+                return std::nullopt;
+            }
+            options.spin = *degrees;
             continue;
         }
         if (argument == "--fps-limit")
@@ -1189,6 +1222,7 @@ struct FrameStatistics
     std::vector<f64> frameTimes;      // milliseconds between consecutive drawn frames
     std::vector<f64> cpuTimes;        // FrameTimings::cpuMilliseconds
     std::vector<f64> gpuTimes;        // FrameTimings::gpuMilliseconds, when the GPU can time its work
+    std::vector<f64> gameTimes;       // the steps of the game and the interpolation, on the CPU
     std::vector<f64> cullingTimes;    // Renderer::cullingMilliseconds
     std::vector<f64> viewTimes;       // the visible cells and the copy of the scene, on the CPU
     std::vector<PassTimes> passTimes; // the passes, in order of appearance
@@ -1215,6 +1249,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes), pacing);
     const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
+    logTimeStatistics("CPU time of the game", std::move(statistics.gameTimes));
     logTimeStatistics("CPU time of the visible cells and the copy of the scene",
                       std::move(statistics.viewTimes));
     logTimeStatistics("CPU time of the culling", std::move(statistics.cullingTimes));
@@ -1334,6 +1369,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     settings.emissiveScale = sceneFile ? kSceneEmissiveScale : 1.0f;
     kay::JobSystemDesc jobSystemDesc;
     bool gpuMarkers = true;
+    kay::game::TimeControl gameTime;
     kay::CVarRegistry variables;
     kay::render::registerCVars(variables, settings);
     variables.addInt({"jobs.maxThreads", "The most threads of the job system, read at the start only",
@@ -1346,6 +1382,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     variables.addBool({"scene.portalCulling", "Leaves out the cells of a level that no portal shows",
                        kay::CVarFlags::Development},
                       portalCulling);
+    kay::game::registerCVars(variables, gameTime);
     // The files of the sandbox under logical paths: user:/ here, content:/ once SDL says where it is.
     FileSystem files;
     const bool userMounted = userData && files.mount("user", *userData, MountAccess::ReadWrite);
@@ -1609,6 +1646,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
         kay::logInfo("The scene has no lights: a directional light of {} lux shines from above",
                      kay::sandbox::kFallbackLightIlluminance);
     }
+    // What moves in the scene, in fixed steps.
+    GameLoop game(scene, gameTime);
+    if (options.spin != 0.0f)
+    {
+        scene.updateTransforms();
+        game.spinMeshes(options.spin);
+    }
     // The window "Scene" changes the lights. The GPU and the scene have their copies of the rest: the one in
     // CPU memory is not needed any more.
     SceneWindow sceneWindow(std::move(setup->lightsSavePaths));
@@ -1634,7 +1678,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // The shapes drawn over the image, chosen in the section "Debug" of the panel.
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
-    kay::game::FlyCamera flyCamera;
+    kay::game::FlyCamera flyCamera; // with a clock of its own: it flies around a paused game too
     bool looking = false; // right mouse button held: relative mouse mode, the mouse turns the camera
 
     Input input;
@@ -1644,7 +1688,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::Stopwatch frameStopwatch;
     // frameStopwatch measures the interval since the previous drawn frame, with no skipped frame in between.
     bool frameIntervalValid = false;
-    kay::Stopwatch timeStopwatch; // time since the previous iteration, for the camera
+    kay::Stopwatch timeStopwatch; // time since the previous iteration, for the game and the camera
     u64 frameCount = 0;
     u64 drawnFrames = 0;
     u64 lastTimedFrame = 0; // FrameTimings::frameNumber of the last times taken into the statistics
@@ -1659,6 +1703,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         statistics.frameTimes.reserve(capacity);
         statistics.cpuTimes.reserve(capacity);
         statistics.gpuTimes.reserve(capacity);
+        statistics.gameTimes.reserve(capacity);
         statistics.cullingTimes.reserve(capacity);
         statistics.viewTimes.reserve(capacity);
     }
@@ -1703,6 +1748,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
         // The real time since the previous iteration, drawn or not.
         const u64 frameNanoseconds = timeStopwatch.elapsedNanoseconds();
         timeStopwatch.reset();
+        // The game advances by whole steps, and what moves is placed between the last two.
+        game.update(capturing ? kay::game::kStepNanoseconds : frameNanoseconds);
+
         // Looking around starts with a press of the right button outside ImGui's windows and lasts while the
         // button is held.
         const bool startLooking = !looking && input.wasMouseButtonPressed(MouseButton::Right) &&
@@ -1808,6 +1856,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     {
                         contentReloader->drawPanelSection();
                     }
+                    game.drawPanelSection();
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
                 ImGui::End();
@@ -1911,6 +1960,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             if (collectStatistics && frameIntervalValid && statistics.frameTimes.size() < kMaxFrameTimes)
             {
                 statistics.frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
+                statistics.gameTimes.push_back(game.milliseconds());
                 statistics.cullingTimes.push_back(renderer->cullingMilliseconds());
                 statistics.viewTimes.push_back(viewMilliseconds);
                 for (u32 pass = 0; pass < graph.passCount(); ++pass)

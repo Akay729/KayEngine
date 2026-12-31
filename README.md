@@ -49,7 +49,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | Modulo | Responsabilità | Dipende da |
 | --- | --- | --- |
 | `core` | log, assert, stack e crash, handle, file, tempo, job system, variabili e comandi | nessuno |
-| `math` | vettori, matrici, quaternioni; volumi per il culling | `core` |
+| `math` | vettori, matrici, quaternioni, pose; volumi per il culling | `core` |
 | `platform` | finestra, input, processi; gamepad dalla M10 | `core` |
 | `io` | file system virtuale, pacchetti, lettura asincrona, JSON, impostazioni salvate | `core` |
 | `rhi` | astrazione Vulkan, bindless | `core`, `platform` |
@@ -62,7 +62,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | `anim` (M26) | scheletri, clip, fusione e IK, con ozz-animation | `core`, `math`, `assets` |
 | `nav` (M30) | navmesh e percorsi, con Recast e Detour | `core`, `math`, `assets` |
 | `ui` (M22) | interfaccia di gioco e testo, disegnati da un pass di `render` | `core`, `math`, `platform`, `assets`, `render` |
-| `game` (M10) | passo fisso, input ad azioni; collega scena, fisica, audio e render | tutti i precedenti |
+| `game` | passo fisso e movimento interpolato, camera libera; collega scena e render, poi input ad azioni (M10.3), fisica e audio | tutti i precedenti |
 | `bake` (M14) | lightmap e sonde; strumento, fuori dal gioco | `render`, `scene` |
 | `editor` (M13) | editor dei livelli; strumento, fuori dal gioco | tutti |
 
