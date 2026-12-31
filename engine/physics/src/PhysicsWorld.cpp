@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "kay/physics/PhysicsWorld.h"
 
-#include <algorithm>
 #include <utility>
 
 #include "Jolt.h"
-#include "JoltJobs.h"
 #include "LayerFilters.h"
 #include "ShapeImpl.h"
+#include "WorldImpl.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
@@ -17,16 +16,6 @@ namespace kay::physics
 {
 namespace
 {
-
-[[nodiscard]] JPH::BodyID toJolt(BodyId body)
-{
-    return JPH::BodyID(body.value);
-}
-
-[[nodiscard]] BodyId fromJolt(const JPH::BodyID& body)
-{
-    return {body.GetIndexAndSequenceNumber()};
-}
 
 [[nodiscard]] JPH::EMotionType toJolt(BodyMotion motion)
 {
@@ -70,7 +59,7 @@ public:
 
     void AddHit(const JPH::CollideShapeResult& result) override
     {
-        const BodyId body = fromJolt(result.mBodyID2);
+        const BodyId body = physics::fromJolt(result.mBodyID2);
         if (m_bodies->empty() || m_bodies->back() != body)
         {
             m_bodies->push_back(body);
@@ -134,37 +123,6 @@ private:
 
 } // namespace
 
-struct PhysicsWorld::Impl
-{
-    Impl(JobSystem& jobSystem, const PhysicsWorldDesc& desc)
-        : stepMemory(desc.stepMemoryBytes), jobs(jobSystem)
-    {
-        system.Init(desc.maxBodies, 0, desc.maxBodyPairs, desc.maxContacts, treeOfLayer, layerTouchesTree,
-                    layerTouchesLayer);
-        system.SetGravity(physics::toJolt(desc.gravity));
-    }
-
-    // Without locks: the header says who can call what together (PhysicsWorld).
-    [[nodiscard]] JPH::BodyInterface& bodies() { return system.GetBodyInterfaceNoLock(); }
-    [[nodiscard]] const JPH::Body& body(BodyId id) const
-    {
-        const JPH::Body* const body = system.GetBodyLockInterfaceNoLock().TryGetBody(toJolt(id));
-        KAY_ASSERT_MSG(body != nullptr, "No body {:#x} in this world", id.value);
-        return *body;
-    }
-
-    // Jolt keeps references to the three of them.
-    TreeOfLayer treeOfLayer;
-    LayerTouchesTree layerTouchesTree;
-    LayerTouchesLayer layerTouchesLayer;
-    JPH::TempAllocatorImplWithMallocFallback stepMemory;
-    JoltJobs jobs;
-    JPH::PhysicsSystem system;
-    f64 stepMilliseconds = 0.0;
-    // What the steps have already complained about, so that the log says it once.
-    JPH::EPhysicsUpdateError reported = JPH::EPhysicsUpdateError::None;
-};
-
 PhysicsWorld::PhysicsWorld(JobSystem& jobs, const PhysicsWorldDesc& desc)
 {
     KAY_ASSERT_MSG(JPH::Factory::sInstance != nullptr, "A PhysicsWorld needs a PhysicsLibrary");
@@ -204,19 +162,20 @@ BodyId PhysicsWorld::createBody(const BodyDesc& desc)
         logError("The physics world is full: {} bodies", m_impl->system.GetMaxBodies());
         return {};
     }
-    return fromJolt(body);
+    return physics::fromJolt(body);
 }
 
 void PhysicsWorld::destroyBody(BodyId body)
 {
     KAY_ASSERT_MSG(contains(body), "No body {:#x} in this world", body.value);
-    m_impl->bodies().RemoveBody(toJolt(body));
-    m_impl->bodies().DestroyBody(toJolt(body));
+    m_impl->bodies().RemoveBody(physics::toJolt(body));
+    m_impl->bodies().DestroyBody(physics::toJolt(body));
 }
 
 bool PhysicsWorld::contains(BodyId body) const
 {
-    return body.isValid() && m_impl->system.GetBodyLockInterfaceNoLock().TryGetBody(toJolt(body)) != nullptr;
+    return body.isValid() &&
+           m_impl->system.GetBodyLockInterfaceNoLock().TryGetBody(physics::toJolt(body)) != nullptr;
 }
 
 void PhysicsWorld::optimize()
@@ -229,8 +188,10 @@ void PhysicsWorld::step(f32 seconds)
 {
     KAY_PROFILE_ZONE("Physics step");
     const Stopwatch stopwatch;
+    m_impl->impacts.clear();
     const JPH::EPhysicsUpdateError errors =
         m_impl->system.Update(seconds, 1, &m_impl->stepMemory, &m_impl->jobs);
+    m_impl->impacts.sort();
     m_impl->stepMilliseconds = stopwatch.elapsedMilliseconds();
 
     const auto complain = [&](JPH::EPhysicsUpdateError error, const char* what)
@@ -256,14 +217,14 @@ BodyPose PhysicsWorld::pose(BodyId body) const
 void PhysicsWorld::setPose(BodyId body, const BodyPose& pose)
 {
     KAY_ASSERT(contains(body));
-    m_impl->bodies().SetPositionAndRotation(toJolt(body), physics::toJolt(pose.position),
+    m_impl->bodies().SetPositionAndRotation(physics::toJolt(body), physics::toJolt(pose.position),
                                             physics::toJolt(pose.rotation), JPH::EActivation::Activate);
 }
 
 void PhysicsWorld::moveKinematic(BodyId body, const BodyPose& pose, f32 seconds)
 {
     KAY_ASSERT_MSG(m_impl->body(body).IsKinematic(), "Only a kinematic body goes where it is told");
-    m_impl->bodies().MoveKinematic(toJolt(body), physics::toJolt(pose.position),
+    m_impl->bodies().MoveKinematic(physics::toJolt(body), physics::toJolt(pose.position),
                                    physics::toJolt(pose.rotation), seconds);
 }
 
@@ -275,13 +236,13 @@ math::Vec3 PhysicsWorld::linearVelocity(BodyId body) const
 void PhysicsWorld::setLinearVelocity(BodyId body, const math::Vec3& velocity)
 {
     KAY_ASSERT_MSG(!m_impl->body(body).IsStatic(), "A static body has no velocity");
-    m_impl->bodies().SetLinearVelocity(toJolt(body), physics::toJolt(velocity));
+    m_impl->bodies().SetLinearVelocity(physics::toJolt(body), physics::toJolt(velocity));
 }
 
 void PhysicsWorld::addImpulse(BodyId body, const math::Vec3& impulse)
 {
     KAY_ASSERT_MSG(m_impl->body(body).IsDynamic(), "Only a dynamic body feels an impulse");
-    m_impl->bodies().AddImpulse(toJolt(body), physics::toJolt(impulse));
+    m_impl->bodies().AddImpulse(physics::toJolt(body), physics::toJolt(impulse));
 }
 
 bool PhysicsWorld::isActive(BodyId body) const
@@ -304,10 +265,10 @@ std::optional<QueryHit> PhysicsWorld::castRay(const math::Vec3& origin, const ma
     {
         return std::nullopt;
     }
-    const JPH::Body& body = m_impl->body(fromJolt(result.mBodyID));
+    const JPH::Body& body = m_impl->body(physics::fromJolt(result.mBodyID));
     const JPH::Vec3 point = ray.GetPointOnRay(result.mFraction);
     QueryHit hit;
-    hit.body = fromJolt(result.mBodyID);
+    hit.body = physics::fromJolt(result.mBodyID);
     hit.userData = body.GetUserData();
     hit.distance = result.mFraction * maxDistance;
     hit.position = physics::fromJolt(point);
@@ -338,7 +299,7 @@ std::optional<QueryHit> PhysicsWorld::sweep(const CollisionShape& shape, const B
     }
     const JPH::ShapeCastResult& result = collector.mHit;
     QueryHit hit;
-    hit.body = fromJolt(result.mBodyID2);
+    hit.body = physics::fromJolt(result.mBodyID2);
     hit.userData = m_impl->body(hit.body).GetUserData();
     hit.distance = result.mFraction * maxDistance;
     hit.position = physics::fromJolt(base + result.mContactPointOn2);
@@ -370,6 +331,11 @@ void PhysicsWorld::collectTriangles(const math::Aabb& box, usize maxCount,
     TriangleCollector collector(physics::toJolt(box), maxCount, triangles);
     m_impl->system.GetNarrowPhaseQueryNoLock().CollectTransformedShapes(
         physics::toJolt(box), collector, MaskTreeFilter(layers), MaskLayerFilter(layers));
+}
+
+std::span<const Impact> PhysicsWorld::impacts() const
+{
+    return m_impl->impacts.list();
 }
 
 PhysicsStats PhysicsWorld::stats() const

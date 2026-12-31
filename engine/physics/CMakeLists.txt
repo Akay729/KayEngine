@@ -4,8 +4,11 @@ add_library(kay::physics ALIAS kay-physics)
 
 target_sources(kay-physics
     PRIVATE
+        src/Character.cpp
         src/CollisionLayer.cpp
         src/CollisionShape.cpp
+        src/Impacts.cpp
+        src/Impacts.h
         src/Jolt.h
         src/JoltJobs.cpp
         src/JoltJobs.h
@@ -13,10 +16,12 @@ target_sources(kay-physics
         src/PhysicsLibrary.cpp
         src/PhysicsWorld.cpp
         src/ShapeImpl.h
+        src/WorldImpl.h
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/physics/Character.h
             include/kay/physics/CollisionLayer.h
             include/kay/physics/CollisionShape.h
             include/kay/physics/PhysicsLibrary.h

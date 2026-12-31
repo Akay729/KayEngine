@@ -4,6 +4,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "kay/core/JobSystem.h"
@@ -70,6 +71,8 @@ struct PhysicsWorldDesc
     u32 maxContacts = 4096;
     // The memory in which a step works, kept from the start. A step that needs more asks the system for it.
     u32 stepMemoryBytes = 4u << 20;
+    // The least hit that PhysicsWorld::impacts tells, in N·s: half a kilogram that lands at 1 m/s.
+    f32 minImpactImpulse = 0.5f;
 };
 
 // What a query met.
@@ -80,6 +83,17 @@ struct QueryHit
     f32 distance = 0.0f;       // meters gone before touching it
     math::Vec3 position{0.0f}; // where it was touched
     math::Vec3 normal{0.0f};   // of its surface there, unit, towards who came
+};
+
+// Two bodies that have just come to touch, and how hard: for a sound, or for what breaks.
+struct Impact
+{
+    std::array<BodyId, 2> bodies;
+    std::array<u64, 2> userData{}; // BodyDesc::userData of each
+    math::Vec3 position{0.0f};     // where, in the middle of what touches
+    math::Vec3 normal{0.0f};       // of the surfaces there, unit, from the first body to the second
+    f32 speed = 0.0f;              // at which they were closing in along it, in m/s
+    f32 impulse = 0.0f;            // what stops them, estimated, in N·s: the heavier and the faster, the more
 };
 
 // For the debug drawing.
@@ -127,6 +141,11 @@ public:
 
     // Moves the world by `seconds`, 1/60 or less.
     void step(f32 seconds);
+    // The hits of the last step that were hard enough (PhysicsWorldDesc::minImpactImpulse), until the next
+    // one: a pair of bodies is there once, however many places of them have touched. What goes on touching,
+    // as a crate that slides, hits only once. kMaxImpacts at most.
+    [[nodiscard]] std::span<const Impact> impacts() const;
+    static constexpr usize kMaxImpacts = 256;
 
     [[nodiscard]] BodyPose pose(BodyId body) const;
     // The body is at `pose` without having gone there.
@@ -163,6 +182,7 @@ public:
     [[nodiscard]] PhysicsStats stats() const;
 
 private:
+    friend class Character;
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

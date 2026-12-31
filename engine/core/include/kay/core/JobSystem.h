@@ -100,7 +100,8 @@ public:
     [[nodiscard]] u32 threadIndex() const;
 
     /// Starts `job`, which must not be running. A job that depends on others starts when they finish, and is
-    /// not submitted.
+    /// not submitted. When the queue of the calling thread has no place for it, `job` runs before submit
+    /// returns: do not hold a lock that it takes.
     void submit(Job& job);
     /// Returns when `job` has finished; meanwhile the calling thread runs other jobs.
     void wait(const Job& job);

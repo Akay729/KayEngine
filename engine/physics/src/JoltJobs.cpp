@@ -8,11 +8,14 @@ namespace kay::physics
 
 JoltJobs::Slot::Slot()
     : work(
-          [this](u32, u32, u32)
+          [this](u32, u32, u32 thread)
           {
               Job* const current = job;
               // Does nothing if who waits for the barrier has run it in the meantime.
-              current->Execute();
+              if (!submitting[thread].now)
+              {
+                  current->Execute();
+              }
               current->Release();
               // The slot can be taken again when `work` is done as well: QueueJob checks both.
               taken.store(false, std::memory_order_release);
@@ -22,8 +25,16 @@ JoltJobs::Slot::Slot()
 
 JoltJobs::JoltJobs(kay::JobSystem& jobs)
     : JPH::JobSystemWithBarrier(JPH::cMaxPhysicsBarriers), m_jobs(&jobs),
+      m_submitting(std::make_unique<Submitting[]>(jobs.threadCount())),
       m_slots(jobs.threadCount() > 1 ? std::make_unique<Slot[]>(kSlots) : nullptr)
 {
+    if (m_slots != nullptr)
+    {
+        for (u32 index = 0; index < kSlots; ++index)
+        {
+            m_slots[index].submitting = m_submitting.get();
+        }
+    }
     m_freeJobs.Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsJobs);
 }
 
@@ -101,7 +112,10 @@ void JoltJobs::QueueJob(Job* job)
         }
         job->AddRef();
         slot.job = job;
+        bool& submitting = m_submitting[m_jobs->threadIndex()].now;
+        submitting = true;
         m_jobs->submit(slot.work);
+        submitting = false;
         return;
     }
 }

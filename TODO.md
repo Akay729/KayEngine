@@ -88,7 +88,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M10.2 Modulo game e passo fisso | fatta |
 | | M10.3 Gamepad e input ad azioni | fatta |
 | | M10.4 Fisica con Jolt | fatta |
-| | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
+| | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | in corso |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
 | | M11.2 Eventi, bus e voci | da fare |
 | | M11.3 Suono 3D, streaming e collegamento al gioco | da fare |
@@ -5062,7 +5062,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Si cammina nei livelli con il `CharacterVirtual` di Jolt: muri, gradini, pendenze, salto e accovacciamento. La camera è in prima persona, all'altezza degli occhi, o in terza persona, dietro il personaggio, e un'azione passa dall'una all'altra. Alcuni oggetti si spingono e cadono. Un tasto riporta alla camera libera. Personaggio, camere e oggetti sono componenti riusabili da qualunque gioco.
 
@@ -5082,8 +5082,17 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - gli urti, dai contatti sopra una soglia d'impulso.
 - **"Interact":** un raggio dalla camera, con l'oggetto colpito evidenziato nel disegno di debug.
 
+Decisioni prese il 31 dicembre 2026:
+
+- **Come si parte:** con la camera libera, come oggi, così catture, misure e comandi non cambiano. Il tasto P entra nel personaggio e ne esce; `--player first|third` parte già camminando.
+- **Il mouse mentre si cammina:** gira la visuale sempre, senza tasti, con il puntatore nascosto. Tab lo libera per il pannello e lo riprende. La camera libera tiene il tasto destro.
+- **Che cosa si muove:** le sette sedie della stanza, le casse del livello e, nella stanza, anche gli oggetti piccoli: vaso, candela, libri sul tavolo, vaso della pianta, lampade da tavolo. Stanno nel `.meta` della scena con il loro peso, come i bicchieri di M9.
+
+Il lavoro è in quattro parti, ognuna con il suo commit: il personaggio e gli urti in `physics`; il personaggio e le camere in `game` e nella sandbox, con la scena della fisica ampliata; gli oggetti che si muovono e i materiali del pavimento; i passi, gli urti, "Interact", le misure e la chiusura.
+
 **Lavoro**
 
+- [x] `physics`: il personaggio (`physics::Character`) e gli urti di un passo (`PhysicsWorld::impacts`).
 - [ ] `game`: il personaggio, le camere in prima e in terza persona, il passaggio dall'una all'altra e alla camera libera.
 - [ ] Oggetti dinamici nella stanza e nel livello, con i pezzi riusabili del livello di M9.1.
 - [ ] Gli eventi dei passi e degli urti.
@@ -5116,7 +5125,13 @@ Il branch `m10` è pronto per l'unione, che va chiesta.
 
 **Note di lavoro**
 
-—
+- **Parte 1, il personaggio e gli urti in `physics`.**
+  - `physics::Character` va dove gli si dice: muri, gradini, pendenze, piattaforme e spinte sono suoi. Gravità, salto e velocità sono del gioco, cioè di `game::Character`, nella parte 2.
+  - Gli altri lo vedono come un corpo cinematico nel layer `Character`, un po' più stretto della sua capsula: così ciò che gli cade addosso si ferma, e lui non spinge ciò che sfiora.
+  - Sulle giunzioni tra due lastre dello stesso pavimento si alza di 4–5 mm: viene dal modo in cui Jolt tratta gli spigoli, e non cambia né con i suoi margini né con la rimozione degli spigoli interni. La camera lo dovrà smorzare.
+  - Scendendo un gradino passa fino a tre passi senza un terreno sotto: il salto dovrà tollerarlo.
+  - `impacts()` dà gli urti dell'ultimo passo, uno per coppia di corpi, il più forte, con punto, velocità e impulso. L'impulso è una stima fatta quando nasce il contatto (`EstimateCollisionResponse`).
+- **Un difetto di M10.4, corretto qui.** Ogni tanto un passo si fermava su un assert di Jolt. `JobSystem::submit` esegue il lavoro subito, dentro la chiamata, quando la coda del thread non ha posto; succede anche con la coda quasi vuota, se un altro thread sta ancora leggendo quel posto. Per Jolt era un lavoro dentro un altro, che non ammette. Ora `JoltJobs` lo riconosce e lascia quel lavoro a chi aspetta la fine del passo. Il test "a step from a thread whose queue fills up" riempie la coda in ogni punto del passo: con il codice di prima si ferma sempre.
 
 ---
 

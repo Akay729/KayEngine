@@ -57,6 +57,7 @@ add_executable(kay-tests
     math/BoundsTests.cpp
     math/MathTests.cpp
     math/PoseTests.cpp
+    physics/CharacterTests.cpp
     physics/CollisionLayerTests.cpp
     physics/CollisionShapeTests.cpp
     physics/PhysicsFixture.h

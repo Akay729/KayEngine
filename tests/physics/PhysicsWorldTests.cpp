@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <initializer_list>
+#include <memory>
+#include <thread>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -32,6 +35,31 @@ void checkNear(const Vec3& value, const Vec3& expected, f32 tolerance)
     CAPTURE(value.y);
     CAPTURE(value.z);
     CHECK(glm::distance(value, expected) <= tolerance);
+}
+
+// Sixty cubes that fall on a floor and on each other.
+std::vector<BodyId> addPile(PhysicsFixture& fixture)
+{
+    fixture.addFloor();
+    std::vector<BodyId> cubes;
+    for (u32 index = 0; index < 60; ++index)
+    {
+        cubes.push_back(fixture.addCube({static_cast<f32>(index % 5) * 1.1f - 2.0f,
+                                         1.0f + static_cast<f32>(index / 5) * 1.05f,
+                                         static_cast<f32>(index % 3) * 0.3f}));
+    }
+    fixture.world.optimize();
+    return cubes;
+}
+
+std::vector<BodyPose> posesOf(const PhysicsFixture& fixture, const std::vector<BodyId>& bodies)
+{
+    std::vector<BodyPose> poses;
+    for (const BodyId body : bodies)
+    {
+        poses.push_back(fixture.world.pose(body));
+    }
+    return poses;
 }
 
 } // namespace
@@ -291,28 +319,91 @@ TEST_CASE("physics::PhysicsWorld: the threads do not change what happens")
     const auto run = [](u32 threadCount)
     {
         PhysicsFixture fixture(threadCount);
-        fixture.addFloor();
-        std::vector<BodyId> cubes;
-        for (u32 index = 0; index < 60; ++index)
-        {
-            cubes.push_back(fixture.addCube({static_cast<f32>(index % 5) * 1.1f - 2.0f,
-                                             1.0f + static_cast<f32>(index / 5) * 1.05f,
-                                             static_cast<f32>(index % 3) * 0.3f}));
-        }
-        fixture.world.optimize();
+        const std::vector<BodyId> cubes = addPile(fixture);
         fixture.step(120);
-        std::vector<BodyPose> poses;
-        for (const BodyId cube : cubes)
-        {
-            poses.push_back(fixture.world.pose(cube));
-        }
-        return poses;
+        return posesOf(fixture, cubes);
     };
     const std::vector<BodyPose> alone = run(1);
     const std::vector<BodyPose> together = run(4);
     CHECK((alone == together));
     // They did move, and none went through the floor.
     CHECK(std::ranges::all_of(alone, [](const BodyPose& pose) { return pose.position.y > 0.3f; }));
+}
+
+// JobSystem::submit runs a job at once when the queue of the thread has no place for it, and Jolt stops the
+// program if one of its jobs runs inside another. It also happens, rarely, when the queue is not full.
+TEST_CASE("physics::PhysicsWorld: a step from a thread whose queue fills up")
+{
+    constexpr u32 kSteps = 80;
+    std::vector<BodyPose> expected;
+    {
+        PhysicsFixture fixture(1);
+        const std::vector<BodyId> cubes = addPile(fixture);
+        fixture.step(kSteps);
+        expected = posesOf(fixture, cubes);
+    }
+    PhysicsFixture fixture(4);
+    const std::vector<BodyId> cubes = addPile(fixture);
+
+    // The other threads are kept busy, so only this one empties its queue.
+    std::atomic<u32> held = 0;
+    std::atomic<bool> open = false;
+    std::vector<std::unique_ptr<Job>> holds;
+    while (held.load() + 1 < fixture.jobs.threadCount())
+    {
+        const u32 before = held.load();
+        holds.push_back(std::make_unique<Job>(
+            [&held, &open](u32, u32, u32 thread)
+            {
+                if (thread == 0)
+                {
+                    return; // here it would wait for itself
+                }
+                ++held;
+                open.wait(false);
+            }));
+        fixture.jobs.submit(*holds.back());
+        while (held.load() == before && !holds.back()->isDone())
+        {
+            std::this_thread::yield();
+        }
+    }
+
+    // How many jobs the queue holds: the first that does not fit runs at once.
+    std::vector<std::unique_ptr<Job>> fillers;
+    do
+    {
+        fillers.push_back(std::make_unique<Job>([](u32, u32, u32) {}));
+        fixture.jobs.submit(*fillers.back());
+    } while (!fillers.back()->isDone());
+    fillers.pop_back();
+    const auto drain = [&fixture, &fillers]
+    {
+        for (const std::unique_ptr<Job>& filler : fillers)
+        {
+            fixture.jobs.wait(*filler);
+        }
+    };
+    drain();
+    CHECK(fillers.size() > kSteps);
+
+    // Each step finds a place more than the one before, so the queue fills up at each point of a step.
+    for (u32 places = 0; places < kSteps; ++places)
+    {
+        for (usize index = places; index < fillers.size(); ++index)
+        {
+            fixture.jobs.submit(*fillers[index]);
+        }
+        fixture.step(1);
+        drain();
+    }
+    open = true;
+    open.notify_all();
+    for (const std::unique_ptr<Job>& hold : holds)
+    {
+        fixture.jobs.wait(*hold);
+    }
+    CHECK((posesOf(fixture, cubes) == expected));
 }
 
 TEST_CASE("physics::PhysicsWorld: a step takes no memory once the world runs")
@@ -410,4 +501,62 @@ TEST_CASE("physics::PhysicsWorld: the triangles for the debug drawing are near t
     fixture.world.collectTriangles({Vec3(-20.0f), Vec3(20.0f)}, 1000, triangles, CollisionLayer::Static);
     CHECK(triangles.size() == 12);
     CHECK((triangles[0].motion == BodyMotion::Static));
+}
+
+TEST_CASE("physics::PhysicsWorld: it tells the hits once, with how hard they were")
+{
+    PhysicsFixture fixture;
+    const BodyId floor = fixture.addFloor();
+    BodyDesc desc;
+    desc.shape = CollisionShape::box(Vec3(0.25f));
+    desc.motion = BodyMotion::Dynamic;
+    desc.layer = CollisionLayer::Dynamic;
+    desc.pose.position = {1.0f, 1.25f, 0.0f}; // a meter to fall: 4.4 m/s
+    desc.mass = 10.0f;
+    desc.userData = 5;
+    const BodyId crate = fixture.world.createBody(desc);
+
+    std::vector<physics::Impact> impacts;
+    for (u32 i = 0; i < 120; ++i)
+    {
+        fixture.step(1);
+        impacts.insert(impacts.end(), fixture.world.impacts().begin(), fixture.world.impacts().end());
+    }
+    REQUIRE(impacts.size() == 1);
+    const physics::Impact& impact = impacts.front();
+    const usize first = impact.bodies[0] == crate ? 0u : 1u;
+    CHECK((impact.bodies[first] == crate));
+    CHECK((impact.bodies[1 - first] == floor));
+    CHECK(impact.userData[first] == 5);
+    CHECK(impact.speed == doctest::Approx(4.4f).epsilon(0.05));
+    CHECK(impact.impulse == doctest::Approx(44.0f).epsilon(0.1));
+    checkNear(impact.position, {1.0f, 0.0f, 0.0f}, 0.05f);
+    checkNear(impact.normal, {0.0f, first == 0 ? -1.0f : 1.0f, 0.0f}, 0.01f);
+}
+
+TEST_CASE("physics::PhysicsWorld: a hit that is too weak is not told")
+{
+    physics::PhysicsWorldDesc worldDesc;
+    worldDesc.minImpactImpulse = 60.0f;
+    PhysicsFixture fixture(0, worldDesc);
+    fixture.addFloor();
+    BodyDesc desc;
+    desc.shape = CollisionShape::box(Vec3(0.25f));
+    desc.motion = BodyMotion::Dynamic;
+    desc.layer = CollisionLayer::Dynamic;
+    for (const f32 mass : {10.0f, 20.0f})
+    {
+        CAPTURE(mass);
+        desc.pose.position = {mass / 10.0f, 1.25f, 0.0f};
+        desc.mass = mass;
+        const BodyId crate = fixture.world.createBody(desc);
+        usize count = 0;
+        for (u32 i = 0; i < 60; ++i)
+        {
+            fixture.step(1);
+            count += fixture.world.impacts().size();
+        }
+        CHECK(count == (mass > 15.0f ? 1u : 0u));
+        fixture.world.destroyBody(crate);
+    }
 }

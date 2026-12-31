@@ -1,6 +1,6 @@
 # physics
 
-> **Stato: parziale.** Da M10.4 ci sono il mondo, le forme, i corpi e le query, sopra Jolt Physics; `kay-cook` prepara le forme delle mesh, e [game](game.md#qualcosa-di-solido) dà un corpo alle entità della scena. Si prova con la [scena della fisica](sandbox.md#la-scena-della-fisica) della sandbox. Il personaggio arriva con M10.5.
+> **Stato: parziale.** Da M10.4 ci sono il mondo, le forme, i corpi e le query, sopra Jolt Physics; `kay-cook` prepara le forme delle mesh, e [game](game.md#qualcosa-di-solido) dà un corpo alle entità della scena. Si prova con la [scena della fisica](sandbox.md#la-scena-della-fisica) della sandbox. Da M10.5 ci sono anche il personaggio e gli urti di ogni passo.
 
 | | |
 | --- | --- |
@@ -74,6 +74,41 @@ Una `CollisionShape` non cambia più dopo che è nata, e molti corpi possono usa
 
 Un `CollisionLayer` dice con chi un corpo si urta: `Static`, `Dynamic`, `Character`, `Trigger` (si accorge di chi entra, ma non ferma nessuno) e `Query` (solo per raggi e sweep). `collide(a, b)` dà la regola, e una `LayerMask` sceglie chi può rispondere a una query: di default `kSolidLayers`.
 
+### Il personaggio
+
+Un `Character` è una capsula in piedi che cammina. Non lo muove il passo del mondo, come un corpo: va subito dove gli si dice, scivola lungo i muri, sale i gradini e spinge ciò che pesa poco.
+
+```cpp
+#include "kay/physics/Character.h"
+
+CharacterDesc desc;
+desc.position = {0.0f, 0.0f, 0.0f}; // dei piedi
+Character character(world, desc);
+
+// A ogni passo, dopo i moveKinematic e prima di world.step:
+character.move(velocity, seconds);
+const Ground ground = character.ground();
+if (ground.state == Ground::State::Walkable)
+{
+    // può saltare; ground.velocity è quella della piattaforma che lo porta
+}
+```
+
+- Gravità, salto e velocità di cammino non sono suoi: li decide chi chiama `move`.
+- `velocity()` è quella con cui si è mosso davvero: zero contro un muro.
+- `setHeight` lo accovaccia o lo rialza, con i piedi fermi. Restituisce falso, e non cambia nulla, se sopra la testa non c'è posto.
+- `CharacterDesc` ha le misure: raggio 0,3 m, altezza 1,8 m, gradini fino a 0,3 m, pendenze fino a 45°, spinta di 300 N.
+- Gli altri lo vedono come un corpo nel layer `Character`: lo trovano le query, e ciò che gli cade addosso si ferma. Un raggio che parte da lui deve quindi escludere quel layer.
+- Dove due lastre dello stesso pavimento si toccano si alza di 4–5 mm, e scendendo un gradino resta in aria fino a tre passi: chi disegna la camera e chi decide se può saltare devono tollerarlo.
+
+### Gli urti
+
+`impacts()` dà gli urti dell'ultimo passo: i due corpi, il punto, la velocità con cui si sono incontrati e l'impulso. Servono ai suoni e ai danni.
+
+- Ce n'è uno per coppia di corpi, il più forte, e solo quando il contatto nasce: chi resta appoggiato non urta di nuovo.
+- Sotto `PhysicsWorldDesc::minImpactImpulse` (0,5 N·s) non si contano.
+- L'elenco vale fino al passo dopo, è in un ordine che non dipende dai thread e tiene al più `kMaxImpacts` urti.
+
 ### Le query
 
 | Funzione | Risponde |
@@ -88,7 +123,7 @@ Un `CollisionLayer` dice con chi un corpo si urta: `Static`, `Dynamic`, `Charact
 - **Una `PhysicsLibrary` alla volta**, creata prima della prima forma e distrutta dopo l'ultimo mondo: Jolt tiene uno stato globale, e lei ne è la proprietaria. Un assert lo controlla.
 - **Il passo è fisso.** `step` va chiamata sempre con la stessa durata, quella di [game](game.md): così il risultato non dipende dagli fps.
 - **I thread non cambiano il risultato:** con 1 o 4 thread, sulla stessa macchina, gli oggetti finiscono nello stesso punto fino all'ultimo bit. Tra macchine diverse non è garantito.
-- A regime un passo non chiede memoria.
+- Quando tutto è fermo un passo non chiede memoria. Finché qualcosa si muove, Jolt ne chiede un po' due volte per passo, per rifare l'albero dei corpi. Muovere un `Character` non ne chiede.
 - Dopo aver creato i corpi fermi di un livello si chiama `optimize()` una volta.
 - Ciò che in un passo fa più strada di quanto è grande, come una palla lanciata, vuole `BodyDesc::fast`: senza, può attraversare una parete sottile. Costa di più, e serve a pochi.
 - Massa, attrito e rimbalzo sono in `BodyDesc`; le unità sono metri, chilogrammi e secondi.
@@ -110,7 +145,7 @@ Della memoria, 4 MiB sono quella in cui lavora un passo (`PhysicsWorldDesc::step
 
 | Funzione | Quando |
 | --- | --- |
-| Il personaggio, gli urti come eventi, i materiali del pavimento | M10.5 |
+| I materiali del pavimento, sotto i passi e negli urti | M10.5 |
 | Trigger e interazioni | M20.2 |
 | Ragdoll e oggetti da lanciare | M27.3 (v0.6) |
 | Giunti: cardini, molle, corde | Da pianificare |
