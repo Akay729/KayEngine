@@ -374,10 +374,10 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     }
 
     GBufferPushConstants shared;
-    shared.frame = frameConstants;
-    shared.instances = geometry.instanceData();
-    shared.materials = impl.device->bufferAddress(assets.materialBuffer());
-    shared.emissiveScale = params.emissiveScale;
+    shared.draw.frame = frameConstants;
+    shared.draw.instances = geometry.instanceData();
+    shared.draw.materials = impl.device->bufferAddress(assets.materialBuffer());
+    shared.draw.emissiveScale = params.emissiveScale;
     shared.samples = targets.samples;
     pass.executeDraws(
         static_cast<u32>(impl.visible.parts.size()),
@@ -407,12 +407,12 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
                 if (part.mesh != boundMesh)
                 {
                     commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
-                    constants.vertices = impl.device->bufferAddress(mesh.vertices);
+                    constants.draw.vertices = impl.device->bufferAddress(mesh.vertices);
                     boundMesh = part.mesh;
                 }
-                constants.instance = part.instance;
-                constants.material = mesh.parts[part.part].material;
-                constants.flags = part.mirrored ? kInstanceMirrored : 0u;
+                constants.draw.instance = part.instance;
+                constants.draw.material = mesh.parts[part.part].material;
+                constants.draw.flags = part.mirrored ? kInstanceMirrored : 0u;
                 commands.pushConstants(constants);
                 commands.drawIndexed(visible.indexCount, 1, visible.firstIndex);
             }

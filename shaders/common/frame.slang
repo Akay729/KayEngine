@@ -26,3 +26,14 @@ public struct FrameConstants
     public float4x4 previousClipFromWorld; // 476: the frame before's, without the jitter
     public float2 jitter; // 540: how far the projection moves the image, in pixels (x right, y down)
 };
+
+// The world-space point of the pixel whose center is `pixel` (SV_Position) at reversed-Z depth `depth`: the
+// inverse of the camera's view and projection applied to the clip-space point. The viewport is flipped, so
+// row 0 is the top of the image, +1 in normalized device coordinates.
+public float3 worldPosition(FrameConstants* frame, float2 pixel, float depth)
+{
+    let uv = pixel / float2(frame->sceneSize);
+    let clip = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let world = mul(frame->worldFromClip, clip);
+    return world.xyz / world.w;
+}

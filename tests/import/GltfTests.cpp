@@ -529,6 +529,52 @@ TEST_CASE("import::loadGltf: names and image files that the JSON writes with esc
     CHECK(scene->images[0].image.width == 2);
 }
 
+TEST_CASE("import::loadGltf: a BLEND material that lets nothing be seen through is opaque")
+{
+    const ScratchDirectory scratch("kay-gltf-tests");
+    for (const std::string_view name : {"rgba_2x2.png", "opaque_rgba_2x1.png", "orange_16x8.jpg"})
+    {
+        copyDataFile(name, scratch.path());
+    }
+    const std::string text = R"({
+        "asset": {"version": "2.0"},
+        "images": [{"uri": "rgba_2x2.png"}, {"uri": "opaque_rgba_2x1.png"}, {"uri": "orange_16x8.jpg"}],
+        "textures": [{"source": 0}, {"source": 1}, {"source": 2}],
+        "materials": [
+            {"alphaMode": "BLEND"},
+            {"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 0.5]}},
+            {"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+            {"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}},
+            {"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}}},
+            {"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2},
+                                                            "baseColorFactor": [1, 1, 1, 0.5]}},
+            {"alphaMode": "OPAQUE", "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 0.5]}}]
+    })";
+    const std::filesystem::path path = scratch.path() / "blend.gltf";
+    REQUIRE(kay::writeBinaryFile(path, std::as_bytes(std::span(text))));
+    const std::array<AlphaMode, 7> expected = {AlphaMode::Opaque, AlphaMode::Blend,  AlphaMode::Blend,
+                                               AlphaMode::Opaque, AlphaMode::Opaque, AlphaMode::Blend,
+                                               AlphaMode::Opaque};
+    const std::optional<SceneAsset> scene = kay::import::loadGltf(path);
+    const std::optional<kay::import::GltfFile> file = kay::import::readGltf(path);
+    REQUIRE(scene.has_value());
+    REQUIRE(file.has_value());
+    REQUIRE(scene->materials.size() == expected.size());
+    REQUIRE(file->asset.materials.size() == expected.size());
+    for (usize i = 0; i < expected.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK((scene->materials[i].alphaMode == expected[i]));
+        CHECK((file->asset.materials[i].alphaMode == expected[i]));
+    }
+    // Nobody reads the alpha of an image that only opaque materials use; that of the last one, a transparent
+    // material reads.
+    REQUIRE(file->images.size() == 3);
+    CHECK((file->images[0].use == TextureUse::ColorAndAlpha));
+    CHECK((file->images[1].use == TextureUse::Color));
+    CHECK((file->images[2].use == TextureUse::ColorAndAlpha));
+}
+
 TEST_CASE("import::loadGltf: files that cannot be loaded give nothing")
 {
     const ExpectedErrors expectedErrors;

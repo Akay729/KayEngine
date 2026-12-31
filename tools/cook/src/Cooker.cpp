@@ -56,7 +56,7 @@ using assets::CookedSource;
 // Goes up when the cooker makes something else of the same source, a better order of the triangles for
 // example: then everything is cooked again. The formats of the files have versions of their own
 // (assets::cookedVersion).
-constexpr u32 kCookerVersion = 3;
+constexpr u32 kCookerVersion = 4;
 
 constexpr std::string_view kContent = "content:/";
 constexpr std::string_view kCooked = "cooked:/";
@@ -204,6 +204,32 @@ struct SourceFiles
         hasher.add(part.material);
     }
     return hasher.finish();
+}
+
+// The corrections of the .meta of `source`. False, logged, when the scene has no material with that name.
+[[nodiscard]] bool makeTransparent(std::vector<assets::Material>& materials,
+                                   std::span<const TransparentMaterial> corrections, std::string_view source)
+{
+    for (const TransparentMaterial& correction : corrections)
+    {
+        bool found = false;
+        for (assets::Material& material : materials)
+        {
+            if (material.name == correction.name)
+            {
+                material.alphaMode = assets::AlphaMode::Blend;
+                material.baseColorFactor[3] = correction.alpha;
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            logError("{}: \"transparentMaterials\" names '{}', and the scene has no such material",
+                     metaPath(source), correction.name);
+            return false;
+        }
+    }
+    return true;
 }
 
 // Of an image as its file has it.
@@ -420,6 +446,10 @@ private:
             return false;
         }
         cooked.key = *key;
+        if (!makeTransparent(gltf->asset.materials, meta.transparentMaterials, cooked.path))
+        {
+            return false; // logged
+        }
 
         std::vector<assets::SceneMesh>& meshes = gltf->asset.meshes;
         const std::vector<import::EncodedImage>& images = gltf->images;

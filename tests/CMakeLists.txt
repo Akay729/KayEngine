@@ -74,6 +74,7 @@ add_executable(kay-tests
     render/TimingAveragesTests.cpp
     render/TonemapReference.h
     render/TonemapTests.cpp
+    render/TransparentTests.cpp
     rhi/BufferTests.cpp
     rhi/CompressedTextureTests.cpp
     rhi/DeviceTests.cpp

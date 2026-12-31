@@ -5,6 +5,13 @@
         "levelsOfDetail": true,
         "closedParts": true,
         "compressTextures": true,
-        "textureReduction": 0.0
+        "textureReduction": 0.0,
+        "transparentMaterials": {
+            "Window glass": 0.1,
+            "Glass table": 0.42,
+            "Stove glass": 0.3,
+            "Lamp glass": 0.5,
+            "Glass set": 0.15
+        }
     }
 }

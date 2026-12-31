@@ -221,16 +221,24 @@ GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
     {
         pass.read(history);
     }
+    if (params.reactive)
+    {
+        pass.read(params.reactive);
+    }
     // Every pixel is written, by a group of kGroupSize x kGroupSize pixels.
     pass.write(output).execute(
         [device = m_device, &graph, current = params.current, velocity = params.velocity,
-         depth = params.depth, history, output, constants, size = params.size,
+         depth = params.depth, reactive = params.reactive, history, output, constants, size = params.size,
          pipeline = m_pipeline](rhi::CommandList& commands) mutable
         {
             constants.currentTexture = device->textureIndex(graph.texture(current));
             constants.velocityTexture = device->textureIndex(graph.texture(velocity));
             constants.depthTexture = device->textureIndex(graph.texture(depth));
             constants.outputTexture = device->textureIndex(graph.texture(output));
+            if (reactive)
+            {
+                constants.reactiveTexture = device->textureIndex(graph.texture(reactive));
+            }
             // Without a history the shader does not read it: any valid index will do.
             constants.historyTexture =
                 history.isValid() ? device->textureIndex(graph.texture(history)) : constants.currentTexture;

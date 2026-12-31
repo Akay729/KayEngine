@@ -37,10 +37,10 @@ using kay::render::DetailView;
 using kay::render::FrameGeometry;
 using kay::render::FramePart;
 using kay::render::GpuAssets;
+using kay::render::PartGroup;
 using kay::render::PartVariant;
 using kay::render::RenderInstance;
 using kay::render::RenderView;
-using kay::render::SeenBy;
 using kay::render::VisibleParts;
 using kay::rhi::CullMode;
 using kay::rhi::Device;
@@ -282,7 +282,7 @@ TEST_CASE("render::FrameGeometry: only the light that casts the shadow sees the 
     CHECK(fixture.geometry->parts()[visible.parts[0].part].instance == 0);
     CHECK(visible.culledCount == 3);
     CHECK(visible.triangleCount == 1);
-    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible, SeenBy::ShadowLight);
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible, PartGroup::Shadow);
     CHECK(visible.parts.size() == 4);
     CHECK(visible.culledCount == 0);
     // The frustum of the light leaves them out as the others.
@@ -290,9 +290,51 @@ TEST_CASE("render::FrameGeometry: only the light that casts the shadow sees the 
     const Mat4 away =
         kay::math::lookAt(Vec3(0.5f, 0.5f, 5.0f), Vec3(0.5f, 0.5f, 10.0f), Vec3(0.0f, 1.0f, 0.0f));
     fixture.geometry->partsInside(*fixture.assets, Frustum::fromViewProjection(projection * away),
-                                  std::nullopt, visible, SeenBy::ShadowLight);
+                                  std::nullopt, visible, PartGroup::Shadow);
     CHECK(visible.parts.empty());
     CHECK(visible.culledCount == 4);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::FrameGeometry: the transparent parts come last, and only who asks for them gets them")
+{
+    // Of the three parts of the first mesh, the one with the mask is transparent instead.
+    SceneAsset asset = testAsset();
+    asset.materials[1].alphaMode = AlphaMode::Blend;
+    GeometryFixture fixture(asset);
+    RenderView view;
+    view.camera.position = Vec3(10.5f, 0.5f, 7.0f);
+    view.instances.push_back(RenderInstance{0, Mat4(1.0f)});
+    view.instances.push_back(RenderInstance{1, Mat4(1.0f)});
+    view.instances.push_back(RenderInstance{0, glm::scale(Mat4(1.0f), Vec3(-1.0f, 1.0f, 1.0f))});
+    REQUIRE(fixture.geometry->update(view, *fixture.assets));
+    const std::span<const FramePart> parts = fixture.geometry->parts();
+    REQUIRE(parts.size() == 7);
+    for (usize i = 0; i < parts.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(parts[i].transparent == (i >= 5));
+    }
+    // In the order of the view, with the variant that the shadow map draws. Their distance is that of the
+    // middle of their mesh, which goes from 0 to 21 m: seven meters from the camera, and 21 more to the side
+    // when mirrored.
+    checkPart(parts[5], variant(CullMode::Back, true), 0, 1);
+    checkPart(parts[6], variant(CullMode::Front, true), 2, 1);
+    CHECK(parts[5].cameraDistance == doctest::Approx(7.0f));
+    CHECK(parts[6].cameraDistance == doctest::Approx(std::sqrt(7.0f * 7.0f + 21.0f * 21.0f)));
+
+    VisibleParts visible;
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible);
+    REQUIRE(visible.parts.size() == 5);
+    CHECK(visible.parts[4].part == 4);
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible,
+                                  PartGroup::Transparent);
+    REQUIRE(visible.parts.size() == 2);
+    CHECK(visible.parts[0].part == 5);
+    CHECK(visible.parts[1].part == 6);
+    CHECK(visible.culledCount == 0);
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible, PartGroup::Shadow);
+    CHECK(visible.parts.size() == 7);
     checkNoMessages(*fixture.device);
 }
 

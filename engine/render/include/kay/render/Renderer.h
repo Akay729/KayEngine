@@ -79,14 +79,15 @@ struct FrameResult
 // the settings, with the emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter", at half
 // resolution between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute how much of the ambient
 // light reaches each pixel; "LightClusters" lists the lights that reach each block of the view; "Lighting"
-// adds to hdr the light of the view's lights and of the ambient light; "Exposure" measures hdr, when the
+// adds to hdr the light of the view's lights and of the ambient light; "Transparent" draws the transparent
+// surfaces over it, with the same lights; "Exposure" measures hdr, when the
 // settings ask for the automatic exposure; "Tonemap" brings hdr onto the output with the exposure and the
 // tonemapping curve, stretching it when it is smaller. When the settings ask for a target of the G-buffer, or
 // for the ambient occlusion, "GBufferView" draws it and takes the place of "Exposure": "Tonemap" then shows
 // that image as it is. When the program gives a DebugDraw with lines, "DebugDraw" draws them before
 // "Tonemap", which lays them over the final image. "Shadow" draws the shadow map of a spot light before
-// "Lighting". The antialiasing is "TAA", between "Lighting" and "Exposure", or the MSAA: a G-buffer with more
-// samples per pixel, which "GBuffer" resolves and "Lighting" reads sample by sample on the edges.
+// "Lighting". The antialiasing is "TAA", between "Transparent" and "Exposure", or the MSAA: a G-buffer with
+// more samples per pixel, which "GBuffer" resolves and "Lighting" reads sample by sample on the edges.
 class Renderer
 {
 public:
@@ -105,7 +106,8 @@ public:
     // debug panel lists them: "GBuffer", which then only clears the G-buffer; "AmbientOcclusion", without
     // which its filter does not run either and only the occlusion of the materials' maps counts;
     // "LightClusters", without which every pixel computes all the lights: the same image, slower; "Lighting",
-    // without which hdr holds the emitted light alone; "DebugDraw", without which the lines of the debug
+    // without which hdr holds the emitted light alone; "Transparent", without which the transparent surfaces
+    // are not drawn; "DebugDraw", without which the lines of the debug
     // drawing are not drawn. It needs no Renderer: a program can declare them before it has a device.
     static void declarePasses(RenderSettings& settings);
 
@@ -127,8 +129,10 @@ public:
     // view whose mesh is not in the GpuAssets.
     [[nodiscard]] u32 drawCount() const;
     [[nodiscard]] u32 culledCount() const;
-    // The triangles of those draw calls, with the levels of detail that RenderSettings::levelsOfDetail chose,
-    // and of those of the shadow map (0 without one).
+    // The draw calls of the pass "Transparent" (TransparentPass::drawCount); 0 when it is turned off.
+    [[nodiscard]] u32 transparentDrawCount() const;
+    // The triangles of the draw calls of those two passes, with the levels of detail that
+    // RenderSettings::levelsOfDetail chose, and of those of the shadow map (0 without one).
     [[nodiscard]] u64 triangleCount() const;
     [[nodiscard]] u64 shadowTriangleCount() const;
     [[nodiscard]] u32 skippedInstances() const;

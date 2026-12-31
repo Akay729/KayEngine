@@ -50,6 +50,7 @@
 #include "kay/render/ShadowPass.h"
 #include "kay/render/TexturePool.h"
 #include "kay/render/TonemapPass.h"
+#include "kay/render/TransparentPass.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -536,13 +537,14 @@ TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the ima
 TEST_CASE("render::Renderer: the standard frame of a cube")
 {
     RendererFixture fixture;
-    REQUIRE(fixture.settings.passes.size() == 6);
+    REQUIRE(fixture.settings.passes.size() == 7);
     CHECK(fixture.settings.passes[0].name == GBufferPass::kName);
     CHECK(fixture.settings.passes[1].name == ShadowPass::kName);
     CHECK(fixture.settings.passes[2].name == AmbientOcclusionPass::kName);
     CHECK(fixture.settings.passes[3].name == LightClustersPass::kName);
     CHECK(fixture.settings.passes[4].name == LightingPass::kName);
-    CHECK(fixture.settings.passes[5].name == DebugDrawPass::kName);
+    CHECK(fixture.settings.passes[5].name == kay::render::TransparentPass::kName);
+    CHECK(fixture.settings.passes[6].name == DebugDrawPass::kName);
 
     FrameResult result;
     std::vector<std::byte> image;
@@ -1196,9 +1198,9 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
 {
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
-    for (const char* name :
-         {"gbuffer.spv", "ambient_occlusion.spv", "light_clusters.spv", "lighting.spv", "lighting_vertex.spv",
-          "gbuffer_view.spv", "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
+    for (const char* name : {"gbuffer.spv", "ambient_occlusion.spv", "light_clusters.spv", "lighting.spv",
+                             "lighting_vertex.spv", "forward.spv", "gbuffer_view.spv", "exposure.spv",
+                             "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -1217,10 +1219,11 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // as it is (for the parts that do not move, with the TAA), the six of "Shadow", the five of the ambient
     // occlusion (the first pass, the filter at full and at half resolution, the copy of the depth and the
     // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
-    // MSAA) and those of "LightClusters", "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed.
-    // Those of "GBuffer" with more samples come with the first frame that uses them.
+    // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA) and those of
+    // "LightClusters", "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed. Those of "GBuffer"
+    // with more samples come with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 39);
+    CHECK(result.checked == 43);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1228,7 +1231,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 39);
+    CHECK(result.checked == 43);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

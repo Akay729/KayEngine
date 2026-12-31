@@ -7,6 +7,7 @@ kay_add_shaders(kay-shaders
         ambient_occlusion.slang
         debug_draw.slang
         exposure.slang
+        forward.slang
         gbuffer.slang
         gbuffer_view.slang
         imgui.slang

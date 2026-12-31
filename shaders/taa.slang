@@ -18,7 +18,8 @@ import common.frame;
 
 // Scalar layout, 128 bytes: frame at 0, currentTexture at 8, historyTexture at 12, velocityTexture at 16,
 // depthTexture at 20, outputTexture at 24, exposure at 28, currentWeight at 32, filterWeights at 36,
-// historyFromClip at 72, cameraMoved at 120. Mirrored by TaaPushConstants in engine/render/src/GpuTypes.h.
+// historyFromClip at 72, cameraMoved at 120, reactiveTexture at 124. Mirrored by TaaPushConstants in
+// engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // FrameConstantsBuffer::write: the size of the image
@@ -40,6 +41,9 @@ struct PushConstants
     // (TaaParams::previousClipFromClip).
     float4 historyFromClip[3];
     uint cameraMoved; // 0: what stands still has no velocity, and historyFromClip is not set
+    // Of how much of each pixel the transparent surfaces cover (shaders/forward.slang), or kNoTexture when
+    // there are none, or nothing has moved.
+    uint reactiveTexture;
 };
 
 [[vk::push_constant]]
@@ -148,6 +152,13 @@ bool isRidge(float center, float a, float b)
     let toB = center - b;
     return toA * toB > 0.0 && min(abs(toA), abs(toB)) > kRidgeContrast * max(center, max(a, b));
 }
+
+// How much the current frame counts at least where transparent surfaces cover the whole pixel; less in proportion
+// where they cover less. The pixel shows them together with what is behind, which moves in another way: the
+// history is right for the surface behind, and wrong for what is in front. With half, the error under a moving
+// glass went from 0.02 to 0.004 (tests/render/TransparentTests.cpp), and some of the antialiasing stays. Where
+// the glass has just left, clipping the history is enough.
+static const float kReactiveWeight = 0.5;
 
 // The velocity that the pass "GBuffer" leaves where a surface stands still, and where nothing is drawn
 // (render::kVelocityFromDepth): the pass computes it from the depth (stillVelocity).
@@ -288,8 +299,15 @@ void csMain(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID, uint 
                 isRidge(center.x, tileColors[up - 1].x, tileColors[down + 1].x) ||
                 isRidge(center.x, tileColors[up + 1].x, tileColors[down - 1].x);
     }
-    let kept = still && !ridge && lock > 0.0;
-    let nextLock = !still ? 0.0 : (ridge ? 1.0 : max(lock - 1.0 / kLockFrames, 0.0));
-    let blended = lerp(kept ? history : clipped, filtered, pushConstants.currentWeight);
+    var reactive = 0.0;
+    if (pushConstants.reactiveTexture != kNoTexture)
+    {
+        reactive = gTextures[pushConstants.reactiveTexture].Load(int3(texel, 0)).r;
+    }
+    let locked = still && reactive == 0.0;
+    let kept = locked && !ridge && lock > 0.0;
+    let nextLock = !locked ? 0.0 : (ridge ? 1.0 : max(lock - 1.0 / kLockFrames, 0.0));
+    let weight = max(pushConstants.currentWeight, reactive * kReactiveWeight);
+    let blended = lerp(kept ? history : clipped, filtered, weight);
     writeOutput(texel, blended, nextLock);
 }

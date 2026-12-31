@@ -26,11 +26,13 @@ target_sources(kay-render
         src/RenderGraph.cpp
         src/Renderer.cpp
         src/RenderSettings.cpp
+        src/SceneLights.h
         src/ShadowPass.cpp
         src/TaaPass.cpp
         src/TexturePool.cpp
         src/TimingAverages.cpp
         src/TonemapPass.cpp
+        src/TransparentPass.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -59,7 +61,8 @@ target_sources(kay-render
             include/kay/render/TaaPass.h
             include/kay/render/TexturePool.h
             include/kay/render/TimingAverages.h
-            include/kay/render/TonemapPass.h)
+            include/kay/render/TonemapPass.h
+            include/kay/render/TransparentPass.h)
 
 # render does not know scene (ARCHITECTURE.md §3): every frame the program copies what render needs out of the
 # scene into a RenderView, made of math's matrices and assets' light types. It draws through rhi only, never

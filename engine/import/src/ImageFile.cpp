@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "StbImage.h"
+#include "kay/assets/Ktx2.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
@@ -52,6 +53,42 @@ std::optional<assets::Image> loadImage(const std::filesystem::path& path,
         return std::nullopt; // readBinaryFile has already logged why
     }
     return decodeImage(*encoded, toUtf8String(path), options);
+}
+
+bool hasTransparency(std::span<const std::byte> encoded, std::string_view name)
+{
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    if (encoded.size() > static_cast<usize>(INT_MAX) ||
+        stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(encoded.data()),
+                              static_cast<int>(encoded.size()), &width, &height, &channels) == 0)
+    {
+        return false; // whoever loads it says why
+    }
+    // A PNG without an alpha channel can still name a transparent color, in a chunk before its pixels.
+    const std::string_view file(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+    const bool hasAlphaChannel = channels == STBI_grey_alpha || channels == STBI_rgb_alpha;
+    if (!hasAlphaChannel && file.substr(0, file.find("IDAT")).find("tRNS") == std::string_view::npos)
+    {
+        return false;
+    }
+    assets::ImageLoadOptions options;
+    options.generateMips = false;
+    options.maxSize = assets::kAnyImageSize;
+    const std::optional<assets::Image> image = decodeImage(encoded, name, options);
+    if (!image)
+    {
+        return false;
+    }
+    for (usize alpha = 3; alpha < image->pixels.size(); alpha += assets::kImageBytesPerPixel)
+    {
+        if (image->pixels[alpha] != std::byte{0xFF})
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace kay::import

@@ -45,6 +45,20 @@ constexpr i64 kMetaVersion = 1;
     return read.has_value();
 }
 
+[[nodiscard]] bool readTransparentMaterials(const Json& json, std::vector<TransparentMaterial>& materials)
+{
+    for (const JsonMember& member : json.members())
+    {
+        const f64 alpha = member.value.toReal().value_or(-1.0);
+        if (alpha < 0.0 || alpha > 1.0)
+        {
+            return false;
+        }
+        materials.push_back(TransparentMaterial{member.name, static_cast<f32>(alpha)});
+    }
+    return !materials.empty();
+}
+
 // Reads one setting into `meta`; false when it does not exist for this kind of source, or its value makes no
 // sense.
 [[nodiscard]] bool readSetting(const JsonMember& setting, CookedKind kind, AssetMeta& meta)
@@ -62,7 +76,9 @@ constexpr i64 kMetaVersion = 1;
     if (kind == CookedKind::Scene)
     {
         return (setting.name == "levelsOfDetail" && readBool(setting.value, meta.meshes.levelsOfDetail)) ||
-               (setting.name == "closedParts" && readBool(setting.value, meta.meshes.closedParts));
+               (setting.name == "closedParts" && readBool(setting.value, meta.meshes.closedParts)) ||
+               (setting.name == "transparentMaterials" &&
+                readTransparentMaterials(setting.value, meta.transparentMaterials));
     }
     const std::string* const text = setting.value.string();
     const std::optional<import::TextureUse> use =
@@ -143,6 +159,11 @@ void addTo(Hasher& hasher, const AssetMeta& meta)
     hasher.add(u32{meta.meshes.levelsOfDetail});
     hasher.add(u32{meta.meshes.closedParts});
     addTo(hasher, meta.textures);
+    for (const TransparentMaterial& material : meta.transparentMaterials)
+    {
+        hasher.add(material.name);
+        hasher.add(material.alpha);
+    }
 }
 
 void addTo(Hasher& hasher, const import::TextureOptions& options)

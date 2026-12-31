@@ -46,7 +46,7 @@ constexpr u32 kSettlingFrames = 10;
 constexpr u32 kCountedFrames = 100;
 constexpr f32 kDeltaSeconds = 1.0f / 60.0f;
 
-// A cube in front of a wall, both with the same mesh.
+// A cube in front of a wall, both with the same mesh, and another one of glass beside each of them.
 [[nodiscard]] kay::assets::SceneAsset cubeAsset()
 {
     const kay::assets::Mesh cube = kay::assets::makeCube(1.0f);
@@ -61,6 +61,15 @@ constexpr f32 kDeltaSeconds = 1.0f / 60.0f;
     mesh.parts.push_back(part);
     kay::assets::computeBounds(mesh);
     asset.materials.emplace_back();
+    // The same cube of glass.
+    kay::assets::SceneMesh glass = mesh;
+    glass.name = "test: glass cube";
+    glass.parts[0].material = 1;
+    asset.meshes.push_back(std::move(glass));
+    kay::assets::Material& transparent = asset.materials.emplace_back();
+    transparent.alphaMode = kay::assets::AlphaMode::Blend;
+    transparent.baseColorFactor[3] = 0.25f;
+    transparent.doubleSided = true;
     return asset;
 }
 
@@ -72,6 +81,11 @@ constexpr f32 kDeltaSeconds = 1.0f / 60.0f;
     view.instances.push_back(kay::render::RenderInstance{mesh, Mat4(1.0f)});
     view.instances.push_back(kay::render::RenderInstance{
         mesh, glm::scale(glm::translate(Mat4(1.0f), Vec3(0.0f, 0.0f, -2.0f)), Vec3(8.0f, 8.0f, 0.1f))});
+    for (const f32 z : {0.0f, -1.0f})
+    {
+        view.instances.push_back(
+            kay::render::RenderInstance{mesh + 1, glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, z))});
+    }
     kay::render::RenderLight spot;
     spot.type = kay::assets::LightType::Spot;
     spot.position = Vec3(0.0f, 3.0f, 3.0f);

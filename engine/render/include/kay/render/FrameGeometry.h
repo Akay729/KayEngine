@@ -44,8 +44,13 @@ struct FramePart
     // its own velocity, for the others the camera's movement is enough.
     bool moving = false;
     bool shadowOnly = false; // RenderInstance::shadowOnly
-    f32 scale = 1.0f;        // the most that the instance's transform stretches the mesh, in any direction
-    math::Aabb bounds;       // in world space; empty when the part has no box
+    // The material is transparent (assets::AlphaMode::Blend): the pass "Transparent" draws it. Its variant is
+    // the one with an alpha mask, for the shadow map.
+    bool transparent = false;
+    f32 scale = 1.0f; // the most that the instance's transform stretches the mesh, in any direction
+    // Only for a transparent part: how far the center of the box of its mesh is from the camera, in meters.
+    f32 cameraDistance = 0.0f;
+    math::Aabb bounds; // in world space; empty when the part has no box
 };
 
 // Where the parts are seen from, to choose their levels of detail: a camera, or a light that casts a shadow.
@@ -63,12 +68,12 @@ struct DetailView
                                        u32 imageHeight, f32 maxError);
 };
 
-// Who sees the parts that a pass draws: the light that casts the shadow sees those of the instances with
-// RenderInstance::shadowOnly too.
-enum class SeenBy : u8
+// Which parts a pass draws.
+enum class PartGroup : u8
 {
-    Camera,
-    ShadowLight,
+    Opaque,      // what the camera sees, with the alpha masks and without the transparent parts
+    Transparent, // the transparent parts that the camera sees
+    Shadow,      // what the light that casts the shadow sees: everything, RenderInstance::shadowOnly too
 };
 
 // A part that a pass draws, with the indices of the level of detail chosen for it.
@@ -83,7 +88,7 @@ struct VisiblePart
 struct VisibleParts
 {
     std::vector<VisiblePart> parts; // in the order of FrameGeometry::parts
-    u32 culledCount = 0;            // those left out
+    u32 culledCount = 0;            // those of the group that were left out
     u64 triangleCount = 0;
 };
 
@@ -110,8 +115,9 @@ public:
     // draw.
     [[nodiscard]] bool update(const RenderView& view, const GpuAssets& assets);
 
-    // About the last update. The parts of all the instances, those of one variant next to each other, so that
-    // a pass binds each pipeline once, and within a variant in the order of the view.
+    // About the last update. The parts of all the instances: first the opaque ones, those of one variant next
+    // to each other, so that a pass binds each pipeline once, and within a variant in the order of the view;
+    // then the transparent ones, in the order of the view.
     [[nodiscard]] std::span<const FramePart> parts() const;
     // The address (Device::bufferAddress) of the data of the instances, one after the other as in the view:
     // Instance in shaders/gbuffer.slang. 0 when there are no instances.
@@ -121,15 +127,15 @@ public:
     // The bytes of system memory that the lists of the parts hold.
     [[nodiscard]] u64 systemMemoryBytes() const;
 
-    // Fills `visible` with the parts that `viewer` can see through `frustum`. It leaves out those whose box
-    // is all behind one of the planes; a part without a box is always in. Without a frustum, all of them.
+    // Fills `visible` with the parts of `group` that are seen through `frustum`. It leaves out those whose
+    // box is all behind one of the planes; a part without a box is always in. Without a frustum, all of them.
     // With `detail`, each part has the simplest of its levels of detail whose error, at the distance of the
     // nearest point of its box, stays within DetailView::maxError; without, all of its triangles. The
     // distance does not depend on where the camera looks, so turning it changes no level. `assets` are those
     // of the last update.
     void partsInside(const GpuAssets& assets, const std::optional<math::Frustum>& frustum,
                      const std::optional<DetailView>& detail, VisibleParts& visible,
-                     SeenBy viewer = SeenBy::Camera) const;
+                     PartGroup group = PartGroup::Opaque) const;
 
 private:
     struct Impl;

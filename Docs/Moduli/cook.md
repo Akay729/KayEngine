@@ -107,6 +107,15 @@ Accanto a ogni sorgente, `stanza.glb.meta` per `stanza.glb`. Nasce alla prima co
 | `use` | immagini | `"colorAndAlpha"` | Ciò che gli shader leggono nell'immagine: `"color"`, `"colorAndAlpha"`, `"data"`, `"normals"` o `"mask"`. Decide il formato e come si fanno le mipmap ([tabella](import.md#preparare-una-texture)). Per le immagini di una scena lo dicono i materiali |
 | `compressTextures` | scene e immagini | `true` | Comprime le texture nei formati BC. Spenta, restano RGBA8 con il lato fino a 1024: serve a confrontare |
 | `textureReduction` | scene e immagini | `0` | Da 0 a 10: file più piccoli in cambio di qualità, e una cottura 15 volte più lunga ([quanto](import.md#preparare-una-texture)) |
+| `transparentMaterials` | scene | assente | Materiali da rendere trasparenti anche se il file li dichiara opachi: il nome e l'alpha, da 0 a 1. Per i file che non si possono correggere alla fonte |
+
+`transparentMaterials` si scrive a mano, e `kay-cook` si ferma con un errore se la scena non ha un materiale con quel nome. Oggi lo usa solo la stanza di prova, per i suoi cinque vetri:
+
+```json
+"transparentMaterials": { "Window glass": 0.1, "Glass table": 0.42 }
+```
+
+Vale per i file cotti: letta dal sorgente (`--content source`, o una scena data per percorso), la stanza ha ancora i vetri opachi.
 
 Regole:
 

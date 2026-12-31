@@ -749,17 +749,16 @@ TEST_CASE("render::GBufferPass: back faces, double-sided materials and alpha mas
         checkEmpty(drawMiddlePixel(fixture, viewOf(*transparent), params));
         checkBytes(drawMiddlePixel(fixture, viewOf(*solid), params).albedo, {255, 255, 255, 255});
     }
-    SUBCASE("a transparent material is drawn as a mask for now")
+    SUBCASE("a transparent material is for the pass Transparent")
     {
         material.alphaMode = AlphaMode::Blend;
-        material.baseColorFactor = {1.0f, 1.0f, 1.0f, 0.25f};
-        std::optional<u32> mesh;
-        {
-            const kay::tests::ExpectedErrors expectedErrors; // the warning about Blend
-            mesh = fixture.assets->addAsset(squareAsset(material));
-        }
+        material.baseColorFactor = {1.0f, 1.0f, 1.0f, 0.75f};
+        const std::optional<u32> mesh = fixture.assets->addAsset(squareAsset(material));
         REQUIRE(mesh.has_value());
+        CHECK((fixture.assets->materialInfo(1).alphaMode == AlphaMode::Blend));
         checkEmpty(drawMiddlePixel(fixture, viewOf(*mesh), params));
+        CHECK(fixture.pass->drawCount() == 0);
+        CHECK(fixture.pass->culledCount() == 0);
     }
     checkNoMessages(*fixture.device);
 }

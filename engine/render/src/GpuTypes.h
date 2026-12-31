@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Private to render: the C++ mirrors of what the shaders read from buffers and push constants, in the scalar
-// layout: shaders/common/exposure.slang, shaders/common/frame.slang, shaders/common/gbuffer.slang,
-// shaders/common/mesh.slang, shaders/common/tonemap.slang, shaders/gbuffer.slang, shaders/gbuffer_view.slang,
-// shaders/shadow.slang, shaders/ambient_occlusion.slang, shaders/lighting.slang, shaders/exposure.slang,
-// shaders/tonemap.slang and shaders/debug_draw.slang.
+// layout: the modules of shaders/common/ and the shaders of the passes.
 // Change both sides together: the asserts below catch a size or an offset that moved on this side only.
 #pragma once
 
@@ -90,8 +87,9 @@ static_assert(sizeof(GpuInstance) == 164, "must match Instance in shaders/common
 static_assert(offsetof(GpuInstance, previousWorldFromObject) == 100,
               "must match Instance in shaders/common/mesh.slang");
 
-// PushConstants in gbuffer.slang: 56 bytes.
-struct GBufferPushConstants
+// DrawConstants in common/surface.slang: 48 bytes, what the push constants of the passes that draw the meshes
+// with their materials start with.
+struct GpuDrawConstants
 {
     u64 frame = 0;     // Device::bufferAddress of this frame's FrameConstants
     u64 instances = 0; // of this frame's GpuInstance array
@@ -101,15 +99,20 @@ struct GBufferPushConstants
     u32 material = 0;
     u32 flags = 0;            // kInstanceMirrored
     f32 emissiveScale = 1.0f; // RenderSettings::emissiveScale
-    u32 samples = 1;          // of the targets
-    u32 unused = 0;           // the padding, written so that no byte pushed is left undefined
 };
-static_assert(sizeof(GBufferPushConstants) == 56, "must match PushConstants in shaders/gbuffer.slang");
-static_assert(offsetof(GBufferPushConstants, instances) == 8 &&
-                  offsetof(GBufferPushConstants, instance) == 32 &&
-                  offsetof(GBufferPushConstants, flags) == 40 &&
-                  offsetof(GBufferPushConstants, emissiveScale) == 44 &&
-                  offsetof(GBufferPushConstants, samples) == 48,
+static_assert(sizeof(GpuDrawConstants) == 48, "must match DrawConstants in shaders/common/surface.slang");
+static_assert(offsetof(GpuDrawConstants, instances) == 8 && offsetof(GpuDrawConstants, instance) == 32 &&
+                  offsetof(GpuDrawConstants, flags) == 40 && offsetof(GpuDrawConstants, emissiveScale) == 44,
+              "must match DrawConstants in shaders/common/surface.slang");
+
+// PushConstants in gbuffer.slang: 56 bytes.
+struct GBufferPushConstants
+{
+    GpuDrawConstants draw;
+    u32 samples = 1; // of the targets
+    u32 unused = 0;  // the padding, written so that no byte pushed is left undefined
+};
+static_assert(sizeof(GBufferPushConstants) == 56 && offsetof(GBufferPushConstants, samples) == 48,
               "must match PushConstants in shaders/gbuffer.slang");
 
 // PushConstants in shadow.slang: 96 bytes.
@@ -195,7 +198,7 @@ inline constexpr u32 kLightDirectional = 0;
 inline constexpr u32 kLightPoint = 1;
 inline constexpr u32 kLightSpot = 2;
 
-// Light in lighting.slang: 52 bytes, one RenderLight as the pass reads it (LightingPass fills it).
+// Light in common/lights.slang: 52 bytes, one RenderLight as the pass reads it (LightingPass fills it).
 struct GpuLight
 {
     math::Vec3 position{0.0f};  // meters; point and spot lights
@@ -206,12 +209,12 @@ struct GpuLight
     f32 spotOffset = 1.0f;      // 1 for the other lights
     u32 type = kLightPoint;     // kLight*
 };
-static_assert(sizeof(GpuLight) == 52, "must match Light in shaders/lighting.slang");
+static_assert(sizeof(GpuLight) == 52, "must match Light in shaders/common/lights.slang");
 static_assert(offsetof(GpuLight, direction) == 16 && offsetof(GpuLight, intensity) == 32 &&
                   offsetof(GpuLight, spotOffset) == 44 && offsetof(GpuLight, type) == 48,
-              "must match Light in shaders/lighting.slang");
+              "must match Light in shaders/common/lights.slang");
 
-// Shadow in lighting.slang: 80 bytes, the shadow map of the light that casts the shadow.
+// Shadow in common/lights.slang: 80 bytes, the shadow map of the light that casts the shadow.
 struct GpuShadow
 {
     math::Mat4 shadowFromWorld{1.0f}; // the light's view and projection, with which the map was drawn
@@ -220,12 +223,35 @@ struct GpuShadow
     f32 normalOffset = 0.0f;          // meters along the normal for each meter of distance from the light
     f32 texelSize = 0.0f;             // one texel, in texture coordinates
 };
-static_assert(sizeof(GpuShadow) == 80, "must match Shadow in shaders/lighting.slang");
+static_assert(sizeof(GpuShadow) == 80, "must match Shadow in shaders/common/lights.slang");
 static_assert(offsetof(GpuShadow, shadowMap) == 64 && offsetof(GpuShadow, texelSize) == 76,
-              "must match Shadow in shaders/lighting.slang");
+              "must match Shadow in shaders/common/lights.slang");
 
-// LightingPushConstants::shadowLight when no light casts a shadow.
+// GpuSceneLights::shadowLight when no light casts a shadow.
 inline constexpr u32 kNoShadow = 0xFFFF'FFFFu;
+
+// SceneLights in common/lights.slang: 56 bytes, all that lights the surfaces of a frame.
+struct GpuSceneLights
+{
+    u64 lights = 0;            // Device::bufferAddress of this frame's GpuLight array
+    u64 shadow = 0;            // of this frame's GpuShadow
+    u64 clusters = 0;          // of the lists of the clusters
+    u64 directionalLights = 0; // of the numbers of the directional lights, which no list has
+    u32 lightCount = 0;        // at most LightingPass::kMaxLights
+    u32 directionalCount = 0;
+    u32 clusterMaxLights = 0;    // LightClusters::maxLights; 0: every pixel computes all the lights
+    u32 shadowLight = kNoShadow; // the light that casts the shadow, into the lights
+    f32 ambientLuminance = 0.0f; // cd/m²
+    u32 multipleBounces = 0;     // 1: multiBounceOcclusion in common/brdf.slang
+};
+static_assert(sizeof(GpuSceneLights) == 56, "must match SceneLights in shaders/common/lights.slang");
+static_assert(offsetof(GpuSceneLights, shadow) == 8 && offsetof(GpuSceneLights, clusters) == 16 &&
+                  offsetof(GpuSceneLights, directionalLights) == 24 &&
+                  offsetof(GpuSceneLights, lightCount) == 32 &&
+                  offsetof(GpuSceneLights, clusterMaxLights) == 40 &&
+                  offsetof(GpuSceneLights, shadowLight) == 44 &&
+                  offsetof(GpuSceneLights, ambientLuminance) == 48,
+              "must match SceneLights in shaders/common/lights.slang");
 
 // LightingPushConstants::flags: with MSAA every pixel is an edge, computed sample by sample.
 inline constexpr u32 kLightingEverySample = 1;
@@ -273,42 +299,37 @@ static_assert(offsetof(LightClustersPushConstants, clusters) == 16 &&
 // PushConstants in lighting.slang: 104 bytes.
 struct LightingPushConstants
 {
-    u64 frame = 0;      // Device::bufferAddress of this frame's FrameConstants
-    u64 lights = 0;     // of this frame's GpuLight array
-    u32 lightCount = 0; // at most LightingPass::kMaxLights
-    u32 albedo = 0;     // Device::textureIndex of each target of the G-buffer; multisampled ones with MSAA,
-    u32 normal = 0;     // the depth too
+    u64 frame = 0; // Device::bufferAddress of this frame's FrameConstants
+    GpuSceneLights lights;
+    u32 albedo = 0; // Device::textureIndex of each target of the G-buffer; multisampled ones with MSAA, the
+    u32 normal = 0; // depth too
     u32 material = 0;
     u32 depth = 0;
     u32 ambientOcclusion = kNoTexture; // the same of the filtered ambient occlusion, if it is computed
-    f32 ambientLuminance = 0.0f;       // cd/m²
-    u32 multipleBounces = 0;           // 1: multiBounceOcclusion in common/brdf.slang
-    u64 shadow = 0;                    // Device::bufferAddress of this frame's GpuShadow
-    u32 shadowLight = kNoShadow;       // the light that casts the shadow, into the lights
     u32 emitted = kNoTexture;          // with MSAA: the multisampled hdr, with the emitted light
     u32 samples = 1;                   // of the G-buffer
     f32 exposure = 1.0f;               // with MSAA: of the frame before, for the weights of the samples
     u32 flags = 0;                     // kLightingEverySample
-    u32 clusterMaxLights = 0;          // LightClusters::maxLights; 0: every pixel computes all the lights
-    u64 clusters = 0;                  // Device::bufferAddress of the lists of the clusters
-    u64 directionalLights = 0;         // of the numbers of the directional lights, which no list has
-    u32 directionalCount = 0;
-    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
+    u32 unused = 0;                    // the padding, written so that no byte pushed is left undefined
 };
 static_assert(sizeof(LightingPushConstants) == 104, "must match PushConstants in shaders/lighting.slang");
-static_assert(
-    offsetof(LightingPushConstants, lightCount) == 16 && offsetof(LightingPushConstants, depth) == 32 &&
-        offsetof(LightingPushConstants, ambientOcclusion) == 36 &&
-        offsetof(LightingPushConstants, ambientLuminance) == 40 &&
-        offsetof(LightingPushConstants, multipleBounces) == 44 &&
-        offsetof(LightingPushConstants, shadow) == 48 && offsetof(LightingPushConstants, shadowLight) == 56 &&
-        offsetof(LightingPushConstants, emitted) == 60 && offsetof(LightingPushConstants, samples) == 64 &&
-        offsetof(LightingPushConstants, exposure) == 68 && offsetof(LightingPushConstants, flags) == 72 &&
-        offsetof(LightingPushConstants, clusterMaxLights) == 76 &&
-        offsetof(LightingPushConstants, clusters) == 80 &&
-        offsetof(LightingPushConstants, directionalLights) == 88 &&
-        offsetof(LightingPushConstants, directionalCount) == 96,
-    "must match PushConstants in shaders/lighting.slang");
+static_assert(offsetof(LightingPushConstants, lights) == 8 && offsetof(LightingPushConstants, albedo) == 64 &&
+                  offsetof(LightingPushConstants, depth) == 76 &&
+                  offsetof(LightingPushConstants, ambientOcclusion) == 80 &&
+                  offsetof(LightingPushConstants, emitted) == 84 &&
+                  offsetof(LightingPushConstants, samples) == 88 &&
+                  offsetof(LightingPushConstants, exposure) == 92 &&
+                  offsetof(LightingPushConstants, flags) == 96,
+              "must match PushConstants in shaders/lighting.slang");
+
+// PushConstants in forward.slang: 104 bytes.
+struct ForwardPushConstants
+{
+    GpuDrawConstants draw;
+    GpuSceneLights lights;
+};
+static_assert(sizeof(ForwardPushConstants) == 104 && offsetof(ForwardPushConstants, lights) == 48,
+              "must match PushConstants in shaders/forward.slang");
 
 // exposure.slang: the side, in pixels, of the part of the image that one group of csHistogram covers (16
 // threads, one every 2 pixels), and the bins.
@@ -380,7 +401,7 @@ static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, sharpness) == 28,
               "must match PushConstants in shaders/tonemap.slang");
 
-// PushConstants in shaders/taa.slang: 72 bytes.
+// PushConstants in shaders/taa.slang: 128 bytes.
 struct TaaPushConstants
 {
     u64 frame = 0;                      // FrameConstantsBuffer::write
@@ -395,8 +416,8 @@ struct TaaPushConstants
     // Three rows, of 4 numbers each, that take a point of this frame's clip space to where the history has
     // it: u, v and w, with uv = (u, v) / w. From TaaParams::previousClipFromClip.
     std::array<f32, 12> historyFromClip{};
-    u32 cameraMoved = 0; // 0: what stands still has no velocity
-    u32 padding = 0;
+    u32 cameraMoved = 0;              // 0: what stands still has no velocity
+    u32 reactiveTexture = kNoTexture; // of TaaParams::reactive, if there is one
 };
 static_assert(sizeof(TaaPushConstants) == 128, "must match PushConstants in shaders/taa.slang");
 static_assert(
@@ -404,7 +425,8 @@ static_assert(
         offsetof(TaaPushConstants, velocityTexture) == 16 && offsetof(TaaPushConstants, depthTexture) == 20 &&
         offsetof(TaaPushConstants, outputTexture) == 24 && offsetof(TaaPushConstants, exposure) == 28 &&
         offsetof(TaaPushConstants, currentWeight) == 32 && offsetof(TaaPushConstants, filterWeights) == 36 &&
-        offsetof(TaaPushConstants, historyFromClip) == 72 && offsetof(TaaPushConstants, cameraMoved) == 120,
+        offsetof(TaaPushConstants, historyFromClip) == 72 && offsetof(TaaPushConstants, cameraMoved) == 120 &&
+        offsetof(TaaPushConstants, reactiveTexture) == 124,
     "must match PushConstants in shaders/taa.slang");
 
 // DebugLine in debug_draw.slang: 28 bytes, one line of a DebugDraw.

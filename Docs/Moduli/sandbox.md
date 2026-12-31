@@ -116,7 +116,7 @@ Le medie del titolo le calcola il pannello di debug (`DebugPanel::figures`), anc
 
 ## Il pannello di debug
 
-La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine ([render](render.md#il-pannello)), con in fondo le righe della sandbox: la scena (il nome del file, "cube" o "spheres"); la camera, posizione, yaw e pitch nella forma di `--camera`; le parti delle mesh disegnate e quelle scartate dal frustum culling, con il tempo della CPU speso a sceglierle ("Parts 56, culled 84 in 0.010 ms"); le luci ("Lights 33, shaded 33": quante ne ha la scena e quante ne ha usate il pass "Lighting", al massimo 1024 e nessuna se il pass è spento), e quante ne ha un cluster in media e al massimo. Le ultime sono di qualche frame prima. Mostra, con le medie dell'ultimo secondo:
+La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine ([render](render.md#il-pannello)), con in fondo le righe della sandbox: la scena (il nome del file, "cube" o "spheres"); la camera, posizione, yaw e pitch nella forma di `--camera`; le parti delle mesh disegnate e quelle scartate dal frustum culling, con il tempo della CPU speso a sceglierle ("Parts 56, culled 84 in 0.010 ms"); i disegni dei trasparenti ("Transparent draws 8", due per ogni parte a doppia faccia); le luci ("Lights 33, shaded 33": quante ne ha la scena e quante ne ha usate il pass "Lighting", al massimo 1024 e nessuna se il pass è spento), e quante ne ha un cluster in media e al massimo. Le ultime sono di qualche frame prima. Mostra, con le medie dell'ultimo secondo:
 
 - gli fps a schermo e quelli possibili, e i tempi della CPU e della GPU del frame;
 - gli ultimi 600 frame ("Last frames"), in tre grafici: intervallo tra i frame, CPU e GPU, con le linee di 60 e 30 fps, la mediana, il 99° percentile e il massimo, e il numero dei frame in ritardo ([render](render.md#gli-ultimi-frame));
@@ -296,7 +296,8 @@ cmake --build --preset release               # la copia in build/release/bin/con
 ```
 
 - La build la [cuoce](cook.md), e la sandbox legge i file cotti in circa 60 ms. Dal sorgente (`--content source`) ne servono circa 600 in `release` con 8 thread, quasi tutti per decodificare le immagini e generare le mipmap. Il log lo riporta, con il numero di nodi, mesh, triangoli, materiali e immagini.
-- Il log avvisa per ognuno dei 9 materiali `BLEND`, che si disegnano come maschere (vedi [assets](assets.md)), e dal sorgente anche per ognuna delle 17 immagini più grandi di 1024 pixel, che si riducono: quelle cotte arrivano a 2048.
+- I vetri di finestre, tavolo, stufa, lampada e bicchieri sono trasparenti. Il file li dichiara opachi, e li corregge il `.meta` della scena ([cook](cook.md#il-file-meta)): dal sorgente restano opachi.
+- Dal sorgente il log elenca i 9 materiali `BLEND` che diventano opachi ([import](import.md)) e avvisa per ognuna delle 17 immagini più grandi di 1024 pixel, che si riducono: quelle cotte arrivano a 2048.
 - Il file non ha luci: le sue lampade sono accese da un [file delle luci](#il-file-delle-luci) che sta nel repository. In ognuna delle cinque lampade c'è una luce dal colore caldo: tre puntiformi da 64 candele, cioè lampadine da circa 800 lumen, e due spot rivolte verso il basso. Una spot dal soffitto, "Ceiling spot", illumina il divano e il tappeto, ed è quella che fa ombra: per darla a un'altra spot servono `--shadow Lamp_04`, per esempio, o la casella "Casts the shadow" nella finestra "Scene". L'elenco completo è nel [README delle scene](../../content/scenes/README.md#le-luci-della-stanza).
 - Nessuna luce fa ancora ombra: la luce attraversa i paralumi, i mobili e i muri. Il paralume di una lampada accesa non si illumina da dentro, perché il suo materiale non lascia passare la luce.
 - L'unico materiale emissivo è quello dei globi della lampada da tavolo. Vale 1, che in glTF è 1 cd/m², molto meno di un globo acceso: con `--scene` la sandbox moltiplica l'emissivo per 100 (`kSceneEmissiveScale`, "Emissive" nel pannello), e i globi escono bianchi ([render](render.md#lunità-dellemissivo)). Non lo fa con i file che dichiarano quanto brillano i loro materiali, come il livello di prova (`sandbox::givesLuminances`).
@@ -317,7 +318,7 @@ cmake --build --preset release                                     # lo cuoce
 - `--rooms N` e `--lights N` arrivano alle centinaia, per le prove di carico: con `--rooms 400 --lights 2000` sono 938 celle e 30.000 oggetti. `--seed N` dà un altro livello, e le stesse opzioni danno sempre lo stesso file.
 - La camera parte al centro della prima stanza, a 1,7 m da terra (`kEyeHeight`), rivolta verso la sua prima porta (`sandbox::levelView`). Il pannello dice in quale cella sta.
 - Le stanze sono fatte di pezzi che si ripetono: 19 mesh per 891 oggetti. Come se ne aggiunge uno è scritto in testa allo script e nel [README delle scene](../../content/scenes/README.md#livello-di-prova).
-- I vetri sono materiali `BLEND`: finché non c'è il pass dei trasparenti (M9.4) non si vedono.
+- I vetri sono materiali `BLEND`, con alpha 0,18: li disegna il pass ["Transparent"](render.md#i-trasparenti), dopo la luce. La sua casella nella tabella dei pass li toglie.
 - Al pass "Lighting" arrivano solo le luci che raggiungono le celle visibili, qui 7 su 48 dalla prima stanza, e ogni pixel calcola quelle del suo [cluster](render.md#le-luci-per-cluster), poco più di una in media. `--view light-count` lo mostra.
 
 ### Il caricamento della scena

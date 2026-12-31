@@ -39,6 +39,7 @@ namespace
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::assets::AlphaMode;
 using kay::assets::ColorSpace;
 using kay::assets::CookedFileEntry;
 using kay::assets::CookedIndex;
@@ -397,6 +398,51 @@ TEST_CASE("cook::cookContent: the settings of the .meta file")
         CHECK(content.read("textures/alone.png.meta") == wrong);
         CHECK(pathsOf(content.index()) == Paths{"scenes/scene.gltf", "textures/alone.png"});
         CHECK(report.filesRemoved == 0);
+    }
+}
+
+TEST_CASE("cook::cookContent: the materials that the .meta file makes transparent")
+{
+    const Content content;
+    REQUIRE(content.cook().failed == 0);
+    const auto material = [&content](usize index)
+    {
+        const CookedIndex cooked = content.index();
+        const CookedSource* const source = cooked.find("scenes/scene.gltf");
+        REQUIRE(source != nullptr);
+        const std::optional<SceneAsset> scene =
+            kay::assets::loadCookedScene(content.files(), "content:/.cooked", source->guid);
+        REQUIRE(scene.has_value());
+        REQUIRE(index < scene->materials.size());
+        return scene->materials[index];
+    };
+    const std::string asWritten = content.read("scenes/scene.gltf.meta");
+    CHECK(asWritten.find("transparentMaterials") == std::string::npos); // nobody needs it but a few
+    CHECK((material(1).alphaMode == AlphaMode::Opaque));
+
+    content.set("scenes/scene.gltf", "\"import\": {",
+                "\"import\": { \"transparentMaterials\": {\"Plain\": 0.25},");
+    CookReport report = content.cook();
+    CHECK(report.failed == 0);
+    CHECK(report.cooked == 1);
+    CHECK((material(1).alphaMode == AlphaMode::Blend));
+    CHECK(material(1).baseColorFactor[3] == 0.25f);
+    CHECK((material(0).alphaMode == AlphaMode::Mask)); // the others stay as they are
+    CHECK(content.cook().upToDate == 2);
+
+    content.set("scenes/scene.gltf", "0.25", "0.75");
+    CHECK(content.cook().cooked == 1);
+    CHECK(material(1).baseColorFactor[3] == 0.75f);
+
+    // A material that is not there, and values that are not an alpha.
+    for (const std::string_view wrong :
+         {"{\"Plane\": 0.25}", "{\"Plain\": 1.5}", "{\"Plain\": \"glass\"}", "{}", "0.25"})
+    {
+        CAPTURE(wrong);
+        content.write("scenes/scene.gltf.meta", asWritten);
+        content.set("scenes/scene.gltf", "\"import\": {",
+                    "\"import\": { \"transparentMaterials\": " + std::string(wrong) + ",");
+        CHECK(content.cook().failed == 1);
     }
 }
 

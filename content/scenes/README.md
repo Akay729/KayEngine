@@ -66,8 +66,17 @@ Cosa ne fa l'engine:
 
 - `kay-cook` ne riordina i triangoli, calcola i livelli di dettaglio di 84 primitive e ne riconosce 18 come solidi chiusi, di cui non si disegnano le facce interne anche se i materiali sono double-sided;
 - `kay-cook` comprime le 31 immagini in BC7, con il lato fino a 2048 pixel, che nessuna supera. Letta dal sorgente, le 17 con un lato oltre 1024 perdono i livelli più grandi, con un avviso ciascuna (`assets::kMaxImageSize`);
-- i 9 materiali `BLEND` si disegnano come maschere con soglia 0,5, con un avviso ciascuno, finché non ci sarà un pass per le superfici trasparenti;
-- il vetro delle finestre e quello dei bicchieri sono materiali `OPAQUE` con alpha 0,1 e 0,02: glTF ignora l'alpha dei materiali opachi, e l'engine li disegna opachi;
+- i 9 materiali `BLEND` hanno alpha 1 ovunque, quindi diventano opachi, con una riga nel log;
+- i vetri veri sono cinque materiali che il file dichiara `OPAQUE`. Li rende trasparenti il `.meta` accanto alla scena, con `transparentMaterials` ([cook](../../Docs/Moduli/cook.md#il-file-meta)): è una prova, solo per questo file. L'alpha è quella scritta nel file, che glTF ignora nei materiali opachi, tranne quella dei bicchieri, alzata da 0,02 a 0,15 perché si vedano:
+
+  | Materiale | Alpha |
+  | --- | --- |
+  | `Window glass`, le finestre | 0,1 |
+  | `Glass set`, i bicchieri | 0,15 |
+  | `Stove glass`, la stufa | 0,3 |
+  | `Glass table`, il tavolo | 0,42 |
+  | `Lamp glass`, i globi della lampada | 0,5 |
+
 - `KHR_materials_clearcoat` e il secondo set di coordinate UV (`TEXCOORD_1`, in 17 primitive) si ignorano;
 - le luci, che il file non ha, vengono da `shapespark-example-room.lights.gltf` (qui sotto);
 - la camera parte dal centro della stanza, a circa 1,5 m da terra, e guarda verso −Z (`sandbox::startingView`).

@@ -110,6 +110,23 @@ TEST_CASE("import: a JPEG decodes to opaque RGBA8 pixels")
     }
 }
 
+TEST_CASE("import::hasTransparency: a pixel with an alpha below 1, and not only an alpha channel")
+{
+    const auto isTransparent = [](const char* name)
+    {
+        CAPTURE(name);
+        const std::optional<std::vector<std::byte>> file = kay::readBinaryFile(dataPath(name));
+        REQUIRE(file.has_value());
+        return kay::import::hasTransparency(*file, name);
+    };
+    CHECK(isTransparent("rgba_2x2.png"));
+    CHECK_FALSE(isTransparent("opaque_rgba_2x1.png"));
+    CHECK(isTransparent("transparent_red_2x1.png")); // without an alpha channel
+    CHECK_FALSE(isTransparent("orange_16x8.jpg"));
+    const std::vector<std::byte> garbage = rgba({1, 2, 3, 4, 5, 6, 7, 8});
+    CHECK_FALSE(kay::import::hasTransparency(garbage, "test: garbage"));
+}
+
 TEST_CASE("import: a missing or corrupt file gives nullopt")
 {
     const ExpectedErrors expectedErrors;

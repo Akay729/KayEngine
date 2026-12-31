@@ -22,4 +22,9 @@ namespace kay::import
                                                        std::string_view name,
                                                        const assets::ImageLoadOptions& options = {});
 
+// Whether some pixel of a PNG or JPEG file, already in memory, has an alpha below 1. It decodes the file only
+// when its header says that there can be one. False, logged like decodeImage, when the pixels cannot be
+// decoded.
+[[nodiscard]] bool hasTransparency(std::span<const std::byte> encoded, std::string_view name);
+
 } // namespace kay::import

@@ -64,6 +64,11 @@ enum class BlendMode : u8
     //   color = new * newAlpha + old * (1 - newAlpha)
     //   alpha = newAlpha + oldAlpha * (1 - newAlpha)
     Alpha,
+    // Premultiplied alpha: the new color has already been multiplied by its alpha, so a surface can also add
+    // light without hiding what is behind (alpha 0), and more surfaces can be blended together first:
+    //   color = new + old * (1 - newAlpha)
+    //   alpha = newAlpha + oldAlpha * (1 - newAlpha)
+    Premultiplied,
     // The new color is added to the old one, alpha too, as light adds up (the lighting pass sums onto hdr):
     //   color = new + old
     //   alpha = newAlpha + oldAlpha

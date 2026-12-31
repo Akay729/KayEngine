@@ -9,10 +9,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "kay/assets/CookedFile.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Hash.h"
+#include "kay/core/Types.h"
 #include "kay/import/MeshOptimizer.h"
 #include "kay/import/TextureBuilder.h"
 
@@ -24,6 +26,13 @@ class FileSystem;
 namespace kay::cook
 {
 
+// A material of a scene that is transparent although its file does not say so.
+struct TransparentMaterial
+{
+    std::string name;
+    f32 alpha = 1.0f; // of the base color factor; the alpha of its image is not read
+};
+
 struct AssetMeta
 {
     Guid guid;
@@ -33,6 +42,9 @@ struct AssetMeta
     // (TextureOptions::reduction). Of an image that no scene uses also "use", a name of TextureUse,
     // "colorAndAlpha" unless the file says otherwise. In a scene the materials say how they use each image.
     import::TextureOptions textures;
+    // Of a scene: "transparentMaterials", an object with the name of each material and its alpha, from 0 to
+    // 1, to correct a file that one cannot change. None, unless the file has them.
+    std::vector<TransparentMaterial> transparentMaterials;
 };
 
 // The path of the .meta of `source`.

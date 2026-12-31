@@ -48,7 +48,6 @@ struct GpuMesh
 // What the pipelines need to know about a material, on the CPU.
 struct GpuMaterialInfo
 {
-    // Opaque or Mask: Blend materials are drawn as masks until a pass for transparent surfaces exists.
     assets::AlphaMode alphaMode = assets::AlphaMode::Opaque;
     bool doubleSided = false;
 };

@@ -82,25 +82,31 @@ struct FrameGeometry::Impl
     FrameUploadBuffer instanceBuffer;
     // About the last update.
     std::vector<FramePart> parts;
+    usize opaqueCount = 0; // the parts before the transparent ones
     u64 instanceData = 0;
     u32 skipped = 0;
     std::vector<FramePart> inViewOrder; // update's working memory
 
-    // Copies inViewOrder into parts, those of each variant next to each other.
+    // Copies inViewOrder into parts, those of each variant next to each other and the transparent ones last.
     void groupByVariant()
     {
-        std::array<u32, kPartVariantCount> next{}; // where the next part of each variant goes
+        const auto groupOf = [](const FramePart& part)
+        {
+            return part.transparent ? kPartVariantCount : part.variant;
+        };
+        std::array<u32, kPartVariantCount + 1> next{}; // where the next part of each group goes
         for (const FramePart& part : inViewOrder)
         {
-            for (u32 after = part.variant + 1; after < kPartVariantCount; ++after)
+            for (u32 after = groupOf(part) + 1; after < next.size(); ++after)
             {
                 ++next[after];
             }
         }
+        opaqueCount = next[kPartVariantCount];
         parts.resize(inViewOrder.size());
         for (const FramePart& part : inViewOrder)
         {
-            parts[next[part.variant]++] = part;
+            parts[next[groupOf(part)]++] = part;
         }
     }
 };
@@ -119,6 +125,7 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
     KAY_ASSERT_MSG(m_impl != nullptr, "FrameGeometry::update on a moved-from object");
     Impl& impl = *m_impl;
     impl.parts.clear();
+    impl.opaqueCount = 0;
     impl.inViewOrder.clear();
     impl.instanceData = 0;
     impl.skipped = 0;
@@ -161,14 +168,21 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
             const GpuMeshPart& source = mesh.parts[index];
             const GpuMaterialInfo& material = assets.materialInfo(source.material);
             PartVariant variant;
-            variant.masked = material.alphaMode == assets::AlphaMode::Mask;
+            variant.masked = material.alphaMode != assets::AlphaMode::Opaque;
             // Nobody sees the inside of an opaque solid, even when its material is double-sided. Through the
-            // holes of a mask one does.
+            // holes of a mask, or through a glass, one does.
             const bool bothSides = material.doubleSided && (variant.masked || !source.closed);
             variant.cullMode = bothSides       ? rhi::CullMode::None
                                : part.mirrored ? rhi::CullMode::Front
                                                : rhi::CullMode::Back;
             part.variant = variant.index();
+            part.transparent = material.alphaMode == assets::AlphaMode::Blend;
+            if (part.transparent)
+            {
+                // std::max also turns into 0 the NaN of a mesh without a box, which cannot be sorted.
+                const math::Vec3 center = math::transform(instance.world, mesh.bounds).center();
+                part.cameraDistance = std::max(0.0f, glm::distance(view.camera.position, center));
+            }
             part.part = static_cast<u32>(index);
             part.bounds = math::transform(instance.world, source.bounds);
             impl.inViewOrder.push_back(part);
@@ -208,18 +222,20 @@ u64 FrameGeometry::systemMemoryBytes() const
 
 void FrameGeometry::partsInside(const GpuAssets& assets, const std::optional<math::Frustum>& frustum,
                                 const std::optional<DetailView>& detail, VisibleParts& visible,
-                                SeenBy viewer) const
+                                PartGroup group) const
 {
     KAY_PROFILE_ZONE("Frustum culling");
     KAY_ASSERT(m_impl != nullptr);
     visible.parts.clear();
     visible.culledCount = 0;
     visible.triangleCount = 0;
-    for (usize i = 0; i < m_impl->parts.size(); ++i)
+    const usize first = group == PartGroup::Transparent ? m_impl->opaqueCount : 0;
+    const usize end = group == PartGroup::Opaque ? m_impl->opaqueCount : m_impl->parts.size();
+    for (usize i = first; i < end; ++i)
     {
         const FramePart& part = m_impl->parts[i];
         const bool outside = frustum && !part.bounds.isEmpty() && !frustum->intersects(part.bounds);
-        if (outside || (part.shadowOnly && viewer == SeenBy::Camera))
+        if (outside || (part.shadowOnly && group != PartGroup::Shadow))
         {
             ++visible.culledCount;
             continue;

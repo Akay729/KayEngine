@@ -1,44 +1,29 @@
 // SPDX-License-Identifier: MIT
 // The G-buffer pass (render::GBufferPass): draws the meshes of render::GpuAssets with their PBR
-// metallic-roughness materials into the targets of common/gbuffer.slang. The camera comes from the frame
-// constants (common/frame.slang); they, vertices, instances and materials are read through buffer addresses,
-// textures through the bindless set. The entry points ending in Velocity also write the velocity target, how
-// far each pixel has moved since the frame before, for the TAA and the view "Velocity". With a multisampled
-// G-buffer (MSAA) the materials with an alpha mask use the entry points with Coverage, which turn the alpha
-// into the samples the fragment covers instead of discarding it.
+// metallic-roughness materials (common/surface.slang) into the targets of common/gbuffer.slang. The camera
+// comes from the frame constants (common/frame.slang); they, vertices, instances and materials are read
+// through buffer addresses, textures through the bindless set. The entry points ending in Velocity also write
+// the velocity target, how far each pixel has moved since the frame before, for the TAA and the view
+// "Velocity". With a multisampled G-buffer (MSAA) the materials with an alpha mask use the entry points with
+// Coverage, which turn the alpha into the samples the fragment covers instead of discarding it.
 
 import common.bindless;
 import common.frame;
 import common.gbuffer;
 import common.mesh;
+import common.surface;
 
-// Scalar layout, 56 bytes: frame at 0, instances at 8, vertices at 16, materials at 24, instance at 32,
-// material at 36, flags at 40, emissiveScale at 44, samples at 48. Mirrored by GBufferPushConstants in
+// Scalar layout, 56 bytes: draw at 0, samples at 48. Mirrored by GBufferPushConstants in
 // engine/render/src/GpuTypes.h.
 struct PushConstants
 {
-    FrameConstants* frame; // this frame's constants: the camera
-    Instance* instances;   // this frame's instances
-    Vertex* vertices;      // the mesh's vertex buffer
-    Material* materials;   // GpuAssets' material table
-    uint instance;         // into instances
-    uint material;         // into materials
-    uint flags;            // kInstanceMirrored
-    float emissiveScale;   // multiplies the light the materials emit; at 1 an emissive of 1 is 1 cd/m²
-    uint samples;          // of the targets: 1, 2, 4 or 8
+    DrawConstants draw;
+    uint samples; // of the targets: 1, 2, 4 or 8
     uint unused;
 };
 
 [[vk::push_constant]]
 PushConstants pushConstants;
-
-struct VertexOutput
-{
-    float4 position : SV_Position;
-    float3 normal : NORMAL;    // world space
-    float4 tangent : TANGENT;  // world space; w the handedness
-    float2 uv : TEXCOORD0;
-};
 
 // The pipelines with the velocity target (render::GBufferTargets::velocity) also carry where the vertex is
 // on the screen in this frame and in the one before, both without the jitter.
@@ -55,14 +40,14 @@ struct VelocityVertexOutput
 // The vertex in this frame: on the screen, with the jitter, and in world space.
 VertexOutput transformVertex(uint vertexId)
 {
-    let vertex = pushConstants.vertices[vertexId];
-    let instance = pushConstants.instances[pushConstants.instance];
+    let vertex = pushConstants.draw.vertices[vertexId];
+    let instance = pushConstants.draw.instances[pushConstants.draw.instance];
     let world = mul(instance.worldFromObject, float4(vertex.position, 1.0));
     // The upper-left 3x3 of the world transform, which carries directions such as the tangent.
     let m = instance.worldFromObject;
     let worldFromObject3 = float3x3(m[0].xyz, m[1].xyz, m[2].xyz);
     VertexOutput output;
-    output.position = mul(pushConstants.frame->clipFromWorld, world);
+    output.position = mul(pushConstants.draw.frame->clipFromWorld, world);
     output.normal = mul(instance.normalFromObject, vertex.normal);
     output.tangent = float4(mul(worldFromObject3, vertex.tangent.xyz), vertex.tangent.w);
     output.uv = vertex.uv;
@@ -79,9 +64,9 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
 VelocityVertexOutput vsMainVelocity(uint vertexId : SV_VertexID)
 {
     let base = transformVertex(vertexId);
-    let vertex = pushConstants.vertices[vertexId];
-    let instance = pushConstants.instances[pushConstants.instance];
-    let frame = pushConstants.frame;
+    let vertex = pushConstants.draw.vertices[vertexId];
+    let instance = pushConstants.draw.instances[pushConstants.draw.instance];
+    let frame = pushConstants.draw.frame;
     VelocityVertexOutput output;
     output.position = base.position;
     output.normal = base.normal;
@@ -121,12 +106,8 @@ uint alphaCoverage(float alpha, float cutoff)
 // `sampleMask` holds the samples of the pixel that its triangle covers (SV_Coverage).
 GBufferOutput shade(VertexOutput input, bool isFrontFace, uint sampleMask, uint cut, out uint coverage)
 {
-    let material = pushConstants.materials[pushConstants.material];
-    var baseColor = material.baseColorFactor;
-    if (material.baseColorTexture != kNoTexture)
-    {
-        baseColor *= sampleTexture(material.baseColorTexture, kSamplerLinearRepeat, input.uv);
-    }
+    let material = pushConstants.draw.materials[pushConstants.draw.material];
+    let baseColor = baseColorAt(material, input.uv);
     coverage = 0xFFFFFFFF;
     if (cut == kCutDiscard && baseColor.a < material.alphaCutoff)
     {
@@ -141,60 +122,18 @@ GBufferOutput shade(VertexOutput input, bool isFrontFace, uint sampleMask, uint 
         }
     }
 
-    // A mirroring transform turns the winding: the faces the camera sees are clockwise, and the handedness
-    // of the tangent space flips with it.
-    let mirrored = (pushConstants.flags & kInstanceMirrored) != 0;
-    let frontFace = isFrontFace != mirrored;
-    var normal = normalize(input.normal);
-    if (!frontFace)
-    {
-        normal = -normal; // the back face of a double-sided material: the others are culled
-    }
-    if (material.normalTexture != kNoTexture && input.tangent.w != 0.0)
-    {
-        // The tangent made perpendicular to the normal, which interpolation may have bent.
-        let tangent = normalize(input.tangent.xyz - normal * dot(normal, input.tangent.xyz));
-        let handedness = (input.tangent.w < 0.0 ? -1.0 : 1.0) * (mirrored ? -1.0 : 1.0);
-        let bitangent = cross(normal, tangent) * handedness;
-        // The cooked normal maps have x and y only (BC5): z follows from them, before the scale, which glTF
-        // applies to x and y alone.
-        let xy = sampleTexture(material.normalTexture, kSamplerLinearRepeat, input.uv).xy * 2.0 - 1.0;
-        let z = sqrt(saturate(1.0 - dot(xy, xy)));
-        let scaled = xy * material.normalScale;
-        normal = normalize(tangent * scaled.x + bitangent * scaled.y + normal * z);
-    }
-
-    var roughness = material.roughnessFactor;
-    var metallic = material.metallicFactor;
-    if (material.metallicRoughnessTexture != kNoTexture)
-    {
-        let sample = sampleTexture(material.metallicRoughnessTexture, kSamplerLinearRepeat, input.uv);
-        roughness *= sample.g;
-        metallic *= sample.b;
-    }
-    var occlusion = 1.0;
-    if (material.occlusionTexture != kNoTexture)
-    {
-        let sample = sampleTexture(material.occlusionTexture, kSamplerLinearRepeat, input.uv).r;
-        occlusion = lerp(1.0, sample, material.occlusionStrength);
-    }
-    var emissive = material.emissive;
-    if (material.emissiveTexture != kNoTexture)
-    {
-        emissive *= sampleTexture(material.emissiveTexture, kSamplerLinearRepeat, input.uv).rgb;
-    }
-
+    let surface = surfaceAt(material, baseColor, input, isFrontFace, pushConstants.draw.flags);
     GBufferOutput output;
-    output.albedo = float4(baseColor.rgb, occlusion);
-    output.normal = octahedralEncode(normal);
+    output.albedo = float4(surface.baseColor, surface.occlusion);
+    output.normal = octahedralEncode(surface.normal);
     // With MSAA the alpha marks the samples of a fragment that leaves some of the pixel's samples to other
     // fragments, on the edges of its triangle or of its alpha mask: the pixels that the pass "Lighting" computes
     // sample by sample (common/msaa.slang). Always 0 with one sample.
     let allSamples = (1u << pushConstants.samples) - 1u;
     let partial = (sampleMask & coverage & allSamples) != allSamples;
-    output.material = float4(roughness, metallic, 0.0, partial ? 1.0 : 0.0);
+    output.material = float4(surface.roughness, surface.metallic, 0.0, partial ? 1.0 : 0.0);
     // The emitted light: the pass "Lighting" adds the light the surface reflects.
-    output.hdr = float4(min(emissive * pushConstants.emissiveScale, kMaxHdr), 1.0);
+    output.hdr = float4(min(surface.emitted * pushConstants.draw.emissiveScale, kMaxHdr), 1.0);
     return output;
 }
 

@@ -1781,10 +1781,12 @@ void applyOptions(const Options& options, RenderSettings& settings)
                         }
                     }
                     // Of the previous frame: the parts of the meshes drawn and those out of view, and the
-                    // time to tell them apart; the triangles; the lights of the scene, and those the pass
-                    // "Lighting" used; the parts drawn into the shadow map, when a light casts it.
+                    // time to tell them apart; the draws of the transparent surfaces; the triangles; the
+                    // lights of the scene, and those the pass "Lighting" used; the parts drawn into the
+                    // shadow map, when a light casts it.
                     ImGui::Text("Parts %u, culled %u in %.3f ms", renderer->drawCount(),
                                 renderer->culledCount(), renderer->cullingMilliseconds());
+                    ImGui::Text("Transparent draws %u", renderer->transparentDrawCount());
                     ImGui::Text("Triangles %llu, %llu for the shadow",
                                 static_cast<unsigned long long>(renderer->triangleCount()),
                                 static_cast<unsigned long long>(renderer->shadowTriangleCount()));
@@ -1967,10 +1969,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
     logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->frameRateLimit(),
                        device->gpuTimersSupported());
     kay::logInfo(
-        "Last frame: {} parts drawn, {} triangles, {} parts culled; {} parts into the shadow map, {} "
-        "triangles; from --camera {}",
-        renderer->drawCount(), renderer->triangleCount(), renderer->culledCount(),
-        renderer->shadowDrawCount(), renderer->shadowTriangleCount(), cameraArgument(camera));
+        "Last frame: {} parts drawn, {} transparent draws, {} triangles, {} parts culled; {} parts into the "
+        "shadow map, {} triangles; from --camera {}",
+        renderer->drawCount(), renderer->transparentDrawCount(), renderer->triangleCount(),
+        renderer->culledCount(), renderer->shadowDrawCount(), renderer->shadowTriangleCount(),
+        cameraArgument(camera));
     if (!visibleCells.showsEverything())
     {
         kay::logInfo("Cells: {} visible of {}; hidden {} instances and {} lights, {} instances for the "

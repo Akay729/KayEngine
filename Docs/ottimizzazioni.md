@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 31 dicembre 2026, con M9.2 (il culling attraverso i portali).
+Ultimo aggiornamento: 31 dicembre 2026, con M9.4 (il pass dei trasparenti).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -78,6 +78,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Ordine dei disegni](#ordine-dei-disegni) | "GBuffer" | Dall'1 al 18% del pass sulla RTX 4060 da ferma; sulla 610M peggio in movimento, scartato in M7.0 | Piccolo | Da riprovare con la camera in movimento |
 | [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Fatto in M8.2 per i solidi chiusi; il resto sta nei modelli | Piccolo, per modello | Con i contenuti nuovi |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | I cluster e la lettura per gruppi di pixel sono fatti (M9.3). Restano gli indici a 16 bit, da misurare | Piccolo | Quando si vuole |
+| [Vetri tra molte luci](#vetri-tra-molte-luci) | "Transparent" | Fino a circa 1 ms, nel caso peggiore provato | Medio | Se un livello lo fa vedere |
 | [Conti a 16 bit](#conti-a-16-bit-in-lighting-e-taa) | "Lighting" e "TAA" sulle GPU che li fanno veloci, come la 610M | Dal 5 al 25% dei due pass, stimato | Medio: una variante degli shader e una regola per GPU | Rimandata il 17 dicembre 2026 (era M7.0b) |
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | 0,3 ms con la mappa a 2048, quasi niente a 1024; sulla RTX 4060 niente | Piccolo | Con i preset (M17.3) |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda delle GPU integrate | Circa 33 MiB su 268 | Medio | Quando si vuole |
@@ -199,14 +200,14 @@ L'angolo più lontano rende solo dall'angolo (−0,8 ms) e costa 1,4 ms quando l
 
 ### Materiali con la maschera
 
-**Oggi.** Il 7% dei triangoli della stanza (78.000) usa materiali con l'alpha mask, o trasparenti disegnati come maschere perché il loro pass non c'è ancora. Il loro shader può scartare il pixel (`discard`), e la GPU non può saltarlo con il test di profondità anticipato.
+**Oggi.** Lo shader di un materiale con l'alpha mask può scartare il pixel (`discard`), e la GPU non può saltarlo con il test di profondità anticipato. Da M9.4 la stanza non ne ha: i 78.000 triangoli che lo facevano, il 7%, erano materiali `BLEND`, oggi opachi.
 
 **Soluzioni.**
 
-1. Il pass dei trasparenti (M9.4) toglie da qui i materiali `BLEND`.
+1. **Trasparenti a parte e `BLEND` con alpha 1 opachi: fatto in M9.4.**
 2. Per le maschere vere, per esempio le foglie: un passaggio della sola profondità che scarta, poi "GBuffer" con il test di uguaglianza e senza `discard`. Conviene solo con molte foglie sovrapposte.
 
-**Guadagno.** Stimato piccolo nella stanza.
+**Guadagno.** Nella stanza, più nulla. Da misurare quando ci sarà una scena con le foglie.
 
 ## Pixel
 
@@ -280,6 +281,17 @@ Prima dei cluster ogni pixel sommava tutte le luci, anche quelle che non lo ragg
 **Provate e scartate con M9.3:** una griglia di 32 × 18 riquadri ("Lighting" −1–3%, "LightClusters" più del doppio) e il ciclo senza elenco quando il cluster contiene tutte le luci (nessun guadagno). Un numero di luci sotto cui spegnere i cluster non serve: con 8 il costo è uguale o minore.
 
 **Il costo di ogni luce sulla 610M.** A 1920×1080 "Lighting" costa 6,6–6,7 ms con le sei luci della stanza (16 dicembre 2026), ed è limitato dai calcoli: RADV conta circa 150 istruzioni vettoriali per luce, 50 moltiplicazioni e 48 FMA, che per sei luci e 2 milioni di pixel sui 128 canali della 610M fanno proprio 6,6 ms. Luci e costanti del frame arrivano già con letture scalari (`s_load`), quindi non c'è nulla da guadagnare lì. La BRDF è già snella (GGX, Smith correlato, Schlick, Lambert); restano i conti a 16 bit, che la 610M fa due alla volta, ma la rugosità alla quarta delle superfici lucide va sotto la precisione dei 16 bit e le GTX 10 li fanno lenti: una variante dello shader, da decidere con i preset ([Valgono per tutto il renderer](#valgono-per-tutto-il-renderer)).
+
+### Vetri tra molte luci
+
+**Oggi.** Ogni frammento trasparente calcola tutte le luci del suo cluster, e dove più vetri si sovrappongono il conto si ripete ([costo](Moduli/render.md#costo-dei-trasparenti)). Nella stanza e nel livello di prova sono 0,10–0,21 ms; con un vetro grande in un livello da 8 stanze e 1024 luci, 1,17 (Radeon "Lucienne", 1280×720).
+
+**Soluzioni.**
+
+1. **Meno luci per i trasparenti:** solo le più forti del cluster. Poco lavoro, ma un vetro cambia aspetto quando una luce entra o esce dall'elenco.
+2. **Disegnarli a mezza risoluzione** e riportarli a quella piena guardando la profondità: un quarto dei pixel, con i bordi più morbidi. Converrà di più con le particelle (M36).
+
+**Guadagno.** Quasi niente nelle scene di oggi.
 
 ### Risoluzione più bassa
 

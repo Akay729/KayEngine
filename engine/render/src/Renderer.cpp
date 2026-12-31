@@ -31,6 +31,7 @@
 #include "kay/render/ShadowPass.h"
 #include "kay/render/TaaPass.h"
 #include "kay/render/TonemapPass.h"
+#include "kay/render/TransparentPass.h"
 
 namespace kay::render
 {
@@ -52,6 +53,7 @@ struct Renderer::Impl
     std::optional<AmbientOcclusionPass> ambientOcclusionPass;
     std::optional<LightClustersPass> lightClustersPass;
     std::optional<LightingPass> lightingPass;
+    std::optional<TransparentPass> transparentPass;
     std::optional<GBufferViewPass> gbufferViewPass;
     std::optional<ExposurePass> exposurePass;
     std::optional<TonemapPass> tonemapPass;
@@ -80,6 +82,8 @@ struct Renderer::Impl
     u32 lightCount = 0;
     u32 shadedLightCount = 0;
     bool clustered = false; // it made the lists of the clusters
+    u32 transparentDrawCount = 0;
+    u64 transparentTriangleCount = 0;
     std::optional<ExposureReading> exposure;
 };
 
@@ -93,6 +97,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path lightClustersPath = desc.shaderFolder / "light_clusters.spv";
     const std::filesystem::path lightingPath = desc.shaderFolder / "lighting.spv";
     const std::filesystem::path lightingVertexPath = desc.shaderFolder / "lighting_vertex.spv";
+    const std::filesystem::path forwardPath = desc.shaderFolder / "forward.spv";
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
     const std::filesystem::path exposurePath = desc.shaderFolder / "exposure.spv";
     const std::filesystem::path tonemapPath = desc.shaderFolder / "tonemap.spv";
@@ -104,6 +109,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> lightClustersShader = readBinaryFile(lightClustersPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
     const std::optional<std::vector<std::byte>> lightingVertexShader = readBinaryFile(lightingVertexPath);
+    const std::optional<std::vector<std::byte>> forwardShader = readBinaryFile(forwardPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
     const std::optional<std::vector<std::byte>> exposureShader = readBinaryFile(exposurePath);
     const std::optional<std::vector<std::byte>> tonemapShader = readBinaryFile(tonemapPath);
@@ -111,7 +117,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
     if (!gbufferShader || !ambientOcclusionShader || !lightClustersShader || !lightingShader ||
-        !lightingVertexShader || !gbufferViewShader || !exposureShader || !tonemapShader ||
+        !lightingVertexShader || !forwardShader || !gbufferViewShader || !exposureShader || !tonemapShader ||
         !debugDrawShader || !shadowShader || !taaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
@@ -141,6 +147,12 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     lightingDesc.vertexShader = *lightingVertexShader;
     lightingDesc.vertexShaderPath = lightingVertexPath;
     impl->lightingPass = LightingPass::create(device, lightingDesc);
+    TransparentPassDesc transparentDesc;
+    transparentDesc.shader = *forwardShader;
+    transparentDesc.shaderPath = forwardPath;
+    transparentDesc.vertexShader = *gbufferShader;
+    transparentDesc.vertexShaderPath = gbufferPath;
+    impl->transparentPass = TransparentPass::create(device, transparentDesc);
     GBufferViewPassDesc gbufferViewDesc;
     gbufferViewDesc.shader = *gbufferViewShader;
     gbufferViewDesc.shaderPath = gbufferViewPath;
@@ -174,9 +186,9 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     impl->taaPass = TaaPass::create(device, taaDesc);
     impl->supportedSamples = msaaSampleCounts(device);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass ||
-        !impl->lightClustersPass || !impl->lightingPass || !impl->gbufferViewPass || !impl->exposurePass ||
-        !impl->tonemapPass || (desc.capture && !impl->capturePass) || !impl->debugDrawPass ||
-        !impl->shadowPass || !impl->taaPass)
+        !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
+        !impl->exposurePass || !impl->tonemapPass || (desc.capture && !impl->capturePass) ||
+        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass)
     {
         return std::nullopt; // the device has logged why
     }
@@ -198,6 +210,7 @@ void Renderer::declarePasses(RenderSettings& settings)
     settings.declarePass(AmbientOcclusionPass::kName);
     settings.declarePass(LightClustersPass::kName);
     settings.declarePass(LightingPass::kName);
+    settings.declarePass(TransparentPass::kName);
     settings.declarePass(DebugDrawPass::kName);
 }
 
@@ -346,6 +359,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // ambient. Turned off, hdr keeps the emitted light alone.
     impl.lightCount = static_cast<u32>(view.lights.size());
     impl.shadedLightCount = 0;
+    std::optional<FrameLights> frameLights;
     if (lighting)
     {
         LightingParams lightingParams;
@@ -357,8 +371,29 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         lightingParams.clusters = clusters;
         lightingParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
         lightingParams.everySample = settings.msaa.everySample;
-        impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
+        frameLights = impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
         impl.shadedLightCount = impl.lightingPass->lightCount();
+    }
+
+    // The transparent surfaces, over the lit image. The views of the G-buffer do not have them.
+    const bool cameraMoved = view.camera.previousClipFromWorld &&
+                             *view.camera.previousClipFromWorld != view.camera.projection * view.camera.view;
+    GraphTexture reactive;
+    impl.transparentDrawCount = 0;
+    impl.transparentTriangleCount = 0;
+    if (settings.isPassEnabled(TransparentPass::kName) && !viewShown)
+    {
+        TransparentPassParams transparentParams;
+        transparentParams.lights = frameLights;
+        transparentParams.emissiveScale = gbufferParams.emissiveScale;
+        transparentParams.frustum = gbufferParams.frustum;
+        transparentParams.detail = gbufferParams.detail;
+        transparentParams.taa = taa;
+        transparentParams.cameraMoved = cameraMoved;
+        reactive = impl.transparentPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets,
+                                                 transparentParams);
+        impl.transparentDrawCount = impl.transparentPass->drawCount();
+        impl.transparentTriangleCount = impl.transparentPass->triangleCount();
     }
 
     // The temporal antialiasing blends hdr with the frames before. Frames without it leave its history stale.
@@ -370,13 +405,13 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         taaParams.current = gbuffer.hdr;
         taaParams.velocity = gbuffer.velocity;
         taaParams.depth = gbuffer.depth;
+        taaParams.reactive = reactive;
         taaParams.size = result.imageSize;
         taaParams.frameConstants = frameConstants;
         taaParams.jitter = result.jitter;
         // The camera has moved: what stands still has a velocity, which the TAA computes from the depth with
         // the matrices of FrameConstantsBuffer::write.
-        if (view.camera.previousClipFromWorld &&
-            *view.camera.previousClipFromWorld != view.camera.projection * view.camera.view)
+        if (cameraMoved)
         {
             taaParams.previousClipFromClip = *view.camera.previousClipFromWorld *
                                              glm::inverse(view.camera.view) * glm::inverse(projection);
@@ -493,7 +528,13 @@ u32 Renderer::drawCount() const
 u64 Renderer::triangleCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return m_impl->gbufferPass->triangleCount();
+    return m_impl->gbufferPass->triangleCount() + m_impl->transparentTriangleCount;
+}
+
+u32 Renderer::transparentDrawCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->transparentDrawCount;
 }
 
 u32 Renderer::culledCount() const
@@ -578,7 +619,7 @@ u64 Renderer::systemMemoryBytes() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->geometry->systemMemoryBytes() + m_impl->gbufferPass->systemMemoryBytes() +
-           m_impl->shadowPass->systemMemoryBytes();
+           m_impl->shadowPass->systemMemoryBytes() + m_impl->transparentPass->systemMemoryBytes();
 }
 
 } // namespace kay::render

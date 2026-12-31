@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "GpuTypes.h"
+#include "SceneLights.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/rhi/CommandList.h"
@@ -30,7 +31,7 @@ constexpr rhi::Format kEdgeMaskFormat = rhi::Format::D32Float;
 constexpr usize kShadowOffset = LightingPass::kMaxLights * sizeof(GpuLight);
 constexpr usize kDirectionalOffset = kShadowOffset + sizeof(GpuShadow);
 
-// A RenderLight as shaders/lighting.slang reads it: the range and the cones become the factors of the
+// A RenderLight as shaders/common/lights.slang reads it: the range and the cones become the factors of the
 // falloffs of common/brdf.slang (distanceAttenuation, spotAttenuation).
 [[nodiscard]] GpuLight gpuLight(const RenderLight& light)
 {
@@ -170,8 +171,8 @@ LightingPass& LightingPass::operator=(LightingPass&& other) noexcept
     return *this;
 }
 
-void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
-                           std::span<const RenderLight> lights, const LightingParams& params)
+FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
+                                  std::span<const RenderLight> lights, const LightingParams& params)
 {
     KAY_ASSERT_MSG(m_impl != nullptr, "LightingPass::addPass on a moved-from pass");
     Impl& impl = *m_impl;
@@ -199,24 +200,15 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
         }
     }
 
-    LightingPushConstants constants;
-    constants.frame = frameConstants;
-    constants.lights = impl.device->bufferAddress(buffer);
-    constants.lightCount = impl.lightCount;
-    constants.ambientLuminance = params.ambientLuminance;
-    constants.multipleBounces = params.multipleBounces ? 1 : 0;
-    const bool multisampled = targets.samples > 1;
-    const GraphTexture depth = multisampled ? targets.multisampledDepth : targets.depth;
-    constants.samples = targets.samples;
-    constants.exposure = params.exposure;
-    constants.flags = params.everySample ? kLightingEverySample : 0u;
-    if (params.clusters)
-    {
-        constants.clusters = params.clusters->address;
-        constants.clusterMaxLights = params.clusters->maxLights;
-        constants.directionalLights = constants.lights + kDirectionalOffset;
-        constants.directionalCount = directionalCount;
-    }
+    FrameLights frameLights;
+    frameLights.lights = impl.device->bufferAddress(buffer);
+    frameLights.shadow = frameLights.lights + kShadowOffset;
+    frameLights.directionalLights = frameLights.lights + kDirectionalOffset;
+    frameLights.lightCount = impl.lightCount;
+    frameLights.directionalCount = directionalCount;
+    frameLights.ambientLuminance = params.ambientLuminance;
+    frameLights.multipleBounces = params.multipleBounces;
+    frameLights.clusters = params.clusters;
     // The shadow map's texture index is known only when the graph executes: the lambda writes it.
     std::optional<ShadowMap> shadow;
     GpuShadow gpuShadow;
@@ -230,9 +222,18 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
         gpuShadow.normalOffset = std::clamp(shadow->normalOffset, 0.0f, ShadowSettings::kMaxNormalOffset) *
                                  2.0f * std::tan(shadow->halfAngle) / side;
         gpuShadow.texelSize = 1.0f / side;
-        constants.shadow = constants.lights + kShadowOffset;
-        constants.shadowLight = shadow->light;
+        frameLights.shadowLight = shadow->light;
+        frameLights.shadowMap = shadow->texture;
     }
+
+    const bool multisampled = targets.samples > 1;
+    const GraphTexture depth = multisampled ? targets.multisampledDepth : targets.depth;
+    LightingPushConstants constants;
+    constants.frame = frameConstants;
+    constants.lights = gpuSceneLights(frameLights);
+    constants.samples = targets.samples;
+    constants.exposure = params.exposure;
+    constants.flags = params.everySample ? kLightingEverySample : 0u;
     // What both passes of the MSAA read, and the pass without.
     const auto readInputs = [&](PassBuilder& pass)
     {
@@ -287,7 +288,7 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
         pass.colorAttachment(targets.hdr, rhi::LoadOp::Load)
             .execute([draw, pipeline = impl.pipeline](rhi::CommandList& commands)
                      { draw(commands, pipeline); });
-        return;
+        return frameLights;
     }
     // With MSAA the first pass writes all of hdr, with the emitted light and the background of
     // multisampledHdr, and every pixel of the mask of the edges; the second draws over the edges.
@@ -303,6 +304,7 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
         .depthAttachment(edges, rhi::LoadOp::Load)
         .execute([draw, pipeline = impl.edgesPipeline](rhi::CommandList& commands)
                  { draw(commands, pipeline); });
+    return frameLights;
 }
 
 u32 LightingPass::lightCount() const

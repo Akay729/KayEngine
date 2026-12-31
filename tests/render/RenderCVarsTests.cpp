@@ -119,6 +119,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.pass.AmbientOcclusion off",
                                         "r.pass.LightClusters off",
                                         "r.pass.Lighting off",
+                                        "r.pass.Transparent off",
                                         "r.pass.DebugDraw off"})
     {
         CAPTURE(line);
@@ -166,10 +167,10 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     CHECK(settings.exposure.speedToDark == 6.0f);
     CHECK((settings.tonemapper == kay::render::Tonemapper::Aces));
     CHECK_FALSE(settings.dithering);
-    REQUIRE(settings.passes.size() == 6u);
+    REQUIRE(settings.passes.size() == 7u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 50u);
+    CHECK(program.registry.variables().size() == 51u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")

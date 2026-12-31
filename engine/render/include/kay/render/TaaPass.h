@@ -33,10 +33,13 @@ struct TaaPassDesc
 // What one frame of the pass reads.
 struct TaaParams
 {
-    GraphTexture current;    // hdr of this frame, drawn with the jitter
-    GraphTexture velocity;   // GBufferTargets::velocity
-    GraphTexture depth;      // GBufferTargets::depth
-    platform::Extent2D size; // the size of the three, that of the 3D image
+    GraphTexture current;  // hdr of this frame, drawn with the jitter
+    GraphTexture velocity; // GBufferTargets::velocity
+    GraphTexture depth;    // GBufferTargets::depth
+    // How much of each pixel the transparent surfaces cover, from 0 to 1 (TransparentPass::addPass): they
+    // have no velocity, so the more they cover, the less the history counts. Invalid, the default: nowhere.
+    GraphTexture reactive;
+    platform::Extent2D size; // the size of them all, that of the 3D image
     u64 frameConstants = 0;  // FrameConstantsBuffer::write of this frame
     // How far the jitter moved the image of this frame, in pixels (jitterOffset): the pass rebuilds the frame
     // at the centers of the pixels.

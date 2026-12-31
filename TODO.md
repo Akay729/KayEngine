@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M9.3 è chiusa, sul branch `m9`: ogni pixel calcola solo le luci che gli arrivano, fino a 1024 per vista. La prossima è M9.4, il pass dei trasparenti, che chiude M9. M7 e M8 sono unite a `main`; i tag `v0.1.1` e `v0.1.2` vanno chiesti).
+Ultimo aggiornamento: 31 dicembre 2026 (M9.4 è chiusa, sul branch `m9`: i vetri si disegnano trasparenti. Con lei si chiudono M9 e la v0.1.3. La prossima è M10.1, l'ECS. M7 e M8 sono unite a `main`; vanno chiesti l'unione di `m9` e i tag `v0.1.1`, `v0.1.2` e `v0.1.3`).
 
 ## Come si usa
 
@@ -83,7 +83,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M9 | M9.1 Livello di più stanze, celle e portali | fatta |
 | | M9.2 Culling attraverso i portali | fatta |
 | | M9.3 Luci clustered | fatta |
-| | M9.4 Pass dei trasparenti | da fare |
+| | M9.4 Pass dei trasparenti | fatta |
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | da fare |
 | | M10.2 Modulo game e passo fisso | da fare |
 | | M10.3 Gamepad e input ad azioni | da fare |
@@ -4683,7 +4683,7 @@ Criterio della tappa:
 
 ### M9.4 · Pass dei trasparenti (chiude M9 e la v0.1.3)
 
-**Stato:** da fare
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** I materiali `BLEND` si disegnano in un pass forward dopo l'illuminazione, dal più lontano al più vicino, illuminati dalle stesse luci clustered e dall'ombra della spot.
 
@@ -4707,9 +4707,9 @@ Criterio della tappa:
 
 **Lavoro**
 
-- [ ] `rhi`: `BlendMode::Premultiplied`.
-- [ ] Shader: `shaders/forward.slang`.
-- [ ] `render`: il pass "Transparent"; i materiali `BLEND` escono dal G-buffer.
+- [x] `rhi`: `BlendMode::Premultiplied`.
+- [x] Shader: `shaders/forward.slang`.
+- [x] `render`: il pass "Transparent"; i materiali `BLEND` escono dal G-buffer.
 
 **Test**
 
@@ -4719,8 +4719,8 @@ Criterio della tappa:
 
 **Fatto quando:**
 
-- quadri, cornici e lampade della stanza, e i vetri del livello sci-fi, si disegnano trasparenti;
-- il livello è misurato con molte stanze e molte luci, sulle due macchine (la 610M a 1920 × 1080);
+- i vetri della stanza e quelli del livello sci-fi si disegnano trasparenti (il piano diceva quadri, cornici e lampade: vedi le Note di lavoro);
+- il livello è misurato con molte stanze e molte luci (sulla Radeon "Lucienne": la 610M non è più disponibile, la RTX 4060 manca);
 - la versione in `CMakeLists.txt` è `0.1.3`.
 
 Il branch `m9` è pronto per l'unione e per il tag `v0.1.3`, che vanno chiesti.
@@ -4734,7 +4734,14 @@ Il branch `m9` è pronto per l'unione e per il tag `v0.1.3`, che vanno chiesti.
 
 **Note di lavoro**
 
-—
+- **Le decisioni** sono quelle raccomandate, tranne i vetri della stanza (qui sotto).
+- **I 9 materiali `BLEND` della stanza non sono vetri:** hanno alpha 1 ovunque, e all'importazione diventano opachi. I vetri veri sono cinque materiali che il file dichiara opachi. Li rende trasparenti il `.meta` della scena, con `transparentMaterials`: deciso dal progetto come prova, solo per quel file. L'alpha è quella scritta nel file, tranne quella dei bicchieri, da 0,02 a 0,15.
+- **Le luci in un modulo solo.** La BRDF, i cluster e l'ombra sono usciti da `lighting.slang` verso `common/lights.slang`, e il materiale da `gbuffer.slang` verso `common/surface.slang`. Con il pass spento 11 viste su 11 della stanza e del livello sono identiche al byte a prima, con TAA, MSAA, camera in movimento e ombra.
+- **La maschera della TAA** agisce sotto il vetro: l'errore medio passa da 0,022 a 0,005, e il test fallisce se la si toglie. Ricordare anche quella del frame prima, per i pixel appena scoperti, è stato provato e scartato: aggiungeva rumore e non toglieva nulla.
+- **Un crash trovato dai test su llvmpipe:** con "Lighting" spento gli indirizzi delle luci erano 0, e llvmpipe legge la prima luce anche quando il ciclo non fa giri. Ora puntano sempre a memoria valida; la regola è nella [scheda degli shader](Docs/Moduli/shader.md#convenzioni).
+- **Le misure** sono nella [scheda di render](Docs/Moduli/render.md#costo-dei-trasparenti): da 0,10 a 0,21 ms nelle viste normali, 1,17 nel caso peggiore provato.
+- **Controlli:** 531 casi su 531 in `debug`, `release` e `profile`, con ASan e UBSan e con ThreadSanitizer, ogni volta sulla Radeon "Lucienne" e su llvmpipe, più le altre 13 voci di ctest. Nessun warning, nemmeno in `debug` con Tracy.
+- **Da provare:** la RTX 4060; la riga nuova del pannello ("Transparent draws") su una finestra vera.
 
 ---
 

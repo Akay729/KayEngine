@@ -27,6 +27,7 @@ namespace kay::import
 //   needs them; missing uvs are zero. The bounds are computed from the vertices, not read from the file;
 // - images are PNG or JPEG files, or PNG and JPEG data inside a .glb, decoded with mipmaps. One that cannot
 //   be loaded is logged as an error and leaves empty the texture slots that use it;
+// - a material with alpha mode BLEND whose alpha is 1 everywhere, in its factor and in its image, is opaque;
 // - a node called "cell.<name>" is a cell of the level (assets::Cell) and one called "portal.<cell>.<cell>",
 //   or "portal.<cell>.<cell>.<anything>", an opening between two of them (assets::Portal). Their meshes, a
 //   convex volume and a flat, convex polygon, give the shape and are not drawn: those that nothing else uses

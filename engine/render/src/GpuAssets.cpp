@@ -29,6 +29,10 @@ namespace
 // up for a moment.
 constexpr f32 kMissingBaseColor = 0.2f;
 
+// In the shadow map a transparent surface is all there or not at all: it casts a shadow where its alpha is at
+// least this.
+constexpr f32 kTransparentShadowCutoff = 0.5f;
+
 // How long an update may take to create resources, besides the limit on their bytes: past it, the rest waits
 // for the next one. Most cost a few microseconds, but one that finds no room makes the device ask the driver
 // for more memory, which takes milliseconds: two in the same frame would show.
@@ -271,8 +275,7 @@ struct Created
 [[nodiscard]] GpuMaterialInfo infoOf(const assets::Material& material)
 {
     GpuMaterialInfo info;
-    info.alphaMode =
-        material.alphaMode == assets::AlphaMode::Opaque ? assets::AlphaMode::Opaque : assets::AlphaMode::Mask;
+    info.alphaMode = material.alphaMode;
     info.doubleSided = material.doubleSided;
     return info;
 }
@@ -310,7 +313,7 @@ struct Created
     }
     if (material.alphaMode == assets::AlphaMode::Blend)
     {
-        gpu.alphaCutoff = 0.5f;
+        gpu.alphaCutoff = kTransparentShadowCutoff;
     }
     if (material.doubleSided)
     {
@@ -336,12 +339,6 @@ void addInfos(const assets::SceneAsset& asset, std::vector<GpuMaterialInfo>& inf
     for (const assets::Material& material : asset.materials)
     {
         infos.push_back(infoOf(material));
-        if (material.alphaMode == assets::AlphaMode::Blend)
-        {
-            logWarn("Material '{}' is transparent (alpha mode Blend): until there is a pass for transparent "
-                    "surfaces it is drawn as a mask, with alpha cutoff 0.5",
-                    material.name);
-        }
     }
 }
 

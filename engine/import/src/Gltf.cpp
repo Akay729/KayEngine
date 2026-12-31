@@ -273,6 +273,22 @@ public:
         return entry->second;
     }
 
+    // Whether the image of `view` has a pixel with an alpha below 1. False without an image, or with one that
+    // cannot be read.
+    [[nodiscard]] bool hasTransparency(const cgltf_texture_view& view) const
+    {
+        if (view.texture == nullptr || view.texture->image == nullptr)
+        {
+            return false;
+        }
+        Request request;
+        request.image = view.texture->image;
+        request.name = imageName(*request.image, cgltf_image_index(&m_data, request.image));
+        std::vector<std::byte> storage;
+        const std::optional<std::span<const std::byte>> file = read(request, storage);
+        return file && import::hasTransparency(*file, request.name);
+    }
+
     // Decodes the images asked for, with `jobs` one job each, and appends to `images` those that load, in
     // the order of the requests. Returns the index in `images` of each request, kNoIndex for the images that
     // could not be loaded, which are logged.
@@ -446,15 +462,23 @@ void resolveTextures(Material& material, const std::vector<u32>& indices)
     std::copy_n(pbr.base_color_factor, material.baseColorFactor.size(), material.baseColorFactor.begin());
     material.metallicFactor = pbr.metallic_factor;
     material.roughnessFactor = pbr.roughness_factor;
+    // Many exporters write BLEND for whatever is connected to an alpha: when nothing of the material lets one
+    // see through, it is opaque, which costs much less to draw.
+    const bool blended =
+        source.alpha_mode == cgltf_alpha_mode_blend &&
+        (material.baseColorFactor[3] < 1.0f || images.hasTransparency(pbr.base_color_texture));
+    const bool masked = source.alpha_mode == cgltf_alpha_mode_mask;
+    material.alphaMode = blended ? AlphaMode::Blend : (masked ? AlphaMode::Mask : AlphaMode::Opaque);
     if (source.has_pbr_metallic_roughness)
     {
         // The shader compares the cutoff with the alpha of the texture times that of the factor.
-        const bool masked = source.alpha_mode == cgltf_alpha_mode_mask && material.baseColorFactor[3] > 0.0f;
+        const f32 cutoff = masked && material.baseColorFactor[3] > 0.0f
+                               ? std::min(source.alpha_cutoff / material.baseColorFactor[3], 1.0f)
+                               : 0.0f;
         material.baseColorTexture = images.texture(
             pbr.base_color_texture,
-            source.alpha_mode == cgltf_alpha_mode_opaque ? TextureUse::Color : TextureUse::ColorAndAlpha,
-            material.name, "base color",
-            masked ? std::min(source.alpha_cutoff / material.baseColorFactor[3], 1.0f) : 0.0f);
+            material.alphaMode == AlphaMode::Opaque ? TextureUse::Color : TextureUse::ColorAndAlpha,
+            material.name, "base color", cutoff);
         material.metallicRoughnessTexture = images.texture(pbr.metallic_roughness_texture, TextureUse::Data,
                                                            material.name, "metallic-roughness");
     }
@@ -478,19 +502,6 @@ void resolveTextures(Material& material, const std::vector<u32>& indices)
         source.has_emissive_strength ? source.emissive_strength.emissive_strength : 1.0f;
     material.emissiveTexture =
         images.texture(source.emissive_texture, TextureUse::Color, material.name, "emissive");
-    switch (source.alpha_mode)
-    {
-        case cgltf_alpha_mode_mask:
-            material.alphaMode = AlphaMode::Mask;
-            break;
-        case cgltf_alpha_mode_blend:
-            material.alphaMode = AlphaMode::Blend;
-            break;
-        case cgltf_alpha_mode_opaque:
-        case cgltf_alpha_mode_max_enum:
-            material.alphaMode = AlphaMode::Opaque;
-            break;
-    }
     material.alphaCutoff = source.alpha_cutoff;
     material.doubleSided = source.double_sided != 0;
     return material;
@@ -872,10 +883,20 @@ template <typename LoadImages>
 void convert(const cgltf_data& data, ImageLoader& images, const LoadImages& loadImages, SceneAsset& asset)
 {
     asset.materials.reserve(data.materials_count);
+    std::string opaque; // the materials that are transparent in name only
     for (cgltf_size i = 0; i < data.materials_count; ++i)
     {
-        asset.materials.push_back(
-            convertMaterial(data.materials[i], nameOr(data.materials[i].name, "material", i), images));
+        const cgltf_material& source = data.materials[i];
+        const Material& material =
+            asset.materials.emplace_back(convertMaterial(source, nameOr(source.name, "material", i), images));
+        if (source.alpha_mode == cgltf_alpha_mode_blend && material.alphaMode == AlphaMode::Opaque)
+        {
+            opaque += std::format("{}'{}'", opaque.empty() ? "" : ", ", material.name);
+        }
+    }
+    if (!opaque.empty())
+    {
+        logInfo("Materials with alpha mode BLEND whose alpha is 1 everywhere, read as opaque: {}", opaque);
     }
     const std::vector<u32> imageIndices = loadImages();
     for (Material& material : asset.materials)

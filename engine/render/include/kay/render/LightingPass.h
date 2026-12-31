@@ -57,6 +57,22 @@ struct LightingParams
     bool everySample = false;
 };
 
+// The lights of a frame, as LightingPass has put them on the GPU: for a pass that lights other surfaces with
+// them (TransparentPass). The addresses are those of Device::bufferAddress, and last as long as the frame.
+struct FrameLights
+{
+    u64 lights = 0;
+    u64 shadow = 0; // what the shaders need to know of the shadow map
+    u64 directionalLights = 0;
+    u32 lightCount = 0;
+    u32 directionalCount = 0;
+    f32 ambientLuminance = 0.0f; // LightingParams::ambientLuminance
+    bool multipleBounces = false;
+    std::optional<LightClusters> clusters;
+    std::optional<u32> shadowLight; // the light that casts the shadow, into the lights
+    GraphTexture shadowMap; // valid with a shadowLight: the pass that uses these lights declares it reads it
+};
+
 // The pass "Lighting": adds to hdr the light that the surfaces of the G-buffer reflect toward the camera,
 // from the lights of the RenderView (point, spot and directional, KHR_lights_punctual) and from a uniform
 // ambient light, with the BRDF of glTF 2.0 (shaders/common/brdf.slang). A full-screen triangle with additive
@@ -105,9 +121,10 @@ public:
     // FrameConstantsBuffer::write returned for the frame that draws the targets. The lights go into a buffer
     // of this frame now, so call it once per frame, before executing the graph (the buffers rotate over
     // rhi::kFramesInFlight frames); `graph` must live until it has executed. Of more than kMaxLights lights
-    // only the first kMaxLights count, with a warning in the log each time their number changes.
-    void addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
-                 std::span<const RenderLight> lights, const LightingParams& params);
+    // only the first kMaxLights count, with a warning in the log each time their number changes. Returns the
+    // lights, for the passes after this one in the same frame.
+    FrameLights addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
+                        std::span<const RenderLight> lights, const LightingParams& params);
 
     // The lights the last addPass used: at most kMaxLights.
     [[nodiscard]] u32 lightCount() const;
