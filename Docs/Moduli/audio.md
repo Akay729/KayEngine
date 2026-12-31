@@ -1,37 +1,103 @@
 # audio
 
-> **Stato: parziale.** Da M11.1 ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV. Eventi con variazioni e priorità arrivano in M11.2; suono 3D, musica in streaming e suoni del gioco in M11.3.
+> **Stato: parziale.** Ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV (M11.1), e gli eventi con varianti, limiti e priorità (M11.2). La direzione dei suoni, la musica in streaming e i suoni del gioco arrivano in M11.3.
 
 | | |
 | --- | --- |
 | Header | `kay/audio/` |
 | Target | `kay::audio` |
-| Usa | `core`, `io` |
+| Usa | `core`, `math`, `io` |
 | Librerie | miniaudio 0.11.26, che nessun altro modulo vede |
 
 ## A cosa serve
 
-Fa sentire i suoni del gioco: li legge, li mescola in gruppi con volumi separati e li manda agli altoparlanti o alle cuffie, seguendo il dispositivo che l'utente sceglie. Non conosce la scena: chi vuole un suono lo chiede.
+Fa sentire i suoni del gioco: li legge, sceglie quali si sentono, li mescola in gruppi con volumi separati e li manda agli altoparlanti o alle cuffie, seguendo il dispositivo che l'utente sceglie. Non conosce la scena: chi vuole un suono lo chiede.
+
+Il gioco non suona file, suona **eventi**, come "Test.Knock": un file dice quali suoni ha ognuno, quanto forte, fin dove si sente e quanti insieme. Così chi cura i suoni li cambia senza toccare il codice.
 
 ## Come si usa
 
 ```cpp
 #include "kay/audio/Mixer.h"
 #include "kay/audio/Output.h"
+#include "kay/audio/SoundPlayer.h"
 
 using namespace kay::audio;
 
 std::optional<Mixer> mixer = Mixer::create();
-Output output(*mixer); // dopo il mixer, e distrutto prima di lui
+SoundPlayer player(*mixer); // dopo il mixer, e distrutti prima di lui
+Output output(*mixer);
 
-std::optional<SoundData> data = loadSound(files, "content:/sounds/bell.wav");
-const SoundHandle bell = mixer->addSound(std::move(*data)); // nullopt se il file non va
+if (!player.load(files, "content:/sounds/sandbox.sounds.json")) { /* il log dice perché */ }
+const std::optional<SoundEventId> knock = player.find("Test.Knock"); // una volta sola
 
-const VoiceId voice = mixer->play(bell, {.bus = Bus::Interface, .volume = 0.5f});
+player.play(*knock, {.position = where, .volume = 0.5f});
 
 // A ogni frame:
+player.setListener(camera.position);
+player.update();
 mixer->update();
 output.update();
+```
+
+### Il file degli eventi
+
+Un file che finisce in `.sounds.json`, per esempio `content/sounds/sandbox.sounds.json`:
+
+```json
+{
+    "version": 1,
+    "events": {
+        "Test.Knock": {
+            "sounds": ["knock_1.wav", "knock_2.wav", "knock_3.wav"],
+            "volume": [0.7, 1.0],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 8,
+            "distance": [1, 15]
+        }
+    }
+}
+```
+
+| Voce | Valori | Se manca |
+| --- | --- | --- |
+| `sounds` | I file, con percorsi a partire dalla cartella di questo. Ogni volta se ne sceglie uno a caso, mai due volte di fila lo stesso | È l'unica obbligatoria |
+| `volume` | Un numero da 0 a 4, o due: allora se ne sceglie uno in mezzo a ogni volta | 1 |
+| `pitch` | Lo stesso, da 0,25 a 4: con 2 è un'ottava sopra | 1 |
+| `bus` | `main`, `effects`, `music`, `voices`, `interface`, `ambience` | `effects` |
+| `priority` | Da 0 a 100: chi si sente quando i suoni sono troppi | 50 |
+| `maxInstances` | Quante volte può suonare insieme | 0, senza limite |
+| `whenFull` | Cosa fare oltre il limite: `stop-oldest` ferma la più vecchia, `stop-quietest` la più debole (che può essere la nuova, e allora non parte), `refuse` non fa partire la nuova | `stop-oldest` |
+| `distance` | Due distanze in metri: fino alla prima si sente al massimo, dalla seconda non si sente | Si sente uguale dappertutto |
+| `attenuation` | Come cala tra le due: `natural` dimezza a ogni raddoppio della distanza, come all'aperto; `linear` cala piano, per ciò che si deve sentire bene fino in fondo | `natural` |
+| `loops` | Se ricomincia da capo finché non lo si ferma | `false` |
+
+Un errore, anche solo un nome sbagliato, lo trova [`kay-cook`](cook.md) durante la build; `SoundPlayer::load` lo trova di nuovo, e allora non carica nessun evento del file. Un programma può caricare più file: gli eventi devono avere nomi diversi.
+
+### Suonare un evento
+
+- `play` prende la posizione nel mondo, e un volume e un'altezza che moltiplicano quelli scelti per l'evento: quanto era forte l'urto, quanto veloce il passo.
+- `stop`, `setPosition` e `setVolume` cambiano un'**istanza**, cioè un evento mentre suona. Un `SoundInstanceId` di un'istanza finita si può usare ancora, e non fa nulla.
+- Per ora la posizione conta solo per la distanza. Da che parte arriva il suono lo dirà M11.3.
+
+### Le voci virtuali
+
+`SoundPlayer` segue fino a 256 istanze, ma ne mescola al più 64. Le altre sono **virtuali**: il loro tempo va avanti, e quando si possono sentire riprendono dal punto in cui sarebbero, con una dissolvenza di 10 ms. Un'istanza è virtuale quando:
+
+- è troppo lontana, o il suo volume è a zero (sotto un millesimo);
+- il suo bus è muto, o tutto lo è perché la finestra non ha la tastiera;
+- altre 64 contano di più: conta di più chi ha la priorità più alta e, a parità, chi si sente più forte.
+
+Chi ha già la voce la tiene finché un'altra non è più forte di un quarto: due suoni quasi uguali non si scambiano il posto a ogni frame.
+
+### Il mixer senza gli eventi
+
+`SoundPlayer` usa `Mixer`, che si può usare anche da solo, per un suono che non è di un evento:
+
+```cpp
+std::optional<SoundData> data = loadSound(files, "content:/sounds/bell.wav"); // nullopt se il file non va
+const SoundHandle bell = mixer->addSound(std::move(*data));
+const VoiceId voice = mixer->play(bell, {.bus = Bus::Interface, .volume = 0.5f});
 ```
 
 ### I suoni
@@ -45,8 +111,8 @@ output.update();
 
 Una **voce** è un suono mentre si sente. Lo stesso suono può averne più di una.
 
-- `play` prende il bus, il volume, l'altezza (`pitch`: 2 è un'ottava sopra, e dura la metà) e se ricominciare da capo (`loops`).
-- Le voci sono al più 64. Quando sono tutte occupate `play` restituisce un `VoiceId` non valido (`isValid()`), e il suono non si sente. Chi togliere quando non c'è posto lo deciderà M11.2.
+- `play` prende il bus, il volume, l'altezza (`pitch`: 2 è un'ottava sopra, e dura la metà), se ricominciare da capo (`loops`) e da quale campione partire (`startFrame`).
+- Le voci sono al più 96: le 64 di `SoundPlayer` e 32 per quelle che si stanno spegnendo. Quando sono tutte occupate `play` restituisce un `VoiceId` non valido (`isValid()`), e il suono non si sente.
 - `stop` abbassa il volume in 10 ms, perché un taglio netto si sente come uno schiocco. Anche `setVolume` ci mette 10 ms.
 - Un `VoiceId` smette di valere quando il suono finisce: usarlo ancora non fa nulla, anche se il suo posto è di un'altra voce.
 - `removeSound` toglie un suono dalla memoria e ferma subito le sue voci.
@@ -63,7 +129,7 @@ Una **voce** è un suono mentre si sente. Lo stesso suono può averne più di un
 | `Interface` | Menu e pulsanti |
 | `Ambience` | Il suono di un luogo: vento, macchine |
 
-`setBusVolume` moltiplica tutto ciò che passa dal bus, e ci arriva in 10 ms.
+`setBusVolume` moltiplica tutto ciò che passa dal bus, e ci arriva in 10 ms. `busLevel` dice quanto forte è adesso, dopo il volume: il picco, che poi cala piano, per disegnare un livello.
 
 ### I volumi
 
@@ -96,29 +162,29 @@ Un blocco di 10,7 ms costa al thread dell'audio (misurato, Ryzen 3 5300U, `relea
 
 | Voci | Altezza 1 | Altezza diversa da 1 |
 | --- | --- | --- |
-| 0 | 1,4 µs (0,01% di un core) | — |
-| 1 | 2,5 µs (0,02%) | 5,5 µs (0,05%) |
-| 16 | 8,5 µs (0,08%) | 55 µs (0,5%) |
-| 64 | 27 µs (0,3%) | 214 µs (2%) |
+| 0 | 4,6 µs (0,04% di un core) | — |
+| 1 | 5,5 µs (0,05%) | 8,4 µs (0,08%) |
+| 16 | 11 µs (0,1%) | 58 µs (0,5%) |
+| 64 | 30 µs (0,3%) | 216 µs (2%) |
 
 - **L'altezza** costa otto volte tanto per voce, perché il suono va ricampionato.
-- **Al thread principale** `play` costa meno di 1 µs, e `Mixer::update` con `Output::update` 0,2 µs a frame. Aprire il dispositivo ferma il thread circa 20 ms: succede all'avvio e quando il dispositivo torna dopo essere sparito.
-- **In memoria** il mixer occupa 79 KiB, più i suoni.
+- **Al thread principale** `play` costa meno di 1 µs, e `Mixer::update` con `Output::update` 0,3 µs a frame. `SoundPlayer::update` costa 2,3 µs con 64 istanze e 8,5 con 256; 15 se la camera corre e le voci cambiano di continuo. Aprire il dispositivo ferma il thread circa 20 ms: succede all'avvio e quando il dispositivo torna dopo essere sparito.
+- **In memoria** il mixer occupa 117 KiB e `SoundPlayer` 19, più i suoni.
 
 Nella sandbox questi numeri sono nella sezione ["Audio"](sandbox.md#la-sezione-audio) del pannello e nel log all'uscita; vengono da `Mixer::statistics()`.
 
 ## Provare senza sentire
 
-I test non aprono mai il dispositivo: chiamano `Mixer::render` e guardano i campioni. `tests/audio/AudioFixture.h` ha un generatore di toni e uno di file WAV.
+I test non aprono mai il dispositivo: chiamano `Mixer::render` e guardano i campioni. `SoundPlayer` sceglie varianti, volumi e altezze con un generatore suo: con lo stesso `seed` sceglie le stesse. `tests/audio/AudioFixture.h` ha un generatore di toni e uno di file WAV.
 
 ## Cosa manca
 
 | Funzione | Quando | Come fare intanto |
 | --- | --- | --- |
-| Eventi: varianti a caso, priorità, limiti alle voci | M11.2 | Scegliere il suono e il volume prima di `play` |
-| Suono 3D, con la distanza e la direzione | M11.3 | — |
+| La direzione da cui arriva un suono, e un componente per le entità che suonano | M11.3 | `SoundInstanceId` e `setPosition`: la distanza c'è già |
 | Musica e file lunghi letti a pezzi, Ogg Vorbis | M11.3 | — |
 | I suoni di passi, urti e ambienti | M11.3 | Passi e urti sono già [eventi](game.md) da ascoltare |
+| Volumi che si abbassano da soli quando qualcuno parla (ducking) e insiemi di volumi per situazione | v0.5 *(proposta)* | `setBusVolume` |
 | Riverbero per stanza, muri che attutiscono, suoni dai portali | M23 *(proposta)* | — |
 | Steam Audio, con l'HRTF per le cuffie | M31.4 *(proposta)* | — |
 | Scegliere un dispositivo diverso da quello del sistema | Non pianificato | Lo si sceglie dalle impostazioni del sistema |

@@ -31,6 +31,9 @@ struct PlayDesc
     f32 volume = 1.0f; // what the samples are multiplied by
     f32 pitch = 1.0f;  // twice as fast, and an octave higher, with 2
     bool loops = false;
+    // The sample from which it starts, below the length of the sound. After the first one it fades in, in a
+    // few milliseconds, so that it does not click.
+    u64 startFrame = 0;
 };
 
 struct MixerStatistics
@@ -60,7 +63,7 @@ struct MixerStatistics
 class Mixer
 {
 public:
-    static constexpr u32 kMaxVoices = 64;
+    static constexpr u32 kMaxVoices = 96;
     static constexpr u32 kBlockFrames = 512; // 10.7 ms
     static constexpr u32 kChannels = 2;      // left and right
 
@@ -90,8 +93,14 @@ public:
     void setBusVolume(Bus bus, f32 volume);
     [[nodiscard]] f32 busVolume(Bus bus) const;
 
+    // How loud the bus is, after its volume: the largest sample that has gone through it, which then falls
+    // slowly, for a meter. As `update` left it.
+    [[nodiscard]] f32 busLevel(Bus bus) const;
+
     // Once a frame: makes room for new voices where others have ended.
     void update();
+    // How many frames it has mixed since it was made: the clock of what plays.
+    [[nodiscard]] u64 time() const;
 
     // The next `frames.size() / kChannels` frames, left and right one after the other. What is louder than 1
     // stays so: the Output cuts it. On the thread of the audio.

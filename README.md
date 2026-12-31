@@ -57,7 +57,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | `scene` | trasformazioni, istanze, luci, camera, celle e portali | `core`, `math`, `assets` |
 | `render` | render graph, pass, materiali, interfaccia ImGui, impostazioni, pannello di debug e console | `core`, `math`, `platform`, `rhi`, `assets` |
 | `physics` | corpi, passo, query e personaggio, con Jolt | `core`, `math` |
-| `audio` | mixer a bus e uscita sul dispositivo del sistema, con miniaudio; eventi e suono 3D arrivano in M11.2 e M11.3 | `core`, `io` |
+| `audio` | eventi sonori, mixer a bus e uscita sul dispositivo del sistema, con miniaudio; il suono 3D e la musica arrivano in M11.3 | `core`, `math`, `io` |
 | `import` | lettura di glTF, PNG e JPEG e scrittura dei formati cotti; per gli strumenti, fuori dal gioco | `core`, `math`, `io`, `assets` |
 | `anim` (M26) | scheletri, clip, fusione e IK, con ozz-animation | `core`, `math`, `assets` |
 | `nav` (M30) | navmesh e percorsi, con Recast e Detour | `core`, `math`, `assets` |

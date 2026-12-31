@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo e i volumi, ed è la sezione "Audio"; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo, i volumi e gli eventi, ed è la sezione "Audio"; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `physics`, `audio`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -112,7 +112,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--copies N` | Disegna N volte il cubo (da 1 a 20000) o la griglia di sfere (da 1 a 408, cioè fino a 19992 sfere), affiancati: la scena con migliaia di disegni che serve a misurare la CPU, per esempio con `--threads 1` e poi senza, o con `--set r.recording.parallel=off`. Non vale per un file di `--scene`. All'uscita, le statistiche dicono in quante parti è stato registrato ogni pass |
 | `--set NOME=VALORE` | Cambia una [variabile dell'engine](render.md#le-variabili) prima dell'avvio, per esempio `--set r.vsync=off` o `--set r.exposure.mode=camera`. Si può ripetere, e vale dopo le altre opzioni. Un valore fuori dall'intervallo diventa l'estremo più vicino, e il log lo dice. Esce con codice 1 se la variabile non esiste o non accetta il valore. L'elenco lo dà il comando `list` della [console](#la-console) |
 | `--audio on\|off` | Se suonare sul dispositivo del sistema: di default sì, tranne con `--frames`. Con `off` i suoni vanno nel vuoto, alla stessa velocità |
-| `--sound FILE` | Suona un file all'avvio: FILE è il nome di un `.wav` di `content/sounds/`, per esempio `--sound bell.wav`. Esce con codice 1 se non si può leggere |
+| `--sound EVENT` | Suona un [evento](audio.md#il-file-degli-eventi) all'avvio, con il nome che ha in `content/sounds/sandbox.sounds.json`: per esempio `--sound Test.Bell`. Esce con codice 1 se non c'è |
 | `--settings on\|off` | Se leggere e ricordare le [impostazioni dell'utente](#le-impostazioni-ricordate): di default sì, tranne con `--frames` |
 | `--capture FILE` | All'uscita scrive in FILE l'ultimo frame come lo mostra la finestra, grande come lei, senza l'interfaccia, in un PPM binario: con l'esposizione e il tonemapping, oppure la vista del G-buffer. Con questa opzione lo sfondo tiene un solo colore, quindi due catture della stessa vista con un'esposizione fissa sono uguali byte per byte. Aggiunge al frame il pass "Capture". Per confrontare macchine e versioni e guardare un cambiamento anche senza display; `magick FILE immagine.png` la converte |
 | `--wait-for-profiler` | Prima di aprire la finestra e di caricare la scena aspetta che un profiler Tracy si colleghi, così la cattura comprende anche l'avvio; Ctrl+C rinuncia. Vale solo nelle build con Tracy, cioè nel preset `profile`: nelle altre la sandbox lo dice ed esce con codice 2 (vedi [Profiling](core.md#profiling)) |
@@ -164,7 +164,7 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - la sezione ["Physics"](#la-sezione-physics), chiusa all'avvio, con i corpi e quanto costano;
 - la sezione ["Player"](#la-sezione-player), chiusa all'avvio, con il personaggio e le sue camere;
 - la sezione ["Events"](#la-sezione-events), chiusa all'avvio, con i passi e gli urti;
-- la sezione ["Audio"](#la-sezione-audio), chiusa all'avvio, con il dispositivo, i volumi e un suono per provarli;
+- la sezione ["Audio"](#la-sezione-audio), chiusa all'avvio, con il dispositivo, i volumi, gli eventi da suonare e quelli che suonano;
 - la sezione ["Input"](#la-sezione-input), chiusa all'avvio, con il gamepad, la sensibilità e le azioni;
 - la sezione "Debug" della sandbox, chiusa all'avvio, con le caselle del [disegno di debug](#il-disegno-di-debug).
 
@@ -215,11 +215,19 @@ Le superfici vengono dal `.meta` della scena ([cook](cook.md#il-file-meta)): dov
 ### La sezione "Audio"
 
 - **L'uscita:** il dispositivo su cui si sente, attraverso che cosa e con quanto ritardo; oppure "No output", quando non ce n'è uno o con `--audio off`.
-- **Le voci e i suoni** di adesso, e quanto costa mescolarli nell'ultimo secondo, in media e nel caso peggiore. Oltre il 100% si sentirebbero degli scrocchi.
-- **I volumi,** uno per [bus](audio.md#i-bus), e "Silent in the background", che fa tacere la sandbox quando passi a un'altra finestra. Si ricordano.
-- **"Play the bell"** suona la campanella di prova nel bus scelto sotto; con "Again and again" ricomincia da capo finché non premi "Stop", così si sente l'effetto dei volumi.
+- **Il costo** di mescolare nell'ultimo secondo, in media e nel caso peggiore, in percentuale di un core. Oltre il 100% si sentirebbero degli scrocchi.
+- **Le voci** che si mescolano e quelle [virtuali](audio.md#le-voci-virtuali), che non si possono sentire.
+- **I volumi,** uno per [bus](audio.md#i-bus), ognuno sotto una barra che mostra quanto forte è adesso, da −60 a 0 dB. Con "Silent in the background" la sandbox tace quando passi a un'altra finestra. Si ricordano.
+- **Gli eventi** di `content/sounds/sandbox.sounds.json`, ognuno con "Play". Chi ha una distanza resta dov'è la camera in quel momento: allontanati per sentirlo calare.
+- **Ciò che suona:** l'evento, quale dei suoi suoni, quanto forte arriva all'orecchio e "Stop". Le istanze virtuali sono in grigio.
 
-La campanella è `content/sounds/bell.wav`, generata da `python3 content/sounds/make_sounds.py`.
+| Evento di prova | Cos'è | Cosa fa provare |
+| --- | --- | --- |
+| `Test.Bell` | Una campanella | Il bus dell'interfaccia: si sente uguale dappertutto |
+| `Test.Knock` | Un colpo su una porta, in tre versioni | Le varianti, il volume e l'altezza a caso; si sente fino a 15 m |
+| `Test.Hum` | Il ronzio di una macchina, che continua | Le voci virtuali: oltre gli 8 m diventa virtuale, e tornando riprende |
+
+I suoni li genera `python3 content/sounds/make_sounds.py`.
 
 ### La sezione "Input"
 

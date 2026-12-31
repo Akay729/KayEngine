@@ -25,6 +25,7 @@
 #include "kay/assets/Ktx2.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/audio/SoundBank.h"
 #include "kay/audio/SoundData.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
@@ -171,15 +172,41 @@ struct SourceFiles
     return true;
 }
 
+// Whether the engine can play the events of `text`, the file at `path`: what they say, and that their sounds
+// are there. Whether each of those can be read is seen at its own turn. Logs why it cannot.
+[[nodiscard]] bool isSoundBankValid(const io::FileSystem& files, std::string_view text, std::string_view path)
+{
+    const std::optional<std::vector<audio::SoundEventDesc>> events =
+        audio::parseSoundBank(text, contentPath(path));
+    bool valid = events.has_value();
+    for (const audio::SoundEventDesc& event : events.value_or(std::vector<audio::SoundEventDesc>{}))
+    {
+        for (const std::string& sound : event.sounds)
+        {
+            if (!files.info(sound))
+            {
+                logError("Cook: in {}, '{}' wants {}, which is not there", path, event.name, sound);
+                valid = false;
+            }
+        }
+    }
+    return valid;
+}
+
 // Whether the engine can read `bytes`, those of the data file at `path`; logs why it cannot.
-[[nodiscard]] bool isDataValid(std::span<const std::byte> bytes, std::string_view path)
+[[nodiscard]] bool isDataValid(const io::FileSystem& files, std::span<const std::byte> bytes,
+                               std::string_view path)
 {
     if (extensionOf(path) == kSoundExtension)
     {
         return audio::decodeSound(bytes, path).has_value();
     }
-    return io::Json::parse(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), path)
-        .has_value();
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    if (path.ends_with(audio::kSoundBankSuffix))
+    {
+        return isSoundBankValid(files, text, path);
+    }
+    return io::Json::parse(text, path).has_value();
 }
 
 // The files at `paths` that can go into the package; the others are logged and added to `failed`.
@@ -190,7 +217,7 @@ struct SourceFiles
     for (const std::string& path : paths)
     {
         std::optional<std::vector<std::byte>> bytes = files.readFile(contentPath(path));
-        if (!bytes || !isDataValid(*bytes, path))
+        if (!bytes || !isDataValid(files, *bytes, path))
         {
             ++failed; // both have logged why
             continue;

@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// The sound of the sandbox: the mixer, the device it plays on, the volumes, and a sound to try them with.
-// Compiled into the tests too (tests/sandbox/).
+// The sound of the sandbox: the mixer, the device it plays on, the volumes, and the events of
+// content:/sounds/sandbox.sounds.json, which the panel plays. Compiled into the tests too (tests/sandbox/).
 
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "kay/audio/AudioSettings.h"
 #include "kay/audio/Mixer.h"
 #include "kay/audio/Output.h"
+#include "kay/audio/SoundPlayer.h"
 #include "kay/core/CVar.h"
 #include "kay/core/Types.h"
 #include "kay/io/FileSystem.h"
+#include "kay/math/Math.h"
 
 namespace kay::sandbox
 {
@@ -24,32 +27,36 @@ public:
     // The volumes (audio::registerCVars): before `start`, so that the settings are read in between.
     void registerCVars(CVarRegistry& registry);
 
-    // Opens the device of the system, or none with `silent`, and reads the sounds from `files`: the test one,
-    // and `playedFirst`, a name in content:/sounds/, when it is not empty. False (logged) when one of them
-    // cannot be read, or there is no mixer. Without a device it goes on in silence.
+    // Opens the device of the system, or none with `silent`, and reads the events and their sounds from
+    // `files`. `playedFirst` is the name of an event to play at the start, unless it is empty. False (logged)
+    // when something cannot be read, there is no such event, or there is no mixer. Without a device it goes
+    // on in silence.
     [[nodiscard]] bool start(const io::FileSystem& files, bool silent, std::string_view playedFirst = {});
 
-    // Once a frame. The first one plays the sound of `start`.
-    void update(bool windowHasFocus);
+    // Once a frame. The first one plays the event of `start`, where one hears from.
+    void update(const math::Vec3& listener, bool windowHasFocus);
 
     // The section "Audio", in the current ImGui window.
     void drawPanelSection();
 
     // The rest only after `start`.
     [[nodiscard]] audio::Mixer& mixer() { return *m_mixer; }
+    [[nodiscard]] audio::SoundPlayer& player() { return *m_player; }
     [[nodiscard]] const audio::Output& output() const { return *m_output; }
-    [[nodiscard]] u64 memoryBytes() const { return m_mixer->memoryBytes(); }
+    [[nodiscard]] u64 memoryBytes() const { return m_mixer->memoryBytes() + sizeof(audio::SoundPlayer); }
 
 private:
+    void drawBuses();
+    void drawEvents();
+    void drawInstances();
+
     audio::AudioSettings m_settings;
     std::optional<audio::Mixer> m_mixer;
-    std::unique_ptr<audio::Output> m_output; // after the mixer, which it plays
-    audio::SoundHandle m_testSound;
-    audio::SoundHandle m_playedFirst; // none once it plays
-    // What the panel plays.
-    audio::VoiceId m_testVoice;
-    audio::Bus m_testBus = audio::Bus::Effects;
-    bool m_testLoops = false;
+    std::optional<audio::SoundPlayer> m_player;       // after the mixer, which it plays with
+    std::unique_ptr<audio::Output> m_output;          // the same
+    std::optional<audio::SoundEventId> m_playedFirst; // none once it plays
+    math::Vec3 m_listener{0.0f};
+    std::vector<audio::SoundInstanceInfo> m_instances; // drawInstances's working memory
 };
 
 } // namespace kay::sandbox

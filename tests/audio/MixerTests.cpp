@@ -210,6 +210,71 @@ TEST_CASE("audio::Mixer: a pitch of 2 is an octave higher and lasts half as long
     CHECK_FALSE(mixer.isPlaying(voice));
 }
 
+TEST_CASE("audio::Mixer: a voice can start from the middle of its sound, without a click")
+{
+    Mixer mixer = makeMixer();
+    // Half a second of silence, then a sine.
+    SoundData sound = sineSound(1.0);
+    std::fill_n(sound.samples.begin(), kSampleRate / 2, i16{0});
+    const SoundHandle late = mixer.addSound(std::move(sound));
+    // At a peak, where a click would be the loudest.
+    const VoiceId voice = mixer.play(late, {.startFrame = kSampleRate / 2 + 12});
+    CHECK(largestStep(render(mixer, kSettled)) < 0.07f);
+    CHECK(peak(render(mixer, 0.1)) == doctest::Approx(0.5f).epsilon(0.001));
+    static_cast<void>(render(mixer, 0.37));
+    CHECK(mixer.isPlaying(voice));
+    static_cast<void>(render(mixer, 0.02));
+    CHECK_FALSE(mixer.isPlaying(voice));
+
+    // One that loops goes back to its first sample, not to where it started.
+    const VoiceId loop = mixer.play(late, {.loops = true, .startFrame = kSampleRate / 2});
+    static_cast<void>(render(mixer, 0.55));
+    CHECK(peak(render(mixer, 0.4)) == 0.0f);
+    CHECK(mixer.isPlaying(loop));
+}
+
+TEST_CASE("audio::Mixer: the level of a bus is what is heard of it, and falls slowly")
+{
+    Mixer mixer = makeMixer();
+    const SoundHandle sine = mixer.addSound(sineSound(0.5));
+    CHECK(mixer.play(sine, {.bus = Bus::Music}).isValid());
+    mixer.setBusVolume(Bus::Music, 0.5f);
+    mixer.setBusVolume(Bus::Main, 0.5f);
+    CHECK(mixer.busLevel(Bus::Main) == 0.0f);
+    static_cast<void>(render(mixer, kSettled));
+    mixer.update();
+    static_cast<void>(render(mixer, 0.2));
+    mixer.update();
+    CHECK(mixer.busLevel(Bus::Music) == doctest::Approx(0.25f).epsilon(0.2));
+    CHECK(mixer.busLevel(Bus::Main) == doctest::Approx(0.125f).epsilon(0.2));
+    CHECK(mixer.busLevel(Bus::Effects) == 0.0f);
+    // Two updates between the same blocks are one.
+    const f32 level = mixer.busLevel(Bus::Music);
+    mixer.update();
+    CHECK(mixer.busLevel(Bus::Music) == level);
+
+    static_cast<void>(render(mixer, 0.4)); // the sound ends
+    mixer.update();
+    static_cast<void>(render(mixer, 0.2));
+    mixer.update();
+    CHECK(mixer.busLevel(Bus::Music) < 0.4f * level);
+    CHECK(mixer.busLevel(Bus::Music) > 0.0f);
+    static_cast<void>(render(mixer, 5.0));
+    mixer.update();
+    CHECK(mixer.busLevel(Bus::Main) < 1e-6f);
+}
+
+TEST_CASE("audio::Mixer: its clock is that of what it has mixed")
+{
+    Mixer mixer = makeMixer();
+    CHECK(mixer.time() == 0);
+    static_cast<void>(render(mixer, 1.0));
+    // In whole blocks.
+    CHECK(mixer.time() >= kSampleRate);
+    CHECK(mixer.time() < kSampleRate + Mixer::kBlockFrames);
+    CHECK(mixer.time() % Mixer::kBlockFrames == 0);
+}
+
 TEST_CASE("audio::Mixer: a sound with two channels keeps left and right apart")
 {
     Mixer mixer = makeMixer();
@@ -288,7 +353,8 @@ TEST_CASE("audio::Mixer: with every voice taken a sound does not play until one 
         CHECK(voices.back().isValid());
     }
     CHECK_FALSE(mixer.play(quiet).isValid());
-    CHECK(peak(render(mixer, 0.05)) == doctest::Approx(0.64f).epsilon(0.01));
+    CHECK(peak(render(mixer, 0.05)) ==
+          doctest::Approx(0.01f * static_cast<f32>(Mixer::kMaxVoices)).epsilon(0.01));
 
     static_cast<void>(render(mixer, 0.1));
     mixer.update();

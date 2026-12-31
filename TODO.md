@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. Anche M10 è chiusa e unita, senza un tag, perché la v0.2.0 si chiude con M11: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game` e si guida con azioni collegate a tastiera, mouse e gamepad, la fisica è di Jolt, e nella stanza e nel livello si cammina in prima e in terza persona, spingendo sedie e casse. M11 è in corso sul branch `m11`: con M11.1 c'è il modulo `audio`, sopra miniaudio, che suona sul dispositivo del sistema e mescola i suoni in sei bus. La prossima è M11.2).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. Anche M10 è chiusa e unita, senza un tag, perché la v0.2.0 si chiude con M11: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game` e si guida con azioni collegate a tastiera, mouse e gamepad, la fisica è di Jolt, e nella stanza e nel livello si cammina in prima e in terza persona, spingendo sedie e casse. M11 è in corso sul branch `m11`: con M11.1 c'è il modulo `audio`, sopra miniaudio, che suona sul dispositivo del sistema e mescola i suoni in sei bus, e con M11.2 gli eventi sonori, descritti in un file, con le voci virtuali. La prossima è M11.3).
 
 ## Come si usa
 
@@ -90,7 +90,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M10.4 Fisica con Jolt | fatta |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | fatta |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | fatta |
-| | M11.2 Eventi, bus e voci | da fare |
+| | M11.2 Eventi, bus e voci | fatta |
 | | M11.3 Suono 3D, streaming e collegamento al gioco | da fare |
 | M12 | M12.1 Reflection | da fare |
 | | M12.2 Serializzazione | da fare |
@@ -5248,11 +5248,11 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
   - `play` 0,8 µs; `Mixer::update` e `Output::update` 0,2 µs a frame; aprire il dispositivo 21 ms;
   - leggere 1,5 s di WAV: 0,01 ms a 48 kHz, 1 ms da 44,1 kHz.
 - **Controlli:** 728 test su 728 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche.
-- **Da provare a mano:** sentire la campanella (`--sound bell.wav`, o "Play the bell" nella sezione "Audio"), muovere i volumi, cambiare finestra, collegare le cuffie mentre suona. Windows (WASAPI) con il port.
+- **Da provare a mano:** sentire la campanella (da M11.2 `--sound Test.Bell`, o la sezione "Audio"), muovere i volumi, cambiare finestra, collegare le cuffie mentre suona. Windows (WASAPI) con il port.
 
 ### M11.2 · Eventi, bus e voci
 
-**Stato:** da fare
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Il gioco non suona file, suona eventi, per esempio "Footstep.Concrete". Ogni evento è descritto in JSON e cotto. Ha varianti casuali, un bus, una priorità e un limite di istanze, e le voci che non si sentono vengono virtualizzate.
 
@@ -5277,9 +5277,9 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 **Lavoro**
 
-- [ ] Cooker: gli eventi.
-- [ ] `audio`: eventi, voci e virtualizzazione.
-- [ ] La sezione "Audio" del pannello.
+- [x] Cooker: gli eventi.
+- [x] `audio`: eventi, voci e virtualizzazione.
+- [x] La sezione "Audio" del pannello.
 
 **Test**
 
@@ -5300,7 +5300,18 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 **Note di lavoro**
 
-—
+31 dicembre 2026. Le decisioni sono quelle raccomandate dal piano.
+
+- **I pezzi:** `SoundBank` legge gli eventi, `SoundPlayer` li suona sopra `Mixer`, che non li conosce. Il modulo ora usa `math`, per la posizione.
+- **"Streaming o caricamento intero"** non è ancora nel file degli eventi: arriva con lo streaming, in M11.3.
+- **La virtualizzazione** guarda ciò che arriva all'orecchio: volume dell'istanza, distanza, bus e volume generale. In sottofondo, quindi, non si mescola nulla.
+- **L'orologio è quello del mixer** (`Mixer::time`), non quello del gioco. Un evento parte dal primo `update` dopo `play`: contando da `play`, un frame lento gli toglierebbe l'attacco.
+- **Le voci del mixer** passano da 64 a 96: 64 per `SoundPlayer`, le altre per quelle che si stanno spegnendo.
+- **I livelli dei bus** sono nodi di miniaudio che lasciano passare il suono (`MA_NODE_FLAG_PASSTHROUGH`) e ne tengono il picco.
+- **Costi** (Ryzen 3 5300U, `release`): `SoundPlayer::update` 2,3 µs con 64 istanze e 8,5 con 256, 15 se la camera si sposta di un metro a ogni frame; `play` al più 0,6 µs; i livelli dei bus 3 µs a blocco, e con 64 voci il thread dell'audio resta allo 0,3% di un core.
+- **Il pannello** si è guardato in un'immagine: una sandbox modificata fuori dal repository ha disegnato l'interfaccia dentro `--capture`.
+- **Controlli:** 748 test su 748 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche. Sul dispositivo vero la campanella è stata suonata a circa −58 dB.
+- **Da provare a mano:** i tre eventi della sezione "Audio" su una finestra vera, allontanandosi da "Test.Hum" fino a farlo diventare virtuale.
 
 ### M11.3 · Suono 3D, streaming e collegamento al gioco (chiude M11 e la v0.2)
 

@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <span>
 #include <utility>
 
 #include "Miniaudio.h"
@@ -24,6 +26,32 @@ constexpr u32 kSmoothFrames = kSampleRate / 100;
 constexpr f32 kFromCurrentVolume = -1.0f;
 // What MixerStatistics::load is of.
 constexpr u64 kStatisticsFrames = kSampleRate;
+// How long a bus takes to look 1/e as loud, after a peak.
+constexpr f32 kLevelSeconds = 0.2f;
+
+// Sees what goes through a bus without changing it. miniaudio wants the node first.
+struct LevelMeter
+{
+    ma_node_base node;
+    std::atomic<f32> peak = 0.0f; // since who reads it has put it back to 0
+};
+
+void measureLevel(ma_node* node, const float** input, ma_uint32* inputFrames, float**, ma_uint32*)
+{
+    auto& meter = *static_cast<LevelMeter*>(node);
+    f32 peak = 0.0f;
+    for (const f32 sample : std::span(input[0], usize{*inputFrames} * Mixer::kChannels))
+    {
+        peak = std::max(peak, std::abs(sample));
+    }
+    // `update` may put it at 0 in between, and lose one block.
+    if (peak > meter.peak.load(std::memory_order_relaxed))
+    {
+        meter.peak.store(peak, std::memory_order_relaxed);
+    }
+}
+
+constexpr ma_node_vtable kLevelMeterTable{&measureLevel, nullptr, 1, 1, MA_NODE_FLAG_PASSTHROUGH};
 
 } // namespace
 
@@ -42,10 +70,16 @@ struct Mixer::Impl
 
     ma_engine engine;
     std::array<ma_sound_group, kBusCount> buses;
+    // The one of a bus is between it and Main; the one of Main, between it and who listens.
+    std::array<LevelMeter, kBusCount> meters;
     std::array<Voice, kMaxVoices> voices;
     HandlePool<SoundData, SoundTag> sounds;
     std::array<f32, kBusCount> busVolumes{};
-    u32 busCount = 0; // made so far, for a create that fails half way
+    std::array<f32, kBusCount> busLevels{};
+    u64 levelTime = 0; // when they were last updated
+    // Made so far, for a create that fails half way.
+    u32 meterCount = 0;
+    u32 busCount = 0;
     bool started = false;
 
     // Written by render: the time spent and the frames made since the last `update` that has taken them, and
@@ -68,6 +102,10 @@ struct Mixer::Impl
         {
             ma_sound_group_uninit(&buses[--busCount]);
         }
+        while (meterCount > 0)
+        {
+            ma_node_uninit(&meters[--meterCount].node, nullptr);
+        }
         if (started)
         {
             ma_engine_uninit(&engine);
@@ -85,18 +123,44 @@ struct Mixer::Impl
         config.periodSizeInFrames = kBlockFrames;
         ma_result result = ma_engine_init(&config, &engine);
         started = result == MA_SUCCESS;
-        for (; busCount < kBusCount && result == MA_SUCCESS; ++busCount)
+        for (u32 i = 0; i < kBusCount && result == MA_SUCCESS; ++i)
         {
-            ma_sound_group_config bus = ma_sound_group_config_init_2(&engine);
-            bus.flags = MA_SOUND_FLAG_NO_PITCH | MA_SOUND_FLAG_NO_SPATIALIZATION;
-            bus.pInitialAttachment = busCount > 0 ? &buses[static_cast<usize>(Bus::Main)] : nullptr;
-            bus.volumeSmoothTimeInPCMFrames = kSmoothFrames;
-            result = ma_sound_group_init_ex(&engine, &bus, &buses[busCount]);
-            if (result != MA_SUCCESS)
-            {
-                break;
-            }
-            busVolumes[busCount] = 1.0f;
+            result = addBus(i);
+        }
+        return result;
+    }
+
+    // Main first: the others end in it.
+    [[nodiscard]] ma_result addBus(u32 index)
+    {
+        constexpr ma_uint32 kNodeChannels = kChannels;
+        ma_node_config meter = ma_node_config_init();
+        meter.vtable = &kLevelMeterTable;
+        meter.pInputChannels = &kNodeChannels;
+        meter.pOutputChannels = &kNodeChannels;
+        ma_node_graph* const graph = ma_engine_get_node_graph(&engine);
+        ma_result result = ma_node_init(graph, &meter, nullptr, &meters[index].node);
+        if (result != MA_SUCCESS)
+        {
+            return result;
+        }
+        ++meterCount;
+        ma_node* const next =
+            index > 0 ? &buses[static_cast<usize>(Bus::Main)] : ma_node_graph_get_endpoint(graph);
+        result = ma_node_attach_output_bus(&meters[index].node, 0, next, 0);
+        if (result != MA_SUCCESS)
+        {
+            return result;
+        }
+        ma_sound_group_config bus = ma_sound_group_config_init_2(&engine);
+        bus.flags = MA_SOUND_FLAG_NO_PITCH | MA_SOUND_FLAG_NO_SPATIALIZATION;
+        bus.pInitialAttachment = &meters[index].node;
+        bus.volumeSmoothTimeInPCMFrames = kSmoothFrames;
+        result = ma_sound_group_init_ex(&engine, &bus, &buses[index]);
+        if (result == MA_SUCCESS)
+        {
+            ++busCount;
+            busVolumes[index] = 1.0f;
         }
         return result;
     }
@@ -169,6 +233,7 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
 {
     const SoundData* const data = m_impl->sounds.get(sound);
     KAY_ASSERT_MSG(data != nullptr, "This sound is not there any more");
+    KAY_ASSERT_MSG(desc.startFrame < data->frameCount(), "It would start after its end");
     const auto free = std::ranges::find(m_impl->voices, false, &Impl::Voice::taken);
     if (free == m_impl->voices.end())
     {
@@ -178,6 +243,10 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
     ma_result result = ma_audio_buffer_ref_init(ma_format_s16, data->channels, data->samples.data(),
                                                 data->frameCount(), &voice.samples);
     voice.samples.sampleRate = kSampleRate; // the function above does not ask for it
+    if (result == MA_SUCCESS)
+    {
+        result = ma_audio_buffer_ref_seek_to_pcm_frame(&voice.samples, desc.startFrame);
+    }
     if (result == MA_SUCCESS)
     {
         ma_sound_config config = ma_sound_config_init_2(&m_impl->engine);
@@ -205,7 +274,9 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
     // 0 is for no voice.
     voice.serial = std::max(voice.serial + 1, 1u);
     // Its volume is a fade, and not ma_sound_set_volume: smoothed, that starts from 1 whatever it is told.
-    ma_sound_set_fade_in_pcm_frames(&voice.sound, desc.volume, desc.volume, 0);
+    const bool fadesIn = desc.startFrame > 0;
+    ma_sound_set_fade_in_pcm_frames(&voice.sound, fadesIn ? 0.0f : desc.volume, desc.volume,
+                                    fadesIn ? kSmoothFrames : 0);
     ma_sound_set_pitch(&voice.sound, desc.pitch); // ignored with the flag above
     ma_sound_start(&voice.sound);
     return {static_cast<u32>(free - m_impl->voices.begin()), voice.serial};
@@ -251,6 +322,16 @@ f32 Mixer::busVolume(Bus bus) const
     return m_impl->busVolumes[static_cast<usize>(bus)];
 }
 
+f32 Mixer::busLevel(Bus bus) const
+{
+    return m_impl->busLevels[static_cast<usize>(bus)];
+}
+
+u64 Mixer::time() const
+{
+    return ma_engine_get_time_in_pcm_frames(&m_impl->engine);
+}
+
 void Mixer::update()
 {
     for (Impl::Voice& voice : m_impl->voices)
@@ -259,6 +340,16 @@ void Mixer::update()
         {
             Impl::free(voice);
         }
+    }
+    // By the clock of the sound: between two blocks nothing falls.
+    const u64 now = time();
+    const f32 seconds = static_cast<f32>(now - m_impl->levelTime) / static_cast<f32>(kSampleRate);
+    const f32 fall = std::exp(-seconds / kLevelSeconds);
+    m_impl->levelTime = now;
+    for (usize i = 0; i < kBusCount; ++i)
+    {
+        const f32 peak = m_impl->meters[i].peak.exchange(0.0f, std::memory_order_relaxed);
+        m_impl->busLevels[i] = std::max(peak, m_impl->busLevels[i] * fall);
     }
     if (m_impl->renderedFrames.load(std::memory_order_acquire) >= kStatisticsFrames)
     {

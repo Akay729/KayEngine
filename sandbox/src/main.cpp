@@ -204,7 +204,7 @@ constexpr const char* kUsage =
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--player first|third] [--spin DEGREES]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
-    "                   [--audio on|off] [--sound FILE]\n"
+    "                   [--audio on|off] [--sound EVENT]\n"
     "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
     "                   [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
     "\n"
@@ -313,9 +313,10 @@ constexpr const char* kUsage =
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
     "  --audio on|off  play the sounds on the output device of the system: on without --frames, off with\n"
     "                  it. When it is off they play to nothing, at the same pace\n"
-    "  --sound FILE    play a sound at the start: FILE is the name of a .wav in content/sounds/, such as\n"
-    "                  bell.wav. Exit code 1 if it cannot be read. The section Audio of the debug panel\n"
-    "                  plays the bell too, and has the volumes\n"
+    "  --sound EVENT   play a sound event at the start, by its name in content/sounds/sandbox.sounds.json,\n"
+    "                  such as Test.Bell. Exit code 1 if there is none. The section Audio of the debug "
+    "panel\n"
+    "                  plays them all, and has the volumes\n"
     "  --threads N     the threads of the job system, this one included, from 1 to 256 (default: one per\n"
     "                  hardware thread): with 1 the images of a scene are decoded one after the other,\n"
     "                  and one thread records the frame, to compare the times\n"
@@ -432,7 +433,7 @@ struct Options
     std::optional<CameraMove> cameraMove;
     std::optional<PlayerView> player;       // --player
     std::optional<bool> audio;              // --audio: without it, only without --frames
-    std::string sound;                      // --sound: empty for none
+    std::string sound;                      // --sound: an event, empty for none
     f32 spin = 0.0f;                        // --spin, in degrees per second: 0 without it
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
     std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
@@ -572,7 +573,7 @@ template <usize Size>
         {
             if (i + 1 >= argc)
             {
-                std::fputs("kay-sandbox: --sound needs the name of a file\n", stderr);
+                std::fputs("kay-sandbox: --sound needs the name of an event\n", stderr);
                 return std::nullopt;
             }
             options.sound = argv[++i];
@@ -1889,7 +1890,6 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 kay::sandbox::throwBall(*playground, scene, &player);
             }
         }
-        audio.update(window->hasFocus());
         if (!player.isWalking())
         {
             flyCamera.update(camera, playerInput.camera(), frameNanoseconds);
@@ -1909,6 +1909,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             camera.yaw = std::remainder(camera.yaw + kay::math::radians(options.cameraMove->yawDegrees),
                                         2.0f * kay::math::kPi);
         }
+        audio.update(camera.position, window->hasFocus());
 
         // The settings changed by the panel or the console in the previous iteration: a new present mode
         // takes effect in this beginFrame, a new anisotropy waits for the GPU first, a new frame-rate limit

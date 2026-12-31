@@ -721,6 +721,35 @@ TEST_CASE("cook::cookContent: the sounds go into the package as they are, if the
     CHECK_FALSE(packaged().has_value());
 }
 
+TEST_CASE("cook::cookContent: a file of sound events goes into the package if its sounds are there")
+{
+    const Content content;
+    const std::filesystem::path path = content.cookedFolder() / "content.kpak";
+    const std::vector<std::byte> sound = kay::tests::wavFile(kay::tests::sineSound(0.01));
+    content.write("scenes/sine.wav", {reinterpret_cast<const char*>(sound.data()), sound.size()});
+    const auto isPackaged = [&path]
+    {
+        kay::io::FileSystem files;
+        REQUIRE(files.mountPackage("content", path));
+        return files.info("content:/scenes/test.sounds.json").has_value();
+    };
+    content.write("scenes/test.sounds.json",
+                  R"({"version": 1, "events": {"Bell": {"sounds": ["sine.wav"]}}})");
+    CHECK(content.cook(false, path).failed == 0);
+    CHECK(isPackaged());
+
+    // A sound that is not there, and then a mistake in what is good JSON.
+    const kay::tests::ExpectedErrors expected;
+    content.write("scenes/test.sounds.json",
+                  R"({"version": 1, "events": {"Bell": {"sounds": ["sine.wav", "cosine.wav"]}}})");
+    CHECK(content.cook(false, path).failed == 1);
+    CHECK_FALSE(isPackaged());
+    content.write("scenes/test.sounds.json",
+                  R"({"version": 1, "events": {"Bell": {"sounds": ["sine.wav"], "bus": "all"}}})");
+    CHECK(content.cook(false, path).failed == 1);
+    CHECK_FALSE(isPackaged());
+}
+
 TEST_CASE("cook::cookContent: the data files go into the package as they are")
 {
     const Content content;

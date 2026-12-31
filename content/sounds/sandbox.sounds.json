@@ -1,0 +1,30 @@
+{
+    "version": 1,
+    "events": {
+        "Test.Bell": {
+            "sounds": ["bell.wav"],
+            "volume": 0.8,
+            "bus": "interface",
+            "priority": 80,
+            "maxInstances": 4
+        },
+        "Test.Knock": {
+            "sounds": ["knock_1.wav", "knock_2.wav", "knock_3.wav"],
+            "volume": [0.7, 1.0],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 8,
+            "distance": [1, 15]
+        },
+        "Test.Hum": {
+            "sounds": ["hum.wav"],
+            "volume": 0.5,
+            "bus": "ambience",
+            "priority": 20,
+            "maxInstances": 8,
+            "whenFull": "stop-quietest",
+            "distance": [1, 8],
+            "attenuation": "linear",
+            "loops": true
+        }
+    }
+}

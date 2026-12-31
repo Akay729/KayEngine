@@ -9,7 +9,9 @@ target_sources(kay-audio
         src/Miniaudio.h
         src/Mixer.cpp
         src/Output.cpp
+        src/SoundBank.cpp
         src/SoundData.cpp
+        src/SoundPlayer.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -18,9 +20,11 @@ target_sources(kay-audio
             include/kay/audio/Bus.h
             include/kay/audio/Mixer.h
             include/kay/audio/Output.h
-            include/kay/audio/SoundData.h)
+            include/kay/audio/SoundBank.h
+            include/kay/audio/SoundData.h
+            include/kay/audio/SoundPlayer.h)
 
 # audio does not know the scene: game tells it where the sounds are. Its public headers do not include miniaudio's.
 target_link_libraries(kay-audio
-    PUBLIC kay::core kay::io
+    PUBLIC kay::core kay::math kay::io
     PRIVATE kay-miniaudio kay-engine-options)
