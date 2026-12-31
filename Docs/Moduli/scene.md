@@ -1,11 +1,11 @@
 # scene
 
-> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2; da M5.4 la camera ha apertura, tempo e ISO, da cui viene la sua esposizione. Da M9.1 un livello ha celle e portali, e la scena sa in quali celle sta ogni oggetto; da M9.2 `VisibleCells` dice quali celle si vedono da un punto.
+> **Stato: parziale.** Da M10.1 la scena è un mondo di entità con i loro componenti (`World`), un ECS scritto per l'engine: trasformazione, genitore, nome, mesh, luce e camera sono componenti, e un programma aggiunge i suoi. La `Scene` si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` ha apertura, tempo e ISO, da cui viene la sua esposizione (M5.4). Un livello ha celle e portali, la scena sa in quali celle sta ogni oggetto (M9.1), e `VisibleCells` dice quali celle si vedono da un punto (M9.2).
 
 | | |
 | --- | --- |
 | Target CMake | `kay::scene` (porta con sé `kay::assets`, `kay::math` e `kay::core`) |
-| Header | `#include "kay/scene/Scene.h"`, che include anche `kay/scene/Camera.h` |
+| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `CommandBuffer.h` e `VisibleCells.h` |
 | Namespace | `kay::scene` |
 | Dipende da | `core`, `math`, `assets` |
 
@@ -13,19 +13,21 @@
 
 Descrive il mondo del gioco:
 
-- **Nodi:** trasformazioni in una gerarchia, ognuna rispetto al nodo da cui il nodo dipende.
-- **Istanze:** una mesh collocata da un nodo. I materiali stanno nelle parti della mesh ([assets](assets.md)), non nell'istanza.
-- **Luci:** direzionali, puntiformi e spot collocate da un nodo, con l'intensità in unità fisiche: candele, e lux per quelle direzionali.
+- **Entità e componenti:** un'entità è un handle; ciò che è lo dicono i suoi componenti, semplici struct tenute in un array per tipo.
+- **Gerarchia:** un'entità può dipendere da un'altra, la sua *genitrice*: si sposta con lei e viene distrutta con lei.
+- **Istanze:** una mesh collocata da un'entità. I materiali stanno nelle parti della mesh ([assets](assets.md)), non nell'istanza.
+- **Luci:** direzionali, puntiformi e spot collocate da un'entità, con l'intensità in unità fisiche: candele, e lux per quelle direzionali.
 - **Camera:** la posizione, la direzione e l'esposizione, come in una macchina fotografica: apertura, tempo e ISO.
 - **Celle e portali:** le stanze di un livello e le aperture tra loro, che dicono da dove si vede cosa.
 
 A ogni frame il programma copia da `scene` ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci), e la passa a [render](render.md), che non conosce `scene`. Così il renderer si può provare da solo, e in futuro potrà girare su un altro thread.
 
-`scene` non conosce nemmeno `platform`: tasti e mouse li traduce il programma (vedi sotto). Gli oggetti stanno in semplici array con handle (`HandlePool` di [core](core.md)): niente ECS, per ora. Il 16 dicembre 2026 il progetto ha deciso che in M10.1 la scena diventa un ECS scritto da noi (ARCHITECTURE.md §8): grazie alla `RenderView`, `render` non cambia.
+`scene` non conosce nemmeno `platform`: tasti e mouse li traduce il programma (vedi sotto).
 
 ## Cosa fa già
 
-- **`Scene`:** nodi con la trasformazione locale e quella nel mondo, aggiornata solo dove qualcosa è cambiato; istanze di mesh e luci collocate dai nodi; la camera della scena. Distruggere un nodo distrugge tutto ciò che ne dipende. `addAsset` aggiunge i nodi, le istanze e le luci di una `SceneAsset`: dalla stanza di prova di M4.4, 65 nodi e 64 istanze, che la sandbox carica con `--scene` ([sandbox](sandbox.md#la-stanza-di-prova)).
+- **`World`** (M10.1): crea e distrugge entità, dà e toglie componenti, tiene la gerarchia, e scorre le entità che hanno certi componenti, su un thread o su tutti quelli del job system. `CommandBuffer` raccoglie le modifiche chieste mentre una query gira.
+- **`Scene`:** un `World` con i componenti di una scena, le celle del livello e il sistema che li tiene aggiornati, `updateTransforms`. `addAsset` crea le entità di una `SceneAsset`, una per nodo: dalla stanza di prova, 65 entità e 64 istanze, che la sandbox carica con `--scene` ([sandbox](sandbox.md#la-stanza-di-prova)).
 - **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita. Da apertura, tempo e ISO dà l'esposizione in EV100.
 - **`CellGraph`** (M9.1): le celle e i portali di un livello; in quale cella sta un punto, e quali celle toccano un box o una sfera. La `Scene` ne ha uno, che `addAsset` riempie.
 - **`VisibleCells`** (M9.2): le celle che si vedono da un punto attraverso i portali, e la parte dell'immagine in cui si vedono. Chi disegna lascia fuori il resto.
@@ -39,57 +41,129 @@ A ogni frame il programma copia da `scene` ciò che serve in una struttura sempl
 #include "kay/scene/Scene.h"
 
 kay::scene::Scene scene;
+kay::scene::World& world = scene.world();
 
-// Da un file glTF caricato con assets::loadGltf: nodi, istanze e luci.
-const std::vector<kay::scene::NodeHandle> nodes = scene.addAsset(*asset);
+// Da un file glTF caricato con import::loadGltf: un'entità per nodo, con la sua mesh e la sua luce.
+const std::vector<kay::scene::Entity> entities = scene.addAsset(*asset);
 
 // O a mano.
-kay::scene::NodeDesc desc;
+kay::scene::EntityDesc desc;
 desc.name = "Lampada";
-desc.parent = nodes[0]; // nessuno: un nodo radice
-desc.localTransform = glm::translate(kay::math::Mat4(1.0f), kay::math::Vec3(0.0f, 2.5f, 0.0f));
-const kay::scene::NodeHandle lamp = scene.createNode(desc);
+desc.parent = entities[0]; // nessuna: non dipende da nulla
+desc.transform = glm::translate(kay::math::Mat4(1.0f), kay::math::Vec3(0.0f, 2.5f, 0.0f));
+const kay::scene::Entity lamp = scene.createEntity(desc);
 kay::assets::Light light;
 light.type = kay::assets::LightType::Point;
 light.intensity = 200.0f; // candele
-static_cast<void>(scene.createLight(lamp, light));
+world.add(lamp, kay::scene::LightSource(light));
 
-// A ogni frame: si spostano i nodi, poi si aggiornano le trasformazioni nel mondo.
-scene.setLocalTransform(lamp, nuovaTrasformazione);
+// A ogni frame: si spostano le entità, poi si calcola dove sono.
+world.get<kay::scene::Transform>(lamp)->set(nuovaTrasformazione);
 scene.updateTransforms();
 ```
 
-**Nodi.** `createNode(desc)` crea un nodo con un nome, il nodo da cui dipende (`parent`, che deve essere vivo; nessuno per una radice) e la trasformazione locale, rispetto al genitore. Il genitore non cambia più dopo la creazione.
+La scena registra questi componenti:
 
-- `worldTransform(nodo)` è la trasformazione rispetto alla scena. Un nodo nuovo la ha subito, calcolata da quella del genitore.
-- `setLocalTransform(nodo, matrice)` cambia la trasformazione locale; le trasformazioni nel mondo del nodo e dei suoi discendenti si aggiornano alla prossima `updateTransforms()`.
-- `updateTransforms()` ricalcola solo ciò che è cambiato dall'ultima chiamata: i nodi spostati e i loro discendenti. Si chiama una volta per frame, dopo aver spostato i nodi e prima di leggere le trasformazioni.
-- `previousWorldTransform(nodo)` è la trasformazione nel mondo prima dell'ultima `updateTransforms()`, cioè quella del frame prima: dice quanto si è mosso il nodo in un frame, per la velocity della TAA ([render](render.md#il-jitter-e-la-velocity)). Un nodo creato dopo la penultima chiamata non si è mosso: la sua è uguale a `worldTransform` (M6.4).
-- `destroyNode(nodo)` distrugge il nodo, i suoi discendenti e le istanze e le luci che collocano: tutti i loro handle scadono.
-- `localTransform`, `parent`, `name`, `nodeCount`, `isAlive` dicono il resto.
+| Componente | Cosa dice |
+| --- | --- |
+| `Name` | Un nome, per il log e gli strumenti. Due entità possono avere lo stesso |
+| `Transform` | Dove sta l'entità rispetto alla genitrice, o alla scena se non ne ha: `matrix()` la legge, `set(matrice)` la cambia |
+| `WorldTransform` | Dove sta nella scena: `matrix()`. La scrive solo `updateTransforms`, che la dà a chiunque abbia un `Transform` |
+| `Hierarchy` | La genitrice, i figli e i fratelli, in sola lettura. La scrive `World::setParent` |
+| `MeshInstance` | Una mesh disegnata dove sta l'entità |
+| `LightSource` | Una luce nell'origine dell'entità, che illumina lungo il suo asse -Z |
+| `Camera` | La [camera](#la-camera). La scena ne crea una, su un'entità sua: `scene.camera()` |
+
+Un'entità ha al più un componente per tipo: per due mesh nello stesso punto servono due entità, una figlia dell'altra.
+
+**Le trasformazioni.** `createEntity(desc)` crea un'entità con nome, genitrice e trasformazione, e calcola subito dove sta nella scena. Va bene anche un'entità fatta con `World::create` o da un `CommandBuffer`: avrà la sua `WorldTransform` alla prossima `updateTransforms`.
+
+- `updateTransforms()` ricalcola solo le entità il cui `Transform` o la cui genitrice sono cambiati, e i loro discendenti. Si chiama una volta per frame, dopo aver spostato le entità e prima di leggere dove stanno.
+- `WorldTransform::previous()` è la trasformazione di prima dell'ultima `updateTransforms()`, cioè quella del frame prima: dice quanto si è mossa l'entità, per la velocity della TAA ([render](render.md#il-jitter-e-la-velocity)). Un'entità nuova non si è mossa: la sua è uguale a `matrix()`. `moved()` dice se l'ultima `updateTransforms()` l'ha ricalcolata.
+- `world.setParent(figlia, genitrice)` cambia da chi dipende un'entità, o la rende indipendente con un'entità non valida. Il suo `Transform` resta lo stesso valore, quindi l'entità si sposta.
+- `world.destroy(entità)` distrugge l'entità, i suoi discendenti e tutti i loro componenti: i loro handle scadono.
 
 Le matrici sono per colonne, con le convenzioni di [math](math.md): metri, sistema destrorso, Y in alto.
 
-**Istanze di mesh.** `createMeshInstance(nodo, mesh, box)` colloca una mesh nel punto del nodo. `mesh` è un numero del programma: la scena lo passa avanti senza interpretarlo, e di solito è la posizione della mesh nell'elenco di quelle caricate sulla GPU. `box`, nello spazio del nodo, è il box della mesh, da cui si sa in quali [celle](#celle-e-portali) sta l'istanza; senza, in nessuna. `destroyMeshInstance`, `node(istanza)`, `mesh(istanza)` e `meshInstanceCount()` completano l'insieme.
+**Istanze di mesh.** `MeshInstance(mesh, box)`: `mesh` è un numero del programma, che la scena passa avanti senza interpretarlo; di solito è la posizione della mesh nell'elenco di quelle caricate sulla GPU. `box`, nello spazio dell'entità, è il box della mesh, da cui si sa in quali [celle](#celle-e-portali) sta l'istanza; senza, in nessuna. Per cambiarli si aggiunge un'altra `MeshInstance`, che prende il posto della prima.
 
-**Luci.** `createLight(nodo, luce)` colloca una luce, descritta da un `assets::Light`: tipo, colore, intensità (candele, o lux per le direzionali), portata e coni degli spot. La luce sta nell'origine del nodo e illumina lungo il suo asse -Z. `light(handle)` la restituisce modificabile, per cambiarne colore o intensità mentre il programma gira; `node(handle)` dà il nodo che la colloca, da spostare o girare con `setLocalTransform`. Distruggere quel nodo toglie anche la luce.
+**Luci.** `LightSource` tiene un `assets::Light` nel campo `light`: tipo, colore, intensità (candele, o lux per le direzionali), portata e coni degli spot. Si cambia quando si vuole, anche a ogni frame.
 
-La sandbox aggiunge ogni luce su un nodo radice suo, così spostarla non sposta altro: `sandbox::addLight` in `sandbox/src/SceneLights.cpp`, dove ci sono anche le conversioni tra la trasformazione di un nodo e posizione, yaw e pitch. La finestra "Scene" ([sandbox](sandbox.md#la-finestra-scene)) è l'esempio completo di luci che cambiano mentre il programma gira.
+La sandbox mette ogni luce su un'entità sua, così spostarla non sposta altro: `sandbox::addLight` in `sandbox/src/SceneLights.cpp`, dove ci sono anche le conversioni tra una trasformazione e posizione, yaw e pitch. La finestra "Scene" ([sandbox](sandbox.md#la-finestra-scene)) è l'esempio completo di luci che cambiano mentre il programma gira.
 
-**Da una scena glTF.** `addAsset(asset, placement)` crea un nodo per ogni nodo della `SceneAsset`, nello stesso ordine, e restituisce i loro handle in quell'ordine; per ogni nodo che colloca una mesh crea un'istanza, e per ogni nodo che colloca una luce crea la luce. Con `AssetPlacement`:
+**Da una scena glTF.** `addAsset(asset, placement)` crea un'entità per ogni nodo della `SceneAsset` e le restituisce nello stesso ordine; chi colloca una mesh ha una `MeshInstance`, chi colloca una luce una `LightSource`. Con `AssetPlacement`:
 
 | Campo | Default | Significato |
 | --- | --- | --- |
-| `parent` | nessuno | Il nodo da cui dipendono le radici della `SceneAsset`; nessuno: diventano radici della scena |
+| `parent` | nessuna | L'entità da cui dipendono le radici della `SceneAsset` |
 | `firstMesh` | 0 | Si somma ai numeri delle mesh della `SceneAsset`: quando il programma tiene in un solo elenco le mesh di più file, l'inizio di quelle di questo file |
 
-**Ogni frame verso render.** `forEachMeshInstance(fn)` e `forEachLight(fn)` chiamano `fn` per ogni istanza e ogni luce, insieme alla trasformazione nel mondo del loro nodo. Con queste il programma riempie la `RenderView` di [render](render.md#renderview); la sandbox lo fa in `sandbox/src/SceneView.cpp`, un esempio da copiare.
+**Ogni frame verso render.** Due query, una per le istanze e una per le luci, riempiono la `RenderView` di [render](render.md#renderview); la sandbox lo fa in `sandbox/src/SceneView.cpp`, un esempio da copiare.
 
-**La camera della scena.** `scene.camera()` restituisce la `Camera` da cui si guarda il frame, descritta qui sotto.
+### Entità, componenti e query
+
+Un gioco descrive ciò che gli serve con componenti suoi, e lo fa muovere con *sistemi*: funzioni che scorrono le entità con certi componenti.
+
+```cpp
+struct Velocity // un componente: una struct qualsiasi, che si possa spostare
+{
+    kay::math::Vec3 value{0.0f};
+};
+
+world.registerComponent<Velocity>("Velocity"); // ogni tipo una volta, all'avvio
+world.add(ball, Velocity{kay::math::Vec3(0.0f, 0.0f, 1.0f)});
+
+// Un sistema: legge Velocity, scrive Transform.
+world.each<const Velocity, kay::scene::Transform>(
+    [step](const Velocity& velocity, kay::scene::Transform& transform)
+    { transform.set(glm::translate(transform.matrix(), velocity.value * step)); });
+```
+
+- **`create`, `destroy`, `isAlive`, `entityCount`:** le entità. Un `Entity` è un indice e una generazione, 32 bit ciascuno: quello di un'entità distrutta non vale più, nemmeno quando un'altra prende il suo indice.
+- **`add`, `remove`, `get`, `has`:** i componenti di un'entità. `add` su chi ne ha già uno di quel tipo lo sostituisce; `get` dà un puntatore, `nullptr` se manca. Il puntatore vale finché non si aggiunge o si toglie un componente dello stesso tipo.
+- **`each<A, B>(fn)`** chiama `fn` per ogni entità che ha tutti i componenti chiesti. `const` davanti a un tipo dice che il sistema lo legge soltanto, e il compilatore lo controlla. `fn` può ricevere anche l'entità, per prima: `(Entity, const A&, B&)`.
+- **L'ordine** è quello in cui le entità hanno ricevuto il componente più raro tra quelli chiesti, finché nessuno ne viene tolto: togliere un componente mette al suo posto l'ultimo dell'array.
+- **`parallelEach<A, B>(jobs, minBatch, fn)`** fa lo stesso su tutti i thread del [job system](core.md#job-system), a gruppi di almeno `minBatch` entità, e torna quando ha finito. Lì `fn` scrive solo i componenti che riceve, e legge quelli di altre entità solo se la query non li scrive. Conviene quando il sistema fa conti veri: vedi le misure.
+- **`store<T>()`** è l'array dei componenti di un tipo. `get` cerca il tipo a ogni chiamata: chi cerca entità per entità in un ciclo prende prima lo store e usa `find`. `version()` cambia quando un componente viene aggiunto o tolto.
+- **L'ordine dei sistemi** è quello in cui il programma li chiama. Non c'è un pianificatore.
+
+**Modifiche durante una query.** Mentre una query gira non si creano né si distruggono entità, e non si aggiungono né si tolgono componenti (assert). Si chiedono a un `CommandBuffer`, che le fa tutte insieme quando la query è finita:
+
+```cpp
+#include "kay/scene/CommandBuffer.h"
+
+kay::scene::CommandBuffer commands(world); // si tiene da un frame all'altro, con la sua memoria
+world.each<const Weapon>(
+    [&](kay::scene::Entity entity, const Weapon& weapon)
+    {
+        const kay::scene::Entity bullet = commands.create(); // viva dopo apply()
+        commands.add(bullet, kay::scene::Transform(weapon.muzzle));
+        commands.add(bullet, Velocity{weapon.speed});
+    });
+commands.apply();
+```
+
+- Le modifiche avvengono nell'ordine in cui sono state chieste. Quelle su un'entità che nel frattempo è stata distrutta non fanno nulla.
+- L'handle che dà `create()` è già quello vero: altri componenti possono nominarlo.
+- Con `parallelEach` serve un `CommandBuffer` per thread, scelto con `jobs.threadIndex()`, e si applicano uno dopo l'altro. Quale thread visita quale entità cambia da una volta all'altra, e con lui l'ordine delle modifiche.
+
+**Quanto costa** (Ryzen 3 5300U, `release`, 31 dicembre 2026; mediane). Le entità sono in gruppi di 30, una genitrice e 29 figlie, ognuna con una mesh. "Prima" è la scena di M9, con i nodi in un `HandlePool`:
+
+| | 900 entità | 30.000 entità |
+| --- | --- | --- |
+| `updateTransforms`, scena ferma | 0,0007 ms (prima 0,0038) | 0,03 ms (prima 0,75) |
+| `updateTransforms`, un oggetto si muove | 0,0008 ms (prima 0,0038) | 0,03 ms (prima 0,75) |
+| `updateTransforms`, si muove tutto | 0,013 ms (prima 0,006) | 1,2 ms (prima 0,99) |
+| Query su istanza e posizione | 0,0015 ms (prima 0,0026) | 0,12 ms (prima 0,41) |
+| Un sistema da 4 prodotti di matrici: `each` | 0,05 ms | 1,8 ms |
+| Lo stesso con `parallelEach`, 8 thread | 0,03 ms | 0,47 ms |
+| Creare tutto con due componenti e distruggerlo | 0,04 ms | 1,5 ms |
+
+Un frame che somiglia a quello prima non alloca memoria, nemmeno se crea e distrugge 100.000 entità.
 
 ### Celle e portali
 
-Una **cella** è lo spazio dentro una stanza o un corridoio: un volume convesso, descritto dai suoi piani. Un **portale** è l'apertura tra due celle: un poligono convesso. Vengono dai nodi `cell.<nome>` e `portal.<cella>.<cella>` del file glTF ([import](import.md#celle-e-portali)), e `addAsset` li aggiunge a quelli della scena, spostati come il nodo `placement.parent` in quel momento. Da lì non si muovono più: un livello non si sposta.
+Una **cella** è lo spazio dentro una stanza o un corridoio: un volume convesso, descritto dai suoi piani. Un **portale** è l'apertura tra due celle: un poligono convesso. Vengono dai nodi `cell.<nome>` e `portal.<cella>.<cella>` del file glTF ([import](import.md#celle-e-portali)), e `addAsset` li aggiunge a quelli della scena, spostati come l'entità `placement.parent` in quel momento. Da lì non si muovono più: un livello non si sposta.
 
 ```cpp
 const kay::scene::CellGraph& level = scene.cells();
@@ -97,14 +171,14 @@ if (const kay::u32 cell = level.cellAt(scene.camera().position); cell != kay::sc
 {
     kay::logInfo("La camera è in {}, con {} porte", level.cells()[cell].name, level.portalsOf(cell).size());
 }
-for (const kay::u32 cell : scene.cellsOf(istanza)) { /* le celle in cui sta un oggetto */ }
+for (const kay::u32 cell : world.get<kay::scene::MeshInstance>(oggetto)->cells()) { /* dove sta */ }
 ```
 
 - `cellAt(punto)` dà il numero di una cella, da 0, o `kNoCell`. Sul confine tra due vale la prima; un millimetro di tolleranza chiude le fessure tra celle che si toccano.
 - `cells()` e `portals()` danno gli elenchi, `portalsOf(cella)` i portali di una cella, `edgesOf(cella)` gli spigoli del suo volume, per disegnarli.
 - `findCells(box, celle)` e `findCells(sfera, celle)` danno tutte le celle che il volume tocca.
-- **`cellsOf(istanza)`:** le celle in cui il box dell'istanza entra per più di un centimetro. Una porta sta in entrambe le stanze; un muro appoggiato al confine solo nella sua.
-- **`cellsOf(luce)`:** le celle che la portata della luce raggiunge.
+- **`MeshInstance::cells()`:** le celle in cui il box dell'istanza entra per più di un centimetro. Una porta sta in entrambe le stanze; un muro appoggiato al confine solo nella sua.
+- **`LightSource::cells()`:** le celle che la portata della luce raggiunge.
 - **Un elenco vuoto vuol dire "dappertutto"**, non "da nessuna parte": un oggetto fuori da ogni cella, come i muri esterni, una luce senza portata o una direzionale. Va sempre disegnato.
 
 Gli elenchi li aggiorna `updateTransforms()`, solo per ciò che si è mosso, per gli oggetti nuovi e per le luci la cui portata è cambiata: a scena ferma non costano nulla. Nel livello di prova (891 istanze, 25 celle) trovarli tutti richiede 0,1 ms, e `cellAt` 0,03 µs (Ryzen 3 5300U, `release`, 31 dicembre 2026).
@@ -121,11 +195,11 @@ kay::scene::VisibleCells visible; // tiene la memoria da un frame all'altro
 // A ogni frame, dopo updateTransforms.
 const kay::scene::Camera& camera = scene.camera();
 visible.update(scene.cells(), camera.position, camera.projectionMatrix(aspect) * camera.viewMatrix());
-if (visible.isVisible(scene.cellsOf(istanza))) { /* da disegnare */ }
+if (visible.isVisible(istanza.cells())) { /* da disegnare */ }
 ```
 
 - **Non lascia mai fuori qualcosa che si vede.** Può tenere qualcosa in più, perché lavora con rettangoli attorno ai portali, allargati di circa due pixel per il jitter della TAA.
-- **`isVisible(celle)`** accetta ciò che danno `cellsOf(istanza)` e `cellsOf(luce)`: basta che una cella sia visibile, e un elenco vuoto, "dappertutto", lo è sempre.
+- **`isVisible(celle)`** accetta ciò che danno `MeshInstance::cells()` e `LightSource::cells()`: basta che una cella sia visibile, e un elenco vuoto, "dappertutto", lo è sempre.
 - **Fuori da ogni cella**, e in una scena che non ne ha, si vede tutto: `showsEverything()` lo dice. `showEverything()` lo impone, per spegnere questo culling e misurarlo.
 - **Su una soglia** l'occhio sta in entrambe le stanze: vale per 5 cm attorno a ogni cella (`kEyeMargin`). Senza, il portale visto di taglio nasconderebbe la stanza dopo.
 - **`rectOf(cella)`** è la parte dell'immagine in cui la cella si vede, da -1 a 1; `portals()` sono i portali attraversati, ognuno con il suo rettangolo, per il disegno di debug. `count()` è il numero di celle visibili.
@@ -207,16 +281,17 @@ kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame prece
 
 - Gli angoli sono in radianti; per scriverli in gradi usa `kay::math::radians`.
 - `scene` non legge l'input e non conosce la GPU: riceve valori già tradotti e restituisce matrici.
-- Un handle non valido o scaduto è un errore di programmazione (assert), tranne in `destroyNode`, `destroyMeshInstance`, `destroyLight` e `isAlive`, che lo accettano.
-- Solo dal thread principale, per ora.
+- Dare un componente a un'entità non valida o distrutta è un errore di programmazione (assert). Distruggerla, cercarne i componenti o toglierli no: non succede nulla.
+- L'entità della camera non si distrugge.
+- Solo dal thread principale, tranne la funzione di `parallelEach` e i `CommandBuffer`, uno per thread.
 
 ## Cosa manca
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Spostare un nodo sotto un altro genitore | Quando serve | Oggi il genitore si sceglie alla creazione; per cambiarlo si ricrea il nodo |
-| Traslazione, rotazione e scala separate | Con l'editor | Oggi la trasformazione locale è una matrice, come nei nodi glTF che la danno così |
+| Traslazione, rotazione e scala separate | Con l'editor | Oggi un `Transform` è una matrice, come nei nodi glTF che la danno così |
 | Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`), o nella prima cella (`sandbox::levelView`) |
-| Le celle che si vedono | M9.2 | Dalla cella della camera, attraverso i portali inquadrati: il resto non si disegna |
 | Portali chiusi | Quando il gioco avrà le porte | Oggi un portale è sempre aperto |
-| ECS | M10.1 | Deciso il 16 dicembre 2026: la scena diventa un ECS scritto da noi. Entità con handle, componenti in array compatti per tipo (trasformazione, genitore, mesh, luce, camera), query eseguite nei lavori del job system, gerarchia come sistema. Il nucleo sta qui; `game` aggiunge i suoi componenti |
+| Componenti e sistemi di gioco | M10.2 | Li porta il modulo `game`, con il passo fisso; la copia nella `RenderView` passa lì dalla sandbox |
+| Un pianificatore dei sistemi | Se serve | Oggi il programma li chiama nell'ordine che vuole, uno alla volta |
+| Componenti salvati e modificati nell'editor | M12, M20 | Con la reflection |

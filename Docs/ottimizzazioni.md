@@ -87,7 +87,8 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Memoria di sistema dopo il caricamento](#memoria-di-sistema-dopo-il-caricamento) | RAM del processo | Nella stanza 180 MiB sul picco e 100–125 dopo | Piccolo | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Le stanze nascoste non si disegnano più (M9.2); il resto è da misurare | Grande, già pianificato | M24 |
 | [Dati delle istanze](#dati-delle-istanze-a-ogni-frame) e [disegni uno per uno](#disegni-registrati-uno-per-uno) | CPU del frame | Niente oggi; conta da qualche migliaio di parti | Medio | M7, M24 |
-| [Copia della scena](#la-copia-della-scena) | CPU del frame, nei livelli con decine di migliaia di oggetti | 0,05 ms con 900 oggetti, 0,7 con 30.000 | Piccolo | Con l'ECS (M10.1) |
+| [Copia della scena](#la-copia-della-scena) | CPU del frame, nei livelli con decine di migliaia di oggetti | 0,05 ms con 900 oggetti, 0,4 con 34.000 | Piccolo | Se servono livelli così grandi |
+| [Quando si muove tutto](#quando-si-muove-tutto) | CPU del frame, con decine di migliaia di entità in movimento | 1,2 ms ogni 30.000 | Medio | Con gli oggetti dinamici (M10.5), se sono così tanti |
 | [Celle degli oggetti che si muovono](#le-celle-degli-oggetti-che-si-muovono) | CPU del frame, nei livelli con centinaia di stanze | Niente con una ventina di celle; 2 ms ogni mille oggetti in movimento con 900 | Piccolo | Con gli oggetti dinamici (M10.5), se servono livelli così grandi |
 | [Durata dei test](#durata-dei-test) | Il lavoro di ogni giorno | Da un minuto a una ventina di secondi | Piccolo | Quando si vuole |
 | [Sovrapposizione del disegno di debug](#la-sovrapposizione-del-disegno-di-debug) | "Tonemap" con le linee, sulla 610M | 0,16–0,22 ms, solo nel debug | Piccolo | Se dà fastidio |
@@ -524,9 +525,18 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 
 ### La copia della scena
 
-**Oggi.** `fillRenderView` passa tutte le istanze a ogni frame, anche quelle delle celle che non si vedono: 0,05 ms con 891 istanze, 0,7 ms con 30.000 (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026). La visita dei portali ne costa meno di 0,005.
+**Oggi.** `fillRenderView` passa tutte le istanze a ogni frame, anche quelle delle celle che non si vedono: 0,06 ms con 891 istanze, 0,39 ms con 33.755 (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026). Con l'ECS (M10.1) è scesa da 0,92, perché istanze e posizioni stanno in array compatti. La visita dei portali ne costa meno di 0,005.
 
-**Soluzione.** Tenere per ogni cella l'elenco delle sue istanze, aggiornato con `Scene::cellsOf`, e passare solo quelli delle celle visibili. **Guadagno:** quasi tutti i 0,7 ms nei livelli enormi, nulla in quelli di oggi. Conviene deciderlo con l'ECS (M10.1), che cambia comunque il modo di scorrere la scena.
+**Soluzione.** Tenere per ogni cella l'elenco delle sue istanze, aggiornato quando `updateTransforms` trova le loro celle, e passare solo quelli delle celle visibili. **Guadagno:** quasi tutti i 0,39 ms nei livelli enormi, nulla in quelli di oggi.
+
+### Quando si muove tutto
+
+**Oggi.** `Scene::updateTransforms` visita un ramo alla volta, cercando ogni figlio negli array dei componenti. Se si muovono tutte le entità costa 1,2 ms ogni 30.000, contro gli 0,99 della scena di M9, che scorreva i nodi in fila; con 900, 0,013 ms contro 0,006 (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026). A scena ferma, o con pochi oggetti in movimento, costa invece 0,03 ms con 30.000 entità, contro 0,75.
+
+**Soluzioni.**
+
+1. **Un lavoro per gruppo di rami:** due rami non hanno entità in comune, quindi si calcolano su più thread. Un sistema da quattro prodotti di matrici per entità, su 8 thread, va circa quattro volte più veloce (misurato).
+2. **Entità ordinate per profondità:** i genitori prima dei figli nell'array, come in M9. Va rifatto a ogni cambio di genitore.
 
 ### Ricostruzione della swapchain
 

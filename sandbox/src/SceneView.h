@@ -24,7 +24,7 @@ struct HiddenFromView
 };
 
 // Fills `view` from `scene`: the camera, for a target whose width / height is `aspect`, with its exposure
-// value; every mesh instance, with its world transform of the frame before (Scene::previousWorldTransform);
+// value; every mesh instance, with its world transform of the frame before (WorldTransform::previous);
 // every light, with its position and direction in world space. World transforms are those of the last
 // Scene::updateTransforms. The camera of the frame before is the program's
 // (RenderCamera::previousClipFromWorld). The view is cleared first, and its lists keep their memory from
@@ -35,8 +35,8 @@ struct HiddenFromView
 HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view,
                               const scene::VisibleCells* visible = nullptr);
 
-// A light of the scene as render takes it: at the origin of its node, `world`, shining along the node's -Z
-// axis.
+// A light of the scene as render takes it: at the origin of its entity, whose world transform is `world`,
+// shining along the entity's -Z axis.
 [[nodiscard]] render::RenderLight renderLight(const assets::Light& light, const math::Mat4& world);
 
 // The light the sandbox gives a scene that has none, so that it is not lit by the ambient light alone: a
@@ -46,7 +46,7 @@ inline constexpr f32 kFallbackLightIlluminance = 200.0f;
 // the sandbox starts looking at (+X, +Y, +Z) by different amounts.
 [[nodiscard]] math::Vec3 fallbackLightDirection();
 
-// Adds the fallback light to `scene` when it has no lights: a directional light on a new root node, named
+// Adds the fallback light to `scene` when it has no lights: a directional light on a new entity, named
 // "Fallback light", turned so that its -Z axis points along fallbackLightDirection. Returns whether it added
 // it; the scene's own lights replace it.
 bool addFallbackLight(scene::Scene& scene);
@@ -57,7 +57,7 @@ bool addFallbackLight(scene::Scene& scene);
 inline constexpr f32 kLightCircleRadius = 0.5f;
 inline constexpr f32 kLightCircleIntensity = 1500.0f;
 
-// Adds `count` lights of the circle around `center`, each on a root node of its own: with the center where
+// Adds `count` lights of the circle around `center`, each on an entity of its own: with the center where
 // the camera starts, they light everything the camera sees there, the most work for the pass "Lighting".
 void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count);
 

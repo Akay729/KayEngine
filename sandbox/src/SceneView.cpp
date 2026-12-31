@@ -5,6 +5,7 @@
 #include <cmath>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Profile.h"
@@ -30,22 +31,21 @@ math::Vec3 fallbackLightDirection()
 
 bool addFallbackLight(scene::Scene& scene)
 {
-    if (scene.lightCount() > 0)
+    if (scene.world().store<scene::LightSource>().size() > 0)
     {
         return false;
     }
-    // A light shines along its node's -Z axis: the inverse of a view matrix turns a camera's -Z, the
+    // A light shines along its entity's -Z axis: the inverse of a view matrix turns a camera's -Z, the
     // direction it looks along, into the world direction it was built with.
-    scene::NodeDesc desc;
+    scene::EntityDesc desc;
     desc.name = "Fallback light";
-    desc.localTransform =
+    desc.transform =
         glm::inverse(glm::lookAt(math::Vec3(0.0f), fallbackLightDirection(), math::Vec3(0.0f, 1.0f, 0.0f)));
-    const scene::NodeHandle node = scene.createNode(desc);
     assets::Light light;
     light.name = desc.name;
     light.type = assets::LightType::Directional;
     light.intensity = kFallbackLightIlluminance;
-    static_cast<void>(scene.createLight(node, light));
+    scene.world().add(scene.createEntity(desc), scene::LightSource(std::move(light)));
     return true;
 }
 
@@ -54,17 +54,16 @@ void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count)
     for (u32 i = 0; i < count; ++i)
     {
         const f32 angle = 2.0f * math::kPi * static_cast<f32>(i) / static_cast<f32>(count);
-        scene::NodeDesc desc;
+        scene::EntityDesc desc;
         desc.name = "Circle light";
-        desc.localTransform =
+        desc.transform =
             glm::translate(math::Mat4(1.0f),
                            center + kLightCircleRadius * math::Vec3(std::cos(angle), 0.0f, std::sin(angle)));
-        const scene::NodeHandle node = scene.createNode(desc);
         assets::Light light;
         light.name = desc.name;
         light.type = assets::LightType::Point;
         light.intensity = kLightCircleIntensity / static_cast<f32>(count);
-        static_cast<void>(scene.createLight(node, light));
+        scene.world().add(scene.createEntity(desc), scene::LightSource(std::move(light)));
     }
 }
 
@@ -84,16 +83,17 @@ HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::Ren
     // The cells of the light that casts the shadow, none when it reaches everywhere. Only the first spot that
     // asks for it does (render::Renderer).
     std::optional<std::span<const u32>> shadowCells;
-    scene.forEachLight(
-        [&](scene::LightHandle handle, const assets::Light& light, const math::Mat4& world)
+    scene.world().each<const scene::LightSource, const scene::WorldTransform>(
+        [&](const scene::LightSource& source, const scene::WorldTransform& place)
         {
-            const std::span<const u32> cells = scene.cellsOf(handle);
+            const assets::Light& light = source.light;
+            const std::span<const u32> cells = source.cells();
             if (visible != nullptr && !visible->isVisible(cells))
             {
                 ++hidden.lights;
                 return;
             }
-            view.lights.push_back(renderLight(light, world));
+            view.lights.push_back(renderLight(light, place.matrix()));
             if (light.castsShadow && light.type == assets::LightType::Spot && !shadowCells)
             {
                 shadowCells = cells;
@@ -101,13 +101,13 @@ HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::Ren
         });
 
     // With where each instance was in the frame before, for the velocity.
-    scene.forEachMeshInstance(
-        [&](scene::MeshInstanceHandle handle, u32 mesh, const math::Mat4& world)
+    scene.world().each<const scene::MeshInstance, const scene::WorldTransform>(
+        [&](const scene::MeshInstance& source, const scene::WorldTransform& place)
         {
             bool shadowOnly = false;
             if (visible != nullptr)
             {
-                const std::span<const u32> cells = scene.cellsOf(handle);
+                const std::span<const u32> cells = source.cells();
                 if (!visible->isVisible(cells))
                 {
                     if (!shadowCells || !(shadowCells->empty() || shareCell(cells, *shadowCells)))
@@ -120,7 +120,7 @@ HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::Ren
                 }
             }
             render::RenderInstance& instance =
-                view.instances.emplace_back(mesh, world, scene.previousWorldTransform(scene.node(handle)));
+                view.instances.emplace_back(source.mesh(), place.matrix(), place.previous());
             instance.shadowOnly = shadowOnly;
         });
     return hidden;
@@ -130,7 +130,7 @@ render::RenderLight renderLight(const assets::Light& light, const math::Mat4& wo
 {
     render::RenderLight out;
     out.type = light.type;
-    // The light sits at the node's origin and shines along its -Z axis, which a scale may have lengthened.
+    // The light sits at the entity's origin and shines along its -Z axis, which a scale may have lengthened.
     out.position = math::Vec3(world[3]);
     const math::Vec3 axis(world[2]);
     const f32 length = glm::length(axis);

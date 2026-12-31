@@ -39,15 +39,14 @@ using kay::sandbox::DebugShapes;
 void addLight(kay::scene::Scene& scene, const char* name, kay::assets::LightType type, const Vec3& position,
               f32 range = 0.0f)
 {
-    kay::scene::NodeDesc desc;
+    kay::scene::EntityDesc desc;
     desc.name = name;
-    desc.localTransform = glm::translate(Mat4(1.0f), position);
-    const kay::scene::NodeHandle node = scene.createNode(desc);
+    desc.transform = glm::translate(Mat4(1.0f), position);
     kay::assets::Light light;
     light.name = name;
     light.type = type;
     light.range = range;
-    static_cast<void>(scene.createLight(node, light));
+    scene.world().add(scene.createEntity(desc), kay::scene::LightSource(light));
 }
 
 } // namespace

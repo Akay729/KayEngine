@@ -1564,14 +1564,14 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // F5 and the panel's button start a shader build; one still running when the sandbox closes is stopped.
     ShaderReloader shaderReloader;
 
-    // The scene: the asset, placed by its nodes, the lights, each on a node of its own, and the camera. Every
-    // frame, what render draws is copied out of the scene into renderView (SceneView.h), whose lists keep
+    // The scene: an entity for each node of the asset, one for each light, and the camera. Every frame, what
+    // render draws is copied out of the scene into renderView (SceneView.h), whose lists keep
     // their memory.
     kay::scene::Scene scene;
     kay::scene::AssetPlacement placement;
     placement.firstMesh = *firstMesh;
     static_cast<void>(scene.addAsset(setup->asset, placement));
-    Camera& camera = scene.camera();
+    Camera& camera = scene.camera(); // no other joins it in the world, so the reference lasts
     camera.position = setup->start.position;
     camera.lookAt(setup->start.target);
     camera.verticalFov = setup->start.verticalFov;
@@ -1759,6 +1759,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
                         sceneLoader->drawPanelSection();
                     }
                     ImGui::Text("Camera %s", cameraArgument(camera).c_str());
+                    // The window "Scene" tells how many have each component.
+                    ImGui::Text("Entities %u", scene.world().entityCount());
                     if (const kay::scene::CellGraph& level = scene.cells(); !level.isEmpty())
                     {
                         const kay::u32 cell = level.cellAt(camera.position);

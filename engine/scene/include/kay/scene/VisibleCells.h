@@ -36,7 +36,7 @@ struct ScreenRect
 // Mirrors", 1995). Nothing else has to be drawn.
 //
 //     visible.update(scene.cells(), camera.position, projection * view); // every frame
-//     if (visible.isVisible(scene.cellsOf(instance))) { ... }
+//     if (visible.isVisible(instance.cells())) { ... }
 //
 // It never leaves out what can be seen; it may keep something that cannot, because it works with rectangles
 // around the portals. It allocates only while its lists grow.
@@ -60,8 +60,8 @@ public:
     [[nodiscard]] bool showsEverything() const { return m_everything; }
 
     [[nodiscard]] bool isVisible(u32 cell) const;
-    // For something that is in `cells` (Scene::cellsOf): true when one of them is visible, and for an empty
-    // list, which means everywhere.
+    // For something that is in `cells` (MeshInstance::cells, LightSource::cells): true when one of them is
+    // visible, and for an empty list, which means everywhere.
     [[nodiscard]] bool isVisible(std::span<const u32> cells) const;
     // The part of the image where the cell is seen: empty when it is not.
     [[nodiscard]] ScreenRect rectOf(u32 cell) const;

@@ -28,7 +28,10 @@ using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::scene::CellGraph;
 using kay::scene::kNoCell;
+using kay::scene::LightSource;
+using kay::scene::MeshInstance;
 using kay::scene::Scene;
+using kay::scene::WorldTransform;
 
 namespace
 {
@@ -109,26 +112,25 @@ TEST_CASE("scene: every object and every light of the test level is in a cell")
     Scene scene;
     static_cast<void>(scene.addAsset(level));
     scene.updateTransforms();
-    CHECK(scene.meshInstanceCount() > 100);
-    CHECK(scene.lightCount() > kRooms);
+    CHECK(scene.world().store<MeshInstance>().size() > 100);
+    CHECK(scene.world().store<LightSource>().size() > kRooms);
 
     u32 outside = 0;
     u32 inMany = 0;
-    scene.forEachMeshInstance(
-        [&](kay::scene::MeshInstanceHandle instance, u32, const Mat4&)
+    scene.world().each<const MeshInstance>(
+        [&](const MeshInstance& instance)
         {
-            const std::span<const u32> cells = scene.cellsOf(instance);
-            outside += cells.empty() ? 1u : 0u;
-            inMany += cells.size() > 2 ? 1u : 0u;
+            outside += instance.cells().empty() ? 1u : 0u;
+            inMany += instance.cells().size() > 2 ? 1u : 0u;
         });
     CHECK(outside == 0);
     CHECK(inMany == 0);
-    scene.forEachLight(
-        [&](kay::scene::LightHandle light, const kay::assets::Light& source, const Mat4& world)
+    scene.world().each<const LightSource, const WorldTransform>(
+        [&](const LightSource& source, const WorldTransform& place)
         {
-            CAPTURE(source.name);
-            const std::span<const u32> cells = scene.cellsOf(light);
-            const u32 home = scene.cells().cellAt(Vec3(world[3]));
+            CAPTURE(source.light.name);
+            const std::span<const u32> cells = source.cells();
+            const u32 home = scene.cells().cellAt(Vec3(place.matrix()[3]));
             CHECK(home != kNoCell);
             CHECK(std::ranges::find(cells, home) != cells.end());
         });

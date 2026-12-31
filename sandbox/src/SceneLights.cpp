@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -27,7 +26,7 @@ bool turnTowards(LightPlacement& placement, const math::Vec3& direction)
     return true;
 }
 
-// A light on a node with the world transform `world`: at its origin, shining along its -Z axis.
+// A light on an entity with the world transform `world`: at its origin, shining along its -Z axis.
 [[nodiscard]] import::PlacedLight placedLight(const assets::Light& light, const math::Mat4& world)
 {
     const math::Vec3 position(world[3]);
@@ -59,7 +58,7 @@ LightPlacement lightPlacement(const math::Mat4& world)
     const math::Vec3 axis(world[2]);
     if (glm::length(axis) > 0.0f && !turnTowards(placement, -glm::normalize(axis)))
     {
-        // The yaw of a vertical light is in the node's X axis, which no pitch moves.
+        // The yaw of a vertical light is in the entity's X axis, which no pitch moves.
         placement.yaw = std::atan2(-world[0].z, world[0].x);
     }
     return placement;
@@ -82,43 +81,40 @@ std::vector<import::PlacedLight> placedLights(const assets::SceneAsset& asset)
 std::vector<import::PlacedLight> placedLights(const scene::Scene& scene)
 {
     std::vector<import::PlacedLight> lights;
-    lights.reserve(scene.lightCount());
-    scene.forEachLight([&lights](scene::LightHandle, const assets::Light& light, const math::Mat4& world)
-                       { lights.push_back(placedLight(light, world)); });
+    lights.reserve(scene.world().store<scene::LightSource>().size());
+    scene.world().each<const scene::LightSource, const scene::WorldTransform>(
+        [&lights](const scene::LightSource& source, const scene::WorldTransform& place)
+        { lights.push_back(placedLight(source.light, place.matrix())); });
     return lights;
 }
 
-void chooseShadowLight(scene::Scene& scene, scene::LightHandle light)
+void chooseShadowLight(scene::Scene& scene, scene::Entity light)
 {
-    std::vector<scene::LightHandle> lights;
-    scene.forEachLight([&lights](scene::LightHandle handle, const assets::Light&, const math::Mat4&)
-                       { lights.push_back(handle); });
-    for (const scene::LightHandle handle : lights)
-    {
-        scene.light(handle).castsShadow = handle == light;
-    }
+    scene.world().each<scene::LightSource>([light](scene::Entity entity, scene::LightSource& source)
+                                           { source.light.castsShadow = entity == light; });
 }
 
 bool chooseShadowLight(scene::Scene& scene, std::string_view name)
 {
-    std::optional<scene::LightHandle> chosen;
-    scene.forEachLight(
-        [&chosen, name](scene::LightHandle handle, const assets::Light& light, const math::Mat4&)
+    scene::Entity chosen;
+    scene.world().each<const scene::LightSource>(
+        [&chosen, name](scene::Entity entity, const scene::LightSource& source)
         {
-            if (!chosen && light.type == assets::LightType::Spot && light.name == name)
+            if (!chosen.isValid() && source.light.type == assets::LightType::Spot &&
+                source.light.name == name)
             {
-                chosen = handle;
+                chosen = entity;
             }
         });
-    if (!chosen)
+    if (!chosen.isValid())
     {
         return false;
     }
-    chooseShadowLight(scene, *chosen);
+    chooseShadowLight(scene, chosen);
     return true;
 }
 
-scene::LightHandle addLight(scene::Scene& scene, const import::PlacedLight& light)
+scene::Entity addLight(scene::Scene& scene, const import::PlacedLight& light)
 {
     LightPlacement placement;
     placement.position = math::Vec3(light.position[0], light.position[1], light.position[2]);
@@ -127,10 +123,12 @@ scene::LightHandle addLight(scene::Scene& scene, const import::PlacedLight& ligh
     {
         turnTowards(placement, glm::normalize(direction));
     }
-    scene::NodeDesc desc;
+    scene::EntityDesc desc;
     desc.name = light.light.name;
-    desc.localTransform = lightTransform(placement);
-    return scene.createLight(scene.createNode(desc), light.light);
+    desc.transform = lightTransform(placement);
+    const scene::Entity entity = scene.createEntity(desc);
+    scene.world().add(entity, scene::LightSource(light.light));
+    return entity;
 }
 
 std::filesystem::path lightsPath(const std::filesystem::path& scenePath)

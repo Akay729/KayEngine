@@ -28,9 +28,9 @@ struct LightPlacement
     f32 pitch = 0.0f;          // radians: positive shines up, -pi / 2 straight down
 };
 
-// The transform of a node whose light shines from `placement`: along the node's -Z axis.
+// The transform of an entity whose light shines from `placement`: along the entity's -Z axis.
 [[nodiscard]] math::Mat4 lightTransform(const LightPlacement& placement);
-// The inverse, for a node's world transform: its scale and its roll around the light's axis, which change
+// The inverse, for an entity's world transform: its scale and its roll around the light's axis, which change
 // nothing in the light, are left out.
 [[nodiscard]] LightPlacement lightPlacement(const math::Mat4& world);
 
@@ -39,12 +39,12 @@ struct LightPlacement
 // The lights of `scene`, with the world transforms of the last Scene::updateTransforms.
 [[nodiscard]] std::vector<import::PlacedLight> placedLights(const scene::Scene& scene);
 
-// Adds `light` to `scene` on a root node of its own, with its name: moving that node moves nothing else.
-scene::LightHandle addLight(scene::Scene& scene, const import::PlacedLight& light);
+// Adds `light` to `scene` as an entity of its own, with its name and without a parent.
+scene::Entity addLight(scene::Scene& scene, const import::PlacedLight& light);
 
-// Makes `light` the one that casts the shadow (assets::Light::castsShadow), and no other light of `scene`; an
-// invalid handle leaves no light casting it.
-void chooseShadowLight(scene::Scene& scene, scene::LightHandle light);
+// Makes `light` the one that casts the shadow (assets::Light::castsShadow), and no other light of `scene`;
+// the invalid entity leaves no light casting it.
+void chooseShadowLight(scene::Scene& scene, scene::Entity light);
 // The same for the spot light named `name` (--shadow). False when `scene` has no spot light of that name:
 // nothing changes then.
 [[nodiscard]] bool chooseShadowLight(scene::Scene& scene, std::string_view name);

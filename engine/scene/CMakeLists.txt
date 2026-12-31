@@ -18,9 +18,9 @@ target_sources(kay-scene
             include/kay/scene/CellGraph.h
             include/kay/scene/CommandBuffer.h
             include/kay/scene/ComponentStore.h
+            include/kay/scene/Components.h
             include/kay/scene/Entity.h
             include/kay/scene/Scene.h
-            include/kay/scene/Transform.h
             include/kay/scene/VisibleCells.h
             include/kay/scene/World.h)
 

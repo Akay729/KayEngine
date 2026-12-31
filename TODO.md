@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. È in corso M10.1, l'ECS, sul branch `m10`: il nucleo c'è, la scena ci passa sopra con la seconda parte).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1 è chiusa, sul branch `m10`: la scena è un ECS. La prossima è M10.2, il modulo `game` e il passo fisso).
 
 ## Come si usa
 
@@ -84,7 +84,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M9.2 Culling attraverso i portali | fatta |
 | | M9.3 Luci clustered | fatta |
 | | M9.4 Pass dei trasparenti | fatta |
-| M10 | M10.1 ECS: la scena diventa un mondo di entità | in corso |
+| M10 | M10.1 ECS: la scena diventa un mondo di entità | fatta |
 | | M10.2 Modulo game e passo fisso | da fare |
 | | M10.3 Gamepad e input ad azioni | da fare |
 | | M10.4 Fisica con Jolt | da fare |
@@ -4770,7 +4770,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.1 · ECS: la scena diventa un mondo di entità
 
-**Stato:** in corso (parte 1 fatta: il nucleo)
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** `scene` diventa un ECS scritto da noi. Un'entità è un handle; i componenti stanno in array compatti per tipo; le query scorrono le entità che hanno certi componenti, e i sistemi le eseguono nei lavori del job system. Trasformazione, genitore, mesh, luce e camera diventano componenti, e la gerarchia è un sistema che calcola le trasformazioni nel mondo. La sandbox mostra la stanza come prima.
 
@@ -4796,8 +4796,8 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 **Lavoro**
 
 - [x] `scene`: `World`, entità, archivio, query, comandi differiti, gerarchia (parte 1).
-- [ ] `addAsset` e la copia nella `RenderView` sull'ECS.
-- [ ] Sandbox e finestra "Scene" sull'ECS; il pannello mostra entità e componenti.
+- [x] `addAsset` e la copia nella `RenderView` sull'ECS.
+- [x] Sandbox e finestra "Scene" sull'ECS; il pannello mostra il numero delle entità, la finestra quante hanno ogni componente.
 
 **Test**
 
@@ -4824,6 +4824,13 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - Il tipo di un componente si riconosce dall'indirizzo di una costante, una per tipo: niente RTTI e niente stato globale. Il mondo cerca il tipo tra quelli registrati a ogni `get`; nei cicli che cercano entità per entità si prende prima lo `store`.
 - La gerarchia la scrive solo il mondo (`World::setParent`, `World::destroy`): il componente `Hierarchy` tiene il genitore e i legami tra i figli, in lettura per tutti. Così distruggere un'entità, anche da un `CommandBuffer`, distrugge ciò che ne dipende senza cercarlo tra tutte.
 - Un sistema dichiara cosa legge e cosa scrive nella query stessa: `each<const A, B>` legge A e scrive B, e lo controlla il compilatore.
+- **Parte 2, la scena** (31 dicembre 2026): `Scene` tiene un `World` e registra `Name`, `WorldTransform`, `MeshInstance`, `LightSource` e `Camera`. `NodeHandle`, `MeshInstanceHandle` e `LightHandle` non ci sono più: chi li usava usa `Entity` e i componenti.
+- **Diverso dal piano:** il componente della gerarchia si chiama `Hierarchy`, non `Parent`, perché tiene anche i figli; un'entità ha al più una mesh e una luce, quindi una seconda va su un'entità figlia.
+- **In più del piano:** il genitore di un'entità si può cambiare.
+- `updateTransforms` lavora sui rami cambiati. Una prima versione cercava due volte i legami di ogni figlio e costava il doppio di M9 quando si muove tutto (1,9 ms contro 0,99, con 30.000 entità); ora 1,2. Il resto è in `Docs/ottimizzazioni.md`, "Quando si muove tutto".
+- **Misure** (Ryzen 3 5300U, `release`; la seconda CPU del piano non è più disponibile): tabella in [scene](Docs/Moduli/scene.md#entità-componenti-e-query). Nel livello da 33.755 oggetti, tre prove alternate da 300 frame: CPU del frame da 2,82 a 1,09 ms, copia della scena da 0,92 a 0,39.
+- **Verifiche:** 11 viste (stanza, livello, tre antialiasing, camera in movimento, ombra) identiche al byte al programma di M9.4. Test in debug, release, profile, ASan con UBSan e ThreadSanitizer, sulla Radeon e su llvmpipe.
+- **Resta da provare a mano:** la sezione "Entities and components" della finestra "Scene", con il mouse. Nulla di M10.1 è stato provato sulla RTX 4060.
 - `CommandBuffer::create` dà subito l'handle vero, anche da più thread, così i componenti nuovi possono nominare un'entità che nasce con loro.
 
 

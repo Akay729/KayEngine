@@ -32,8 +32,10 @@ using kay::import::PlacedLight;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::sandbox::SceneWindow;
-using kay::scene::LightHandle;
+using kay::scene::Entity;
+using kay::scene::LightSource;
 using kay::scene::Scene;
+using kay::scene::Transform;
 
 // ImGui without a renderer, with the window "Scene" open.
 class WindowFixture
@@ -77,14 +79,14 @@ public:
     }
 
     // Presses the light's line in the list, a child window named after the list.
-    void select(LightHandle light, const char* line)
+    void select(Entity light, const char* line)
     {
         std::array<char, 64> name{};
         std::snprintf(name.data(), name.size(), "%s/%08X", SceneWindow::kWindowName,
                       window()->GetID("##lights"));
         ImGuiWindow* const list = ImGui::FindWindowByName(name.data());
         REQUIRE(list != nullptr);
-        ImGui::ActivateItemByID(ImHashStr(line, 0, list->GetID(static_cast<int>(light.bits()))));
+        ImGui::ActivateItemByID(ImHashStr(line, 0, list->GetID(static_cast<int>(light.index()))));
         frame();
         frame();
     }
@@ -99,8 +101,13 @@ private:
     SceneWindow m_window;
 };
 
-[[nodiscard]] LightHandle addLight(Scene& scene, const char* name, LightType type, f32 intensity,
-                                   const std::array<f32, 3>& direction)
+[[nodiscard]] u32 lightCount(const Scene& scene)
+{
+    return scene.world().store<LightSource>().size();
+}
+
+[[nodiscard]] Entity addLight(Scene& scene, const char* name, LightType type, f32 intensity,
+                              const std::array<f32, 3>& direction)
 {
     PlacedLight light;
     light.light.name = name;
@@ -120,7 +127,7 @@ private:
 TEST_CASE("sandbox::SceneWindow: drawing the lights, each in turn, changes none of them")
 {
     Scene scene;
-    const std::array<LightHandle, 3> handles = {
+    const std::array<Entity, 3> entities = {
         addLight(scene, "Sun", LightType::Directional, 200.5f, {0.3f, -0.9f, 0.1f}),
         addLight(scene, "Bulb", LightType::Point, 63.66f, {0.0f, 0.0f, -1.0f}),
         addLight(scene, "Spot", LightType::Spot, 900.1f, {0.0f, -1.0f, 0.0f})};
@@ -130,14 +137,14 @@ TEST_CASE("sandbox::SceneWindow: drawing the lights, each in turn, changes none 
     std::array<Mat4, 3> transforms{};
     for (u32 i = 0; i < 3; ++i)
     {
-        transforms[i] = scene.localTransform(scene.node(handles[i]));
+        transforms[i] = scene.world().get<Transform>(entities[i])->matrix();
     }
 
     WindowFixture window(scene);
     std::array<f32, 4> heights = {window.contentHeight(), 0.0f, 0.0f, 0.0f};
     for (u32 i = 0; i < 3; ++i)
     {
-        window.select(handles[i], lines[i]);
+        window.select(entities[i], lines[i]);
         heights[i + 1] = window.contentHeight();
     }
     // Every type has controls of its own: none selected, a directional light, a point light, a spot light.
@@ -159,7 +166,7 @@ TEST_CASE("sandbox::SceneWindow: drawing the lights, each in turn, changes none 
         CHECK(after[i].light.range == before[i].light.range);
         CHECK(after[i].light.innerConeAngle == before[i].light.innerConeAngle);
         CHECK(after[i].light.outerConeAngle == before[i].light.outerConeAngle);
-        CHECK((scene.localTransform(scene.node(handles[i])) == transforms[i]));
+        CHECK((scene.world().get<Transform>(entities[i])->matrix() == transforms[i]));
     }
 }
 
@@ -170,16 +177,16 @@ TEST_CASE("sandbox::SceneWindow: lights are added where the camera is, moved, de
     Scene scene;
     scene.camera().position = Vec3(1.0f, 1.5f, 2.0f);
     scene.camera().lookAt(Vec3(0.0f, 0.0f, 0.0f));
-    const LightHandle sun = addLight(scene, "Light 1", LightType::Directional, 200.0f, {0.0f, -1.0f, 0.0f});
+    const Entity sun = addLight(scene, "Light 1", LightType::Directional, 200.0f, {0.0f, -1.0f, 0.0f});
     WindowFixture window(scene, {file});
 
     // No light is selected yet: there is nothing to delete.
     window.press("Delete");
-    REQUIRE(scene.lightCount() == 1);
+    REQUIRE(lightCount(scene) == 1);
 
     // A light bulb of 800 lumen, with the first free name, selected at once.
     window.press("Add light");
-    REQUIRE(scene.lightCount() == 2);
+    REQUIRE(lightCount(scene) == 2);
     std::vector<PlacedLight> lights = kay::sandbox::placedLights(scene);
     CHECK(lights[1].light.name == "Light 2");
     CHECK((lights[1].light.type == LightType::Point));
@@ -208,18 +215,18 @@ TEST_CASE("sandbox::SceneWindow: lights are added where the camera is, moved, de
     CHECK(saved->lights[1].name == "Light 2");
     CHECK(saved->nodes[1].worldTransform[12] == -3.0f);
 
-    // The other light, chosen from the list, goes away with its node.
+    // The other light, chosen from the list, goes away with its entity.
     window.select(sun, "Light 1  (Directional, 200 lx)");
     window.press("Delete");
-    REQUIRE(scene.lightCount() == 1);
-    CHECK(scene.nodeCount() == 1);
-    CHECK_FALSE(scene.isAlive(sun));
+    REQUIRE(lightCount(scene) == 1);
+    CHECK(scene.world().entityCount() == 2); // the light and the camera
+    CHECK_FALSE(scene.world().isAlive(sun));
     CHECK(kay::sandbox::placedLights(scene)[0].light.name == "Light 2");
     // Nothing is selected any more, and its name is free again.
     window.press("Delete");
-    REQUIRE(scene.lightCount() == 1);
+    REQUIRE(lightCount(scene) == 1);
     window.press("Add light");
-    REQUIRE(scene.lightCount() == 2);
+    REQUIRE(lightCount(scene) == 2);
     lights = kay::sandbox::placedLights(scene);
     CHECK((lights[0].light.name == "Light 1" || lights[1].light.name == "Light 1"));
 }
@@ -227,14 +234,17 @@ TEST_CASE("sandbox::SceneWindow: lights are added where the camera is, moved, de
 TEST_CASE("sandbox::SceneWindow: the box of a spot light makes it cast the shadow, and only it")
 {
     Scene scene;
-    const LightHandle first = addLight(scene, "First", LightType::Spot, 900.0f, {0.0f, -1.0f, 0.0f});
-    const LightHandle second = addLight(scene, "Second", LightType::Spot, 400.0f, {0.0f, -1.0f, 0.0f});
-    const LightHandle bulb = addLight(scene, "Bulb", LightType::Point, 64.0f, {0.0f, 0.0f, -1.0f});
+    const Entity first = addLight(scene, "First", LightType::Spot, 900.0f, {0.0f, -1.0f, 0.0f});
+    const Entity second = addLight(scene, "Second", LightType::Spot, 400.0f, {0.0f, -1.0f, 0.0f});
+    const Entity bulb = addLight(scene, "Bulb", LightType::Point, 64.0f, {0.0f, 0.0f, -1.0f});
     WindowFixture window(scene);
     const auto shadows = [&]
     {
-        return std::array<bool, 3>{scene.light(first).castsShadow, scene.light(second).castsShadow,
-                                   scene.light(bulb).castsShadow};
+        const auto casts = [&scene](Entity light)
+        {
+            return scene.world().get<LightSource>(light)->light.castsShadow;
+        };
+        return std::array<bool, 3>{casts(first), casts(second), casts(bulb)};
     };
     REQUIRE((shadows() == std::array<bool, 3>{false, false, false}));
 
@@ -251,4 +261,19 @@ TEST_CASE("sandbox::SceneWindow: the box of a spot light makes it cast the shado
     window.select(bulb, "Bulb  (Point, 64 cd)");
     window.press("Casts the shadow");
     CHECK((shadows() == std::array<bool, 3>{false, false, false}));
+}
+
+TEST_CASE("sandbox::SceneWindow: the section of the entities counts those of each component")
+{
+    Scene scene;
+    static_cast<void>(addLight(scene, "Bulb", LightType::Point, 64.0f, {0.0f, 0.0f, -1.0f}));
+    WindowFixture window(scene);
+    const f32 closed = window.contentHeight();
+    window.press("Entities and components");
+    // A line for the entities, and one for each type of component.
+    u32 types = 0;
+    scene.world().forEachComponentType([&types](const kay::scene::ComponentStoreBase&) { ++types; });
+    const f32 line = ImGui::GetTextLineHeight();
+    CHECK(types >= 7);
+    CHECK(window.contentHeight() > closed + line * static_cast<f32>(types + 1));
 }

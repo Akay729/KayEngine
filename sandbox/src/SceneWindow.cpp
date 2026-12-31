@@ -74,28 +74,31 @@ void SceneWindow::draw(scene::Scene& scene)
         drawList(scene);
         drawSelectedLight(scene);
         drawSaving(scene);
+        drawWorld(scene.world());
     }
     ImGui::End();
 }
 
 void SceneWindow::drawList(scene::Scene& scene)
 {
-    const u32 count = scene.lightCount();
+    scene::World& world = scene.world();
+    const u32 count = world.store<scene::LightSource>().size();
     m_text = std::format("{} {}", count, count == 1 ? "light" : "lights");
     ImGui::TextUnformatted(m_text.c_str());
     const f32 rows = static_cast<f32>(std::clamp<usize>(count, 1, kMaxListRows));
     const ImVec2 size(0.0f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y);
     if (ImGui::BeginListBox("##lights", size))
     {
-        scene.forEachLight(
-            [this](scene::LightHandle handle, const assets::Light& light, const math::Mat4&)
+        world.each<const scene::LightSource>(
+            [this](scene::Entity entity, const scene::LightSource& source)
             {
+                const assets::Light& light = source.light;
                 m_text = std::format("{}  ({}, {:.4g} {})", light.name, typeLabel(light.type),
                                      light.intensity, unit(light.type));
-                ImGui::PushID(static_cast<int>(handle.bits())); // two lights can have one name
-                if (ImGui::Selectable(m_text.c_str(), handle == m_selected))
+                ImGui::PushID(static_cast<int>(entity.index())); // two lights can have one name
+                if (ImGui::Selectable(m_text.c_str(), entity == m_selected))
                 {
-                    m_selected = handle;
+                    m_selected = entity;
                 }
                 ImGui::PopID();
             });
@@ -109,10 +112,10 @@ void SceneWindow::drawList(scene::Scene& scene)
         for (u32 number = 1; name.empty(); ++number)
         {
             name = std::format("Light {}", number);
-            scene.forEachLight(
-                [&name](scene::LightHandle, const assets::Light& light, const math::Mat4&)
+            world.each<const scene::LightSource>(
+                [&name](const scene::LightSource& source)
                 {
-                    if (light.name == name)
+                    if (source.light.name == name)
                     {
                         name.clear();
                     }
@@ -129,10 +132,10 @@ void SceneWindow::drawList(scene::Scene& scene)
         m_saveState = SaveState::Changed;
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(!scene.isAlive(m_selected));
+    ImGui::BeginDisabled(!world.has<scene::LightSource>(m_selected));
     if (ImGui::Button("Delete"))
     {
-        scene.destroyNode(scene.node(m_selected)); // and the light with it
+        world.destroy(m_selected);
         m_saveState = SaveState::Changed;
     }
     ImGui::EndDisabled();
@@ -140,12 +143,13 @@ void SceneWindow::drawList(scene::Scene& scene)
 
 void SceneWindow::drawSelectedLight(scene::Scene& scene)
 {
-    if (!scene.isAlive(m_selected))
+    scene::LightSource* const source = scene.world().get<scene::LightSource>(m_selected);
+    const scene::WorldTransform* const place = scene.world().get<scene::WorldTransform>(m_selected);
+    if (source == nullptr || place == nullptr)
     {
         return;
     }
-    assets::Light& light = scene.light(m_selected);
-    const scene::NodeHandle node = scene.node(m_selected);
+    assets::Light& light = source->light;
     bool changed = false;
     ImGui::SeparatorText(light.name.c_str());
 
@@ -213,7 +217,7 @@ void SceneWindow::drawSelectedLight(scene::Scene& scene)
         bool castsShadow = light.castsShadow;
         if (ImGui::Checkbox("Casts the shadow", &castsShadow))
         {
-            chooseShadowLight(scene, castsShadow ? m_selected : scene::LightHandle{});
+            chooseShadowLight(scene, castsShadow ? m_selected : scene::Entity{});
             changed = true;
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
@@ -222,7 +226,7 @@ void SceneWindow::drawSelectedLight(scene::Scene& scene)
         }
     }
 
-    LightPlacement placement = lightPlacement(scene.worldTransform(node));
+    LightPlacement placement = lightPlacement(place->matrix());
     bool moved = ImGui::DragFloat3("Position", &placement.position.x, 0.01f, 0.0f, 0.0f, "%.2f m");
     if (light.type != LightType::Point)
     {
@@ -247,7 +251,7 @@ void SceneWindow::drawSelectedLight(scene::Scene& scene)
     }
     if (moved)
     {
-        scene.setLocalTransform(node, lightTransform(placement));
+        scene.world().get<scene::Transform>(m_selected)->set(lightTransform(placement));
     }
     if (changed || moved)
     {
@@ -286,6 +290,29 @@ void SceneWindow::drawSaving(scene::Scene& scene)
             ImGui::SameLine();
             ImGui::TextUnformatted("Not saved: see the log");
             break;
+    }
+}
+
+void SceneWindow::drawWorld(const scene::World& world)
+{
+    if (!ImGui::CollapsingHeader("Entities and components"))
+    {
+        return;
+    }
+    m_text = std::format("{} entities", world.entityCount());
+    ImGui::TextUnformatted(m_text.c_str());
+    if (ImGui::BeginTable("##components", 2, ImGuiTableFlags_SizingFixedFit))
+    {
+        world.forEachComponentType(
+            [this](const scene::ComponentStoreBase& store)
+            {
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(store.name().c_str());
+                ImGui::TableNextColumn();
+                m_text = std::format("{}", store.size());
+                ImGui::TextUnformatted(m_text.c_str());
+            });
+        ImGui::EndTable();
     }
 }
 

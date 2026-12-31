@@ -4,7 +4,7 @@
 #include <algorithm>
 
 #include "kay/core/Memory.h"
-#include "kay/scene/Transform.h"
+#include "kay/scene/Components.h"
 
 namespace kay::scene
 {

@@ -179,6 +179,7 @@ In alto a destra; al primo avvio è ridotta alla barra del titolo, e si apre con
 - **"Casts the shadow"**, solo per le spot: la luce scelta fa [ombra](render.md#lombra-della-spot). Una sola luce alla volta, quindi accenderla su una spot la spegne sulle altre; spenta, nessuna luce fa ombra. All'avvio nessuna luce fa ombra, a meno che il file delle luci o `--shadow` ne scelgano una.
 - **"Move to the camera"** porta la luce dove sta la camera e la gira verso ciò che la camera guarda: è il modo più rapido di mettere una spot.
 - **"Save lights"** scrive tutte le luci nel [file delle luci](#il-file-delle-luci) della scena; accanto al pulsante si legge se ci sono modifiche non salvate, o se il salvataggio è fallito. È spento per il cubo, per le sfere e con `--lights`, che non hanno un file delle luci.
+- **"Entities and components"**, chiusa all'avvio, dice quante entità ha la scena e quante hanno ogni [componente](scene.md#entità-componenti-e-query).
 
 Una modifica vale già nel frame che si sta disegnando. Chi chiude senza salvare la perde.
 
@@ -378,7 +379,7 @@ La luce ambiente non viene dalla scena: è `RenderSettings::ambientLuminance`, 5
 
 Le crea `sandbox/src/SceneView.cpp`, prima del primo frame:
 
-- **La luce di riserva** (`addFallbackLight`): se la scena non ha luci, un nodo "Fallback light" con una luce direzionale bianca di 200 lux (`kFallbackLightIlluminance`), quelli di una stanza con le lampade accese, che scende inclinata verso -X e -Z (`fallbackLightDirection`), così le tre facce del cubo che la camera vede all'inizio hanno luminosità diverse. Il log lo dice. Serve al cubo e alle scene che non hanno luci, né nel loro file né in uno accanto. Nella finestra "Scene" è una luce come le altre: chi ne aggiunge di proprie la toglie con "Delete", altrimenti si salva con loro.
+- **La luce di riserva** (`addFallbackLight`): se la scena non ha luci, un'entità "Fallback light" con una luce direzionale bianca di 200 lux (`kFallbackLightIlluminance`), quelli di una stanza con le lampade accese, che scende inclinata verso -X e -Z (`fallbackLightDirection`), così le tre facce del cubo che la camera vede all'inizio hanno luminosità diverse. Il log lo dice. Serve al cubo e alle scene che non hanno luci, né nel loro file né in uno accanto. Nella finestra "Scene" è una luce come le altre: chi ne aggiunge di proprie la toglie con "Delete", altrimenti si salva con loro.
 - **Le luci di `--lights N`** (`addLightCircle`): N luci puntiformi bianche, senza `range`, su un cerchio orizzontale di 0,5 m (`kLightCircleRadius`) attorno al punto da cui parte la camera, con 1500 candele in tutto (`kLightCircleIntensity`), circa 24 lampadine da 800 lumen, divise in parti uguali: l'immagine ha circa la stessa luminosità con qualunque N, e solo il costo cambia. Prendono il posto delle luci della scena, così una misura con N luci ne ha proprio N. Fino a M5.4 si aggiungevano a quelle.
 
 ## File che scrive
@@ -537,7 +538,7 @@ Per avere le stesse regole dell'engine (avvisi trattati come errori nei preset, 
 
 Usare KayEngine come dipendenza di un altro progetto CMake, con `add_subdirectory` o `FetchContent`, non è ancora provato.
 
-Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view, &visibili)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo; con le [celle visibili](scene.md#cosa-si-vede-da-qui), che si possono omettere, lascia fuori ciò che sta solo in quelle che non si vedono, tranne gli oggetti che la luce con l'ombra raggiunge, segnati `shadowOnly`, e dice quanti ne ha tolti; ogni istanza porta anche la trasformazione del frame prima (`scene::Scene::previousWorldTransform`). La camera del frame prima la ricorda il programma, come fa `main.cpp`. `sandbox/src/SceneSetup.h` e `SceneSetup.cpp` danno il box di una `assets::SceneAsset` e una vista iniziale da cui guardarla; `SceneLights.h` e `SceneLights.cpp` aggiungono le luci lette da un file e le salvano.
+Un programma che disegna una scena ha bisogno di un collegamento tra [scene](scene.md) e [render](render.md#renderview), che non si conoscono: `sandbox/src/SceneView.h` e `SceneView.cpp` sono quello della sandbox, da copiare. A ogni frame `fillRenderView(scene, aspect, view, &visibili)` copia nella `RenderView` la camera, le istanze e le luci, nel mondo; con le [celle visibili](scene.md#cosa-si-vede-da-qui), che si possono omettere, lascia fuori ciò che sta solo in quelle che non si vedono, tranne gli oggetti che la luce con l'ombra raggiunge, segnati `shadowOnly`, e dice quanti ne ha tolti; ogni istanza porta anche la trasformazione del frame prima (`scene::WorldTransform::previous`). La camera del frame prima la ricorda il programma, come fa `main.cpp`. `sandbox/src/SceneSetup.h` e `SceneSetup.cpp` danno il box di una `assets::SceneAsset` e una vista iniziale da cui guardarla; `SceneLights.h` e `SceneLights.cpp` aggiungono le luci lette da un file e le salvano.
 
 ## Cosa manca
 

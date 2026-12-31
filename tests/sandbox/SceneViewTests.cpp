@@ -2,6 +2,9 @@
 // The sandbox's bridge between scene and render (sandbox/src/SceneView.h, compiled into the tests): what a
 // RenderView holds after fillRenderView.
 #include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,6 +13,7 @@
 #include "SceneView.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
+#include "kay/import/Gltf.h"
 #include "kay/math/Math.h"
 #include "kay/render/RenderView.h"
 #include "kay/scene/Scene.h"
@@ -25,9 +29,11 @@ using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::render::RenderInstance;
 using kay::render::RenderView;
-using kay::scene::NodeDesc;
-using kay::scene::NodeHandle;
+using kay::scene::Entity;
+using kay::scene::LightSource;
+using kay::scene::MeshInstance;
 using kay::scene::Scene;
+using kay::scene::Transform;
 
 void checkNear(const Vec3& actual, const Vec3& expected)
 {
@@ -36,12 +42,12 @@ void checkNear(const Vec3& actual, const Vec3& expected)
     CHECK(actual.z == doctest::Approx(expected.z));
 }
 
-[[nodiscard]] NodeHandle createNode(Scene& scene, NodeHandle parent, const Mat4& local)
+[[nodiscard]] Entity createEntity(Scene& scene, Entity parent, const Mat4& local)
 {
-    NodeDesc desc;
+    kay::scene::EntityDesc desc;
     desc.parent = parent;
-    desc.localTransform = local;
-    return scene.createNode(desc);
+    desc.transform = local;
+    return scene.createEntity(desc);
 }
 
 } // namespace
@@ -53,17 +59,17 @@ TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scen
     scene.camera().lookAt(Vec3(0.0f));
     scene.camera().nearPlane = 0.05f;
     scene.camera().aperture = 4.0f;
-    const NodeHandle parent = createNode(scene, {}, glm::translate(Mat4(1.0f), Vec3(2.0f, 0.0f, 0.0f)));
-    const NodeHandle child = createNode(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
-    static_cast<void>(scene.createMeshInstance(parent, 3));
-    static_cast<void>(scene.createMeshInstance(child, 4));
+    const Entity parent = createEntity(scene, {}, glm::translate(Mat4(1.0f), Vec3(2.0f, 0.0f, 0.0f)));
+    const Entity child = createEntity(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
+    scene.world().add(parent, MeshInstance(3));
+    scene.world().add(child, MeshInstance(4));
     // A spot light 4 m up, turned to shine down: its -Z axis becomes -Y. The scale lengthens the axis, and
     // the direction must still come out of unit length.
-    const NodeHandle lamp =
-        createNode(scene, {},
-                   glm::translate(Mat4(1.0f), Vec3(0.0f, 4.0f, 0.0f)) *
-                       glm::rotate(Mat4(1.0f), kay::math::radians(-90.0f), Vec3(1.0f, 0.0f, 0.0f)) *
-                       glm::scale(Mat4(1.0f), Vec3(2.0f)));
+    const Entity lamp =
+        createEntity(scene, {},
+                     glm::translate(Mat4(1.0f), Vec3(0.0f, 4.0f, 0.0f)) *
+                         glm::rotate(Mat4(1.0f), kay::math::radians(-90.0f), Vec3(1.0f, 0.0f, 0.0f)) *
+                         glm::scale(Mat4(1.0f), Vec3(2.0f)));
     kay::assets::Light spot;
     spot.type = LightType::Spot;
     spot.color = {1.0f, 0.5f, 0.25f};
@@ -71,7 +77,7 @@ TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scen
     spot.range = 10.0f;
     spot.innerConeAngle = 0.2f;
     spot.outerConeAngle = 0.5f;
-    static_cast<void>(scene.createLight(lamp, spot));
+    scene.world().add(lamp, LightSource(spot));
     scene.updateTransforms();
 
     // What a previous frame left is cleared.
@@ -114,7 +120,7 @@ TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scen
     CHECK(light.outerConeAngle == doctest::Approx(0.5f));
 
     // A frame later, after the parent moved: the view follows, without growing.
-    scene.setLocalTransform(parent, glm::translate(Mat4(1.0f), Vec3(-2.0f, 0.0f, 0.0f)));
+    scene.world().get<Transform>(parent)->set(glm::translate(Mat4(1.0f), Vec3(-2.0f, 0.0f, 0.0f)));
     scene.updateTransforms();
     kay::sandbox::fillRenderView(scene, aspect, view);
     REQUIRE(view.instances.size() == 2);
@@ -125,12 +131,12 @@ TEST_CASE("sandbox::fillRenderView: the camera, instances and lights of the scen
     }
 }
 
-TEST_CASE("sandbox::fillRenderView: each instance carries where its node was in the frame before")
+TEST_CASE("sandbox::fillRenderView: each instance carries where its entity was in the frame before")
 {
     Scene scene;
-    const NodeHandle parent = createNode(scene, {}, glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 0.0f)));
-    const NodeHandle child = createNode(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
-    static_cast<void>(scene.createMeshInstance(child, 5));
+    const Entity parent = createEntity(scene, {}, glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 0.0f)));
+    const Entity child = createEntity(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
+    scene.world().add(child, MeshInstance(5));
     scene.updateTransforms();
     RenderView view;
     kay::sandbox::fillRenderView(scene, 1.0f, view);
@@ -140,7 +146,7 @@ TEST_CASE("sandbox::fillRenderView: each instance carries where its node was in 
     CHECK(*view.instances[0].previousWorld == view.instances[0].world);
 
     // The parent moves 0.5 m along z: the child was where it stood before.
-    scene.setLocalTransform(parent, glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 0.5f)));
+    scene.world().get<Transform>(parent)->set(glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 0.5f)));
     scene.updateTransforms();
     kay::sandbox::fillRenderView(scene, 1.0f, view);
     REQUIRE(view.instances.size() == 1);
@@ -157,20 +163,21 @@ TEST_CASE("sandbox::fillRenderView: only what is in the cells that the camera se
     Scene scene;
     static_cast<void>(scene.addAsset(level));
     const kay::math::Aabb box{Vec3(-0.5f), Vec3(0.5f)};
-    std::vector<kay::scene::LightHandle> lamps;
+    std::vector<Entity> lamps;
     for (kay::u32 room = 0; room < 3; ++room)
     {
-        const NodeHandle node =
-            createNode(scene, {}, glm::translate(Mat4(1.0f), scene.cells().cells()[room].bounds.center()));
-        static_cast<void>(scene.createMeshInstance(node, room, box));
+        const Entity entity =
+            createEntity(scene, {}, glm::translate(Mat4(1.0f), scene.cells().cells()[room].bounds.center()));
+        scene.world().add(entity, MeshInstance(room, box));
         kay::assets::Light lamp;
         lamp.type = LightType::Spot;
         lamp.range = 1.0f;
         lamp.intensity = static_cast<f32>(room + 1);
-        lamps.push_back(scene.createLight(node, lamp));
+        scene.world().add(entity, LightSource(lamp));
+        lamps.push_back(entity);
     }
-    static_cast<void>(scene.createMeshInstance(
-        createNode(scene, {}, glm::translate(Mat4(1.0f), Vec3(50.0f, 0.0f, 0.0f))), 3, box));
+    scene.world().add(createEntity(scene, {}, glm::translate(Mat4(1.0f), Vec3(50.0f, 0.0f, 0.0f))),
+                      MeshInstance(3, box));
     scene.updateTransforms();
 
     RenderView view;
@@ -221,23 +228,65 @@ TEST_CASE("sandbox::fillRenderView: only what is in the cells that the camera se
 
     // The lamp of the first room casts a shadow and reaches into the second: what is there can stop its
     // light on the way back, and stays for the shadow map. What is in the third cannot.
-    scene.light(lamps[0]).castsShadow = true;
-    scene.light(lamps[0]).range = 3.0f;
+    kay::assets::Light& first = scene.world().get<LightSource>(lamps[0])->light;
+    first.castsShadow = true;
+    first.range = 3.0f;
     scene.updateTransforms();
     CHECK(seen(toTheWall) == "01s3 0");
     CHECK(hidden.instances == 1);
     CHECK(hidden.shadowOnly == 1);
     // One without a range reaches everywhere.
-    scene.light(lamps[0]).range = 0.0f;
+    first.range = 0.0f;
     scene.updateTransforms();
     CHECK(seen(toTheWall) == "01s2s3 0");
+}
+
+TEST_CASE("sandbox::fillRenderView: the instances and the lights of an asset, in the order of its nodes")
+{
+    const std::optional<kay::assets::SceneAsset> level =
+        kay::import::loadGltf(std::filesystem::path(KAY_TEST_DATA_DIR) / "scene" / "data" / "level.glb");
+    REQUIRE(level.has_value());
+    Scene scene;
+    static_cast<void>(scene.addAsset(*level));
+    scene.updateTransforms();
+    RenderView view;
+    kay::sandbox::fillRenderView(scene, 1.0f, view);
+    std::size_t instance = 0;
+    std::size_t light = 0;
+    std::size_t wrong = 0;
+    for (const kay::assets::Node& node : level->nodes)
+    {
+        const Vec3 position(node.worldTransform[12], node.worldTransform[13], node.worldTransform[14]);
+        if (node.mesh != kay::assets::kNoIndex)
+        {
+            REQUIRE(instance < view.instances.size());
+            const RenderInstance& found = view.instances[instance++];
+            wrong += found.mesh == node.mesh && glm::distance(Vec3(found.world[3]), position) < 0.001f &&
+                             found.previousWorld == found.world
+                         ? 0u
+                         : 1u;
+        }
+        if (node.light != kay::assets::kNoIndex)
+        {
+            REQUIRE(light < view.lights.size());
+            const kay::render::RenderLight& found = view.lights[light++];
+            wrong += found.intensity == level->lights[node.light].intensity &&
+                             glm::distance(found.position, position) < 0.001f
+                         ? 0u
+                         : 1u;
+        }
+    }
+    CHECK(wrong == 0);
+    CHECK(instance > 100);
+    CHECK(instance == view.instances.size());
+    CHECK(light == view.lights.size());
 }
 
 TEST_CASE("sandbox::addFallbackLight: a scene without lights gets a directional light from above")
 {
     Scene scene;
     CHECK(kay::sandbox::addFallbackLight(scene));
-    CHECK(scene.lightCount() == 1);
+    CHECK(scene.world().store<LightSource>().size() == 1);
     scene.updateTransforms();
     RenderView view;
     kay::sandbox::fillRenderView(scene, 1.0f, view);
@@ -258,7 +307,7 @@ TEST_CASE("sandbox::addFallbackLight: a scene without lights gets a directional 
 
     // A scene that has lights, its own or the fallback one, gets no other.
     CHECK_FALSE(kay::sandbox::addFallbackLight(scene));
-    CHECK(scene.lightCount() == 1);
+    CHECK(scene.world().store<LightSource>().size() == 1);
 }
 
 TEST_CASE("sandbox::addLightCircle: point lights on a circle around a point, with the intensity shared")
@@ -266,7 +315,7 @@ TEST_CASE("sandbox::addLightCircle: point lights on a circle around a point, wit
     Scene scene;
     const Vec3 center(1.0f, 1.6f, -2.0f);
     kay::sandbox::addLightCircle(scene, center, 8);
-    CHECK(scene.lightCount() == 8);
+    CHECK(scene.world().store<LightSource>().size() == 8);
     scene.updateTransforms();
     RenderView view;
     kay::sandbox::fillRenderView(scene, 1.0f, view);

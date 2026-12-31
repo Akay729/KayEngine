@@ -25,7 +25,7 @@ public:
     explicit SceneWindow(std::vector<std::filesystem::path> savePaths);
 
     // Draws the window, within a frame of ImGui. Its controls change the lights of `scene` and the transforms
-    // of their nodes, which must place nothing else (addLight): call it before Scene::updateTransforms, so
+    // of their entities, which must place nothing else (addLight): call it before Scene::updateTransforms, so
     // that the changes are in the frame being drawn. A new light takes the position and the direction of the
     // scene's camera.
     void draw(scene::Scene& scene);
@@ -42,9 +42,11 @@ private:
     void drawList(scene::Scene& scene);
     void drawSelectedLight(scene::Scene& scene);
     void drawSaving(scene::Scene& scene);
+    // How many entities there are, and how many have each component.
+    void drawWorld(const scene::World& world);
 
     std::vector<std::filesystem::path> m_savePaths;
-    scene::LightHandle m_selected; // stale once its light is destroyed
+    scene::Entity m_selected; // stale once its light is destroyed
     SaveState m_saveState = SaveState::Untouched;
     std::string m_text; // working memory for the lines of the window
 };

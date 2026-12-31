@@ -99,10 +99,10 @@ void addPartBoxes(render::DebugDraw& draw, const render::RenderView& view, const
 
 void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
 {
-    scene.forEachLight(
-        [&draw](scene::LightHandle, const assets::Light& source, const math::Mat4& world)
+    scene.world().each<const scene::LightSource, const scene::WorldTransform>(
+        [&draw](const scene::LightSource& source, const scene::WorldTransform& place)
         {
-            const render::RenderLight light = renderLight(source, world);
+            const render::RenderLight light = renderLight(source.light, place.matrix());
             const render::DebugColor color = lightColor(light.color);
             const f32 length = light.range > 0.0f ? light.range : kLightShapeLength;
             switch (light.type)
@@ -122,7 +122,7 @@ void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
                     draw.cone(light.position, light.direction, light.outerConeAngle, length, color);
                     break;
             }
-            draw.label(light.position, source.name, color);
+            draw.label(light.position, source.light.name, color);
         });
 }
 

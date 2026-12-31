@@ -39,7 +39,7 @@ using kay::math::radians;
 using kay::math::Vec3;
 using kay::sandbox::LightPlacement;
 using kay::sandbox::SceneSetup;
-using kay::scene::LightHandle;
+using kay::scene::Entity;
 using kay::scene::Scene;
 using kay::tests::ExpectedErrors;
 using kay::tests::ScratchDirectory;
@@ -114,7 +114,7 @@ TEST_CASE("sandbox::lightTransform and lightPlacement: position and direction, t
     CHECK(kay::sandbox::lightPlacement(rolled).pitch == doctest::Approx(-0.6f));
 }
 
-TEST_CASE("sandbox::addLight and placedLights: a light on a root node of its own, and back")
+TEST_CASE("sandbox::addLight and placedLights: a light on an entity of its own, and back")
 {
     Scene scene;
     PlacedLight spot;
@@ -130,11 +130,11 @@ TEST_CASE("sandbox::addLight and placedLights: a light on a root node of its own
     bulb.direction = {0.0f, 0.0f, 0.0f}; // a point light needs none
     for (const PlacedLight& light : {spot, sun, bulb})
     {
-        const LightHandle handle = kay::sandbox::addLight(scene, light);
-        CHECK_FALSE(scene.parent(scene.node(handle)).isValid());
-        CHECK(scene.name(scene.node(handle)) == light.light.name);
+        const Entity entity = kay::sandbox::addLight(scene, light);
+        CHECK_FALSE(scene.world().parent(entity).isValid());
+        CHECK(scene.world().get<kay::scene::Name>(entity)->text == light.light.name);
     }
-    CHECK(scene.nodeCount() == 3);
+    CHECK(scene.world().store<kay::scene::Transform>().size() == 3);
 
     const std::vector<PlacedLight> lights = kay::sandbox::placedLights(scene);
     REQUIRE(lights.size() == 3);
@@ -147,10 +147,10 @@ TEST_CASE("sandbox::addLight and placedLights: a light on a root node of its own
     CHECK((lights[2].light.type == LightType::Point));
 }
 
-TEST_CASE("sandbox::chooseShadowLight: one spot light at most casts the shadow, by handle or by name")
+TEST_CASE("sandbox::chooseShadowLight: one spot light at most casts the shadow, by entity or by name")
 {
     Scene scene;
-    std::vector<LightHandle> handles;
+    std::vector<Entity> entities;
     for (const auto& [name, type] :
          {std::pair{"A", LightType::Spot}, std::pair{"B", LightType::Spot}, std::pair{"C", LightType::Point}})
     {
@@ -159,14 +159,14 @@ TEST_CASE("sandbox::chooseShadowLight: one spot light at most casts the shadow, 
         placed.light.type = type;
         placed.light.castsShadow = type == LightType::Point; // from a file written by hand
         placed.direction = {0.0f, -1.0f, 0.0f};
-        handles.push_back(kay::sandbox::addLight(scene, placed));
+        entities.push_back(kay::sandbox::addLight(scene, placed));
     }
     const auto casting = [&]
     {
         std::vector<bool> casts;
-        for (const LightHandle handle : handles)
+        for (const Entity entity : entities)
         {
-            casts.push_back(scene.light(handle).castsShadow);
+            casts.push_back(scene.world().get<kay::scene::LightSource>(entity)->light.castsShadow);
         }
         return casts;
     };
@@ -178,9 +178,9 @@ TEST_CASE("sandbox::chooseShadowLight: one spot light at most casts the shadow, 
     CHECK_FALSE(kay::sandbox::chooseShadowLight(scene, "Missing"));
     CHECK_FALSE(kay::sandbox::chooseShadowLight(scene, ""));
     CHECK(casting() == std::vector<bool>{false, true, false});
-    kay::sandbox::chooseShadowLight(scene, handles[0]);
+    kay::sandbox::chooseShadowLight(scene, entities[0]);
     CHECK(casting() == std::vector<bool>{true, false, false});
-    kay::sandbox::chooseShadowLight(scene, LightHandle{});
+    kay::sandbox::chooseShadowLight(scene, Entity{});
     CHECK(casting() == std::vector<bool>{false, false, false});
 }
 

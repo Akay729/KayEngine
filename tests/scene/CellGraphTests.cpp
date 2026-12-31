@@ -25,12 +25,13 @@ using kay::math::Mat4;
 using kay::math::Sphere;
 using kay::math::Vec3;
 using kay::scene::CellGraph;
+using kay::scene::Entity;
+using kay::scene::EntityDesc;
 using kay::scene::kNoCell;
-using kay::scene::LightHandle;
-using kay::scene::MeshInstanceHandle;
-using kay::scene::NodeDesc;
-using kay::scene::NodeHandle;
+using kay::scene::LightSource;
+using kay::scene::MeshInstance;
 using kay::scene::Scene;
+using kay::scene::Transform;
 using kay::tests::boxCell;
 using kay::tests::threeRooms;
 
@@ -170,83 +171,104 @@ TEST_CASE("scene::Scene: the cells of the objects follow them")
 {
     Scene scene;
     const SceneAsset asset = threeRooms();
-    NodeDesc desc;
-    desc.localTransform = translation(2.0f, 1.0f, 2.0f); // in the middle of a
-    const NodeHandle node = scene.createNode(desc);
+    // An object with a lamp, and beside it one that nobody said how large it is.
+    EntityDesc desc;
+    desc.transform = translation(2.0f, 1.0f, 2.0f); // in the middle of a
+    const Entity object = scene.createEntity(desc);
+    const Entity unknown = scene.createEntity(desc);
     const Aabb cube{Vec3(-0.5f), Vec3(0.5f)};
-    const MeshInstanceHandle object = scene.createMeshInstance(node, 0, cube);
-    const MeshInstanceHandle unknown = scene.createMeshInstance(node, 0); // nobody said how large it is
+    scene.world().add(object, MeshInstance(0, cube));
+    scene.world().add(unknown, MeshInstance(0));
     Light lamp;
     lamp.type = LightType::Point;
     lamp.range = 1.5f;
-    const LightHandle light = scene.createLight(node, lamp);
+    scene.world().add(object, LightSource(lamp));
+    const auto objectCells = [&]
+    {
+        return list(scene.world().get<MeshInstance>(object)->cells());
+    };
+    const auto lightCells = [&]
+    {
+        return list(scene.world().get<LightSource>(object)->cells());
+    };
+    const auto move = [&](const Mat4& transform)
+    {
+        scene.world().get<Transform>(object)->set(transform);
+    };
     scene.updateTransforms();
     CHECK(scene.cells().isEmpty());
-    CHECK(scene.cellsOf(object).empty());
-    CHECK(scene.cellsOf(light).empty());
+    CHECK(objectCells().empty());
+    CHECK(lightCells().empty());
 
     // The level comes after them.
     static_cast<void>(scene.addAsset(asset));
     scene.updateTransforms();
     CHECK(scene.cells().cells().size() == 3);
-    CHECK(list(scene.cellsOf(object)) == Numbers{0});
-    CHECK(list(scene.cellsOf(light)) == Numbers{0});
-    CHECK(scene.cellsOf(unknown).empty());
+    CHECK(objectCells() == Numbers{0});
+    CHECK(lightCells() == Numbers{0});
+    CHECK(scene.world().get<MeshInstance>(unknown)->cells().empty());
 
     SUBCASE("moved into the next room, through the door")
     {
-        scene.setLocalTransform(node, translation(4.0f, 1.0f, 2.0f));
-        CHECK(list(scene.cellsOf(object)) == Numbers{0}); // until the next update
+        move(translation(4.0f, 1.0f, 2.0f));
+        CHECK(objectCells() == Numbers{0}); // until the next update
         scene.updateTransforms();
-        CHECK(list(scene.cellsOf(object)) == Numbers{0, 1});
-        CHECK(list(scene.cellsOf(light)) == Numbers{0, 1});
-        scene.setLocalTransform(node, translation(6.0f, 1.0f, 2.0f));
+        CHECK(objectCells() == Numbers{0, 1});
+        CHECK(lightCells() == Numbers{0, 1});
+        move(translation(6.0f, 1.0f, 2.0f));
         scene.updateTransforms();
-        CHECK(list(scene.cellsOf(object)) == Numbers{1});
-        scene.setLocalTransform(node, translation(50.0f, 1.0f, 2.0f));
+        CHECK(objectCells() == Numbers{1});
+        move(translation(50.0f, 1.0f, 2.0f));
         scene.updateTransforms();
-        CHECK(scene.cellsOf(object).empty());
-        CHECK(scene.cellsOf(light).empty());
+        CHECK(objectCells().empty());
+        CHECK(lightCells().empty());
     }
-    SUBCASE("made larger by its node, and turned")
+    SUBCASE("made larger by its transform")
     {
-        scene.setLocalTransform(node, glm::scale(translation(2.0f, 1.0f, 2.0f), Vec3(5.0f)));
+        move(glm::scale(translation(2.0f, 1.0f, 2.0f), Vec3(5.0f)));
         scene.updateTransforms();
-        CHECK(list(scene.cellsOf(object)) == Numbers{0, 1});
-        CHECK(list(scene.cellsOf(light)) == Numbers{0}); // the range is in meters, whatever the node
+        CHECK(objectCells() == Numbers{0, 1});
+        CHECK(lightCells() == Numbers{0}); // the range is in meters, whatever the scale
     }
     SUBCASE("a light whose range or type changes where it is")
     {
-        scene.light(light).range = 3.0f;
+        Light& light = scene.world().get<LightSource>(object)->light;
+        light.range = 3.0f;
         scene.updateTransforms();
-        CHECK(list(scene.cellsOf(light)) == Numbers{0, 1});
-        scene.light(light).range = 0.0f; // no limit: everywhere
+        CHECK(lightCells() == Numbers{0, 1});
+        light.range = 0.0f; // no limit: everywhere
         scene.updateTransforms();
-        CHECK(scene.cellsOf(light).empty());
-        scene.light(light).range = 1.5f;
+        CHECK(lightCells().empty());
+        light.range = 1.5f;
         scene.updateTransforms();
-        CHECK(list(scene.cellsOf(light)) == Numbers{0});
-        scene.light(light).type = LightType::Directional;
+        CHECK(lightCells() == Numbers{0});
+        light.type = LightType::Directional;
         scene.updateTransforms();
-        CHECK(scene.cellsOf(light).empty());
+        CHECK(lightCells().empty());
     }
     SUBCASE("objects that come later")
     {
-        const MeshInstanceHandle second = scene.createMeshInstance(node, 1, cube);
-        const LightHandle secondLight = scene.createLight(node, lamp);
+        const Entity second = scene.createEntity(desc);
         scene.updateTransforms();
-        CHECK(list(scene.cellsOf(second)) == Numbers{0});
-        CHECK(list(scene.cellsOf(secondLight)) == Numbers{0});
+        scene.world().add(second, MeshInstance(1, cube)); // to an entity that does not move
+        scene.world().add(second, LightSource(lamp));
+        scene.updateTransforms();
+        CHECK(list(scene.world().get<MeshInstance>(second)->cells()) == Numbers{0});
+        CHECK(list(scene.world().get<LightSource>(second)->cells()) == Numbers{0});
+        // One in the place of another, larger.
+        scene.world().add(second, MeshInstance(1, Aabb{Vec3(-2.5f), Vec3(2.5f)}));
+        scene.updateTransforms();
+        CHECK(list(scene.world().get<MeshInstance>(second)->cells()) == Numbers{0, 1});
     }
     SUBCASE("a second level, placed by its parent")
     {
-        NodeDesc parent;
-        parent.localTransform = translation(0.0f, 0.0f, 1.0f);
+        EntityDesc parent;
+        parent.transform = translation(0.0f, 0.0f, 1.0f);
         kay::scene::AssetPlacement placement;
-        placement.parent = scene.createNode(parent);
+        placement.parent = scene.createEntity(parent);
         static_cast<void>(scene.addAsset(asset, placement));
         scene.updateTransforms();
-        CHECK(list(scene.cellsOf(object)) == Numbers{0, 3});
+        CHECK(objectCells() == Numbers{0, 3});
     }
     CHECK(scene.systemMemoryBytes() > scene.cells().systemMemoryBytes());
     CHECK(scene.cells().systemMemoryBytes() > 0);

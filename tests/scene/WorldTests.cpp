@@ -17,7 +17,7 @@
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
-#include "kay/scene/Transform.h"
+#include "kay/scene/Components.h"
 #include "kay/scene/World.h"
 
 namespace
