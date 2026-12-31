@@ -69,11 +69,26 @@ std::optional<LookedAt> lookAhead(const scene::Scene& scene, const physics::Phys
 }
 
 void drawPhysicsSection(const scene::Scene& scene, const physics::PhysicsWorld& physics,
-                        const physics::PhysicsLibrary& library, f64 stepMilliseconds)
+                        const physics::PhysicsLibrary& library, f64 stepMilliseconds,
+                        PhysicsPlayground* playground)
 {
     if (!ImGui::CollapsingHeader("Physics"))
     {
         return;
+    }
+    if (playground != nullptr)
+    {
+        if (ImGui::Button("Throw a ball"))
+        {
+            playground->throwBall(scene.camera());
+        }
+        ImGui::SetItemTooltip("From the camera, where it looks. The keys are in the section \"Input\".");
+        ImGui::SameLine();
+        if (ImGui::Button("Put everything back"))
+        {
+            playground->reset();
+        }
+        ImGui::Text("Balls %u of %u", playground->ballCount(), PhysicsPlayground::kMaxBalls);
     }
     const physics::PhysicsStats stats = physics.stats();
     ImGui::Text("Bodies %u, moving %u", stats.bodyCount, stats.activeBodyCount);

@@ -18,6 +18,15 @@ namespace
 constexpr f32 kRumbleStrength = 0.6f;
 constexpr f32 kRumbleSeconds = 0.4f;
 
+// It takes nothing from the camera, which moves in the same scene with other keys.
+[[nodiscard]] game::ActionContextDesc playgroundContext()
+{
+    game::ActionContextDesc desc;
+    desc.name = "playground";
+    desc.enabled = false;
+    return desc;
+}
+
 // What an action is doing.
 void drawValue(const game::ActionState& state, game::ActionType type)
 {
@@ -42,7 +51,9 @@ void drawValue(const game::ActionState& state, game::ActionType type)
 } // namespace
 
 PlayerInput::PlayerInput(const io::FileSystem& files, bool remembersBindings)
-    : m_camera(game::addFlyCameraActions(m_actions)),
+    : m_camera(game::addFlyCameraActions(m_actions)), m_playground(m_actions.addContext(playgroundContext())),
+      m_throw(m_actions.addAction(m_playground, "Throw", game::ActionType::Button)),
+      m_reset(m_actions.addAction(m_playground, "Reset", game::ActionType::Button)),
       m_bindings(files, m_actions,
                  {"content:/input/default.json", remembersBindings ? "user:/input.json" : ""})
 {

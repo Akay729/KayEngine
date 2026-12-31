@@ -36,6 +36,37 @@ void checkNear(const Vec3& value, const Vec3& expected, f32 tolerance)
 
 } // namespace
 
+TEST_CASE("physics::PhysicsWorld: a fast body does not pass through a wall without thickness")
+{
+    PhysicsFixture fixture;
+    const std::vector<Vec3> corners{
+        {-2.0f, -2.0f, 0.0f}, {2.0f, -2.0f, 0.0f}, {2.0f, 2.0f, 0.0f}, {-2.0f, 2.0f, 0.0f}};
+    const std::vector<u32> indices{0, 1, 2, 0, 2, 3};
+    BodyDesc wall;
+    const std::optional<CollisionShape> surface = CollisionShape::mesh(corners, indices);
+    REQUIRE(surface.has_value());
+    wall.shape = *surface;
+    REQUIRE(fixture.world.contains(fixture.world.createBody(wall)));
+
+    // Three meters in a step, towards its outer side.
+    BodyDesc ball;
+    ball.shape = CollisionShape::sphere(0.1f);
+    ball.pose.position = {0.0f, 0.0f, 4.0f};
+    ball.motion = BodyMotion::Dynamic;
+    ball.layer = CollisionLayer::Dynamic;
+    for (const bool fast : {true, false})
+    {
+        CAPTURE(fast);
+        ball.fast = fast;
+        const BodyId body = fixture.world.createBody(ball);
+        REQUIRE(fixture.world.contains(body));
+        fixture.world.setLinearVelocity(body, {0.0f, 0.0f, -180.0f});
+        fixture.step(3);
+        CHECK((fixture.world.pose(body).position.z > 0.0f) == fast);
+        fixture.world.destroyBody(body);
+    }
+}
+
 TEST_CASE("physics::PhysicsWorld: a ray meets the first body at its distance")
 {
     PhysicsFixture fixture;

@@ -189,6 +189,7 @@ BodyId PhysicsWorld::createBody(const BodyDesc& desc)
     settings.mUserData = desc.userData;
     settings.mFriction = desc.friction;
     settings.mRestitution = desc.restitution;
+    settings.mMotionQuality = desc.fast ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
     settings.mIsSensor = desc.layer == CollisionLayer::Trigger;
     if (desc.mass > 0.0f)
     {

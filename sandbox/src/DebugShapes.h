@@ -55,7 +55,7 @@ inline constexpr f32 kPortalRectDistance = 0.3f;
 
 // The collision shapes are drawn within this distance from the camera along each axis, in meters, and up to
 // this many triangles: with three lines each, they leave some of render::DebugDraw::kMaxLines to the others.
-inline constexpr f32 kCollisionShapesDistance = 10.0f;
+inline constexpr f32 kCollisionShapesDistance = 20.0f;
 inline constexpr u32 kMaxCollisionTriangles = 60000;
 // How much nearer than they are they are drawn, as a part of the distance from the eye: they cover the
 // surfaces that they lie on, and stay in the same place in the image.

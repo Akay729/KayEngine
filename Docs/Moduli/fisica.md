@@ -1,6 +1,6 @@
 # physics
 
-> **Stato: parziale (M10.4 in corso).** Ci sono il mondo, le forme, i corpi e le query, sopra Jolt Physics; `kay-cook` prepara le forme delle mesh, e [game](game.md#qualcosa-di-solido) dà un corpo alle entità della scena. Manca la scena di prova.
+> **Stato: parziale.** Da M10.4 ci sono il mondo, le forme, i corpi e le query, sopra Jolt Physics; `kay-cook` prepara le forme delle mesh, e [game](game.md#qualcosa-di-solido) dà un corpo alle entità della scena. Si prova con la [scena della fisica](sandbox.md#la-scena-della-fisica) della sandbox. Il personaggio arriva con M10.5.
 
 | | |
 | --- | --- |
@@ -90,6 +90,7 @@ Un `CollisionLayer` dice con chi un corpo si urta: `Static`, `Dynamic`, `Charact
 - **I thread non cambiano il risultato:** con 1 o 4 thread, sulla stessa macchina, gli oggetti finiscono nello stesso punto fino all'ultimo bit. Tra macchine diverse non è garantito.
 - A regime un passo non chiede memoria.
 - Dopo aver creato i corpi fermi di un livello si chiama `optimize()` una volta.
+- Ciò che in un passo fa più strada di quanto è grande, come una palla lanciata, vuole `BodyDesc::fast`: senza, può attraversare una parete sottile. Costa di più, e serve a pochi.
 - Massa, attrito e rimbalzo sono in `BodyDesc`; le unità sono metri, chilogrammi e secondi.
 
 ## Quanto costa
@@ -108,7 +109,6 @@ Della memoria, 4 MiB sono quella in cui lavora un passo (`PhysicsWorldDesc::step
 
 | Funzione | Quando |
 | --- | --- |
-| La scena di prova | M10.4 |
 | Il personaggio, gli urti come eventi, i materiali del pavimento | M10.5 |
 | Trigger e interazioni | M20.2 |
 | Ragdoll e oggetti da lanciare | M27.3 (v0.6) |

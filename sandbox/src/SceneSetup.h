@@ -97,9 +97,9 @@ struct SceneSetup
     // Without lights: they are in `lights`, each to be placed by a node of its own (addLight).
     assets::SceneAsset asset;
     std::vector<import::PlacedLight> lights;
-    std::string name; // "cube", "spheres" or the name of the file
+    std::string name; // "cube", "spheres", "physics" or the name of the file
     StartingView start;
-    bool fromFile = false;               // a glTF file, not the cube or the spheres
+    bool fromFile = false;               // a glTF file, not a scene that the program makes
     std::optional<CookedContent> cooked; // nullopt when it comes from the sources, or there are no files
     // With SceneFolders::stream, for a scene that has been cooked: `asset` has only the names of the meshes
     // and of the images, and the boxes, and a SceneLoader brings the rest from `cooked`.
@@ -111,8 +111,8 @@ struct SceneSetup
 // The name that --scene gives to the sphere grid (assets::makeSphereGrid).
 inline constexpr std::string_view kSphereGridName = "spheres";
 
-// True when `argument` of --scene names a glTF file, not the cube (empty) or the spheres: what
-// SceneSetup::fromFile says once the scene is there.
+// True when `argument` of --scene names a glTF file, not the cube (empty), the spheres or the scene of the
+// physics (PhysicsScene.h): what SceneSetup::fromFile says once the scene is there.
 [[nodiscard]] bool namesSceneFile(std::string_view argument);
 
 // The most objects that the copies of setUpScene may add up to: 20000 cubes, or 408 grids of 49 spheres.
@@ -133,14 +133,15 @@ struct SceneFolders
 // Sets up what --scene names in `argument`:
 // - nothing (an empty argument): the cube, with textures/checker.png of the content;
 // - kSphereGridName: the grid, seen from the front through a long lens;
+// - kPhysicsSceneName: what does not move of the scene of the physics (makePhysicsScene);
 // - anything else: a glTF file, where resolveScenePath finds it in scenes/ of the content. One of the content
 //   is read as it was cooked, one with a path of its own is always converted from the source. When there is a
 //   lights file beside it (lightsPath), its lights replace those of the scene.
 // nullopt, after logging why, when a file cannot be loaded, the lights file included. With `jobs` the files
 // of a scene are decoded in parallel. With `copies` more than 1, the cube or the spheres are there that many
 // times (at most kMaxCopiedNodes objects), side by side in rows and columns with the same meshes and
-// materials, seen from the front: many draws, to measure what recording them costs. A file has no copies:
-// nullopt. The levels of the images larger than `maxImageSize` pixels are left out
+// materials, seen from the front: many draws, to measure what recording them costs. The others have no
+// copies: nullopt. The levels of the images larger than `maxImageSize` pixels are left out
 // (render::RenderSettings::textureMaxSize).
 [[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolders& folders,
                                                    JobSystem* jobs = nullptr, u32 copies = 1,

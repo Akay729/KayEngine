@@ -83,6 +83,52 @@ TEST_CASE("sandbox::PlayerInput: the keys move the camera, unless they are ImGui
     }
 }
 
+TEST_CASE("sandbox::PlayerInput: the actions of the scene of the physics, only where they are turned on")
+{
+    const kay::tests::ScratchDirectory scratch("player-input-playground");
+    kay::io::FileSystem files;
+    mountAll(files, scratch);
+    PlayerInput player(files, false);
+    REQUIRE(player.load());
+    kay::platform::Input input;
+    const auto press = [&](Key key, InputAccess access)
+    {
+        input.beginFrame();
+        input.onKey(key, true);
+        player.update(input, kStepNanoseconds, access);
+        input.beginFrame();
+        input.onKey(key, false);
+    };
+    press(Key::F, {});
+    CHECK_FALSE(player.throwsBall());
+    player.update(input, kStepNanoseconds, {});
+    player.enablePlayground(true);
+    player.update(input, kStepNanoseconds, {});
+    press(Key::F, {});
+    CHECK(player.throwsBall());
+    CHECK_FALSE(player.resetsPlayground());
+    player.update(input, kStepNanoseconds, {});
+    CHECK_FALSE(player.throwsBall());
+    press(Key::R, {});
+    CHECK(player.resetsPlayground());
+    player.update(input, kStepNanoseconds, {});
+
+    // The left button is ImGui's over its windows.
+    InputAccess access;
+    access.mouse = false;
+    input.beginFrame();
+    input.onMouseButton(kay::platform::MouseButton::Left, true);
+    player.update(input, kStepNanoseconds, access);
+    CHECK_FALSE(player.throwsBall());
+    input.beginFrame();
+    input.onMouseButton(kay::platform::MouseButton::Left, false);
+    player.update(input, kStepNanoseconds, {});
+    input.beginFrame();
+    input.onMouseButton(kay::platform::MouseButton::Left, true);
+    player.update(input, kStepNanoseconds, {});
+    CHECK(player.throwsBall());
+}
+
 TEST_CASE("sandbox::PlayerInput: the section of the panel")
 {
     const kay::tests::ScratchDirectory scratch("player-input-panel");

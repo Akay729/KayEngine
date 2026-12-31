@@ -6,6 +6,10 @@
             "Ascend": ["Q,E", "Gamepad.LeftTrigger,Gamepad.RightTrigger"],
             "Look": ["Mouse.Right+Mouse.Motion", "Gamepad.RightStick"],
             "Fast": ["LeftShift", "RightShift", "Gamepad.LeftStickPress"]
+        },
+        "playground": {
+            "Throw": ["Mouse.Left", "F", "Gamepad.RightShoulder"],
+            "Reset": ["R", "Gamepad.North"]
         }
     }
 }

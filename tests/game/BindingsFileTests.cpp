@@ -282,6 +282,14 @@ TEST_CASE("game::addFlyCameraActions: the bindings of the content move the camer
     REQUIRE(files.mount("content", std::filesystem::path(KAY_TEST_DATA_DIR) / ".." / "content"));
     ActionMap actions;
     const kay::game::FlyCameraActions camera = kay::game::addFlyCameraActions(actions);
+    // The other actions of that file, which every program that reads it declares.
+    kay::game::ActionContextDesc playgroundDesc;
+    playgroundDesc.name = "playground";
+    const kay::game::ActionContextId playground = actions.addContext(playgroundDesc);
+    for (const char* const name : {"Throw", "Reset"})
+    {
+        actions.addAction(playground, name, kay::game::ActionType::Button);
+    }
     BindingsFile file(files, actions, {"content:/input/default.json", ""});
     REQUIRE(file.load());
 

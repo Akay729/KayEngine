@@ -1,11 +1,11 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna una scena glTF, per esempio la [stanza di prova](#la-stanza-di-prova) con le sue lampade, la [griglia di sfere](#la-griglia-di-sfere) con cui si controllano i materiali, oppure un cubo con texture. Il frame è quello standard di [render](render.md#il-frame-standard), attraverso il render graph: G-buffer, ombra della spot, occlusione ambientale, illuminazione, antialiasing temporale (TAA), esposizione e tonemapping. La scena si esplora con una camera libera, con mouse e tastiera o con un gamepad, e ogni target del G-buffer si può guardare a schermo. Il [disegno di debug](#il-disegno-di-debug) mostra i box delle parti delle mesh, il frustum del culling e le luci. Le luci si cambiano dalla [finestra "Scene"](#la-finestra-scene), che sceglie anche la spot che fa ombra, e si salvano in un file accanto alla scena. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer, antialiasing, frustum culling, luce ambiente, occlusione ambientale, ombra, esposizione, tonemapping e i pass "GBuffer", "Shadow", "AmbientOcclusion" e "Lighting" mentre la sandbox gira. La [console](#la-console) (F2) mostra il log e cambia le stesse impostazioni per nome, come `--set` all'avvio. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna una scena glTF, per esempio la [stanza di prova](#la-stanza-di-prova) con le sue lampade, la [griglia di sfere](#la-griglia-di-sfere) con cui si controllano i materiali, la [scena della fisica](#la-scena-della-fisica), oppure un cubo con texture. Il frame è quello standard di [render](render.md#il-frame-standard), attraverso il render graph: G-buffer, ombra della spot, occlusione ambientale, illuminazione, antialiasing temporale (TAA), esposizione e tonemapping. La scena si esplora con una camera libera, con mouse e tastiera o con un gamepad, e ogni target del G-buffer si può guardare a schermo. Il [disegno di debug](#il-disegno-di-debug) mostra i box delle parti delle mesh, il frustum del culling e le luci. Le luci si cambiano dalla [finestra "Scene"](#la-finestra-scene), che sceglie anche la spot che fa ombra, e si salvano in un file accanto alla scena. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer, antialiasing, frustum culling, luce ambiente, occlusione ambientale, ombra, esposizione, tonemapping e i pass "GBuffer", "Shadow", "AmbientOcclusion" e "Lighting" mentre la sandbox gira. La [console](#la-console) (F2) mostra il log e cambia le stesse impostazioni per nome, come `--set` all'avvio. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin`, ed è la sezione "Game" del pannello; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `physics`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -42,6 +42,13 @@ La camera segue [azioni](game.md#le-azioni), nel contesto `camera`, che la conso
 | `Ascend` | E, Q | Grilletto destro, sinistro | Sale e scende, in verticale |
 | `Fast` | Shift, tenuto premuto | Stick sinistro premuto | Velocità di 12 m/s invece di 3 |
 
+Nella [scena della fisica](#la-scena-della-fisica) ci sono anche quelle del contesto `playground`:
+
+| Azione | Tastiera e mouse | Gamepad | Effetto |
+| --- | --- | --- | --- |
+| `Throw` | Tasto sinistro del mouse, F | Dorsale destro (`RightShoulder`) | Lancia una palla dalla camera, dove guarda |
+| `Reset` | R | Pulsante in alto (`North`) | Rimette tutto a posto, e toglie le palle |
+
 Gli altri tasti sono della sandbox, e non si cambiano:
 
 | Comando | Effetto |
@@ -72,6 +79,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--watch on` o `off` | Se osservare `content/` e [ricaricare ciò che cambia](#la-ricarica-dei-contenuti): di default sì, tranne con `--frames`. Vale solo con `--content cooked`, e solo dove la sandbox è stata compilata |
 | `--loading stream` o `wait` | Una scena cotta si carica mentre i frame vanno avanti (`stream`, il default) o tutta prima del primo frame (`wait`, il default con `--frames`, così misure e catture partono sempre dalla scena intera). Vedi [Il caricamento della scena](#il-caricamento-della-scena) |
 | `--scene spheres` | Disegna la [griglia di sfere](#la-griglia-di-sfere): da sinistra a destra cresce la rugosità, dal basso in alto il metallo |
+| `--scene physics` | Disegna la [scena della fisica](#la-scena-della-fisica): casse che crollano, solidi che rotolano, una piattaforma, e palle da lanciare |
 | `--view NAME` | Parte mostrando un target del G-buffer invece dell'immagine finale: `final` (il default), `albedo`, `map-occlusion` (l'occlusione delle mappe dei materiali), `ambient-occlusion` (quella calcolata a ogni frame), `normal`, `roughness`, `metallic`, `depth`, `shadow-map` (la [shadow map](render.md#lombra-della-spot) della spot che fa ombra) `velocity` (quanto si è mosso ogni pixel dal frame prima: con la camera ferma tutto grigio medio), `msaa-edges` (con `--aa msaa`, in rosso i pixel di cui "LightingEdges" calcola ogni campione) o `light-count` (quante [luci](render.md#le-luci-per-cluster) calcola ogni pixel: blu 1, verde 4, giallo 16, rosso 64 o più), senza distinzione tra maiuscole e minuscole. Il pannello la cambia |
 | `--ambient-occlusion LEVEL` | Parte con questa qualità dell'[occlusione ambientale](render.md#locclusione-ambientale): `off`, `low`, `medium`, `high` o `ultra`. Con `-half` in fondo la calcola a mezza risoluzione, senza a piena: il default, da M7.0, è `high-half`. Serve a misurarne il costo a ogni livello. Il pannello la cambia |
 | `--lights N` | Mette N luci puntiformi bianche, da 1 a 64, al posto di quelle della scena, su un cerchio orizzontale di 0,5 m attorno al punto da cui parte la camera: illuminano tutto ciò che la camera vede da lì, quindi ogni pixel le calcola tutte, anche con i [cluster](render.md#le-luci-per-cluster). Serve a misurare il pass "Lighting" con quel numero di luci. Vedi [Le luci](#le-luci) |
@@ -145,7 +153,7 @@ Le impostazioni valgono dal frame successivo. Quelle della qualità, dell'esposi
 
 ### La sezione "Game"
 
-Ferma e rallenta ciò che si muove, per guardarlo. Si muovono gli oggetti di `--spin`.
+Ferma e rallenta ciò che si muove, per guardarlo. Si muovono gli oggetti di `--spin` e quelli della [scena della fisica](#la-scena-della-fisica).
 
 - **"Pause"** ferma il tempo del gioco. La camera libera continua a volare.
 - **"One step"**, con il gioco in pausa, lo fa avanzare di un passo, cioè 1/60 di secondo.
@@ -158,6 +166,7 @@ Dalla console e con `--set` sono `game.paused`, `game.speed` e il comando `game.
 
 Ogni mesh che la sandbox mostra è solida: ferma, con la sua superficie semplificata, o mossa dal gioco, con il suo solido, quando gira con `--spin`.
 
+- **"Throw a ball" e "Put everything back"**, solo nella [scena della fisica](#la-scena-della-fisica): come i loro tasti.
 - **"Bodies" e "moving":** i corpi, e quanti la fisica sta muovendo.
 - **"Step":** i millisecondi della CPU di un passo, in media sull'ultimo secondo, con la copia dei corpi nella scena.
 - **"Memory":** la memoria della fisica, che è anche tra quelle del pannello e del log all'uscita.
@@ -212,7 +221,7 @@ La sezione "Debug" del pannello, o `--debug-draw`, sceglie cosa disegnare sopra 
 - **"Frustum of the culling"** (`culling`): ciò che vede la camera fermata da "Freeze its view", fino a 15 m, in azzurro. Senza quella casella non si disegna: il frustum della camera libera è il bordo dell'immagine.
 - **"Lights"** (`lights`): ogni luce del colore della sua luce, portato al più chiaro. Una piccola sfera dove sta una luce puntiforme o spot; la sfera della portata, se la luce ne ha una; il cono esterno di una spot, lungo quanto la portata o 1,5 m; una freccia di 1,5 m lungo una luce direzionale. Con l'interfaccia visibile, accanto a ogni luce c'è il suo nome; l'interruttore "DebugDraw" del pannello spegne anche i nomi, insieme alle linee. Se una spot fa ombra, anche il frustum della sua shadow map, in giallo, lungo 3 m.
 - **"Cells and portals"** (`cells`): le [celle](scene.md#celle-e-portali) di un livello, con i loro nomi: gli spigoli in blu, in bianco quelli della cella in cui sta la camera, in rosso quelli delle celle che non si vedono, 35 cm dentro il volume, perché sul confine li coprirebbero i pannelli delle pareti. I portali in giallo, con le diagonali; in ciano, appena davanti alla camera, il rettangolo dell'immagine che mostra ogni portale attraversato. "Freeze its view" tiene ferme anche le celle visibili mentre la camera si sposta. In una scena senza celle non disegna nulla.
-- **"Collision shapes"** (`collision`): i triangoli delle [forme della fisica](fisica.md#le-forme) entro 10 m dalla camera, al più 60.000. In blu ciò che non si muove mai, in giallo ciò che muove il gioco, in verde ciò che muove la fisica, in ciano ciò che dorme finché qualcosa non lo tocca. Sono disegnate un poco più vicine alla camera, così coprono la superficie su cui stanno. Nella stanza sono 117.000 linee, e costano 6 ms di CPU per frame.
+- **"Collision shapes"** (`collision`): i triangoli delle [forme della fisica](fisica.md#le-forme) entro 20 m dalla camera, al più 60.000. In blu ciò che non si muove mai, in giallo ciò che muove il gioco, in verde ciò che muove la fisica, in ciano ciò che dorme finché qualcosa non lo tocca. Sono disegnate un poco più vicine alla camera, così coprono la superficie su cui stanno. Nella stanza sono 117.000 linee, e costano 6 ms di CPU per frame.
 
 ### La finestra "Scene"
 
@@ -333,6 +342,31 @@ La camera sta di fronte, a circa 5 m, con un campo visivo di 20°: con quello so
 
 Il controllo esatto lo fa un test, che confronta i pixel con la BRDF calcolata sulla CPU ([render](render.md#lilluminazione)).
 
+## La scena della fisica
+
+```sh
+./build/release/bin/kay-sandbox --scene physics
+```
+
+Un recinto di 16 × 14 m, fatto dal programma, per vedere che cosa sa fare la [fisica](fisica.md) e metterci le mani:
+
+- **Una torre di nove casse** che pende troppo: crolla da sola appena la scena parte.
+- **Una piramide di 28 casse** che sta in piedi, finché una palla non la colpisce.
+- **Una rampa** da cui scendono sfere, capsule e due solidi convessi, uno a venti facce e un prisma a dieci lati. Le strisce fanno vedere come girano.
+- **Una piattaforma** che va avanti e indietro in otto secondi, salendo e scendendo, e porta tre casse. La muove il gioco, non la fisica.
+- **Le palle:** il tasto sinistro del mouse o F ne lancia una da 10 kg, a 18 m/s, dalla camera. Ce ne stanno 64: una in più prende il posto della prima.
+- **R** rimette tutto a posto. Ripartono anche la torre e la rampa, e a parità di passi finiscono nello stesso punto.
+
+Da provare insieme:
+
+- `--debug-draw collision`, o "Collision shapes" nel pannello: in verde ciò che si muove, in ciano ciò che si è addormentato. Colpire la piramide la sveglia.
+- La sezione "Game": "Pause", "One step" e "Speed" fermano e rallentano il crollo.
+- `--spin 45`: girano il pavimento, le pareti e la rampa, e trascinano ciò che toccano.
+
+Attorno alle ombre in movimento si vedono dei puntini scuri: è un difetto noto dell'antialiasing temporale ([ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-stato)), che con `--aa none` non c'è.
+
+M10.5 la amplia per il personaggio: gradini, pendenze, cose da spingere.
+
 ## La stanza di prova
 
 La stanza di prova è la "Shapespark example room": un soggiorno con balcone di circa 8 × 14 m, CC0 1.0, con 1,15 milioni di triangoli, 74 materiali e 31 immagini in un `.glb` da 63 MB. Non sta nel repository: si scarica una volta dalla fonte, con lo SHA256 controllato (fonte, licenza e contenuto in `content/scenes/README.md`).
@@ -408,7 +442,7 @@ Le luci della scena vengono da uno solo di questi posti, il primo che c'è:
 
 1. l'opzione `--lights N`;
 2. il file delle luci accanto alla scena;
-3. il file glTF della scena, o la griglia di sfere;
+3. il file glTF della scena, la griglia di sfere o la scena della fisica;
 4. la luce di riserva, se la scena resta senza luci.
 
 La luce ambiente non viene dalla scena: è `RenderSettings::ambientLuminance`, 5 cd/m² di default, e il pannello la cambia ("Ambient").

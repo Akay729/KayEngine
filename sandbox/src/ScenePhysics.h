@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "PhysicsScene.h"
 #include "SceneSetup.h"
 #include "kay/core/Types.h"
 #include "kay/physics/CollisionShape.h"
@@ -50,8 +51,10 @@ struct LookedAt
                                                 const physics::PhysicsWorld& physics);
 
 // The section "Physics", in the current ImGui window. `stepMilliseconds` is the time of a step, averaged by
-// the caller (GameLoop::shownPhysicsMilliseconds).
+// the caller (GameLoop::shownPhysicsMilliseconds). With a `playground`, its buttons throw a ball and put
+// everything back.
 void drawPhysicsSection(const scene::Scene& scene, const physics::PhysicsWorld& physics,
-                        const physics::PhysicsLibrary& library, f64 stepMilliseconds);
+                        const physics::PhysicsLibrary& library, f64 stepMilliseconds,
+                        PhysicsPlayground* playground = nullptr);
 
 } // namespace kay::sandbox

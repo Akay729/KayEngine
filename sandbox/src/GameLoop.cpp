@@ -5,6 +5,7 @@
 
 #include <imgui.h>
 
+#include "PhysicsScene.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/game/Body.h"
@@ -45,6 +46,7 @@ GameLoop::GameLoop(scene::Scene& scene, game::TimeControl& time, physics::Physic
 {
     game::registerComponents(scene.world());
     scene.world().registerComponent<Spin>("Spin");
+    scene.world().registerComponent<Shuttle>("Shuttle");
 }
 
 void GameLoop::spinMeshes(f32 degreesPerSecond)
@@ -106,6 +108,7 @@ void GameLoop::step()
     scene::World& world = m_scene->world();
     game::beginStep(world);
     updateSpin(world);
+    updateShuttles(world);
     if (m_physics != nullptr)
     {
         const Stopwatch stopwatch;

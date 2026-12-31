@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT
 // KayEngine sandbox: opens a window and draws a glTF scene (--scene), the sphere grid that checks the
-// materials (--scene spheres) or a textured cube, over a background that slowly changes color. All three are
-// scene assets (SceneSetup.h): the meshes, materials and images go to the GPU (render::GpuAssets), and a
-// scene::Scene places them and holds the lights and the camera. Every frame what render draws is copied out
-// of the scene into a render::RenderView (kay/game/SceneView.h), and render::Renderer adds the standard frame
-// to the render graph, ending in the backbuffer: the pass "GBuffer" draws the RenderView into the G-buffer,
-// at the resolution of the settings; the passes "AmbientOcclusion" and "AmbientOcclusionFilter", at half
-// resolution between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute from it how much of the
-// ambient light reaches each pixel; the pass "Lighting" adds to its hdr target the light of the scene's
-// lights and of a uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass
-// "Tonemap" brings it onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView".
-// The sandbox adds the pass "ImGui", which draws two windows over it. The debug panel shows the frame rate
-// and the CPU and GPU times of the frame and of each pass, the parts of the meshes drawn and culled, the
-// lights, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the frustum
-// culling, the exposure and the tonemapping, the emitted and the ambient light with its occlusion, the passes
-// "GBuffer", "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the
-// scene and saves them into a file beside it; a scene without lights gets a directional light from above
+// materials (--scene spheres), a place to try the physics (--scene physics) or a textured cube, over a
+// background that slowly changes color. All of them are scene assets (SceneSetup.h): the meshes, materials
+// and images go to the GPU (render::GpuAssets), and a scene::Scene places them and holds the lights and the
+// camera. Every frame what render draws is copied out of the scene into a render::RenderView
+// (kay/game/SceneView.h), and render::Renderer adds the standard frame to the render graph, ending in the
+// backbuffer: the pass "GBuffer" draws the RenderView into the G-buffer, at the resolution of the settings;
+// the passes "AmbientOcclusion" and "AmbientOcclusionFilter", at half resolution between
+// "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute from it how much of the ambient light
+// reaches each pixel; the pass "Lighting" adds to its hdr target the light of the scene's lights and of a
+// uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass "Tonemap" brings it
+// onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView". The sandbox adds the
+// pass "ImGui", which draws two windows over it. The debug panel shows the frame rate and the CPU and GPU
+// times of the frame and of each pass, the parts of the meshes drawn and culled, the lights, and changes the
+// settings (vsync, anisotropy, resolution, the view of the G-buffer, the frustum culling, the exposure and
+// the tonemapping, the emitted and the ambient light with its occlusion, the passes "GBuffer",
+// "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the scene and
+// saves them into a file beside it; a scene without lights gets a directional light from above
 // (SceneLights.h). The console (F2) shows the log and changes the same settings by name, as --set does. What
 // moves in the scene (--spin) advances in fixed steps and is drawn between the last two (GameLoop.h). A free
 // camera explores the scene with a gamepad, or with mouse and keyboard when ImGui does not want them
@@ -48,6 +49,7 @@
 #include "ContentReloader.h"
 #include "DebugShapes.h"
 #include "GameLoop.h"
+#include "PhysicsScene.h"
 #include "PlayerInput.h"
 #include "SceneLights.h"
 #include "SceneLoader.h"
@@ -164,6 +166,7 @@ using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
 using kay::sandbox::ContentReloader;
 using kay::sandbox::GameLoop;
+using kay::sandbox::PhysicsPlayground;
 using kay::sandbox::PlayerInput;
 using kay::sandbox::SceneLoader;
 using kay::sandbox::SceneSetup;
@@ -184,7 +187,8 @@ enum class ContentFrom : kay::u8
 constexpr ContentFrom kDefaultContent = KAY_CONTENT_IN_PACKAGE ? ContentFrom::Package : ContentFrom::Cooked;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--scene FILE|spheres] [--content package|cooked|source] [--loading stream|wait]\n"
+    "Usage: kay-sandbox [--scene FILE|spheres|physics] [--content package|cooked|source] [--loading "
+    "stream|wait]\n"
     "                   [--watch on|off] [--frames N]\n"
     "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view "
     "NAME]\n"
@@ -216,6 +220,9 @@ constexpr const char* kUsage =
     "                  with --content cooked, where the sandbox was built\n"
     "  --scene spheres draw the sphere grid, the check of the materials: from left to right the spheres get\n"
     "                  rougher, from the bottom to the top more metallic\n"
+    "  --scene physics draw a place to try the physics: crates that fall, solids that roll down a ramp and\n"
+    "                  a platform that carries what is on it. The left button of the mouse, or F, throws a\n"
+    "                  ball from the camera, R puts everything back\n"
     "  --copies N      draw the cube (1 to 20000), or the sphere grid (1 to 408), N times side by side, to\n"
     "                  measure what the CPU spends on many draws\n"
     "  --frames N      exit after N frames and print statistics of the frame, CPU and GPU times, and of\n"
@@ -247,7 +254,7 @@ constexpr const char* kUsage =
     "  --exposure auto|camera|EV\n"
     "                  how bright the image is: auto measures it and adapts over time, as the eye does\n"
     "                  (default for a scene file); camera follows the aperture, the shutter time and the\n"
-    "                  ISO of the camera, f/2.8, 1/60 s and ISO 800 (default for the cube and the spheres);\n"
+    "                  ISO of the camera, f/2.8, 1/60 s and ISO 800 (default without a file of --scene);\n"
     "                  a number from -8 to 17.5 is a fixed exposure value at ISO 100: 6 for a room in the\n"
     "                  evening, 15 for a sunny day. The debug panel changes it too\n"
     "  --tonemapper NAME\n"
@@ -1350,8 +1357,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // First of all, so that a mistake in --set shows at once.
     RenderSettings settings;
     Renderer::declarePasses(settings);
-    // The cube and the spheres leave much of the image to the dark background, which would set the automatic
-    // exposure.
+    // The scenes that the program makes leave much of the image to the dark background, which would set the
+    // automatic exposure.
     const bool sceneFile = kay::sandbox::namesSceneFile(options.scene);
     settings.exposure.mode = sceneFile ? ExposureMode::Automatic : ExposureMode::Camera;
     settings.emissiveScale = sceneFile ? kSceneEmissiveScale : 1.0f;
@@ -1654,6 +1661,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
     const kay::Stopwatch bodiesStopwatch;
     const u32 meshBodies =
         kay::game::addMeshBodies(scene.world(), physicsWorld, collisionShapes, placement.firstMesh);
+    // What moves in the scene of the physics.
+    std::optional<PhysicsPlayground> playground;
+    if (setup->name == kay::sandbox::kPhysicsSceneName && !setup->fromFile)
+    {
+        playground.emplace(scene, physicsWorld, collisionShapes, placement.firstMesh);
+        playerInput.enablePlayground(true);
+    }
     collisionShapes = {};
     kay::logInfo("Physics: {} bodies in {:.1f} ms, their shapes in {:.1f} ms; {:.2f} MiB", meshBodies,
                  bodiesStopwatch.elapsedMilliseconds(), shapesMilliseconds,
@@ -1768,6 +1782,18 @@ void applyOptions(const Options& options, RenderSettings& settings)
             mouseHeld = !mouseHeld;
             window->setRelativeMouseMode(mouseHeld); // logs on failure; the mouse then still turns the camera
         }
+        if (playground)
+        {
+            playground->update();
+            if (playerInput.resetsPlayground())
+            {
+                playground->reset();
+            }
+            if (playerInput.throwsBall())
+            {
+                playground->throwBall(camera);
+            }
+        }
         flyCamera.update(camera, playerInput.camera(), frameNanoseconds);
         // --camera-move: the same step at every frame, drawn or not, as --frames counts them: a run with
         // --frames ends at the same place every time.
@@ -1864,7 +1890,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     }
                     game.drawPanelSection();
                     kay::sandbox::drawPhysicsSection(scene, physicsWorld, physicsLibrary,
-                                                     game.shownPhysicsMilliseconds());
+                                                     game.shownPhysicsMilliseconds(),
+                                                     playground ? &*playground : nullptr);
                     playerInput.drawPanelSection(input, *platform);
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }

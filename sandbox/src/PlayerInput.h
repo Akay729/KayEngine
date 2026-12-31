@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// What the hands of the player do in the sandbox: the actions of the free camera (game::ActionMap), their
-// bindings, how the mouse and the sticks feel, and the section "Input" of the debug panel, which shows and
-// changes them. The keys of the sandbox itself (F1, F2, F5, Space, Esc) are not actions: the main loop reads
-// them. Compiled into the tests too (tests/sandbox/).
+// What the hands of the player do in the sandbox: the actions of the free camera (game::ActionMap) and those
+// of the scene of the physics, their bindings, how the mouse and the sticks feel, and the section "Input" of
+// the debug panel, which shows and changes them. The keys of the sandbox itself (F1, F2, F5, Space, Esc) are
+// not actions: the main loop reads them. Compiled into the tests too (tests/sandbox/).
 
 #include "kay/core/CVar.h"
 #include "kay/core/Types.h"
@@ -40,6 +40,11 @@ public:
     // Once per frame, `frameNanoseconds` after the last call.
     void update(const platform::Input& input, u64 frameNanoseconds, game::InputAccess access);
     [[nodiscard]] game::FlyCameraInput camera() const;
+    // The actions of the scene of the physics (PhysicsPlayground), off until somebody turns them on: whether
+    // they have been asked for since the last update.
+    void enablePlayground(bool enabled) { m_actions.setEnabled(m_playground, enabled); }
+    [[nodiscard]] bool throwsBall() const { return m_actions.state(m_throw).pressed; }
+    [[nodiscard]] bool resetsPlayground() const { return m_actions.state(m_reset).pressed; }
     // Whether the mouse turns the camera: the pointer is then hidden, and is not ImGui's.
     [[nodiscard]] bool holdsMouse() const { return m_actions.isMouseFollowed(); }
 
@@ -50,6 +55,9 @@ private:
     game::InputSettings m_settings;
     game::ActionMap m_actions;
     game::FlyCameraActions m_camera;
+    game::ActionContextId m_playground;
+    game::ActionId m_throw;
+    game::ActionId m_reset;
     game::BindingsFile m_bindings;
 };
 

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2 e M10.3 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. È in corso M10.4, la fisica con Jolt, approvata il 31 dicembre 2026).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2 e M10.3 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. È in corso M10.4, la fisica con Jolt: ci sono le forme di collisione cotte, i corpi delle entità e una scena per provarla, mancano le misure e il confronto delle immagini. Poi M10.5 chiude M10).
 
 ## Come si usa
 
@@ -4964,7 +4964,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.4 · Fisica con Jolt
 
-**Stato:** in corso
+**Stato:** in corso (manca la chiusura: misure e confronto delle immagini)
 
 **Prima di cominciare** si avvisa il progetto e si chiede l'approvazione di Jolt (richiesta del 16 dicembre 2026): approvata il 31 dicembre 2026, con le forme di collisione qui sotto.
 
@@ -5002,7 +5002,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - [x] Il modulo `physics`.
 - [x] Cooker: le forme di collisione.
 - [x] `game`: il componente del corpo fisico e il sistema che copia tra Jolt e l'ECS.
-- [ ] Sandbox: la scena `--scene physics`.
+- [x] Sandbox: la scena `--scene physics`.
 
 **Test**, in un mondo con un pavimento e un box:
 
@@ -5045,6 +5045,13 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - Nella sandbox ogni mesh è solida, anche nel cubo, nelle sfere e nelle scene lette dal sorgente (lì le forme si calcolano: 140 ms per la stanza). `--debug-draw collision` le mostra; la sezione "Physics" del pannello dice corpi, passo, memoria e che cosa c'è davanti alla camera.
   - Misure in `release` su questo portatile (Ryzen 3 5300U), con tutto fermo: 0,006 ms per frame nella stanza (65 corpi) e 0,004 nel livello (891), 7 MiB, di cui 4 riservati al passo. Con gli 891 oggetti del livello che girano (`--spin 90`), 0,58 ms nei frame in cui cade un passo. Disegnare le forme della stanza costa 6 ms di CPU: 117.000 linee.
   - Le 11 viste di confronto sono identiche al byte a quelle di M10.2.
+- Parte 4, la scena `--scene physics`:
+  - La crea `makePhysicsScene`, come un file glTF: mesh, materiali, luci e ciò che sta fermo. Ciò che si muove lo mette `PhysicsPlayground`, che così può rifarlo da capo con R.
+  - La piattaforma è mossa da un componente della sandbox, `Shuttle`, come `Spin` muove gli oggetti di `--spin`.
+  - Le azioni `playground.Throw` e `playground.Reset` stanno in un contesto acceso solo in questa scena.
+  - `BodyDesc::fast` accende il controllo continuo degli urti di Jolt. Il test prova che una palla a 180 m/s si ferma contro una superficie senza spessore, e che senza la attraversa.
+  - Un prisma a sei lati sta fermo sulla rampa di 24°, perché si ribalta solo sopra i 30°: quello della scena ne ha dieci.
+  - La scena ha mostrato un difetto della TAA che c'era già: attorno alle ombre in movimento restano puntini scuri. È tra i problemi noti di ARCHITECTURE.md §9.
 
 ### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 

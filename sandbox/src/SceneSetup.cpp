@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "PhysicsScene.h"
 #include "SceneLights.h"
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedFile.h"
@@ -326,14 +327,14 @@ StartingView frontView(const math::Aabb& bounds, f32 verticalFov)
 
 bool namesSceneFile(std::string_view argument)
 {
-    return !argument.empty() && argument != kSphereGridName;
+    return !argument.empty() && argument != kSphereGridName && argument != kPhysicsSceneName;
 }
 
 std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolders& folders, JobSystem* jobs,
                                      u32 copies, u32 maxImageSize)
 {
     KAY_PROFILE_ZONE("Set up scene");
-    if (copies > 1 && namesSceneFile(argument))
+    if (copies > 1 && (namesSceneFile(argument) || argument == kPhysicsSceneName))
     {
         logError("Only the cube and the spheres can be there in many copies, not {}", argument);
         return std::nullopt;
@@ -403,6 +404,10 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolde
         }
         setup.start = frontView(sceneBounds(setup.asset), kSphereGridFov);
         return setup;
+    }
+    if (argument == kPhysicsSceneName)
+    {
+        return makePhysicsScene();
     }
     const std::filesystem::path scenesFolder = folders.content / "scenes";
     const std::filesystem::path path = resolveScenePath(argument, scenesFolder);

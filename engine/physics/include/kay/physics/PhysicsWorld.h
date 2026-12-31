@@ -54,7 +54,10 @@ struct BodyDesc
     f32 mass = 0.0f;
     f32 friction = 0.5f;    // 0 slides forever; two bodies in contact use the square root of the product
     f32 restitution = 0.0f; // 1 bounces back as fast as it came; two bodies in contact use the larger
-    u64 userData = 0;       // of the caller: the entity, for example. The queries give it back
+    // For a dynamic body that goes its own size or more in a step, such as a ball that is thrown: the step
+    // looks at all of its way, and it does not pass through a thin wall. It costs more.
+    bool fast = false;
+    u64 userData = 0; // of the caller: the entity, for example. The queries give it back
 };
 
 struct PhysicsWorldDesc
