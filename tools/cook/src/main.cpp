@@ -31,10 +31,12 @@ constexpr std::string_view kUsage =
     "the\n"
     "folder COOKED (CONTENT/.cooked unless given). Only what has changed is made again.\n"
     "\n"
-    "  --force       make everything again\n"
-    "  --threads N   the threads to use, from 1 to 256 (default: one for each hardware thread)\n"
-    "  --version     print the version and exit\n"
-    "  --help        print this text and exit\n"
+    "  --package FILE  put the index and all the cooked files in the package FILE too, when they have "
+    "changed\n"
+    "  --force         make everything again\n"
+    "  --threads N     the threads to use, from 1 to 256 (default: one for each hardware thread)\n"
+    "  --version       print the version and exit\n"
+    "  --help          print this text and exit\n"
     "\n"
     "It exits with 0 when everything is cooked, 1 when something is not, 2 when it is not used like this.\n";
 
@@ -65,6 +67,14 @@ std::nullopt_t misused(std::string_view what, std::string_view argument)
         if (argument == "--force")
         {
             options.cook.force = true;
+        }
+        else if (argument == "--package")
+        {
+            options.cook.package = i + 1 < argc ? argv[++i] : "";
+            if (options.cook.package.empty())
+            {
+                return misused("--package wants a file, not", "");
+            }
         }
         else if (argument == "--version")
         {

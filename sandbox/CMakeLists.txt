@@ -17,6 +17,9 @@ target_link_libraries(kay-sandbox
 # The sandbox loads its shaders from bin/shaders/ and its content (the cube's texture, the scenes of --scene)
 # from bin/content/.
 add_dependencies(kay-sandbox kay-shaders kay-content)
+# Where --content reads from unless it says so: the package, as a game does, in the release build, and the folder of
+# the cooked files, which kay-cook changes one at a time, in the others.
+target_compile_definitions(kay-sandbox PRIVATE "KAY_CONTENT_IN_PACKAGE=$<CONFIG:Release>")
 # Only for development: F5 rebuilds the shaders with the CMake and the build folder that built the sandbox (one
 # copied elsewhere says that it has no build folder), and the lights of the scenes copied from content/ are
 # saved there too.

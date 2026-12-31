@@ -7,6 +7,9 @@ target_sources(kay-io
         src/Compression.cpp
         src/FileSystem.cpp
         src/Json.cpp
+        src/Package.cpp
+        src/PackageFormat.h
+        src/PackageWriter.cpp
         src/SettingsFile.cpp
     PUBLIC
         FILE_SET HEADERS
@@ -15,6 +18,8 @@ target_sources(kay-io
             include/kay/io/Compression.h
             include/kay/io/FileSystem.h
             include/kay/io/Json.h
+            include/kay/io/Package.h
+            include/kay/io/PackageWriter.h
             include/kay/io/SettingsFile.h)
 
 # yyjson stays behind kay/io/Json.h and zstd behind kay/io/Compression.h: no header of theirs reaches the other

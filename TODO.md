@@ -4254,7 +4254,7 @@ Struttura:
 
 ### M8.4 · Pacchetti e thread di I/O
 
-**Stato:** da fare
+**Stato:** in corso (parte 1 fatta: il pacchetto)
 
 **Obiettivo.** I file cotti si raccolgono in pacchetti: un indice e blocchi compressi con zstd, letti da un thread di I/O e decompressi nei lavori del job system. Un gioco può leggere il contenuto solo dai pacchetti; la sandbox in `release` lo fa di default, e un file glTF passato con `--scene` lo legge ancora con `kay::import`.
 
@@ -4280,9 +4280,9 @@ Struttura:
 
 **Lavoro**
 
-- [ ] Il formato `.kpak`: scrittura nel cooker, lettura in `io`.
+- [x] Il formato `.kpak`: scrittura nel cooker, lettura in `io`.
 - [ ] Il thread di I/O e la decompressione nei lavori.
-- [ ] La sandbox in `release` legge dai pacchetti di default.
+- [x] La sandbox in `release` legge dai pacchetti di default.
 
 **Test**
 
@@ -4302,7 +4302,12 @@ Struttura:
 
 **Note di lavoro**
 
-—
+Parte 1, il pacchetto (31 dicembre 2026):
+
+- **L'indice va per percorso, non per GUID** come diceva il piano: il pacchetto si monta al posto della cartella, e i nomi dei file cotti sono già i GUID. Chi carica non cambia, e il pacchetto vale anche per file che non sono asset.
+- **Blocchi:** ognuno ha il suo hash, controllato prima di decomprimerlo. Un blocco che zstd non rimpicciolisce almeno del 2% resta com'è, e la lettura lo mette direttamente al suo posto. Il cooker prova prima il livello 3 e solo se serve il 19.
+- **La stanza:** 98 file in 64,0 MiB contro 66,8. Letta dal pacchetto o dalla cartella: 58 e 56 ms a cache calda (mediana di 15), 73 e 73 ms a cache fredda (mediana di 8, con i file tolti dalla memoria con `posix_fadvise`). Le immagini sono identiche.
+- **Il pacchetto si fa a ogni build**, in tutti i preset, perché la cartella `.cooked` è una sola: circa 4 secondi quando qualcosa è cambiato.
 
 ### M8.5 · Caricamento asincrono sulla GPU
 

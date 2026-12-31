@@ -5,12 +5,14 @@
 #include <fstream>
 #include <ios>
 #include <limits>
+#include <memory>
 #include <system_error>
 #include <utility>
 
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/ReadOnlyFile.h"
 
 namespace kay::io
 {
@@ -36,12 +38,17 @@ namespace
 
 } // namespace
 
-bool FileSystem::mount(std::string_view name, const std::filesystem::path& folder, MountAccess access)
+void FileSystem::checkName([[maybe_unused]] std::string_view name) const
 {
     KAY_ASSERT_MSG(isMountName(name), "FileSystem::mount: '{}' is not a valid name", name);
     KAY_ASSERT_MSG(std::none_of(m_mounts.begin(), m_mounts.end(),
                                 [name](const Mount& mount) { return mount.name == name; }),
                    "FileSystem::mount: '{}' is already mounted", name);
+}
+
+bool FileSystem::mount(std::string_view name, const std::filesystem::path& folder, MountAccess access)
+{
+    checkName(name);
     // Absolute, so that it stays the same if the program changes its working directory.
     std::error_code error;
     std::filesystem::path absolute = std::filesystem::absolute(folder, error);
@@ -51,7 +58,26 @@ bool FileSystem::mount(std::string_view name, const std::filesystem::path& folde
                  error ? error.message() : std::string("it is not a folder"));
         return false;
     }
-    m_mounts.push_back(Mount{std::string(name), std::move(absolute), access});
+    m_mounts.push_back(Mount{std::string(name), std::move(absolute), access, std::nullopt, {}});
+    return true;
+}
+
+bool FileSystem::mountPackage(std::string_view name, const std::filesystem::path& file)
+{
+    checkName(name);
+    std::optional<Package> package = Package::open(file);
+    if (!package)
+    {
+        return false; // open has logged why
+    }
+    std::error_code error;
+    const std::filesystem::file_time_type modified = std::filesystem::last_write_time(file, error);
+    if (error)
+    {
+        logError("Cannot mount '{}' as {}:/: {}", toUtf8String(file), name, error.message());
+        return false;
+    }
+    m_mounts.push_back(Mount{std::string(name), file, MountAccess::ReadOnly, std::move(package), modified});
     return true;
 }
 
@@ -103,7 +129,18 @@ std::optional<FileSystem::Location> FileSystem::locate(std::string_view path) co
         parts.pop_back();
     }
 
-    Location location{&*mount, mount->folder};
+    Location location;
+    location.mount = &*mount;
+    if (mount->package)
+    {
+        for (const std::string_view part : parts)
+        {
+            location.inside += location.inside.empty() ? "" : "/";
+            location.inside += part;
+        }
+        return location;
+    }
+    location.path = mount->folder;
     for (const std::string_view part : parts)
     {
         location.path /= pathFromUtf8(part);
@@ -111,16 +148,76 @@ std::optional<FileSystem::Location> FileSystem::locate(std::string_view path) co
     return location;
 }
 
+const Package::File* FileSystem::findPackaged(const Location& location, std::string_view path)
+{
+    const Package& package = *location.mount->package;
+    const Package::File* const file = package.find(location.inside);
+    if (file == nullptr)
+    {
+        logError("Cannot read '{}': {} in the package '{}'", path,
+                 package.filesIn(location.inside).empty() ? "it is not" : "it is a folder",
+                 toUtf8String(location.mount->folder));
+    }
+    return file;
+}
+
 std::optional<std::vector<std::byte>> FileSystem::readFile(std::string_view path) const
 {
     const std::optional<Location> location = locate(path);
-    return location ? readBinaryFile(location->path) : std::nullopt;
+    if (!location)
+    {
+        return std::nullopt;
+    }
+    if (!location->mount->package)
+    {
+        return readBinaryFile(location->path);
+    }
+    const Package::File* const file = findPackaged(*location, path);
+    return file != nullptr ? location->mount->package->read(*file, 0, static_cast<usize>(file->size))
+                           : std::nullopt;
 }
 
 std::optional<std::string> FileSystem::readText(std::string_view path) const
 {
     const std::optional<Location> location = locate(path);
-    return location ? readTextFile(location->path) : std::nullopt;
+    if (!location)
+    {
+        return std::nullopt;
+    }
+    if (!location->mount->package)
+    {
+        return readTextFile(location->path);
+    }
+    const std::optional<std::vector<std::byte>> bytes = readFile(path);
+    return bytes ? std::optional(std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size()))
+                 : std::nullopt;
+}
+
+std::optional<StoredFile> FileSystem::readStored(std::string_view path) const
+{
+    const std::optional<Location> location = locate(path);
+    if (!location)
+    {
+        return std::nullopt;
+    }
+    if (location->mount->package)
+    {
+        const Package::File* const packaged = findPackaged(*location, path);
+        return packaged != nullptr ? location->mount->package->readStored(*packaged, std::string(path))
+                                   : std::nullopt;
+    }
+    const std::optional<ReadOnlyFile> file = ReadOnlyFile::open(location->path);
+    if (!file)
+    {
+        return std::nullopt; // open has logged why
+    }
+    const auto size = static_cast<usize>(file->size());
+    auto bytes = std::make_unique_for_overwrite<std::byte[]>(size);
+    if (!file->read(0, std::span(bytes.get(), size)))
+    {
+        return std::nullopt; // logged
+    }
+    return StoredFile(std::string(path), std::move(bytes), size);
 }
 
 std::optional<std::vector<std::byte>> FileSystem::readRange(std::string_view path, u64 offset,
@@ -131,8 +228,14 @@ std::optional<std::vector<std::byte>> FileSystem::readRange(std::string_view pat
     {
         return std::nullopt;
     }
+    const Package::File* const packaged = location->mount->package ? findPackaged(*location, path) : nullptr;
+    if (location->mount->package && packaged == nullptr)
+    {
+        return std::nullopt;
+    }
     std::error_code error;
-    const std::uintmax_t fileSize = std::filesystem::file_size(location->path, error);
+    const u64 fileSize =
+        packaged != nullptr ? packaged->size : std::filesystem::file_size(location->path, error);
     if (error)
     {
         logError("Cannot read '{}': {}", path, error.message());
@@ -143,6 +246,10 @@ std::optional<std::vector<std::byte>> FileSystem::readRange(std::string_view pat
     {
         logError("Cannot read {} bytes from byte {} of '{}', which has {}", size, offset, path, fileSize);
         return std::nullopt;
+    }
+    if (packaged != nullptr)
+    {
+        return location->mount->package->read(*packaged, offset, size);
     }
     std::vector<std::byte> bytes(size);
     std::ifstream file(location->path, std::ios::binary);
@@ -162,6 +269,16 @@ std::optional<FileInfo> FileSystem::info(std::string_view path) const
     if (!location)
     {
         return std::nullopt;
+    }
+    if (location->mount->package)
+    {
+        const Package& package = *location->mount->package;
+        const Package::File* const file = package.find(location->inside);
+        if (file == nullptr && !location->inside.empty() && package.filesIn(location->inside).empty())
+        {
+            return std::nullopt;
+        }
+        return FileInfo{file == nullptr, file != nullptr ? file->size : 0, location->mount->modified};
     }
     std::error_code error;
     const std::filesystem::file_status status = std::filesystem::status(location->path, error);
@@ -195,6 +312,34 @@ std::optional<std::vector<DirectoryEntry>> FileSystem::listDirectory(std::string
         return std::nullopt;
     }
     std::vector<DirectoryEntry> entries;
+    const auto byName = [](const DirectoryEntry& a, const DirectoryEntry& b)
+    {
+        return a.name < b.name;
+    };
+    if (location->mount->package)
+    {
+        const std::span<const Package::File> files = location->mount->package->filesIn(location->inside);
+        if (files.empty() && !location->inside.empty())
+        {
+            logError("Cannot list '{}': it is not a folder of the package '{}'", path,
+                     toUtf8String(location->mount->folder));
+            return std::nullopt;
+        }
+        const usize prefix = location->inside.empty() ? 0 : location->inside.size() + 1;
+        for (const Package::File& file : files)
+        {
+            const std::string_view rest = std::string_view(file.path).substr(prefix);
+            const std::string_view name = rest.substr(0, rest.find('/'));
+            const bool isDirectory = name.size() < rest.size();
+            // The files of a folder come one after the other: it is listed at the first.
+            if (!isDirectory || entries.empty() || !entries.back().isDirectory || entries.back().name != name)
+            {
+                entries.push_back({std::string(name), isDirectory});
+            }
+        }
+        std::sort(entries.begin(), entries.end(), byName);
+        return entries;
+    }
     std::error_code error;
     std::filesystem::directory_iterator entry(location->path, error);
     const std::filesystem::directory_iterator end;
@@ -209,8 +354,7 @@ std::optional<std::vector<DirectoryEntry>> FileSystem::listDirectory(std::string
         logError("Cannot list '{}': {}", path, error.message());
         return std::nullopt;
     }
-    std::sort(entries.begin(), entries.end(),
-              [](const DirectoryEntry& a, const DirectoryEntry& b) { return a.name < b.name; });
+    std::sort(entries.begin(), entries.end(), byName);
     return entries;
 }
 
@@ -246,6 +390,12 @@ std::optional<std::filesystem::path> FileSystem::nativePath(std::string_view pat
     std::optional<Location> location = locate(path);
     if (!location)
     {
+        return std::nullopt;
+    }
+    if (location->mount->package)
+    {
+        logError("'{}' is inside the package '{}': it has no path of its own on the disk", path,
+                 toUtf8String(location->mount->folder));
         return std::nullopt;
     }
     return std::move(location->path);

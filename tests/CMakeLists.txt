@@ -22,6 +22,7 @@ add_executable(kay-tests
     core/LogHistoryTests.cpp
     core/MemoryTests.cpp
     core/ProfileTests.cpp
+    core/ReadOnlyFileTests.cpp
     core/StackTraceTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
@@ -35,6 +36,7 @@ add_executable(kay-tests
     io/CompressionTests.cpp
     io/FileSystemTests.cpp
     io/JsonTests.cpp
+    io/PackageTests.cpp
     io/SettingsFileTests.cpp
     math/BoundsTests.cpp
     math/MathTests.cpp
@@ -110,6 +112,8 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/Cooker.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/FolderLock.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src")
+# The records of a package, which the tests change to make one that is wrong.
+target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/engine/io/src")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders

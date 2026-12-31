@@ -1,6 +1,6 @@
 # cook
 
-> **Stato: completo per scene, mesh e texture (M8.2, M8.3).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato. I pacchetti arrivano in M8.4.
+> **Stato: completo per scene, mesh e texture (M8.2, M8.3), con il pacchetto (M8.4).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato.
 
 | | |
 | --- | --- |
@@ -41,16 +41,17 @@ Cuocere la stanza richiede 9,3 s con 8 thread, quasi tutti per comprimere in BC7
 
 ## Come si usa
 
-La build lo lancia da sola: il target `kay-content` cuoce `content/` in `content/.cooked/`. A mano:
+La build lo lancia da sola: il target `kay-content` cuoce `content/` in `content/.cooked/` e ne fa il pacchetto `content/.cooked/content.kpak`. A mano:
 
 ```sh
-./build/release/bin/kay-cook CONTENUTI [COTTI] [--force] [--threads N]
+./build/release/bin/kay-cook CONTENUTI [COTTI] [--package FILE] [--force] [--threads N]
 ```
 
 | Argomento | Effetto |
 | --- | --- |
 | `CONTENUTI` | La cartella dei sorgenti |
 | `COTTI` | Dove scrivere; senza, `CONTENUTI/.cooked` |
+| `--package FILE` | Mette tutto anche in un [pacchetto](#il-pacchetto) |
 | `--force` | Rifà tutto, anche ciò che è aggiornato: serve dopo un file cotto rovinato |
 | `--threads N` | Quanti thread usare, da 1 a 256; senza, uno per thread della CPU |
 | `--version`, `--help` | Scrive la versione, o l'elenco delle opzioni, ed esce |
@@ -64,6 +65,17 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 - i file `<nome>.lights.gltf` ([le luci salvate](import.md#salvare-le-luci)), i nomi che iniziano con un punto e tutto il resto si lasciano stare.
 
 Per leggere ciò che ha scritto: [assets](assets.md#leggere-i-file-cotti).
+
+## Il pacchetto
+
+Con `--package FILE` l'indice e tutti i file cotti finiscono anche in un file solo, un [pacchetto](io.md#i-pacchetti) da montare al posto della cartella dei contenuti:
+
+- I percorsi sono gli stessi della cartella (`.cooked/index.json`, `.cooked/<guid>.kmesh`), quindi il codice che carica non cambia.
+- I file stanno nell'ordine in cui una scena li legge: la scena, le sue mesh, le sue immagini.
+- Si rifà solo se l'indice è cambiato, o con `--force`.
+- Con il pacchetto un programma non ha bisogno dei sorgenti, né del modulo `import`.
+
+Per la stanza sono 98 file in 64,0 MiB, contro i 66,8 della cartella, scritti in circa 4 secondi. Leggerla dal pacchetto o dalla cartella richiede lo stesso tempo (`release`, 31 dicembre 2026): 58 e 56 ms con i file già in memoria (mediana di 15), 73 e 73 ms dal disco, un SSD NVMe (mediana di 8).
 
 ## Il file `.meta`
 
@@ -111,6 +123,5 @@ Regole:
 
 | Funzione | Quando |
 | --- | --- |
-| Un pacchetto solo al posto di tanti file | M8.4 |
 | Cuocere mentre la sandbox gira, e ricaricare | M8.6 |
 | Il lucchetto sulla cartella anche su Windows | M18 |

@@ -157,9 +157,19 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
 // Of user:/settings.json: raised when a variable changes name or meaning (SettingsFileDesc::version).
 constexpr u32 kSettingsVersion = 1;
 
+// Where the scenes and the images of content/ are read from (--content).
+enum class ContentFrom : kay::u8
+{
+    Package, // what kay-cook made, in the package beside the program
+    Cooked,  // the same, in its folder
+    Source,
+};
+constexpr ContentFrom kDefaultContent = KAY_CONTENT_IN_PACKAGE ? ContentFrom::Package : ContentFrom::Cooked;
+
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--scene FILE|spheres] [--content cooked|source] [--frames N] [--no-vsync]\n"
-    "                   [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view NAME]\n"
+    "Usage: kay-sandbox [--scene FILE|spheres] [--content package|cooked|source] [--frames N]\n"
+    "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view "
+    "NAME]\n"
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
     "NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
@@ -171,10 +181,13 @@ constexpr const char* kUsage =
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
     "                  of content/scenes/ (see its README.md for the test room). The lights that the\n"
     "                  window Scene has saved beside it, in NAME.lights.gltf, replace those of the scene\n"
-    "  --content cooked|source\n"
-    "                  read what kay-cook made of the scenes and of the images of content/ (default), or\n"
-    "                  their sources, to compare the two. A scene given by its path is always read from its\n"
-    "                  source\n"
+    "  --content package|cooked|source\n"
+    "                  read what kay-cook made of the scenes and of the images of content/, from the "
+    "package\n"
+    "                  content.kpak next to the program (default in the release build) or from its folder\n"
+    "                  (default in the others), or read their sources, to compare them. A scene given by "
+    "its\n"
+    "                  path is always read from its source\n"
     "  --scene spheres draw the sphere grid, the check of the materials: from left to right the spheres get\n"
     "                  rougher, from the bottom to the top more metallic\n"
     "  --copies N      draw the cube (1 to 20000), or the sphere grid (1 to 408), N times side by side, to\n"
@@ -345,8 +358,8 @@ struct Options
     // it, not with --frames: a measurement or a capture must not depend on what was chosen before.
     std::optional<bool> rememberSettings;
     bool interfaceShown = true;
-    std::string scene;         // --scene (sandbox::setUpScene): empty for the cube
-    bool cookedContent = true; // --content
+    std::string scene; // --scene (sandbox::setUpScene): empty for the cube
+    ContentFrom content = kDefaultContent;
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
@@ -702,12 +715,14 @@ template <usize Size>
         if (argument == "--content")
         {
             const std::string_view value = i + 1 < argc ? argv[++i] : "";
-            if (value != "cooked" && value != "source")
+            if (value != "package" && value != "cooked" && value != "source")
             {
-                std::fputs("kay-sandbox: --content needs 'cooked' or 'source'\n", stderr);
+                std::fputs("kay-sandbox: --content needs 'package', 'cooked' or 'source'\n", stderr);
                 return std::nullopt;
             }
-            options.cookedContent = value == "cooked";
+            options.content = value == "package"  ? ContentFrom::Package
+                              : value == "cooked" ? ContentFrom::Cooked
+                                                  : ContentFrom::Source;
             continue;
         }
         if (argument == "--view")
@@ -1320,10 +1335,23 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         return 1; // Platform::create has already logged why
     }
-    if (!files.mount("content", platform->basePath() / "content"))
+    const std::filesystem::path packagePath = platform->basePath() / "content.kpak";
+    std::error_code packageError;
+    const bool usePackage =
+        options.content == ContentFrom::Package && std::filesystem::exists(packagePath, packageError);
+    if (options.content == ContentFrom::Package && !usePackage)
     {
-        return 1; // mount has already logged why
+        kay::logWarn("There is no package '{}': the content is read from its folder",
+                     kay::toUtf8String(packagePath));
     }
+    if (!(usePackage ? files.mountPackage("content", packagePath)
+                     : files.mount("content", platform->basePath() / "content")))
+    {
+        return 1; // already logged why
+    }
+    kay::logInfo("Content: {}", options.content == ContentFrom::Source ? "the sources"
+                                : usePackage                           ? "the package content.kpak"
+                                                                       : "the folder of the cooked files");
 
     // Read before the window opens, like the scene, so that a broken build or a missing scene does not flash
     // an empty window on screen. The Renderer reads the shaders of its passes from the same folder. The
@@ -1347,7 +1375,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::sandbox::SceneFolders sceneFolders;
     sceneFolders.content = platform->basePath() / "content";
     sceneFolders.source = KAY_CONTENT_DIR;
-    sceneFolders.cooked = options.cookedContent ? &files : nullptr;
+    sceneFolders.cooked = options.content != ContentFrom::Source ? &files : nullptr;
     std::optional<SceneSetup> setup = kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs,
                                                                options.copies, settings.textureMaxSize);
     if (!setup)

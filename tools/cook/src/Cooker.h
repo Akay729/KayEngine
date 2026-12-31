@@ -18,6 +18,10 @@ struct CookOptions
 {
     std::filesystem::path contentFolder; // the sources
     std::filesystem::path cookedFolder;  // what is made of them: created when it is not there
+    // Where to put a package (kay/io/Package.h) with the index and all the cooked files, under the folder
+    // assets::kCookedFolder as they are in the content folder. Empty: none is made. It is made again when
+    // what it holds has changed.
+    std::filesystem::path package;
     // Make everything again, also what is up to date.
     bool force = false;
 };
@@ -33,13 +37,13 @@ struct CookReport
     u32 filesReused = 0; // of a source that changed, those that stayed the same
     u32 filesRemoved = 0;
     u64 totalBytes = 0; // of all the files that the index lists
+    bool packageWritten = false;
 };
 
 // Turns the sources of a content folder into the files that the engine reads (kay/assets/CookedAssets.h), and
 // lists them in index.json (kay/assets/CookedIndex.h):
 // - every .gltf and .glb is a scene, with a file for each of its meshes and of its images, but for the files
-// of
-//   lights (import::kLightsFileSuffix);
+//   of lights (import::kLightsFileSuffix);
 // - every .png, .jpg and .jpeg that no scene uses is an image.
 // Folders and files whose name starts with a dot are left alone. Each source gets a .meta file beside it
 // (AssetMeta.h).
@@ -49,8 +53,8 @@ struct CookReport
 // that are still the same keep their files. The files that no source needs any more are removed.
 //
 // The work is split between the threads of `jobs`. Two cooks of the same folder wait for each other. nullopt,
-// after logging why, when one of the folders cannot be used; a source that cannot be cooked is logged and
-// counted.
+// after logging why, when one of the folders cannot be used or the package cannot be written; a source that
+// cannot be cooked is logged and counted.
 [[nodiscard]] std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& jobs);
 
 } // namespace kay::cook

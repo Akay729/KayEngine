@@ -28,6 +28,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `CrashHandler.h` | Un crash del programma lascia il suo stack nel log (M7.6, solo su Linux) |
 | `Handle.h` | Handle generazionali a 32 bit e il contenitore `HandlePool` |
 | `File.h` | Lettura e scrittura di file interi, senza eccezioni |
+| `ReadOnlyFile.h` | Un file che resta aperto e si legge a pezzi, da più thread |
 | `Time.h` | Orologio monotono e `Stopwatch` |
 | `Environment.h` | Lettura delle variabili d'ambiente |
 | `Version.h` | Versione dell'engine e commit git della build |
@@ -271,6 +272,8 @@ const bool saved = kay::writeBinaryFile(path, *bytes);
 - `readTextFile` restituisce i byte così come sono, senza convertire gli a capo.
 - `writeBinaryFile` crea il file, o lo svuota se esiste già.
 - `replaceBinaryFile`, con gli stessi argomenti, cambia il file tutto in una volta o per niente: scrive accanto un file temporaneo (il nome più `.tmp`), poi gli fa prendere il posto del vecchio. Se qualcosa fallisce, o il programma muore a metà, il file di prima resta com'era. È da preferire per ciò che non si vuole perdere: la usano la cache delle pipeline di [rhi](rhi.md) e il file delle luci di [import](import.md#salvare-le-luci).
+- `replaceFile` è solo l'ultimo passo, per un file troppo grande per stare tutto in memoria: chi lo scrive a pezzi in un file temporaneo gli fa poi prendere il posto del vecchio.
+- `ReadOnlyFile` (`kay/core/ReadOnlyFile.h`) tiene un file aperto e ne legge i pezzi, `read(inizio, byte)`, da qualunque thread e anche insieme. Lo usa il pacchetto di [io](io.md#i-pacchetti).
 - Per scrivere un percorso nel log usa `kay::toUtf8String(path)`, che funziona anche su Windows.
 - Un percorso relativo parte dalla cartella di lavoro. Per i file accanto all'eseguibile, come gli shader, usa `Platform::basePath()` (vedi [platform](platform.md)).
 

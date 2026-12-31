@@ -154,10 +154,21 @@ bool replaceBinaryFile(const std::filesystem::path& path, std::span<const std::b
 {
     std::filesystem::path temporary = path;
     temporary += ".tmp";
-    std::error_code error;
-    if (!writeBinaryFile(temporary, data) || !flushToDisk(temporary))
+    if (!writeBinaryFile(temporary, data))
     {
+        std::error_code error;
         std::filesystem::remove(temporary, error); // what was written before the failure, if anything
+        return false;
+    }
+    return replaceFile(path, temporary);
+}
+
+bool replaceFile(const std::filesystem::path& path, const std::filesystem::path& temporary)
+{
+    std::error_code error;
+    if (!flushToDisk(temporary))
+    {
+        std::filesystem::remove(temporary, error);
         return false;
     }
     std::filesystem::rename(temporary, path, error);

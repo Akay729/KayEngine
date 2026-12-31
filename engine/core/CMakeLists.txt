@@ -17,6 +17,7 @@ target_sources(kay-core
         src/JobSystem.cpp
         src/LinearArena.cpp
         src/Memory.cpp
+        src/ReadOnlyFile.cpp
         src/StackTrace.cpp
         src/Time.cpp
     PUBLIC
@@ -39,6 +40,7 @@ target_sources(kay-core
             include/kay/core/LogHistory.h
             include/kay/core/Memory.h
             include/kay/core/Profile.h
+            include/kay/core/ReadOnlyFile.h
             include/kay/core/StackTrace.h
             include/kay/core/Time.h
             include/kay/core/Types.h

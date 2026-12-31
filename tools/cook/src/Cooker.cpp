@@ -40,6 +40,8 @@
 #include "kay/import/TextureBuilder.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/Json.h"
+#include "kay/io/Package.h"
+#include "kay/io/PackageWriter.h"
 
 namespace kay::cook
 {
@@ -554,6 +556,64 @@ private:
     return files.writeTextAtomic(path, *text);
 }
 
+// Whether the package in `path` holds what `indexText`, the text of the index, lists.
+[[nodiscard]] bool isPackageUpToDate(const std::filesystem::path& path, std::string_view indexText)
+{
+    std::error_code error;
+    if (!std::filesystem::exists(path, error))
+    {
+        return false;
+    }
+    const std::optional<io::Package> package = io::Package::open(path);
+    const io::Package::File* const index =
+        package ? package->find(std::format("{}/{}", assets::kCookedFolder, assets::kCookedIndexName))
+                : nullptr;
+    const std::optional<std::vector<std::byte>> bytes =
+        index != nullptr ? package->read(*index, 0, static_cast<usize>(index->size)) : std::nullopt;
+    // The keys in the index stand for the bytes of the files too.
+    return bytes && std::ranges::equal(*bytes, std::as_bytes(std::span(indexText)));
+}
+
+// Puts the index and the files that it lists in the package `path`, in the order in which a scene loads them:
+// the scene, its meshes, its images.
+[[nodiscard]] bool writePackage(const io::FileSystem& files, const CookedIndex& index,
+                                const std::filesystem::path& path, JobSystem& jobs)
+{
+    KAY_PROFILE_ZONE("Write package");
+    const Stopwatch stopwatch;
+    std::vector<std::string> names{std::string(assets::kCookedIndexName)};
+    for (const CookedSource& source : index.sources())
+    {
+        for (const CookedFileEntry& file : source.files)
+        {
+            names.push_back(assets::cookedFileName(file.guid, file.kind));
+        }
+    }
+    std::optional<io::PackageWriter> package = io::PackageWriter::create(path, jobs);
+    if (!package)
+    {
+        return false; // create has logged why
+    }
+    for (const std::string& name : names)
+    {
+        const std::optional<std::vector<std::byte>> bytes =
+            files.readFile(std::format("{}{}", kCooked, name));
+        if (!bytes || !package->add(std::format("{}/{}", assets::kCookedFolder, name), *bytes))
+        {
+            return false; // logged
+        }
+    }
+    if (!package->finish())
+    {
+        return false; // logged
+    }
+    std::error_code error;
+    const std::uintmax_t size = std::filesystem::file_size(path, error);
+    logInfo("Package {}: {} files, {:.1f} MiB, in {:.0f} ms", toUtf8String(path.filename()), names.size(),
+            error ? 0.0 : static_cast<f64>(size) / (1024.0 * 1024.0), stopwatch.elapsedMilliseconds());
+    return true;
+}
+
 } // namespace
 
 std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& jobs)
@@ -645,6 +705,19 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
         }
     }
     cooker.addTo(report);
+    if (!options.package.empty())
+    {
+        const std::string indexText =
+            files.readText(std::format("{}{}", kCooked, assets::kCookedIndexName)).value_or("");
+        if (options.force || !isPackageUpToDate(options.package, indexText))
+        {
+            if (!writePackage(files, index, options.package, jobs))
+            {
+                return std::nullopt; // logged
+            }
+            report.packageWritten = true;
+        }
+    }
     return report;
 }
 

@@ -30,17 +30,20 @@ foreach(file IN LISTS kay_content_files)
 endforeach()
 
 # All the build folders share content/.cooked/, which holds hundreds of megabytes: bin/content/.cooked is a link to
-# it. kay-cook makes again only what has changed, and two builds at once wait for each other.
+# it. kay-cook makes again only what has changed, and two builds at once wait for each other. The package, which
+# holds the same files, is there too: bin/content.kpak is a link to it.
 set(kay_cooked_dir "${CMAKE_CURRENT_SOURCE_DIR}/.cooked")
+set(kay_package "${kay_cooked_dir}/content.kpak")
 set(kay_cook_stamp "${CMAKE_CURRENT_BINARY_DIR}/cooked.stamp")
 list(TRANSFORM kay_content_files PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/" OUTPUT_VARIABLE kay_cook_sources)
 list(TRANSFORM kay_content_metas PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_custom_command(
     OUTPUT "${kay_cook_stamp}"
-    BYPRODUCTS "${kay_cooked_dir}/index.json" # so that the content is cooked again when the folder is deleted
-    COMMAND kay-cook "${CMAKE_CURRENT_SOURCE_DIR}" "${kay_cooked_dir}"
+    BYPRODUCTS "${kay_cooked_dir}/index.json" "${kay_package}" # made again when somebody deletes them
+    COMMAND kay-cook "${CMAKE_CURRENT_SOURCE_DIR}" "${kay_cooked_dir}" --package "${kay_package}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/bin/content"
     COMMAND "${CMAKE_COMMAND}" -E create_symlink "${kay_cooked_dir}" "${CMAKE_BINARY_DIR}/bin/content/.cooked"
+    COMMAND "${CMAKE_COMMAND}" -E create_symlink "${kay_package}" "${CMAKE_BINARY_DIR}/bin/content.kpak"
     COMMAND "${CMAKE_COMMAND}" -E touch "${kay_cook_stamp}"
     DEPENDS kay-cook ${kay_cook_sources} ${kay_content_metas}
     COMMENT "Cooking the content"

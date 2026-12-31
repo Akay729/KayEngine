@@ -107,7 +107,7 @@ public:
     }
 
     // Cooks, without the warnings that the test scene makes on purpose.
-    [[nodiscard]] CookReport cook(bool force = false) const
+    [[nodiscard]] CookReport cook(bool force = false, const std::filesystem::path& package = {}) const
     {
         const ExpectedErrors expectedErrors;
         kay::JobSystemDesc jobsDesc;
@@ -117,6 +117,7 @@ public:
         kay::cook::CookOptions options;
         options.contentFolder = folder();
         options.cookedFolder = cookedFolder();
+        options.package = package;
         options.force = force;
         const std::optional<CookReport> report = kay::cook::cookContent(options, *jobs);
         REQUIRE(report.has_value());
@@ -483,4 +484,39 @@ TEST_CASE("cook::cookContent: a source that cannot be cooked leaves the others, 
     options.cookedFolder = content.folder() / "elsewhere";
     const ExpectedErrors expectedErrors;
     CHECK_FALSE(kay::cook::cookContent(options, *jobs).has_value());
+}
+
+TEST_CASE("cook::cookContent: the package has what the folder has, and is made again when that changes")
+{
+    const Content content;
+    const std::filesystem::path path = content.cookedFolder() / "content.kpak";
+    CookReport report = content.cook(false, path);
+    CHECK(report.packageWritten);
+    CHECK(report.filesRemoved == 0);
+
+    kay::io::FileSystem packaged;
+    REQUIRE(packaged.mountPackage("content", path));
+    std::vector<std::string> names = content.cookedFiles();
+    std::erase(names, "content.kpak");
+    CHECK(names.size() > 3);
+    names.emplace_back("index.json");
+    for (const std::string& name : names)
+    {
+        CAPTURE(name);
+        const auto bytes = packaged.readFile("content:/.cooked/" + name);
+        CHECK(bytes.has_value());
+        CHECK((bytes == content.files().readFile("content:/.cooked/" + name)));
+    }
+    CHECK(packaged.listDirectory("content:/.cooked")->size() == names.size());
+
+    CHECK_FALSE(content.cook(false, path).packageWritten); // nothing has changed
+    CHECK(content.cook(true, path).packageWritten);
+    content.set("textures/alone.png", "\"use\": \"colorAndAlpha\"", "\"use\": \"data\"");
+    CHECK(content.cook().cooked == 1); // the folder alone, and the package is behind
+    CHECK(content.cook(false, path).packageWritten);
+    CHECK_FALSE(content.cook(false, path).packageWritten);
+    // One that cannot be read is made again.
+    content.write(".cooked/content.kpak", "not a package");
+    CHECK(content.cook(false, path).packageWritten);
+    CHECK_FALSE(content.cook(false, path).packageWritten);
 }

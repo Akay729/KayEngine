@@ -92,8 +92,8 @@ struct SceneFolders
 {
     std::filesystem::path content; // bin/content/
     std::filesystem::path source;  // the content/ folder of the repository, for lightsSavePaths
-    // With `content` mounted as "content": what kay-cook made of the content is read from "content:/.cooked",
-    // where it is there. nullptr: the sources are read.
+    // With `content`, or the package made of it, mounted as "content": what kay-cook made is read from
+    // "content:/.cooked", where it is there. nullptr: the sources are read.
     const io::FileSystem* cooked = nullptr;
 };
 

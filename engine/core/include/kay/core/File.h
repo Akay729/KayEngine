@@ -27,4 +27,9 @@ namespace kay
 /// beside it (its name followed by ".tmp"), which then takes its place. A failure, or a crash or a power cut
 /// halfway, leaves the previous file as it was. It waits for the disk: a few milliseconds on an SSD.
 [[nodiscard]] bool replaceBinaryFile(const std::filesystem::path& path, std::span<const std::byte> data);
+
+/// The last step of replaceBinaryFile, for a file too large to be in memory all at once: `temporary`, written
+/// and closed, in the same folder as `path`, takes its place once its data are on the disk. On failure logs
+/// an Error, removes `temporary` and returns false.
+[[nodiscard]] bool replaceFile(const std::filesystem::path& path, const std::filesystem::path& temporary);
 } // namespace kay

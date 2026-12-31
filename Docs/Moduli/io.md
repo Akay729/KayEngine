@@ -1,11 +1,11 @@
 # io
 
-> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, e da M8.3 la compressione. I pacchetti e il thread di I/O arrivano in M8.4.
+> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, da M8.3 la compressione, da M8.4 i pacchetti. Il thread di I/O è in arrivo, sempre in M8.4.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::io` (porta con sé `kay::core`) |
-| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h`, `kay/io/Compression.h` |
+| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h`, `kay/io/Compression.h`, `kay/io/Package.h`, `kay/io/PackageWriter.h` |
 | Namespace | `kay::io` |
 | Dipende da | `core` |
 
@@ -13,9 +13,10 @@
 
 È la strada tra il programma e i suoi file:
 
-- **`FileSystem`:** i file hanno un percorso logico, come `content:/textures/muro.png`, e il programma decide quale cartella c'è dietro ogni nome. Chi legge un file non sa dov'è sul disco: in M8.4 dietro lo stesso percorso ci sarà un pacchetto.
+- **`FileSystem`:** i file hanno un percorso logico, come `content:/textures/muro.png`, e il programma decide quale cartella, o quale pacchetto, c'è dietro ogni nome. Chi legge un file non sa dov'è sul disco.
 - **`Json`:** legge e scrive JSON, per i file che anche una persona apre: le impostazioni, i file `.meta` e l'indice degli asset ([cook](cook.md)), i livelli (M12).
 - **`SettingsFile`:** ricorda da un avvio all'altro le [variabili](core.md#variabili-e-comandi) con il flag `Saved`.
+- **`Package` e `PackageWriter`:** molti file in uno solo (`.kpak`), compressi, da montare al posto di una cartella.
 - **`compress` e `decompress`:** rendono più piccoli i byte che vanno su disco, con zstd.
 
 ## Come si usa
@@ -46,12 +47,39 @@ bool scritto = files.writeTextAtomic("user:/appunti.txt", "ciao");
 | `info` | Se c'è, se è una cartella, la dimensione e la data di modifica. Se non c'è nulla dà `nullopt` senza un errore nel log: è il modo di chiedere se un file esiste |
 | `listDirectory` | Ciò che c'è in una cartella, in ordine di nome, senza scendere nelle sottocartelle |
 | `writeFileAtomic`, `writeTextAtomic` | Scrive un file, creando le cartelle che servono |
-| `nativePath` | Il percorso vero sul disco, per le librerie che ne vogliono uno |
+| `readStored` | Il file com'è sul disco, da decomprimere dopo: per chi legge su un thread e decomprime sugli altri |
+| `nativePath` | Il percorso vero sul disco, per le librerie che ne vogliono uno. Un file di un pacchetto non ce l'ha, ed è un errore |
 
 - **Percorsi:** il nome del punto di montaggio, `:/`, poi le cartelle separate da `/`, in UTF-8. `.` e `..` valgono, ma un `..` che uscirebbe dal punto di montaggio viene rifiutato, come le barre rovesciate e i due punti. Un collegamento simbolico dentro la cartella montata si segue ovunque porti.
 - **Scrivere** si può solo dove il programma l'ha permesso (`MountAccess::ReadWrite`). Il file cambia tutto insieme o non cambia, anche se la corrente manca a metà: i dati vanno in un file temporaneo, si aspetta che siano sul disco (`fsync`) e il temporaneo prende il posto del vecchio. Su un SSD costa 2–3 ms: non è da fare a ogni frame.
 - **Errori:** ogni fallimento è un `Error` nel log e un `nullopt` o `false`.
 - **Thread:** prima si monta tutto, poi le altre funzioni si chiamano da qualunque thread, anche insieme.
+
+### I pacchetti
+
+```cpp
+FileSystem files;
+if (!files.mountPackage("content", platform->basePath() / "content.kpak")) // al posto di mount
+{
+    return 1; // il log dice perché
+}
+std::optional<std::vector<std::byte>> muro = files.readFile("content:/textures/muro.png"); // come prima
+```
+
+- **Chi legge non cambia:** tutte le funzioni valgono come per una cartella. Si può solo leggere, `nativePath` non c'è, e la data di modifica di ogni file è quella del pacchetto.
+- **Farne uno:** per i contenuti lo fa [kay-cook](cook.md#il-pacchetto) con `--package`. Un altro strumento usa `PackageWriter`:
+
+  ```cpp
+  #include "kay/io/PackageWriter.h"
+
+  std::optional<kay::io::PackageWriter> pacchetto = kay::io::PackageWriter::create("dati.kpak", jobs);
+  bool fatto = pacchetto && pacchetto->add("testi/ciao.txt", byte) && pacchetto->finish();
+  ```
+
+  Il pacchetto compare solo con `finish`: fino ad allora, o se qualcosa va storto, resta quello di prima. Conviene aggiungere i file nell'ordine in cui il programma li leggerà.
+- **Com'è fatto:** ogni file parte da un multiplo di 4 KiB ed è diviso in blocchi da 256 KiB, ognuno compresso da solo. Così `readRange` legge solo i blocchi che servono, e più thread decomprimono insieme lo stesso file. Un blocco che zstd non rimpicciolisce almeno del 2% resta com'è: succede a quasi tutte le texture, che sono già compresse. L'indice dei file, in ordine di percorso, è in fondo.
+- **I danni** si riconoscono: l'intestazione, l'indice e ogni blocco hanno il loro hash. Un pacchetto con l'indice rovinato non si monta; un blocco rovinato fa fallire la lettura di quel pezzo di quel file, e gli altri si leggono.
+- **Il file resta aperto** finché vive il `FileSystem`. Su Linux chi rifà il pacchetto nel frattempo non disturba: il programma continua a leggere quello che ha aperto.
 
 ### Il JSON
 
@@ -126,13 +154,13 @@ if (!piccolo || !kay::io::decompress(*piccolo, grande))
 
 - `decompress` riempie esattamente lo spazio che riceve: se i dati ne danno di più o di meno, o sono rovinati, restituisce `false`. Chi scrive il file ci mette anche la dimensione originale.
 - Decomprimere costa lo stesso a ogni livello; comprimere no. Il livello 9 è il compromesso scelto sulle texture: il 19 toglie un altro 2% e ci mette molto di più.
-- I file più piccoli sono anche più veloci da leggere, se il disco è più lento della CPU. La usano le texture cotte ([import](import.md#scrivere-i-file-cotti)), e in M8.4 i pacchetti.
+- I file più piccoli sono anche più veloci da leggere, se il disco è più lento della CPU. La usano le texture cotte ([import](import.md#scrivere-i-file-cotti)), e i pacchetti, al livello 19.
 
 ## Cosa manca
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Pacchetti dietro gli stessi percorsi, thread di I/O | M8.4 | Oggi ogni lettura blocca il thread che la chiede |
+| Thread di I/O | M8.4 | Oggi ogni lettura blocca il thread che la chiede |
 | Scrittura delle impostazioni fuori dal thread principale | Con il thread di I/O | Oggi il frame in cui si salvano dura 2–3 ms in più, su un SSD |
 | Avviso quando un file cambia | M8.6 | `info` dà già la data di modifica |
 | Struct C++ lette e scritte da sole | M12.2 | Oggi si va campo per campo |
