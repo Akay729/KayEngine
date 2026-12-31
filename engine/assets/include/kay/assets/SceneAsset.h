@@ -46,6 +46,13 @@ struct MeshPart
     std::array<MeshLod, kMaxMeshLods> lods{};
 };
 
+// Triangles for the collisions alone, three indices each, counterclockwise as seen from outside.
+struct CollisionTriangles
+{
+    std::vector<math::Vec3> positions;
+    std::vector<u32> indices;
+};
+
 // A mesh: the vertices and indices of all its parts, one part after the other. The indices point straight
 // into `vertices`, without a base vertex per part. Front faces are counter-clockwise, as in glTF, unless the
 // node that places the mesh mirrors it: a world transform with a negative determinant makes them clockwise.
@@ -57,6 +64,10 @@ struct SceneMesh
         indices; // three per triangle; those of the levels of detail come after those of the parts
     std::vector<MeshPart> parts;
     math::Aabb bounds; // around those of the parts
+    // Made by hand in the file, in the space of the mesh, to take the place of what the cooker would compute
+    // (import::buildCollision). Empty for nearly all the meshes, and for those that are cooked: their shapes
+    // are in a file of their own (CookedCollision).
+    CollisionTriangles collision;
 };
 
 // Fills the bounds of the parts of `mesh`, and its own, from the positions of the vertices. loadGltf has done

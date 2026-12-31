@@ -37,9 +37,12 @@ add_executable(kay-tests
     game/MotionTests.cpp
     game/SceneViewTests.cpp
     import/CellsTests.cpp
+    import/CollisionBuilderTests.cpp
+    import/CollisionNodesTests.cpp
     import/CookedWriterTests.cpp
     import/GltfTests.cpp
     import/ImageFileTests.cpp
+    import/LevelFile.h
     import/LightsFileTests.cpp
     import/MeshOptimizerTests.cpp
     import/TextureBuilderTests.cpp

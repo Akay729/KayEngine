@@ -6,7 +6,7 @@
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-cook` |
 | Sorgente | `tools/cook/` |
-| Usa | `core`, `math`, `io`, `assets`, `import` |
+| Usa | `core`, `math`, `io`, `assets`, `physics`, `import` |
 
 ## A cosa serve
 
@@ -27,7 +27,7 @@ Con la [stanza di prova](sandbox.md#la-stanza-di-prova), su un Ryzen 3 5300U con
 
 Le texture cotte hanno fino a quattro volte i pixel di quelle lette dal `.glb`, e occupano meno. L'immagine ha un PSNR di 49 dB rispetto a quella letta dal `.glb`. Quanto si guadagna nel disegno con i livelli di dettaglio è in [render](render.md#cosa-si-disegna).
 
-Cuocere la stanza richiede 9,3 s con 8 thread, quasi tutti per comprimere in BC7 (3,4 s con `compressTextures` spenta); se nulla è cambiato, 0,06 s.
+Cuocere la stanza richiede 9,3 s con 8 thread, quasi tutti per comprimere in BC7 (3,4 s con `compressTextures` spenta); se nulla è cambiato, 0,06 s. Le forme per la fisica, arrivate dopo queste misure, aggiungono 0,4 s di un thread e meno di 1 MiB.
 
 **Le stesse immagini, con e senza compressione** (stessa macchina e stesso giorno, tre prove alternate da due camere, 1280×720):
 
@@ -60,7 +60,7 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 
 **Cosa cuoce:**
 
-- ogni `.gltf` e `.glb` è una scena, con un file per ogni sua mesh e per ogni sua immagine. Le [celle e i portali](import.md#celle-e-portali) di un livello stanno nel file della scena; se uno è sbagliato, per esempio un portale verso una cella che non c'è, la scena non si cuoce;
+- ogni `.gltf` e `.glb` è una scena, con un file per ogni sua immagine e due per ogni sua mesh: ciò che si disegna e [le sue forme per la fisica](import.md#le-forme-per-la-fisica). Le [celle e i portali](import.md#celle-e-portali) di un livello stanno nel file della scena; se uno è sbagliato, per esempio un portale verso una cella che non c'è, la scena non si cuoce. Lo stesso per una [forma di collisione fatta a mano](import.md#forme-di-collisione-fatte-a-mano);
 - ogni `.png`, `.jpg` e `.jpeg` che nessuna scena usa è un'immagine;
 - ogni `.json` è un file di dati, che l'engine legge com'è: per esempio [i collegamenti dei tasti](game.md#il-file-dei-collegamenti). Va nel pacchetto al suo percorso, senza `.meta` e senza un posto nell'indice. Se non è JSON valido conta tra i falliti e resta fuori;
 - i file `<nome>.lights.gltf` ([le luci salvate](import.md#salvare-le-luci)), i nomi che iniziano con un punto e tutto il resto si lasciano stare.
@@ -78,7 +78,7 @@ Il pacchetto non si rifà: lo fa la build, quando la si lancia.
 Con `--package FILE` l'indice e tutti i file cotti finiscono anche in un file solo, un [pacchetto](io.md#i-pacchetti) da montare al posto della cartella dei contenuti:
 
 - I percorsi sono gli stessi della cartella (`.cooked/index.json`, `.cooked/<guid>.kmesh`), quindi il codice che carica non cambia.
-- I file stanno nell'ordine in cui una scena li legge: la scena, le sue mesh, le sue immagini.
+- I file stanno nell'ordine in cui una scena li legge: la scena, le sue mesh, le loro forme, le sue immagini.
 - I file di dati (`.json`) sono al loro percorso, come `input/default.json`.
 - Si rifà solo se l'indice o i file di dati sono cambiati, o con `--force`.
 - Con il pacchetto un programma non ha bisogno dei sorgenti, né del modulo `import`: lo prova [kay-package-check](io.md#misurare-la-lettura).

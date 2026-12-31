@@ -40,9 +40,11 @@ public:
     [[nodiscard]] static CollisionShape sphere(f32 radius);
     // Standing along Y: two half spheres and the cylinder of `halfHeight` * 2 between them.
     [[nodiscard]] static CollisionShape capsule(f32 radius, f32 halfHeight);
-    // The smallest convex shape around `points`, solid, for the objects that move. nullopt, after logging
-    // why, when the points have no volume, or need a hull of more than 256 corners.
-    [[nodiscard]] static std::optional<CollisionShape> convexHull(std::span<const math::Vec3> points);
+    // The smallest convex shape around `points`, solid, for the objects that move. It has 256 corners at
+    // most, and a point may stay outside by `tolerance`, in meters: the larger it is, the fewer they are.
+    // nullopt, after logging why, when the points have no volume.
+    [[nodiscard]] static std::optional<CollisionShape> convexHull(std::span<const math::Vec3> points,
+                                                                  f32 tolerance = 0.001f);
     // The triangles as they are, three indices each, counterclockwise as seen from outside: a surface without
     // a volume, for what never moves. The bodies that move touch only its outer side; the queries see both.
     // nullopt, after logging why, when no triangle has an area.
@@ -59,7 +61,7 @@ public:
     // Whether a body that moves can have it: false for a mesh.
     [[nodiscard]] bool canMove() const;
     [[nodiscard]] math::Aabb bounds() const;
-    // Of a mesh or the faces of a hull; 0 for the shapes that have none.
+    // Those of a mesh, or of the faces of a box or of a hull; 0 for the round shapes.
     [[nodiscard]] u32 triangleCount() const;
     [[nodiscard]] u64 memoryBytes() const;
     // Cubic meters; 0 for a mesh.
@@ -81,6 +83,14 @@ private:
     explicit CollisionShape(std::shared_ptr<const Impl> impl);
 
     std::shared_ptr<const Impl> m_impl;
+};
+
+// The two shapes of a mesh that is drawn. Neither is valid for one without a surface, such as the lines of a
+// drawing.
+struct MeshShapes
+{
+    CollisionShape surface; // its triangles, for the objects that never move
+    CollisionShape solid;   // a box or a convex hull around it, for those that do
 };
 
 } // namespace kay::physics

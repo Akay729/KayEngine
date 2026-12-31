@@ -116,6 +116,18 @@ I nodi di un livello con questi nomi non si disegnano: diventano le celle e i po
 - Un portale a più di mezzo metro da una delle sue celle dà un avviso: di solito è nel posto sbagliato.
 - Un errore di 5 mm nella convessità e nella planarità si accetta.
 
+### Forme di collisione fatte a mano
+
+Le forme per la fisica si calcolano dalle mesh ([sotto](#le-forme-per-la-fisica)). Quando non vanno bene, chi modella ne disegna una e la chiama `<nome>.collision`:
+
+| Nome del nodo | La sua mesh | Diventa |
+| --- | --- | --- |
+| `<nome>.collision` | I triangoli della forma, con le facce davanti all'esterno | La forma della mesh del nodo `<nome>`, o, se non c'è, della mesh `<nome>` |
+
+- Si mette **sopra l'oggetto**, dove deve stare: conta la posizione nella scena, qualunque siano l'origine e la scala dei due nodi. Se gli oggetti con quella mesh sono tanti, basta metterla su uno, e vale per tutti.
+- Non si disegna e non si semplifica. Ciò che si muove usa il suo involucro convesso.
+- Una mesh ha una forma sola: più pezzi si uniscono in un oggetto. Un nome come `Tavolo.collision.001`, una forma senza oggetto o senza triangoli **non si carica**, e il log dice perché.
+
 ### Leggere un glTF senza decodificare le immagini
 
 `readGltf(path)` dà un `GltfFile`: la scena (`asset`) con i soli nomi delle immagini, e in `images` i byte di ognuna come stanno nel loro file (`EncodedImage`), con ciò che i materiali ci leggono (`use`, [qui sotto](#preparare-una-texture)) e la soglia dell'alpha più alta tra quelle dei materiali che la ritagliano (`alphaCutoff`). Un'immagine usata in due modi nello stesso spazio colore tiene ciò che serve a entrambi: `ColorAndAlpha` o `Data`. `dependencies` elenca gli altri file della scena (il `.bin`, le immagini), rispetto alla cartella del glTF. `complete` è falso se un'immagine non si trova: a differenza di `loadGltf`, che la lascia vuota, chi cuoce la scena deve saperlo. Lo usa `kay-cook`, che decodifica solo le immagini cambiate.
@@ -160,6 +172,25 @@ I triangoli e i loro vertici restano gli stessi. Cambiano l'ordine degli indici 
 - **`closed`**, se è la superficie di uno o più solidi con le facce davanti all'esterno (`isClosedPart`): ogni spigolo appartiene a due triangoli che lo percorrono in versi opposti, e ogni pezzo racchiude un volume positivo.
 
 `MeshOptimizerOptions` spegne i livelli (`levelsOfDetail`) o la ricerca dei solidi (`closedParts`).
+
+### Le forme per la fisica
+
+```cpp
+#include "kay/import/CollisionBuilder.h"
+
+// Serve una physics::PhysicsLibrary. `scales` dice di quanto la scena ingrandisce ogni mesh.
+const std::vector<kay::f32> scales = kay::import::largestScales(asset);
+kay::physics::MeshShapes shapes = kay::import::buildCollision(asset.meshes[i], scales[i]);
+```
+
+`buildCollision` ricava da una mesh due [forme](fisica.md#le-forme), e `kay-cook` la chiama per tutte:
+
+- **`surface`**, per ciò che sta fermo: i triangoli semplificati, con le parti di materiali diversi unite. L'errore medio è al massimo 1 cm nella scena, o il 2% del lato più lungo se è meno;
+- **`solid`**, per ciò che si muove: l'involucro convesso, o un box se ne riempie almeno il 95%. Una mesh piatta diventa una lastra di 5 mm.
+
+Una mesh senza superficie, come una di sole linee, non ha forme. Con la stanza di prova (31 dicembre 2026) 1.153.667 triangoli diventano 38.892, in 626 KiB, più 94 KiB di solidi; si calcolano in 0,4 s con un thread. Pareti e mobili restano entro 3 cm dappertutto; più lontano arrivano solo foglie e cavi.
+
+`saveCollision` ne fa i byte da scrivere con `writeCookedCollision`.
 
 ### Preparare una texture
 
@@ -207,7 +238,7 @@ Il risultato non cambia con il numero di thread.
 
 ### Scrivere i file cotti
 
-`writeCookedMesh` e `writeCookedScene` (`CookedWriter.h`) e `writeKtx2` (`Ktx2Writer.h`, per le immagini) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
+`writeCookedMesh`, `writeCookedCollision` e `writeCookedScene` (`CookedWriter.h`) e `writeKtx2` (`Ktx2Writer.h`, per le immagini) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
 
 Le immagini sono file **KTX2**, un formato di Khronos che altri programmi sanno aprire. Si controllano con `ktx validate` di KTX-Software, se è installato: dà solo due avvisi, per le due voci nostre (`KayKey`, da cosa è stato fatto il file, e `KayHash`, l'hash del resto). Con l'opzione `-e` gli avvisi diventano errori.
 

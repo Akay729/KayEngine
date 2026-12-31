@@ -24,6 +24,7 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/io/FileSystem.h"
+#include "kay/physics/PhysicsLibrary.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/rhi/Device.h"
 
@@ -88,7 +89,10 @@ struct Fixture
         {
             options.package = package;
         }
-        REQUIRE(kay::cook::cookContent(options, *jobs).has_value());
+        {
+            const kay::physics::PhysicsLibrary physics; // the shapes for the collisions need it
+            REQUIRE(kay::cook::cookContent(options, *jobs).has_value());
+        }
         REQUIRE(
             (fromPackage ? files.mountPackage("content", package) : files.mount("content", scratch.path())));
 

@@ -121,18 +121,20 @@ CollisionShape CollisionShape::capsule(f32 radius, f32 halfHeight)
     return CollisionShape(std::make_shared<const Impl>(Impl{new JPH::CapsuleShape(halfHeight, radius)}));
 }
 
-std::optional<CollisionShape> CollisionShape::convexHull(std::span<const math::Vec3> points)
+std::optional<CollisionShape> CollisionShape::convexHull(std::span<const math::Vec3> points, f32 tolerance)
 {
     KAY_PROFILE_ZONE("Convex hull");
     assertLibrary();
+    KAY_ASSERT(tolerance > 0.0f);
     JPH::Array<JPH::Vec3> corners;
     corners.reserve(points.size());
     for (const math::Vec3& point : points)
     {
         corners.push_back(toJolt(point));
     }
-    JPH::RefConst<JPH::Shape> shape =
-        checked(JPH::ConvexHullShapeSettings(corners).Create(), "Cannot make a convex hull");
+    JPH::ConvexHullShapeSettings settings(corners);
+    settings.mHullTolerance = tolerance;
+    JPH::RefConst<JPH::Shape> shape = checked(settings.Create(), "Cannot make a convex hull");
     if (shape == nullptr)
     {
         return std::nullopt;

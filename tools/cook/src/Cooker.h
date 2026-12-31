@@ -42,8 +42,9 @@ struct CookReport
 
 // Turns the sources of a content folder into the files that the engine reads (kay/assets/CookedAssets.h), and
 // lists them in index.json (kay/assets/CookedIndex.h):
-// - every .gltf and .glb is a scene, with a file for each of its meshes and of its images, but for the files
-//   of lights (import::kLightsFileSuffix);
+// - every .gltf and .glb is a scene, with a file for each of its images and two for each of its meshes, what
+//   is drawn and its shapes for the collisions (import::buildCollision), but for the files of lights
+//   (import::kLightsFileSuffix);
 // - every .png, .jpg and .jpeg that no scene uses is an image.
 // Every .json is a data file, which the engine reads as it is: it goes into the package, without a .meta file
 // or a place in the index. One that is not valid JSON is logged and counted as failed, and left out.
@@ -55,9 +56,9 @@ struct CookReport
 // of, its settings and the version of the cooker are the same; of one that changed, the meshes and the images
 // that are still the same keep their files. The files that no source needs any more are removed.
 //
-// The work is split between the threads of `jobs`. Two cooks of the same folder wait for each other. nullopt,
-// after logging why, when one of the folders cannot be used or the package cannot be written; a source that
-// cannot be cooked is logged and counted.
+// It needs a physics::PhysicsLibrary. The work is split between the threads of `jobs`. Two cooks of the same
+// folder wait for each other. nullopt, after logging why, when one of the folders cannot be used or the
+// package cannot be written; a source that cannot be cooked is logged and counted.
 [[nodiscard]] std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& jobs);
 
 } // namespace kay::cook

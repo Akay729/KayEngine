@@ -365,6 +365,23 @@ std::optional<SceneMesh> readCookedMesh(std::span<const std::byte> file, std::st
     return mesh;
 }
 
+std::optional<CookedCollision> readCookedCollision(std::span<const std::byte> file, std::string_view name)
+{
+    const std::optional<CookedReader> reader = CookedReader::open(file, CookedKind::Collision, name);
+    if (!reader)
+    {
+        return std::nullopt;
+    }
+    const auto format = reader->records<u32>(id(CookedCollisionSection::Format));
+    auto surface = reader->records<std::byte>(id(CookedCollisionSection::Surface));
+    auto solid = reader->records<std::byte>(id(CookedCollisionSection::Solid));
+    if (!format || format->size() != 1 || !surface || !solid)
+    {
+        return damaged(name, "its shapes are missing");
+    }
+    return CookedCollision{format->front(), std::move(*surface), std::move(*solid)};
+}
+
 std::optional<CookedScene> readCookedScene(std::span<const std::byte> file, std::string_view name)
 {
     const std::optional<CookedReader> reader = CookedReader::open(file, CookedKind::Scene, name);

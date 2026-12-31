@@ -20,6 +20,7 @@
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/io/FileSystem.h"
+#include "kay/physics/PhysicsLibrary.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/rhi/Device.h"
 
@@ -62,7 +63,10 @@ struct Content
         options.contentFolder = scratch.path();
         options.cookedFolder = scratch.path() / kay::assets::kCookedFolder;
         const ExpectedErrors expectedErrors; // the test scene warns on purpose
-        REQUIRE(kay::cook::cookContent(options, *jobs).has_value());
+        {
+            const kay::physics::PhysicsLibrary physics; // the shapes for the collisions need it
+            REQUIRE(kay::cook::cookContent(options, *jobs).has_value());
+        }
         REQUIRE(files.mount("content", scratch.path()));
         folders.content = scratch.path();
         folders.source = scratch.path();

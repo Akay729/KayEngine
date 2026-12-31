@@ -38,6 +38,17 @@ namespace kay::assets
 // A mesh. Its name is in the scene that uses it.
 [[nodiscard]] std::optional<SceneMesh> readCookedMesh(std::span<const std::byte> file, std::string_view name);
 
+// The shapes of a mesh for the collisions (cookedCollisionGuid), as kay::physics saves them: only that module
+// knows what the bytes are, and `format` tells it whether it can still read them.
+struct CookedCollision
+{
+    u32 format = 0;
+    std::vector<std::byte> surface; // empty for a mesh that has none
+    std::vector<std::byte> solid;
+};
+[[nodiscard]] std::optional<CookedCollision> readCookedCollision(std::span<const std::byte> file,
+                                                                 std::string_view name);
+
 // A scene, whose meshes and images are files of their own.
 struct CookedScene
 {

@@ -85,6 +85,8 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
             return kay::assets::readCookedMesh(bytes, path).has_value();
         case CookedKind::Image:
             return kay::assets::readKtx2(bytes, path).has_value();
+        case CookedKind::Collision:
+            return kay::assets::readCookedCollision(bytes, path).has_value();
     }
     return false;
 }

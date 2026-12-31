@@ -32,6 +32,8 @@
 #include "kay/import/Gltf.h"
 #include "kay/import/ImageFile.h"
 #include "kay/io/FileSystem.h"
+#include "kay/physics/CollisionShape.h"
+#include "kay/physics/PhysicsLibrary.h"
 
 namespace
 {
@@ -120,6 +122,7 @@ public:
         options.cookedFolder = cookedFolder();
         options.package = package;
         options.force = force;
+        const kay::physics::PhysicsLibrary physics;
         const std::optional<CookReport> report = kay::cook::cookContent(options, *jobs);
         REQUIRE(report.has_value());
         return *report;
@@ -342,6 +345,61 @@ TEST_CASE("cook::cookContent: what has not changed is not made again")
     CHECK(content.read(".cooked/index.json") == index);
 }
 
+TEST_CASE("cook::cookContent: every mesh has a file with its shapes for the collisions")
+{
+    const Content content;
+    const CookReport first = content.cook();
+    REQUIRE(first.failed == 0);
+    const CookedIndex index = content.index();
+    const CookedSource* const source = index.find("scenes/scene.gltf");
+    REQUIRE(source != nullptr);
+    const auto count = [source](CookedKind kind)
+    {
+        return std::ranges::count(source->files, kind, &CookedFileEntry::kind);
+    };
+    CHECK(count(CookedKind::Collision) == count(CookedKind::Mesh));
+
+    const std::optional<kay::assets::CookedScene> scene =
+        kay::assets::openCookedScene(content.files(), "content:/.cooked", source->guid);
+    REQUIRE(scene.has_value());
+    {
+        const kay::physics::PhysicsLibrary physics;
+        u32 shapes = 0;
+        for (const kay::Guid& mesh : scene->meshes)
+        {
+            const std::string name =
+                kay::assets::cookedFileName(kay::assets::cookedCollisionGuid(mesh), CookedKind::Collision);
+            CAPTURE(name);
+            const auto bytes = content.files().readFile("content:/.cooked/" + name);
+            REQUIRE(bytes.has_value());
+            const std::optional<kay::assets::CookedCollision> collision =
+                kay::assets::readCookedCollision(*bytes, name);
+            REQUIRE(collision.has_value());
+            CHECK(collision->format == kay::physics::CollisionShape::formatVersion());
+            CHECK(collision->surface.empty() == collision->solid.empty());
+            if (!collision->surface.empty())
+            {
+                CHECK(kay::physics::CollisionShape::load(collision->surface).has_value());
+                CHECK(kay::physics::CollisionShape::load(collision->solid).has_value());
+                ++shapes;
+            }
+        }
+        CHECK(shapes > 0);
+    } // the cooks have a PhysicsLibrary of their own, and there is one at a time
+
+    // Another scale of a node asks for other shapes of its mesh and of those below it, and only for them.
+    std::string gltf = content.read("scenes/scene.gltf");
+    const usize at = gltf.find("\"scale\"");
+    REQUIRE(at != std::string::npos);
+    const usize open = gltf.find('[', at);
+    gltf.replace(open, gltf.find(']', at) + 1 - open, "[7, 7, 7]");
+    content.write("scenes/scene.gltf", gltf);
+    const CookReport report = content.cook();
+    CHECK(report.cooked == 1);
+    CHECK(report.filesWritten == 3); // the shapes of two meshes, and the scene
+    CHECK(report.filesRemoved == 0);
+}
+
 TEST_CASE("cook::cookContent: the settings of the .meta file")
 {
     const Content content;
@@ -529,6 +587,7 @@ TEST_CASE("cook::cookContent: a source that cannot be cooked leaves the others, 
     options.contentFolder = content.folder() / "missing";
     options.cookedFolder = content.folder() / "elsewhere";
     const ExpectedErrors expectedErrors;
+    const kay::physics::PhysicsLibrary physics;
     CHECK_FALSE(kay::cook::cookContent(options, *jobs).has_value());
 }
 

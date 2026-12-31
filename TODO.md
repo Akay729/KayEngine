@@ -4989,13 +4989,20 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - **Determinismo tra piattaforme** (`JPH_CROSS_PLATFORM_DETERMINISTIC`): spento. Serve solo per rete e replay (D3).
 - **Debug:** il renderer di debug di Jolt scritto sopra il nostro `DebugDraw`, solo nelle build di sviluppo.
 - **Pannello:** i millisecondi del passo della fisica e la sua memoria.
+- **Una scena per provare Jolt** (richiesta del 31 dicembre 2026), generata dal programma come quella delle sfere, `--scene physics`. Decisione del progetto: nasce qui, e M10.5 la amplia per il personaggio. Contiene:
+  - pile di scatole che crollano;
+  - sfere, capsule e involucri convessi che rotolano su una rampa;
+  - una piattaforma che si muove e porta ciò che ha sopra;
+  - un tasto che lancia palle dalla camera, e uno che rimette tutto com'era;
+  - le forme di collisione nel disegno di debug.
 
 **Lavoro**
 
 - [x] Jolt in `KayDependencies.cmake`.
 - [x] Il modulo `physics`.
-- [ ] Cooker: le forme di collisione.
+- [x] Cooker: le forme di collisione.
 - [ ] `game`: il componente del corpo fisico e il sistema che copia tra Jolt e l'ECS.
+- [ ] Sandbox: la scena `--scene physics`.
 
 **Test**, in un mondo con un pavimento e un box:
 
@@ -5024,6 +5031,12 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - `physics` non dipende da `assets`, come diceva il piano: una forma si legge da byte (`CollisionShape::load`), e non le importa da dove vengano.
   - Raggi e sweep vedono le due facce di una mesh; i corpi che si muovono ne toccano solo quella esterna, come fa Jolt.
   - Test in `tests/physics/`: quelli del piano, più lo stesso risultato con 1 e 4 thread, e un passo che a regime non chiede memoria.
+- Parte 2, le forme cotte:
+  - `import::buildCollision` fa di ogni mesh una superficie semplificata e un solido; `kay-cook` li scrive in un file per mesh (`.kcollision`), con un GUID derivato da quello della mesh. Mesh e immagini già cotte si riusano.
+  - L'errore si misura in metri della scena, non della mesh: nella stanza alcuni mobili sono in centimetri con una scala 0,01, e senza tenerne conto restavano quasi interi.
+  - I triangoli di area zero si tolgono prima di semplificare. Lungo il vano di una porta della stanza chiudevano il bordo del muro per meshoptimizer, che lo spostava di mezzo metro: un buco in cui passare. Il test `import::buildCollision: a wall keeps the sides of its doorways` riproduce quel muro, e senza la correzione fallisce.
+  - Stanza: da 1.153.667 a 38.892 triangoli, 626 KiB di superfici e 94 di solidi, in 0,4 s di un thread. Livello: da 2.902 a 2.626, 61 KiB in tutto.
+  - `<nome>.collision` si mette sopra l'oggetto, come le forme `UCX_` di Unreal: `import` la porta nello spazio della mesh, qualunque siano i due nodi.
 
 ### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 
@@ -5052,6 +5065,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - [ ] `game`: il personaggio, le camere in prima e in terza persona, il passaggio dall'una all'altra e alla camera libera.
 - [ ] Oggetti dinamici nella stanza e nel livello, con i pezzi riusabili del livello di M9.1.
 - [ ] Gli eventi dei passi e degli urti.
+- [ ] La scena `--scene physics` di M10.4 con ciò che serve al personaggio: gradini di altezze diverse, pendenze da 15° a 60°, un bordo da cui cadere, oggetti da spingere.
 
 **Test**, in un mondo del test:
 

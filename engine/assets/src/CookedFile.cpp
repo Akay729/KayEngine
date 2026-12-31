@@ -47,13 +47,15 @@ std::string_view toString(CookedKind kind)
             return "mesh";
         case CookedKind::Image:
             return "image";
+        case CookedKind::Collision:
+            return "collision";
     }
     return "unknown";
 }
 
 std::optional<CookedKind> cookedKindFromText(std::string_view text)
 {
-    for (const CookedKind kind : {CookedKind::Scene, CookedKind::Mesh, CookedKind::Image})
+    for (const CookedKind kind : kCookedKinds)
     {
         if (text == toString(kind))
         {
@@ -69,6 +71,11 @@ std::string cookedFileName(const Guid& guid, CookedKind kind)
                        kind == CookedKind::Image ? "ktx2" : std::format("k{}", toString(kind)));
 }
 
+Guid cookedCollisionGuid(const Guid& mesh)
+{
+    return derivedGuid(mesh, "collision", "");
+}
+
 u32 cookedVersion(CookedKind kind)
 {
     switch (kind)
@@ -79,6 +86,8 @@ u32 cookedVersion(CookedKind kind)
             return 1;
         case CookedKind::Image:
             return 2;
+        case CookedKind::Collision:
+            return 1;
     }
     return 0;
 }

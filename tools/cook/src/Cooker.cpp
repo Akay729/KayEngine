@@ -31,6 +31,7 @@
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
+#include "kay/import/CollisionBuilder.h"
 #include "kay/import/CookedWriter.h"
 #include "kay/import/Gltf.h"
 #include "kay/import/ImageFile.h"
@@ -42,6 +43,7 @@
 #include "kay/io/Json.h"
 #include "kay/io/Package.h"
 #include "kay/io/PackageWriter.h"
+#include "kay/physics/CollisionShape.h"
 
 namespace kay::cook
 {
@@ -57,6 +59,8 @@ using assets::CookedSource;
 // example: then everything is cooked again. The formats of the files have versions of their own
 // (assets::cookedVersion).
 constexpr u32 kCookerVersion = 4;
+// The same, for the shapes of the collisions alone (import::buildCollision).
+constexpr u32 kCollisionBuilderVersion = 1;
 
 constexpr std::string_view kContent = "content:/";
 constexpr std::string_view kCooked = "cooked:/";
@@ -191,10 +195,12 @@ struct SourceFiles
     Hasher hasher;
     hasher.add("source");
     hasher.add(kCookerVersion);
-    for (const CookedKind kind : {CookedKind::Scene, CookedKind::Mesh, CookedKind::Image})
+    for (const CookedKind kind : assets::kCookedKinds)
     {
         hasher.add(assets::cookedVersion(kind));
     }
+    hasher.add(kCollisionBuilderVersion);
+    hasher.add(physics::CollisionShape::formatVersion());
     hasher.add(assets::kMaxImageSize);
     hasher.add(assets::kMaxCompressedImageSize);
     addTo(hasher, meta);
@@ -237,6 +243,21 @@ struct SourceFiles
         hasher.add(part.indexCount);
         hasher.add(part.material);
     }
+    return hasher.finish();
+}
+
+// Of the shapes of a mesh as the source has it: they do not come from its materials, nor from the settings.
+[[nodiscard]] Hash128 collisionKey(const assets::SceneMesh& mesh, f32 scale)
+{
+    Hasher hasher;
+    hasher.add("collision");
+    hasher.add(kCollisionBuilderVersion);
+    hasher.add(physics::CollisionShape::formatVersion());
+    hasher.add(scale);
+    hasher.addBytes(std::as_bytes(std::span(mesh.vertices)));
+    hasher.addBytes(std::as_bytes(std::span(mesh.indices)));
+    hasher.addBytes(std::as_bytes(std::span(mesh.collision.positions)));
+    hasher.addBytes(std::as_bytes(std::span(mesh.collision.indices)));
     return hasher.finish();
 }
 
@@ -408,6 +429,21 @@ private:
         return write(guid, CookedKind::Mesh, import::writeCookedMesh(mesh, key));
     }
 
+    // Before cookMesh, which adds the levels of detail to the mesh.
+    [[nodiscard]] std::optional<CookedFileEntry> cookCollision(const Guid& meshGuid,
+                                                               const assets::SceneMesh& mesh, f32 scale)
+    {
+        const Guid guid = assets::cookedCollisionGuid(meshGuid);
+        const Hash128 key = collisionKey(mesh, scale);
+        if (std::optional<CookedFileEntry> file = reuse(guid, CookedKind::Collision, key))
+        {
+            return file;
+        }
+        return write(
+            guid, CookedKind::Collision,
+            import::writeCookedCollision(import::saveCollision(import::buildCollision(mesh, scale)), key));
+    }
+
     [[nodiscard]] std::optional<CookedFileEntry> cookPixels(const Guid& guid,
                                                             std::span<const std::byte> encoded,
                                                             const import::TextureOptions& options,
@@ -503,6 +539,8 @@ private:
 
         std::vector<std::optional<CookedFileEntry>> files(guids.size());
         const usize meshCount = meshes.size();
+        std::vector<std::optional<CookedFileEntry>> collisions(meshCount);
+        const std::vector<f32> scales = import::largestScales(gltf->asset);
         m_jobs.parallelFor(static_cast<u32>(guids.size()), 1,
                            [&](u32 begin, u32 end, u32)
                            {
@@ -510,6 +548,7 @@ private:
                                {
                                    if (i < meshCount)
                                    {
+                                       collisions[i] = cookCollision(guids[i], meshes[i], scales[i]);
                                        files[i] = cookMesh(guids[i], meshes[i], meta.meshes);
                                    }
                                    else
@@ -522,6 +561,9 @@ private:
                                    }
                                }
                            });
+        // In the order in which a scene loads them: the meshes, their shapes, the images.
+        files.insert(files.begin() + static_cast<std::ptrdiff_t>(meshCount), collisions.begin(),
+                     collisions.end());
         if (!std::ranges::all_of(files, [](const auto& file) { return file.has_value(); }))
         {
             return false;
@@ -652,7 +694,7 @@ private:
 }
 
 // Puts in the package `path` the files of `data`, which a program reads first, then the index and the files
-// that it lists, in the order in which a scene loads them: the scene, its meshes, its images.
+// that it lists, in the order in which a scene loads them: the scene, its meshes, their shapes, its images.
 [[nodiscard]] bool writePackage(const io::FileSystem& files, const CookedIndex& index,
                                 std::span<const DataFile> data, const std::filesystem::path& path,
                                 JobSystem& jobs)

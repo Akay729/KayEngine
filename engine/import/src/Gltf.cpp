@@ -23,6 +23,7 @@
 
 #include "Cells.h"
 #include "Cgltf.h"
+#include "CollisionNodes.h"
 #include "kay/assets/Image.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
@@ -939,7 +940,7 @@ std::optional<assets::SceneAsset> loadGltf(const std::filesystem::path& path, Jo
     ImageLoader images(*data, path.parent_path());
     convert(*data, images, [&] { return images.decode(jobs, asset.images); }, asset);
     const std::string pathText = toUtf8String(path);
-    if (!extractCells(asset, pathText))
+    if (!extractCells(asset, pathText) || !extractCollision(asset, pathText))
     {
         return std::nullopt; // logged
     }
@@ -971,7 +972,8 @@ std::optional<GltfFile> readGltf(const std::filesystem::path& path)
     GltfFile file;
     ImageLoader images(*data, path.parent_path());
     convert(*data, images, [&] { return images.copy(file.images); }, file.asset);
-    if (!extractCells(file.asset, toUtf8String(path)))
+    const std::string pathText = toUtf8String(path);
+    if (!extractCells(file.asset, pathText) || !extractCollision(file.asset, pathText))
     {
         return std::nullopt; // logged
     }

@@ -18,6 +18,7 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
+#include "kay/physics/PhysicsLibrary.h"
 
 namespace
 {
@@ -146,6 +147,7 @@ int main(int argc, char** argv)
     {
         return 1; // JobSystem::create has logged why
     }
+    const kay::physics::PhysicsLibrary physics; // for the shapes of the collisions
     const std::optional<kay::cook::CookReport> report = kay::cook::cookContent(options->cook, *jobs);
     if (!report)
     {

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "SceneMeshes.h"
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
 #include "kay/math/Bounds.h"
@@ -256,37 +257,6 @@ using Triangle = std::array<Vec3, 3>;
     return ends[0] == ends[1] ? std::optional<std::string>("it joins a cell with itself") : std::nullopt;
 }
 
-// Takes away the meshes of `candidates`, one flag for each mesh, that no node uses any more.
-void removeMeshes(SceneAsset& asset, std::vector<bool> candidates)
-{
-    for (const assets::Node& node : asset.nodes)
-    {
-        if (node.mesh != kNoIndex)
-        {
-            candidates[node.mesh] = false;
-        }
-    }
-    std::vector<u32> places(asset.meshes.size());
-    u32 kept = 0;
-    for (usize i = 0; i < asset.meshes.size(); ++i)
-    {
-        places[i] = kept;
-        if (!candidates[i])
-        {
-            if (kept != i)
-            {
-                asset.meshes[kept] = std::move(asset.meshes[i]);
-            }
-            ++kept;
-        }
-    }
-    asset.meshes.resize(kept);
-    for (assets::Node& node : asset.nodes)
-    {
-        node.mesh = node.mesh != kNoIndex ? places[node.mesh] : kNoIndex;
-    }
-}
-
 } // namespace
 
 bool extractCells(SceneAsset& asset, std::string_view path)
@@ -368,7 +338,7 @@ bool extractCells(SceneAsset& asset, std::string_view path)
     }
     if (!asset.cells.empty())
     {
-        removeMeshes(asset, std::move(meshes));
+        removeUnusedMeshes(asset, std::move(meshes));
     }
     return true;
 }

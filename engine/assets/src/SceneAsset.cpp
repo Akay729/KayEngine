@@ -41,8 +41,9 @@ u64 systemMemoryBytes(const SceneAsset& asset)
     }
     for (const SceneMesh& mesh : asset.meshes)
     {
-        bytes +=
-            heapBytes(mesh.name) + heapBytes(mesh.vertices) + heapBytes(mesh.indices) + heapBytes(mesh.parts);
+        bytes += heapBytes(mesh.name) + heapBytes(mesh.vertices) + heapBytes(mesh.indices) +
+                 heapBytes(mesh.parts) + heapBytes(mesh.collision.positions) +
+                 heapBytes(mesh.collision.indices);
     }
     for (const Material& material : asset.materials)
     {

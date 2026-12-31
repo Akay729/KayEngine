@@ -32,12 +32,16 @@ namespace kay::import
 //   or "portal.<cell>.<cell>.<anything>", an opening between two of them (assets::Portal). Their meshes, a
 //   convex volume and a flat, convex polygon, give the shape and are not drawn: those that nothing else uses
 //   are left out;
+// - a node called "<name>.collision" gives the shape for the collisions (assets::SceneMesh::collision) of the
+//   mesh of the node "<name>", or of the mesh "<name>" as the first node that uses it places it. It goes over
+//   the object, where it should be, and it is not drawn;
 // - the extensions read are KHR_lights_punctual, KHR_materials_emissive_strength and KHR_mesh_quantization.
 //   Others are ignored when the file only uses them, as glTF allows (KHR_texture_transform with a
 //   warning).
 // Returns nullopt, after logging why, when the file or one of its buffers cannot be read, the file is not
-// valid glTF 2.0, it requires an extension that is not read, such as Draco or meshopt compression, or a cell
-// or a portal makes no sense, for example because a portal names a cell that is not there.
+// valid glTF 2.0, it requires an extension that is not read, such as Draco or meshopt compression, or a
+// cell, a portal or a shape for the collisions makes no sense, for example because a portal names a cell that
+// is not there.
 // With `jobs` the images are decoded on the threads of the job system, one job each, which is where the time
 // of a scene goes; without, one after the other. The result is the same; the call returns when everything is
 // loaded.

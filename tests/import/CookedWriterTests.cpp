@@ -226,8 +226,24 @@ void sign(CookedKind kind, Bytes& file)
             return kay::assets::readCookedMesh(file, "test").has_value();
         case CookedKind::Image:
             return kay::assets::readKtx2(file, "test").has_value();
+        case CookedKind::Collision:
+            return kay::assets::readCookedCollision(file, "test").has_value();
     }
     return false;
+}
+
+// Bytes that no physics wrote: the reader does not look into them.
+[[nodiscard]] kay::assets::CookedCollision testCollision()
+{
+    kay::assets::CookedCollision collision;
+    collision.format = 7;
+    for (u32 i = 0; i < 100; ++i)
+    {
+        collision.surface.push_back(static_cast<std::byte>(i));
+        collision.solid.push_back(static_cast<std::byte>(i * 3));
+    }
+    collision.solid.resize(33);
+    return collision;
 }
 
 struct TestFile
@@ -241,6 +257,7 @@ struct TestFile
     const SceneAsset scene = testScene();
     return {{CookedKind::Mesh, kay::import::writeCookedMesh(sphereMesh(), kKey)},
             {CookedKind::Image, ktx2Of(smallImage())},
+            {CookedKind::Collision, kay::import::writeCookedCollision(testCollision(), kKey)},
             {CookedKind::Scene, kay::import::writeCookedScene(scene, newGuids(scene.meshes.size()),
                                                               newGuids(scene.images.size()), kKey)}};
 }
@@ -295,6 +312,22 @@ TEST_CASE("assets::readCookedMesh: the mesh that was written")
         kay::assets::readCookedMesh(kay::import::writeCookedMesh(SceneMesh{}, kKey), "test");
     REQUIRE(empty.has_value());
     CHECK(empty->parts.empty());
+}
+
+TEST_CASE("assets::readCookedCollision: the shapes that were written")
+{
+    const kay::assets::CookedCollision collision = testCollision();
+    const std::optional<kay::assets::CookedCollision> read =
+        kay::assets::readCookedCollision(kay::import::writeCookedCollision(collision, kKey), "test");
+    REQUIRE(read.has_value());
+    CHECK(read->format == 7);
+    CHECK((read->surface == collision.surface));
+    CHECK((read->solid == collision.solid));
+
+    const std::optional<kay::assets::CookedCollision> empty =
+        kay::assets::readCookedCollision(kay::import::writeCookedCollision({}, kKey), "test");
+    REQUIRE(empty.has_value());
+    CHECK(empty->surface.empty());
 }
 
 TEST_CASE("assets::readKtx2: the image that was written, in every format")
@@ -645,7 +678,7 @@ TEST_CASE("assets: a cooked file that says false things of itself does no harm")
                 REQUIRE_FALSE(image->levels.empty());
                 REQUIRE(image->levels.back().offset + image->levels.back().size == image->pixels.size());
             }
-            else
+            else if (file.kind == CookedKind::Scene)
             {
                 const std::optional<kay::assets::CookedScene> scene =
                     kay::assets::readCookedScene(changed, "test");

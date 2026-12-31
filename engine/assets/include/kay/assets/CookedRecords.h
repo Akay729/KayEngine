@@ -51,6 +51,14 @@ struct CookedMeshLod
 };
 static_assert(sizeof(CookedMeshLod) == 12);
 
+// CookedKind::Collision.
+enum class CookedCollisionSection : u32
+{
+    Format = 1,  // one u32: CookedCollision::format
+    Surface = 2, // bytes, as the physics writes them
+    Solid = 3,
+};
+
 // CookedKind::Scene.
 enum class CookedSceneSection : u32
 {

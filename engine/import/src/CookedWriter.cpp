@@ -16,6 +16,7 @@ namespace kay::import
 namespace
 {
 
+using assets::CookedCollisionSection;
 using assets::CookedMeshSection;
 using assets::CookedSceneSection;
 using assets::CookedText;
@@ -133,6 +134,15 @@ std::vector<std::byte> writeCookedMesh(const assets::SceneMesh& mesh, const Hash
     writer.add<assets::CookedMeshPart>(id(CookedMeshSection::Parts), parts);
     writer.add<assets::CookedMeshLod>(id(CookedMeshSection::Lods), lods);
     return writer.finish(assets::CookedKind::Mesh, key);
+}
+
+std::vector<std::byte> writeCookedCollision(const assets::CookedCollision& collision, const Hash128& key)
+{
+    CookedWriter writer;
+    writer.add<u32>(id(CookedCollisionSection::Format), std::span(&collision.format, 1));
+    writer.add<std::byte>(id(CookedCollisionSection::Surface), collision.surface);
+    writer.add<std::byte>(id(CookedCollisionSection::Solid), collision.solid);
+    return writer.finish(assets::CookedKind::Collision, key);
 }
 
 std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::span<const Guid> meshes,
