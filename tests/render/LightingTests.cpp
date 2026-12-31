@@ -183,15 +183,19 @@ struct LightingFixture
         REQUIRE(frameConstants.has_value());
         const std::optional<std::vector<std::byte>> lightingShader =
             kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "lighting.spv");
+        const std::optional<std::vector<std::byte>> lightingVertexShader =
+            kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "lighting_vertex.spv");
         const std::optional<std::vector<std::byte>> fillShader =
             kay::readBinaryFile(std::filesystem::path(KAY_TEST_SHADER_DIR) / "gbuffer_fill_test.spv");
         const std::optional<std::vector<std::byte>> texelReadShader =
             kay::readBinaryFile(std::filesystem::path(KAY_TEST_SHADER_DIR) / "texel_read_test.spv");
         REQUIRE(lightingShader.has_value());
+        REQUIRE(lightingVertexShader.has_value());
         REQUIRE(fillShader.has_value());
         REQUIRE(texelReadShader.has_value());
         kay::render::LightingPassDesc passDesc;
         passDesc.shader = *lightingShader;
+        passDesc.vertexShader = *lightingVertexShader;
         pass = LightingPass::create(*device, passDesc);
         REQUIRE(pass.has_value());
         const std::optional<std::vector<std::byte>> clustersShader =

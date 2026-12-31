@@ -24,8 +24,8 @@
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 
-#ifndef KAY_TEST_SHADER_DIR
-#    error "KAY_TEST_SHADER_DIR must name the compiled test shaders (defined in tests/CMakeLists.txt)"
+#if !defined(KAY_TEST_SHADER_DIR) || !defined(KAY_SHADER_DIR)
+#    error "KAY_TEST_SHADER_DIR and KAY_SHADER_DIR must name the compiled shaders (tests/CMakeLists.txt)"
 #endif
 
 namespace
@@ -264,6 +264,58 @@ TEST_CASE("rhi::Device: reloadShaders rebuilds compute pipelines, and every pipe
     device->destroyPipeline(graphics);
     checkResult(device->reloadShaders(), 1, 0, 0);
     checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: a pipeline whose vertex shader has a module of its own, and its reload")
+{
+    const std::vector<std::byte> red = readTestShader("reload_red.spv");
+    const std::vector<std::byte> green = readTestShader("reload_green.spv");
+    // A module without vertex shaders: the one of the pass "Lighting".
+    const std::optional<std::vector<std::byte>> fragmentOnly =
+        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "lighting.spv");
+    REQUIRE(fragmentOnly.has_value());
+    const ScratchDirectory scratch("kay-shader-reload-vertex");
+    const std::filesystem::path fragmentPath = scratch.path() / "fragment.spv";
+    const std::filesystem::path vertexPath = scratch.path() / "vertex.spv";
+    writeFile(fragmentPath, green);
+    writeFile(vertexPath, red);
+
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    TextureDesc textureDesc;
+    textureDesc.width = kTargetSize;
+    textureDesc.height = kTargetSize;
+    textureDesc.format = Format::Rgba8Unorm;
+    textureDesc.usage = TextureUsage::ColorAttachment | TextureUsage::CopySource;
+    const TextureHandle target = device->createTexture(textureDesc);
+    REQUIRE(target);
+    GraphicsPipelineDesc desc = triangleDesc(green, Format::Rgba8Unorm, fragmentPath);
+    desc.vertexShader = red;
+    desc.vertexShaderPath = vertexPath;
+    const PipelineHandle pipeline = device->createGraphicsPipeline(desc);
+    REQUIRE(pipeline);
+    CHECK((drawnColor(*device, pipeline, target) == kGreen)); // the fragment shader of `shader`
+    checkResult(device->reloadShaders(), 1, 0, 0);
+
+    // Either file rebuilds the pipeline.
+    writeFile(fragmentPath, red);
+    checkResult(device->reloadShaders(), 1, 1, 0);
+    CHECK((drawnColor(*device, pipeline, target) == kRed));
+    writeFile(vertexPath, green);
+    checkResult(device->reloadShaders(), 1, 1, 0);
+    CHECK((drawnColor(*device, pipeline, target) == kRed));
+    checkResult(device->reloadShaders(), 1, 0, 0);
+    {
+        // The entry point is looked for in the module of the vertex shader, and in no other.
+        const ExpectedErrors expectedErrors;
+        writeFile(vertexPath, *fragmentOnly);
+        checkResult(device->reloadShaders(), 1, 0, 1);
+        std::error_code error;
+        REQUIRE(std::filesystem::remove(vertexPath, error));
+        checkResult(device->reloadShaders(), 1, 0, 1);
+    }
+    CHECK((drawnColor(*device, pipeline, target) == kRed));
+    CHECK(device->validationMessageCount() == 0u);
 }
 
 TEST_CASE("rhi::Device: a pipeline reloaded between frames waits for the frames that use it")

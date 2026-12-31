@@ -8,7 +8,8 @@
 // one computed every frame (shaders/ambient_occlusion.slang). One spot light can cast a shadow, through the
 // shadow map that the pass "Shadow" draws (shaders/shadow.slang). With a multisampled G-buffer (MSAA) two
 // other passes write all of hdr: psMainMultisampled computes every pixel from its sample 0 and marks those on
-// the edges (common/msaa.slang), psMainEdges computes those sample by sample.
+// the edges (common/msaa.slang), psMainEdges computes those sample by sample. The vertex shaders are in
+// lighting_vertex.slang.
 
 import common.bindless;
 import common.brdf;
@@ -89,28 +90,10 @@ struct PushConstants
 [[vk::push_constant]]
 PushConstants pushConstants;
 
-// Draw 3 vertices with no vertex buffer and culling disabled: one triangle that covers the viewport (the
-// same as shaders/tonemap.slang). psMain reads the targets by pixel.
-[shader("vertex")]
-float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
-{
-    let corner = float2(float((vertexId << 1) & 2), float(vertexId & 2));
-    return float4(corner * 2.0 - 1.0, 0.0, 1.0);
-}
-
-// The depth that psMainMultisampled writes into the mask of the edges, and the one of the triangle of
-// vsMainEdges: with the test Less, only the edges let psMainEdges run.
+// The depth that psMainMultisampled writes into the mask of the edges. The triangle of vsMainEdges is between
+// the two: with the test Less, only the edges let psMainEdges run.
 static const float kEdgeDepth = 1.0;
 static const float kNotEdgeDepth = 0.0;
-static const float kEdgeTestDepth = 0.5;
-
-// The same triangle at kEdgeTestDepth, for psMainEdges.
-[shader("vertex")]
-float4 vsMainEdges(uint vertexId : SV_VertexID) : SV_Position
-{
-    let corner = float2(float((vertexId << 1) & 2), float(vertexId & 2));
-    return float4(corner * 2.0 - 1.0, kEdgeTestDepth, 1.0);
-}
 
 // One sample of the G-buffer, read and decoded: everything the light of a point depends on.
 struct GBufferSample
@@ -190,6 +173,22 @@ float3 directRadiance(BrdfMaterial material, BrdfView view, Light light, GBuffer
     return evaluateBrdf(material, view, toLight) * light.intensity * (attenuation * nDotL);
 }
 
+// `start` plus the light of the point and spot lights of a cluster, whose list starts at `list`, that a sample
+// sends toward the camera. The sum goes on from `start`, and not from 0, so that it adds the lights in the order
+// of the loop over all of them: the same image, to the last bit.
+float3 addClusterLights(float3 start, BrdfMaterial material, BrdfView view, GBufferSample sample, uint list)
+{
+    var radiance = start;
+    let count = pushConstants.clusters[list];
+    for (uint i = 1; i <= count; ++i)
+    {
+        let light = pushConstants.clusters[list + i];
+        radiance += directRadiance(material, view, pushConstants.lights[light], sample,
+                                   light == pushConstants.shadowLight);
+    }
+    return radiance;
+}
+
 // The light a sample sends toward the camera, from the lights and from the ambient light: what the pass adds
 // to hdr. Apart from the reading of the targets, so that with MSAA (M6.6) the pass can call it for every
 // sample of the pixels on the edges. With the clusters, `list` is where the list of the sample's one starts.
@@ -215,14 +214,14 @@ float3 shadeSample(GBufferSample sample, float3 cameraPosition, uint list)
         let light = pushConstants.directionalLights[i];
         radiance += directRadiance(material, view, pushConstants.lights[light], sample, false);
     }
-    let count = pushConstants.clusters[list];
-    for (uint i = 1; i <= count; ++i)
+    // The GPU computes many pixels together, 64 on AMD, and almost always they are all in one cluster. Then the
+    // list is the same for all, and saying so to the compiler makes it read each light once instead of once a
+    // pixel: a quarter less of the pass's time (Docs/ottimizzazioni.md).
+    if (WaveActiveAllEqual(list))
     {
-        let light = pushConstants.clusters[list + i];
-        radiance += directRadiance(material, view, pushConstants.lights[light], sample,
-                                   light == pushConstants.shadowLight);
+        return addClusterLights(radiance, material, view, sample, WaveReadLaneFirst(list));
     }
-    return radiance;
+    return addClusterLights(radiance, material, view, sample, list);
 }
 
 // The world-space point of the pixel whose center is `pixel` (SV_Position) at reversed-Z depth `depth`: the

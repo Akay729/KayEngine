@@ -23,8 +23,12 @@ struct LightingPassDesc
 {
     // SPIR-V of shaders/lighting.slang (bin/shaders/lighting.spv). Copied: it can be freed afterwards.
     std::span<const std::byte> shader;
-    // The file `shader` came from, so that Device::reloadShaders rebuilds the pipeline when it changes (F5).
+    // SPIR-V of shaders/lighting_vertex.slang (bin/shaders/lighting_vertex.spv). Copied, like `shader`.
+    std::span<const std::byte> vertexShader;
+    // The files they came from, both or neither, so that Device::reloadShaders rebuilds the pipelines when
+    // they change (F5).
     std::filesystem::path shaderPath;
+    std::filesystem::path vertexShaderPath;
 };
 
 // What a frame of the pass needs besides the lights.

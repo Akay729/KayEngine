@@ -342,6 +342,7 @@ if (!pipeline)
 | --- | --- | --- |
 | `shader` | vuoto | Il modulo SPIR-V scritto dalla build (`bin/shaders/<nome>.spv`) |
 | `shaderPath` | vuoto | Il file da cui viene `shader`: `reloadShaders` lo rilegge (vedi sotto). Vuoto: la pipeline non si ricarica mai |
+| `vertexShader`, `vertexShaderPath` | vuoti | Il modulo SPIR-V con il vertex shader, e il suo file, quando `shader` ha solo i fragment shader. Serve ai fragment shader che usano i subgroup (`WaveActiveAllEqual` e simili): alcune GPU, come llvmpipe, li hanno lì e non nei vertex shader, e rifiutano un modulo con entrambi. Con `shaderPath` va dato anche `vertexShaderPath`: `reloadShaders` rilegge i due file |
 | `vertexEntryPoint` | `"vsMain"` | Entry point del vertex shader |
 | `fragmentEntryPoint` | `"psMain"` | Entry point del fragment shader; vuoto per una pipeline che scrive solo la profondità |
 | `colorFormats` | vuoto | Formati dei target di colore, in ordine, al massimo `kMaxColorTargets` (8; 4 fino a M6.3) |
@@ -658,7 +659,7 @@ Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per e
 
 `validationMessageCount()` dice quanti avvisi ed errori ha segnalato la validation, `loaderMessageCount()` quanti ne ha segnalati il loader Vulkan. Una tappa è chiusa solo se restano entrambi a zero: se non lo sono, i test falliscono e la sandbox esce con codice 1. Il messaggio completo è nel log, con il prefisso `Vulkan validation:` (e il nome della regola violata) o `Vulkan loader:`.
 
-Requisiti: un driver Vulkan 1.3 e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa; buffer, texture, pipeline, timer e barriere, arrivati da M2.1 in poi, finora solo con NVIDIA e llvmpipe.
+Requisiti: un driver Vulkan 1.3 con le funzioni di [ARCHITECTURE.md §4](../../ARCHITECTURE.md), compresi i subgroup con vote e ballot nei fragment shader, e, per la validation, il pacchetto `vulkan-validation-layers`. Il Vulkan SDK non serve. Provato con NVIDIA (RTX 4060, driver 620), RADV (Radeon 610M) e llvmpipe di Mesa; buffer, texture, pipeline, timer e barriere, arrivati da M2.1 in poi, finora solo con NVIDIA e llvmpipe.
 
 Gli avvisi del loader di solito indicano un problema dell'ambiente e non del codice: per esempio manifest di layer duplicati lasciati da un vecchio installer del driver. Uno solo non viene contato: quello per un driver il cui `vkCreateInstance` restituisce `VK_ERROR_INCOMPATIBLE_DRIVER` (-9), cioè un driver per un altro hardware o un altro sistema, che il loader salta. Lo fa per esempio Dozen, il driver di Mesa per Direct3D 12 sotto WSL, che il pacchetto `mesa-vulkan-drivers` di Fedora installa anche su Linux. Finisce nel log come informazione, con il prefisso `Vulkan loader:`. Come riconoscerli è spiegato in [ARCHITECTURE.md §9, Problemi noti](../../ARCHITECTURE.md#9-stato). Il loader si ascolta solo mentre la validation è attiva.
 

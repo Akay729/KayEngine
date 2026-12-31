@@ -4669,8 +4669,13 @@ Criterio della tappa:
 - **In due passi.** I thread di un gruppo (4 × 3 × 4 cluster) scelgono insieme le luci che toccano il blocco, poi ognuno prova solo quelle. 1024 luci costano 0,24–0,27 ms.
 - **Le spot:** la sfera e il cono contro il blocco, come da piano. La CPU toglie prima le luci fuori dall'inquadratura.
 - **Senza `range`:** fino a 0,01 lux. È una soglia prudente: l'immagine non cambia di un byte, ma una lampada da 64 candele arriva a 80 m. Il livello generato ha i `range`; nella stanza di prova li hanno quattro luci su sette, e un cluster ne tiene in media 2,2.
-- **Le misure** sono nella [scheda di render](Docs/Moduli/render.md#costo-dei-cluster). In breve, "Lighting" con il pass nuovo compreso: 8 luci da 1,00 a 0,66 ms, 64 da 5,15 a 1,15, 256 da 19,4 a 2,1, 1024 in 40 stanze da 78,9 a 2,2.
-- **Il caso peggiore** è una vista in cui ogni luce arriva ovunque: con 32 luci si perde il 40% (da 6,9 a 9,9 ms). Leggere le luci una volta per gruppo di pixel lo annulla e toglie un altro 25% in tutti gli altri casi, ma chiede alla GPU i subgroup nei fragment shader: misurata, non applicata, **da decidere** ([ottimizzazioni](Docs/ottimizzazioni.md#luci-che-non-arrivano)).
+- **Le misure** sono nella [scheda di render](Docs/Moduli/render.md#costo-dei-cluster). In breve, "Lighting" con il pass nuovo compreso: 8 luci da 1,00 a 0,60 ms, 64 da 5,15 a 0,92, 256 da 19,4 a 1,7, 1024 in 40 stanze da 78,9 a 1,75 (con la lettura per gruppi di pixel, qui sotto).
+- **Il caso peggiore** è una vista in cui ogni luce arriva ovunque: con 32 luci si perdeva il 40% (da 6,9 a 9,9 ms).
+- **La lettura per gruppi di pixel**, un commit a parte, deciso dal progetto dopo la misura: "Lighting" dal 15 al 35% in meno, e il caso peggiore a 7,2 ms.
+  - Richiede i subgroup nei fragment shader: RADV e llvmpipe li hanno; sulla RTX 4060 è da provare.
+  - llvmpipe non li ha nei vertex shader, e la validation rifiutava `lighting.spv`: da qui `lighting_vertex.slang` e `GraphicsPipelineDesc::vertexShader`.
+  - La prima versione sommava le luci in un altro ordine e cambiava l'ultimo bit di qualche pixel. Ora l'immagine è di nuovo identica al byte.
+  - Controlli: 519 casi su 519 nelle stesse cinque configurazioni, sulla Radeon e su llvmpipe.
 - **`--lights` resta a 64:** le sue luci arrivano ovunque, e oltre 64 non starebbero in un cluster. Per 256 e 1024 luci si usa il livello generato (`make_test_level.py --lights N`).
 - **Le immagini non cambiano:** 30 viste su 30 del livello da 15 celle e 30 luci, e la cattura di riferimento della stanza, sono identiche al byte con i cluster accesi e spenti.
 - **Controlli:** 518 casi su 518 in `debug`, `release` e `profile`, con ASan e UBSan e con ThreadSanitizer, ogni volta sulla Radeon "Lucienne" e su llvmpipe, più le altre 13 voci di ctest. Nessun warning, nemmeno in `debug` con Tracy.

@@ -276,10 +276,14 @@ constexpr f64 kBytesPerKiB = 1024.0;
     {
         return nullptr;
     }
+    KAY_ASSERT_MSG(desc.vertexShader.empty() == desc.vertexShaderPath.empty(),
+                   "GraphicsPipelineDesc: with shaderPath, vertexShader needs vertexShaderPath");
     auto source = std::make_unique<PipelineSource>();
     source->graphics = desc;
     source->graphics.shader = {};
+    source->graphics.vertexShader = {};
     source->shaderHash = hashBytes(desc.shader);
+    source->vertexShaderHash = desc.vertexShader.empty() ? 0 : hashBytes(desc.vertexShader);
     return source;
 }
 
@@ -400,7 +404,8 @@ void Device::Impl::destroyPipelineResources()
     pipelineCache = VK_NULL_HANDLE;
 }
 
-VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::span<const std::byte> shader)
+VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::span<const std::byte> shader,
+                                       std::span<const std::byte> vertexShader)
 {
     KAY_PROFILE_ZONE("Build graphics pipeline");
     const std::string_view name = desc.debugName;
@@ -409,7 +414,21 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
         return VK_NULL_HANDLE;
     }
     const std::optional<std::vector<u32>> words = spirvWords(shader, name);
-    if (!words.has_value() || !checkEntryPoint(*words, kExecutionModelVertex, desc.vertexEntryPoint, name))
+    if (!words.has_value())
+    {
+        return VK_NULL_HANDLE;
+    }
+    std::optional<std::vector<u32>> vertexWords;
+    if (!vertexShader.empty())
+    {
+        vertexWords = spirvWords(vertexShader, name);
+        if (!vertexWords.has_value())
+        {
+            return VK_NULL_HANDLE;
+        }
+    }
+    if (!checkEntryPoint(vertexWords ? *vertexWords : *words, kExecutionModelVertex, desc.vertexEntryPoint,
+                         name))
     {
         return VK_NULL_HANDLE;
     }
@@ -423,11 +442,18 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
     {
         return VK_NULL_HANDLE;
     }
+    const VkShaderModule vertexModule =
+        vertexWords ? createShaderModule(device.device, *vertexWords) : module;
+    if (vertexModule == VK_NULL_HANDLE)
+    {
+        vkDestroyShaderModule(device.device, module, nullptr);
+        return VK_NULL_HANDLE;
+    }
 
     std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = module;
+    stages[0].module = vertexModule;
     stages[0].pName = desc.vertexEntryPoint.c_str();
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -539,6 +565,10 @@ VkPipeline Device::Impl::buildPipeline(const GraphicsPipelineDesc& desc, std::sp
     const VkResult created =
         vkCreateGraphicsPipelines(device.device, pipelineCache, 1, &info, nullptr, &pipeline);
     vkDestroyShaderModule(device.device, module, nullptr);
+    if (vertexModule != module)
+    {
+        vkDestroyShaderModule(device.device, vertexModule, nullptr);
+    }
     if (!succeeded(created, "vkCreateGraphicsPipelines"))
     {
         logError("Cannot create pipeline '{}'", name);
@@ -592,7 +622,7 @@ PipelineHandle Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc)
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
     PipelineRecord record;
-    record.pipeline = impl.buildPipeline(desc, desc.shader);
+    record.pipeline = impl.buildPipeline(desc, desc.shader, desc.vertexShader);
     if (record.pipeline == VK_NULL_HANDLE)
     {
         return {};
@@ -635,8 +665,18 @@ ShaderReloadResult Device::reloadShaders()
     ShaderReloadResult result;
     // Each file is read once, however many pipelines come from it; nullopt when it cannot be read.
     std::map<std::filesystem::path, std::optional<std::vector<std::byte>>> files;
+    const auto read =
+        [&files](const std::filesystem::path& path) -> const std::optional<std::vector<std::byte>>&
+    {
+        const auto [file, firstRead] = files.try_emplace(path);
+        if (firstRead)
+        {
+            file->second = readBinaryFile(path); // logs why it fails
+        }
+        return file->second;
+    };
     impl.pipelines.forEach(
-        [&impl, &result, &files](PipelineHandle, PipelineRecord& record)
+        [&impl, &result, &read](PipelineHandle, PipelineRecord& record)
         {
             if (record.source == nullptr)
             {
@@ -649,24 +689,37 @@ ShaderReloadResult Device::reloadShaders()
             const std::string_view name = graphics ? source.graphics.debugName : source.compute.debugName;
             ++result.checked;
 
-            const auto [file, firstRead] = files.try_emplace(path);
-            if (firstRead)
-            {
-                file->second = readBinaryFile(path); // logs why it fails
-            }
-            if (!file->second.has_value())
+            const std::optional<std::vector<std::byte>>& file = read(path);
+            if (!file.has_value())
             {
                 logError("Pipeline '{}' keeps its shader: {} cannot be read", name, toUtf8String(path));
                 ++result.failed;
                 return;
             }
-            const std::span<const std::byte> spirv = *file->second;
+            const std::span<const std::byte> spirv = *file;
             const u64 hash = hashBytes(spirv);
-            if (hash == source.shaderHash)
+            // The vertex shader, when it has a file of its own.
+            std::span<const std::byte> vertexSpirv;
+            u64 vertexHash = 0;
+            if (graphics && !source.graphics.vertexShaderPath.empty())
+            {
+                const std::filesystem::path& vertexPath = source.graphics.vertexShaderPath;
+                const std::optional<std::vector<std::byte>>& vertexFile = read(vertexPath);
+                if (!vertexFile.has_value())
+                {
+                    logError("Pipeline '{}' keeps its shader: {} cannot be read", name,
+                             toUtf8String(vertexPath));
+                    ++result.failed;
+                    return;
+                }
+                vertexSpirv = *vertexFile;
+                vertexHash = hashBytes(vertexSpirv);
+            }
+            if (hash == source.shaderHash && vertexHash == source.vertexShaderHash)
             {
                 return;
             }
-            const VkPipeline pipeline = graphics ? impl.buildPipeline(source.graphics, spirv)
+            const VkPipeline pipeline = graphics ? impl.buildPipeline(source.graphics, spirv, vertexSpirv)
                                                  : impl.buildPipeline(source.compute, spirv);
             if (pipeline == VK_NULL_HANDLE)
             {
@@ -680,6 +733,7 @@ ShaderReloadResult Device::reloadShaders()
             old.pipeline = std::exchange(record.pipeline, pipeline);
             impl.releaseLater(old);
             source.shaderHash = hash;
+            source.vertexShaderHash = vertexHash;
             ++result.reloaded;
             logInfo("Pipeline '{}' reloaded from {}", name, toUtf8String(path));
         });

@@ -212,13 +212,14 @@ struct UploadBatch
     std::vector<VkImageMemoryBarrier2> imageAcquires;
 };
 
-// What Device::reloadShaders needs to build a pipeline again: the desc it was created with, whose shader span
-// is left empty, and a hash of the SPIR-V the pipeline runs now.
+// What Device::reloadShaders needs to build a pipeline again: the desc it was created with, whose shader
+// spans are left empty, and the hashes of the SPIR-V the pipeline runs now.
 struct PipelineSource
 {
     GraphicsPipelineDesc graphics; // for a graphics pipeline
     ComputePipelineDesc compute;   // for a compute pipeline
     u64 shaderHash = 0;
+    u64 vertexShaderHash = 0; // of GraphicsPipelineDesc::vertexShader; 0 without
 };
 
 struct PipelineRecord
@@ -510,7 +511,8 @@ struct Device::Impl
     // Builds the Vulkan pipeline of `desc` from the SPIR-V `shader` (desc.shader is not read), with the
     // engine's pipeline layout and through the pipeline cache. VK_NULL_HANDLE (logged) on failure.
     [[nodiscard]] VkPipeline buildPipeline(const GraphicsPipelineDesc& desc,
-                                           std::span<const std::byte> shader);
+                                           std::span<const std::byte> shader,
+                                           std::span<const std::byte> vertexShader);
     [[nodiscard]] VkPipeline buildPipeline(const ComputePipelineDesc& desc,
                                            std::span<const std::byte> shader);
 

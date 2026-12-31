@@ -92,6 +92,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path ambientOcclusionPath = desc.shaderFolder / "ambient_occlusion.spv";
     const std::filesystem::path lightClustersPath = desc.shaderFolder / "light_clusters.spv";
     const std::filesystem::path lightingPath = desc.shaderFolder / "lighting.spv";
+    const std::filesystem::path lightingVertexPath = desc.shaderFolder / "lighting_vertex.spv";
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
     const std::filesystem::path exposurePath = desc.shaderFolder / "exposure.spv";
     const std::filesystem::path tonemapPath = desc.shaderFolder / "tonemap.spv";
@@ -102,6 +103,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
     const std::optional<std::vector<std::byte>> lightClustersShader = readBinaryFile(lightClustersPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
+    const std::optional<std::vector<std::byte>> lightingVertexShader = readBinaryFile(lightingVertexPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
     const std::optional<std::vector<std::byte>> exposureShader = readBinaryFile(exposurePath);
     const std::optional<std::vector<std::byte>> tonemapShader = readBinaryFile(tonemapPath);
@@ -109,8 +111,8 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
     if (!gbufferShader || !ambientOcclusionShader || !lightClustersShader || !lightingShader ||
-        !gbufferViewShader || !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader ||
-        !taaShader)
+        !lightingVertexShader || !gbufferViewShader || !exposureShader || !tonemapShader ||
+        !debugDrawShader || !shadowShader || !taaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -136,6 +138,8 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     LightingPassDesc lightingDesc;
     lightingDesc.shader = *lightingShader;
     lightingDesc.shaderPath = lightingPath;
+    lightingDesc.vertexShader = *lightingVertexShader;
+    lightingDesc.vertexShaderPath = lightingVertexPath;
     impl->lightingPass = LightingPass::create(device, lightingDesc);
     GBufferViewPassDesc gbufferViewDesc;
     gbufferViewDesc.shader = *gbufferViewShader;

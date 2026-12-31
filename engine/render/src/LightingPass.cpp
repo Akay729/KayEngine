@@ -101,6 +101,8 @@ std::optional<LightingPass> LightingPass::create(rhi::Device& device, const Ligh
     rhi::GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.shader = desc.shader;
     pipelineDesc.shaderPath = desc.shaderPath;
+    pipelineDesc.vertexShader = desc.vertexShader;
+    pipelineDesc.vertexShaderPath = desc.vertexShaderPath;
     pipelineDesc.colorFormats = {kGBufferHdrFormat};
     pipelineDesc.cullMode = rhi::CullMode::None;
     pipelineDesc.blend = rhi::BlendMode::Additive;

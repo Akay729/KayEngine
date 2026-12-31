@@ -303,15 +303,19 @@ struct RendererFixture
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "tonemap.spv");
     const std::optional<std::vector<std::byte>> lightingShader =
         kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "lighting.spv");
+    const std::optional<std::vector<std::byte>> lightingVertexShader =
+        kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "lighting_vertex.spv");
     REQUIRE(gbufferShader.has_value());
     REQUIRE(tonemapShader.has_value());
     REQUIRE(lightingShader.has_value());
+    REQUIRE(lightingVertexShader.has_value());
     kay::render::GBufferPassDesc gbufferDesc;
     gbufferDesc.shader = *gbufferShader;
     std::optional<GBufferPass> gbufferPass = GBufferPass::create(device, gbufferDesc);
     REQUIRE(gbufferPass.has_value());
     kay::render::LightingPassDesc lightingDesc;
     lightingDesc.shader = *lightingShader;
+    lightingDesc.vertexShader = *lightingVertexShader;
     std::optional<LightingPass> lightingPass = LightingPass::create(device, lightingDesc);
     REQUIRE(lightingPass.has_value());
     kay::render::TonemapPassDesc tonemapDesc;
@@ -1193,8 +1197,8 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
     for (const char* name :
-         {"gbuffer.spv", "ambient_occlusion.spv", "light_clusters.spv", "lighting.spv", "gbuffer_view.spv",
-          "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
+         {"gbuffer.spv", "ambient_occlusion.spv", "light_clusters.spv", "lighting.spv", "lighting_vertex.spv",
+          "gbuffer_view.spv", "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,

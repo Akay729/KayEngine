@@ -79,6 +79,13 @@ struct GraphicsPipelineDesc
     // The file `shader` was read from. When set, Device::reloadShaders reads it again and, if the SPIR-V has
     // changed, rebuilds the pipeline from it (during development, after F5). Empty: never reloaded.
     std::filesystem::path shaderPath;
+    // The module with the vertex shader, when `shader` has only the fragment shaders; empty: `shader` has
+    // both. For the fragment shaders that use subgroup operations (WaveActiveAllEqual and the like), which
+    // some GPUs have there and not in the vertex shaders: they refuse a module with both. Copied, like
+    // `shader`.
+    std::span<const std::byte> vertexShader;
+    // The file of `vertexShader`: set when both it and shaderPath are, so that reloads read the two.
+    std::filesystem::path vertexShaderPath;
     std::string vertexEntryPoint = "vsMain";
     // Empty for a pipeline that only writes depth.
     std::string fragmentEntryPoint = "psMain";

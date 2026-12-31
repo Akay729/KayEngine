@@ -12,6 +12,7 @@ kay_add_shaders(kay-shaders
         imgui.slang
         light_clusters.slang
         lighting.slang
+        lighting_vertex.slang
         shadow.slang
         taa.slang
         tonemap.slang)

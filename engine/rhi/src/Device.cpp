@@ -210,6 +210,23 @@ template <usize N>
     return std::nullopt;
 }
 
+// True when the fragment shaders can compare a value among the pixels that the GPU computes together, and
+// read that of the first of them (shaders/lighting.slang): properties, not features that vk-bootstrap can
+// require.
+[[nodiscard]] bool hasFragmentSubgroups(const vkb::PhysicalDevice& gpu)
+{
+    VkPhysicalDeviceVulkan11Properties properties11{};
+    properties11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES;
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties.pNext = &properties11;
+    vkGetPhysicalDeviceProperties2(gpu.physical_device, &properties);
+    constexpr VkSubgroupFeatureFlags kOperations =
+        VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT;
+    return (properties11.subgroupSupportedStages & VK_SHADER_STAGE_FRAGMENT_BIT) != 0 &&
+           (properties11.subgroupSupportedOperations & kOperations) == kOperations;
+}
+
 [[nodiscard]] GpuInfo describeGpu(const vkb::PhysicalDevice& gpu)
 {
     VkPhysicalDeviceVulkan12Properties properties12{};
@@ -586,6 +603,11 @@ bool Device::Impl::createDevice()
                      kMaxColorTargets);
             continue;
         }
+        if (!hasFragmentSubgroups(candidate))
+        {
+            logDebug("GPU {} skipped: no subgroup vote and ballot in the fragment shaders", candidate.name);
+            continue;
+        }
         logDebug("GPU candidate: {} ({})", candidate.name,
                  toString(toGpuType(candidate.properties.deviceType)));
         usableGpus += usableGpus.empty() ? "" : ", ";
@@ -613,7 +635,9 @@ bool Device::Impl::createDevice()
         }
         else
         {
-            logError("No GPU has a queue family with graphics, compute and presentation");
+            logError("No GPU has a queue family with graphics, compute and presentation, {} color targets, "
+                     "and subgroup vote and ballot in the fragment shaders",
+                     kMaxColorTargets);
         }
         return false;
     }

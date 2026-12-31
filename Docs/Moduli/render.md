@@ -1133,14 +1133,15 @@ Misurato il 31 dicembre 2026 sulla Radeon "Lucienne", in `release` a 1280×720 c
 
 | Luci | Senza cluster: "Lighting" | Con i cluster: "LightClusters" + "Lighting" | In un cluster, in media e al massimo |
 | --- | --- | --- | --- |
-| 8, in 8 stanze | 1,00 ms | 0,02 + 0,65 ms | 0,7 e 4 |
-| 64, in 8 stanze | 5,15 ms | 0,03 + 1,12 ms | 2,8 e 12 |
-| 256, in 8 stanze | 19,4 ms | 0,07 + 2,07 ms | 7,3 e 49 |
-| 1024, in 8 stanze | 80,5 ms | 0,24 + 6,52 ms | 29 e 170: 447 cluster pieni |
-| 1024, in 40 stanze | 78,9 ms | 0,27 + 1,91 ms | 6,5 e 291: 8 cluster pieni |
+| 8, in 8 stanze | 1,00 ms | 0,02 + 0,58 ms | 0,7 e 4 |
+| 64, in 8 stanze | 5,15 ms | 0,03 + 0,89 ms | 2,8 e 12 |
+| 256, in 8 stanze | 19,4 ms | 0,07 + 1,59 ms | 7,3 e 49 |
+| 1024, in 8 stanze | 80,5 ms | 0,24 + 5,00 ms | 29 e 170: 447 cluster pieni |
+| 1024, in 40 stanze | 78,9 ms | 0,27 + 1,48 ms | 6,5 e 291: 8 cluster pieni |
 
-- Con i portali accesi, come sempre in un livello, le 1024 luci delle 40 stanze diventano 76: 0,05 + 2,04 ms, contro 6,31 senza cluster.
-- **Il caso peggiore** è quando tutte le luci arrivano ovunque (`--lights N`, nella stanza di prova): l'elenco non toglie nulla e leggerlo costa. Con 8 luci non cambia (3,2 ms), con 32 "Lighting" passa da 6,9 a 9,9 ms, con 64 da 13,3 a 18,6. Come evitarlo è in [ottimizzazioni](../ottimizzazioni.md#luci-che-non-arrivano).
+- Con i portali accesi, come sempre in un livello, le 1024 luci delle 40 stanze diventano 76: 0,04 + 1,47 ms, contro 6,31 senza cluster.
+- **Il caso peggiore** è quando tutte le luci arrivano ovunque (`--lights N`, nella stanza di prova): l'elenco non toglie nulla. Con 32 luci "Lighting" passa da 6,9 a 7,2 ms, con 64 da 13,3 a 14,1.
+- **I pixel si calcolano a gruppi** (64 su AMD, i subgroup), e quasi sempre un gruppo sta tutto in un cluster: allora "Lighting" legge ogni luce una volta per tutti. Vale dal 15 al 35% del pass; senza, le 32 luci del caso peggiore costavano 9,9 ms.
 - Una griglia di 32 × 18 riquadri toglie a "Lighting" dall'1 al 3%, meno di quanto costa in più riempirla (0,19 ms invece di 0,08 con 256 luci).
 - Sulla CPU il pass costa 0,003 ms.
 
