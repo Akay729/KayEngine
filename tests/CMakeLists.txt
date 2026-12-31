@@ -6,9 +6,7 @@ add_executable(kay-tests
     ScopedLogLevel.h
     ScratchDirectory.h
     assets/ImageTests.cpp
-    assets/LightsFileTests.cpp
     assets/MeshTests.cpp
-    assets/SceneAssetTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp
     core/EnvironmentTests.cpp
@@ -24,6 +22,9 @@ add_executable(kay-tests
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
+    import/GltfTests.cpp
+    import/ImageFileTests.cpp
+    import/LightsFileTests.cpp
     io/FileSystemTests.cpp
     io/JsonTests.cpp
     io/SettingsFileTests.cpp
@@ -82,8 +83,8 @@ add_executable(kay-tests
 # exceptions and RTTI, which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not
 # reach this target.
 target_link_libraries(kay-tests
-    PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render doctest::doctest
-            kay-warnings kay-sanitizers kay-architecture)
+    PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render kay::import
+            doctest::doctest kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):

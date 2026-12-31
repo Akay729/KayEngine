@@ -10,9 +10,9 @@
 #include <string_view>
 #include <vector>
 
-#include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
+#include "kay/import/LightsFile.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Scene.h"
 
@@ -35,12 +35,12 @@ struct LightPlacement
 [[nodiscard]] LightPlacement lightPlacement(const math::Mat4& world);
 
 // The lights of `asset` as its nodes place them, in the order of the nodes.
-[[nodiscard]] std::vector<assets::PlacedLight> placedLights(const assets::SceneAsset& asset);
+[[nodiscard]] std::vector<import::PlacedLight> placedLights(const assets::SceneAsset& asset);
 // The lights of `scene`, with the world transforms of the last Scene::updateTransforms.
-[[nodiscard]] std::vector<assets::PlacedLight> placedLights(const scene::Scene& scene);
+[[nodiscard]] std::vector<import::PlacedLight> placedLights(const scene::Scene& scene);
 
 // Adds `light` to `scene` on a root node of its own, with its name: moving that node moves nothing else.
-scene::LightHandle addLight(scene::Scene& scene, const assets::PlacedLight& light);
+scene::LightHandle addLight(scene::Scene& scene, const import::PlacedLight& light);
 
 // Makes `light` the one that casts the shadow (assets::Light::castsShadow), and no other light of `scene`; an
 // invalid handle leaves no light casting it.
@@ -50,7 +50,7 @@ void chooseShadowLight(scene::Scene& scene, scene::LightHandle light);
 [[nodiscard]] bool chooseShadowLight(scene::Scene& scene, std::string_view name);
 
 // The file that keeps the lights of the scene in `scenePath`, beside it: room.lights.gltf for room.glb
-// (assets::saveLights writes it, assets::loadGltf reads it).
+// (import::saveLights writes it, import::loadGltf reads it).
 [[nodiscard]] std::filesystem::path lightsPath(const std::filesystem::path& scenePath);
 
 // Where the lights of the scene in `scenePath` are saved: in the file above. The scenes of `scenesFolder`

@@ -12,8 +12,8 @@
 
 #include "SceneLights.h"
 #include "kay/assets/Image.h"
-#include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/import/LightsFile.h"
 #include "kay/math/Math.h"
 
 namespace kay::sandbox
@@ -120,7 +120,7 @@ void SceneWindow::drawList(scene::Scene& scene)
         }
         const scene::Camera& camera = scene.camera();
         const math::Vec3 direction = camera.forward();
-        assets::PlacedLight added;
+        import::PlacedLight added;
         added.light.name = std::move(name);
         added.light.intensity = kBulbIntensity;
         added.position = {camera.position.x, camera.position.y, camera.position.z};

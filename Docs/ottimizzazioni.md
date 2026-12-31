@@ -113,7 +113,7 @@ Un triangolo più piccolo di un pixel costa quanto uno grande nella parte di geo
 
 **Guadagno.** Misurato sulla RTX 4060 il 15 dicembre 2026 disegnando solo un quinto dei triangoli delle parti grandi, cioè ciò che lascerebbe un buon livello di dettaglio: a 1280×720 "GBuffer" scende del 44% dal divano e del 63% dall'angolo; a 2560×1440 del 24 e del 46%. Sulla 610M, dove la geometria è quasi tutto il pass, di più. Lo stesso vale per la shadow map (M6.3), che ridisegna la geometria dalla luce.
 
-**Quando.** M8.2, dove arriva meshoptimizer, che è una dipendenza da approvare. Il piano di M8.2 non comprende ancora i livelli di dettaglio: va deciso.
+**Quando.** M8.2, dove arriva meshoptimizer, che è una dipendenza da approvare. Deciso il 31 dicembre 2026: i livelli si fanno in M8.2.
 
 ### Materiali a doppia faccia
 

@@ -99,7 +99,7 @@ kay_add_license(NAME VulkanMemoryAllocator VERSION 3.5.0 TERMS "MIT"
     SOURCE_DIR "${vulkanmemoryallocator_SOURCE_DIR}" FILES LICENSE.txt)
 
 # stb_image, header only and without a CMake project: kay-stb only adds its directory as a system include, so
-# its warnings do not reach the build. The implementation is compiled once, in engine/assets/src/StbImage.cpp.
+# its warnings do not reach the build. The implementation is compiled once, in engine/import/src/StbImage.cpp.
 FetchContent_Declare(stb
     URL https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz
     URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
@@ -111,7 +111,7 @@ add_library(kay-stb INTERFACE)
 target_include_directories(kay-stb SYSTEM INTERFACE "${stb_SOURCE_DIR}")
 
 # cgltf, header only and without a CMake project: kay-cgltf only adds its directory as a system include, like
-# kay-stb. The implementation is compiled once, in engine/assets/src/Cgltf.cpp.
+# kay-stb. The implementation is compiled once, in engine/import/src/Cgltf.cpp.
 FetchContent_Declare(cgltf
     URL https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz
     URL_HASH SHA256=84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a

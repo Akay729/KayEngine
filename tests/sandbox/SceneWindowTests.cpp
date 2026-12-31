@@ -15,9 +15,10 @@
 #include "SceneLights.h"
 #include "SceneWindow.h"
 #include "ScratchDirectory.h"
-#include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
+#include "kay/import/Gltf.h"
+#include "kay/import/LightsFile.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Scene.h"
 
@@ -27,7 +28,7 @@ namespace
 using kay::f32;
 using kay::u32;
 using kay::assets::LightType;
-using kay::assets::PlacedLight;
+using kay::import::PlacedLight;
 using kay::math::Mat4;
 using kay::math::Vec3;
 using kay::sandbox::SceneWindow;
@@ -201,7 +202,7 @@ TEST_CASE("sandbox::SceneWindow: lights are added where the camera is, moved, de
     CHECK(lights[1].direction[2] == doctest::Approx(turned.z));
 
     window.press("Save lights");
-    const std::optional<kay::assets::SceneAsset> saved = kay::assets::loadGltf(file);
+    const std::optional<kay::assets::SceneAsset> saved = kay::import::loadGltf(file);
     REQUIRE(saved.has_value());
     REQUIRE(saved->lights.size() == 2);
     CHECK(saved->lights[1].name == "Light 2");

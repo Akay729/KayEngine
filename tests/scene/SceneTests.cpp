@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // scene::Scene, without a GPU: the hierarchy and its world transforms, instances and lights, destruction, and
-// a scene built from the glTF test scene of tests/assets/data/ (see make_test_gltf.py).
+// a scene built from the glTF test scene of tests/import/data/ (see make_test_gltf.py).
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -13,6 +13,7 @@
 #include "ScopedLogLevel.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
+#include "kay/import/Gltf.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Scene.h"
 
@@ -234,7 +235,7 @@ TEST_CASE("scene::Scene: addAsset builds the nodes, instances and lights of a gl
     {
         // The test scene warns on purpose, about a line and missing tangents.
         const kay::tests::ExpectedErrors expectedErrors;
-        asset = kay::assets::loadGltf(std::filesystem::path(KAY_TEST_DATA_DIR) / "assets" / "data" /
+        asset = kay::import::loadGltf(std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" /
                                       "scene.gltf");
     }
     REQUIRE(asset.has_value());

@@ -28,11 +28,11 @@ bool turnTowards(LightPlacement& placement, const math::Vec3& direction)
 }
 
 // A light on a node with the world transform `world`: at its origin, shining along its -Z axis.
-[[nodiscard]] assets::PlacedLight placedLight(const assets::Light& light, const math::Mat4& world)
+[[nodiscard]] import::PlacedLight placedLight(const assets::Light& light, const math::Mat4& world)
 {
     const math::Vec3 position(world[3]);
     const math::Vec3 axis(world[2]);
-    assets::PlacedLight placed;
+    import::PlacedLight placed;
     placed.light = light;
     placed.position = {position.x, position.y, position.z};
     if (glm::length(axis) > 0.0f)
@@ -65,9 +65,9 @@ LightPlacement lightPlacement(const math::Mat4& world)
     return placement;
 }
 
-std::vector<assets::PlacedLight> placedLights(const assets::SceneAsset& asset)
+std::vector<import::PlacedLight> placedLights(const assets::SceneAsset& asset)
 {
-    std::vector<assets::PlacedLight> lights;
+    std::vector<import::PlacedLight> lights;
     for (const assets::Node& node : asset.nodes)
     {
         if (node.light != assets::kNoIndex)
@@ -79,9 +79,9 @@ std::vector<assets::PlacedLight> placedLights(const assets::SceneAsset& asset)
     return lights;
 }
 
-std::vector<assets::PlacedLight> placedLights(const scene::Scene& scene)
+std::vector<import::PlacedLight> placedLights(const scene::Scene& scene)
 {
-    std::vector<assets::PlacedLight> lights;
+    std::vector<import::PlacedLight> lights;
     lights.reserve(scene.lightCount());
     scene.forEachLight([&lights](scene::LightHandle, const assets::Light& light, const math::Mat4& world)
                        { lights.push_back(placedLight(light, world)); });
@@ -118,7 +118,7 @@ bool chooseShadowLight(scene::Scene& scene, std::string_view name)
     return true;
 }
 
-scene::LightHandle addLight(scene::Scene& scene, const assets::PlacedLight& light)
+scene::LightHandle addLight(scene::Scene& scene, const import::PlacedLight& light)
 {
     LightPlacement placement;
     placement.position = math::Vec3(light.position[0], light.position[1], light.position[2]);
@@ -158,9 +158,9 @@ std::vector<std::filesystem::path> lightsSavePaths(const std::filesystem::path& 
 
 bool saveSceneLights(const scene::Scene& scene, std::span<const std::filesystem::path> paths)
 {
-    const std::vector<assets::PlacedLight> lights = placedLights(scene);
+    const std::vector<import::PlacedLight> lights = placedLights(scene);
     return std::all_of(paths.begin(), paths.end(), [&lights](const std::filesystem::path& path)
-                       { return assets::saveLights(lights, path); });
+                       { return import::saveLights(lights, path); });
 }
 
 } // namespace kay::sandbox

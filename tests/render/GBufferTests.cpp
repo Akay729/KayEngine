@@ -22,6 +22,7 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
+#include "kay/import/Gltf.h"
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 #include "kay/render/FrameConstantsBuffer.h"
@@ -267,7 +268,7 @@ TEST_CASE("render::GpuAssets: the meshes, materials and images of scenes, number
     std::optional<SceneAsset> scene;
     {
         const kay::tests::ExpectedErrors expectedErrors; // the test scene warns on purpose
-        scene = kay::assets::loadGltf(std::filesystem::path(KAY_TEST_DATA_DIR) / "assets" / "data" /
+        scene = kay::import::loadGltf(std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" /
                                       "scene.gltf");
     }
     REQUIRE(scene.has_value());

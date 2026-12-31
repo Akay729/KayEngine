@@ -2,8 +2,6 @@
 #pragma once
 
 #include <cstddef>
-#include <filesystem>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -63,15 +61,6 @@ struct ImageLoadOptions
     // Images larger than this on either side lose their largest levels, with a warning, until they fit.
     u32 maxSize = kMaxImageSize;
 };
-
-// Reads and decodes a PNG or JPEG file (the image formats of glTF) into RGBA8, then applies `options`.
-// Returns nullopt, after logging why, when the file is missing or is not a valid PNG or JPEG.
-[[nodiscard]] std::optional<Image> loadImage(const std::filesystem::path& path,
-                                             const ImageLoadOptions& options = {});
-
-// Same as loadImage, from an encoded file already in memory. `name` only appears in the log messages.
-[[nodiscard]] std::optional<Image> decodeImage(std::span<const std::byte> encoded, std::string_view name,
-                                               const ImageLoadOptions& options = {});
 
 // Builds an image from RGBA8 pixels, rows from the top, then applies `options`. `pixels` must hold exactly
 // width * height * kImageBytesPerPixel bytes. `name` only appears in the log messages.

@@ -222,7 +222,7 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     const kay::tests::ScratchDirectory scratch("kay-scene-setup");
     std::error_code error;
     REQUIRE(std::filesystem::create_directory(scratch.path() / "textures", error));
-    REQUIRE(std::filesystem::copy_file(std::filesystem::path(KAY_TEST_DATA_DIR) / "assets" / "data" /
+    REQUIRE(std::filesystem::copy_file(std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" /
                                            "rgba_2x2.png",
                                        scratch.path() / "textures" / "checker.png", error));
 

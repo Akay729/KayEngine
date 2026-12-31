@@ -19,10 +19,10 @@
 #include "SceneSetup.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
-#include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
+#include "kay/import/LightsFile.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Camera.h"
 #include "kay/scene/Scene.h"
@@ -33,7 +33,7 @@ namespace
 using kay::f32;
 using kay::usize;
 using kay::assets::LightType;
-using kay::assets::PlacedLight;
+using kay::import::PlacedLight;
 using kay::math::Mat4;
 using kay::math::radians;
 using kay::math::Vec3;

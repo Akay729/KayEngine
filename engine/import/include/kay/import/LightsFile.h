@@ -8,13 +8,13 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
 
-namespace kay::assets
+namespace kay::import
 {
 
 // A light and where it stands.
 struct PlacedLight
 {
-    Light light;
+    assets::Light light;
     std::array<f32, 3> position = {0.0f, 0.0f, 0.0f}; // meters
     // Where directional and spot lights shine: any length but 0. Point lights have no direction.
     std::array<f32, 3> direction = {0.0f, 0.0f, -1.0f};
@@ -31,4 +31,4 @@ struct PlacedLight
 // logging why, when a value is not finite, a direction is missing or the file cannot be written.
 [[nodiscard]] bool saveLights(std::span<const PlacedLight> lights, const std::filesystem::path& path);
 
-} // namespace kay::assets
+} // namespace kay::import

@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Image loading and mipmaps, without a GPU. The files in tests/assets/data/ are made by make_test_images.py,
-// in the same folder.
+// Images in memory and their mipmaps, without a GPU.
 #include <algorithm>
-#include <array>
 #include <cstddef>
-#include <cstdlib>
-#include <filesystem>
 #include <initializer_list>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -15,12 +10,7 @@
 
 #include "ScopedLogLevel.h"
 #include "kay/assets/Image.h"
-#include "kay/core/File.h"
 #include "kay/core/Types.h"
-
-#ifndef KAY_TEST_DATA_DIR
-#    error "KAY_TEST_DATA_DIR must name the tests/ source directory (defined in tests/CMakeLists.txt)"
-#endif
 
 namespace
 {
@@ -32,11 +22,6 @@ using kay::assets::ColorSpace;
 using kay::assets::Image;
 using kay::assets::ImageLoadOptions;
 using kay::tests::ExpectedErrors;
-
-[[nodiscard]] std::filesystem::path dataPath(const char* name)
-{
-    return std::filesystem::path(KAY_TEST_DATA_DIR) / "assets" / "data" / name;
-}
 
 // RGBA8 pixels from a list of channel values.
 [[nodiscard]] std::vector<std::byte> rgba(std::initializer_list<u8> channels)
@@ -78,38 +63,6 @@ void checkLevelLayout(const Image& image)
 }
 
 } // namespace
-
-TEST_CASE("assets: a PNG decodes to the RGBA8 pixels written into it")
-{
-    ImageLoadOptions options;
-    options.generateMips = false;
-    const std::optional<Image> image = kay::assets::loadImage(dataPath("rgba_2x2.png"), options);
-    REQUIRE(image.has_value());
-    CHECK(image->width == 2u);
-    CHECK(image->height == 2u);
-    REQUIRE(image->levels.size() == 1u);
-    checkLevelLayout(*image);
-    const std::vector<u32> expected = {255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 255, 255, 255, 255, 0};
-    CHECK(channelsOf(image->levelPixels(0)) == expected);
-}
-
-TEST_CASE("assets: a JPEG decodes to opaque RGBA8 pixels")
-{
-    const std::optional<Image> image = kay::assets::loadImage(dataPath("orange_16x8.jpg"));
-    REQUIRE(image.has_value());
-    CHECK(image->width == 16u);
-    CHECK(image->height == 8u);
-    CHECK(image->levels.size() == 5u); // 16x8, 8x4, 4x2, 2x1, 1x1
-    checkLevelLayout(*image);
-    // A flat color survives the compression within a couple of steps: (200, 100, 50).
-    const std::vector<u32> channels = channelsOf(image->levelPixels(0));
-    const std::array<u32, 4> expected = {200, 100, 50, 255};
-    for (usize i = 0; i < channels.size(); ++i)
-    {
-        const auto difference = std::abs(static_cast<int>(channels[i]) - static_cast<int>(expected[i % 4]));
-        CHECK(difference <= 2);
-    }
-}
 
 TEST_CASE("assets: sRGB mipmaps average in linear space")
 {
@@ -173,20 +126,4 @@ TEST_CASE("assets: an image larger than 1024 pixels keeps only the levels that f
         // A flat image stays flat.
         CHECK(std::ranges::all_of(single.pixels, [](std::byte value) { return value == std::byte{0x80}; }));
     }
-}
-
-TEST_CASE("assets: a missing or corrupt file gives nullopt")
-{
-    const ExpectedErrors expectedErrors;
-    CHECK_FALSE(kay::assets::loadImage(dataPath("does_not_exist.png")).has_value());
-
-    // Not an image at all.
-    const std::vector<std::byte> garbage = rgba({1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
-    CHECK_FALSE(kay::assets::decodeImage(garbage, "test: garbage").has_value());
-
-    // A real PNG cut short.
-    const std::optional<std::vector<std::byte>> png = kay::readBinaryFile(dataPath("rgba_2x2.png"));
-    REQUIRE(png.has_value());
-    const std::span<const std::byte> truncated = std::span(*png).first(png->size() / 2);
-    CHECK_FALSE(kay::assets::decodeImage(truncated, "test: truncated").has_value());
 }

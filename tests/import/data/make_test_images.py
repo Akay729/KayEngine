@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Regenerates the test images of tests/assets/ImageTests.cpp. The files are committed, so this only runs when
-# they need to change:  python3 tests/assets/data/make_test_images.py
+# they need to change:  python3 tests/import/data/make_test_images.py
 # The PNG needs only the standard library; the JPEG needs Pillow (Fedora: python3-pillow).
 import pathlib
 import struct

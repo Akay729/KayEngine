@@ -10,12 +10,17 @@
 #include <string_view>
 #include <vector>
 
-#include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
+#include "kay/import/LightsFile.h"
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Camera.h"
+
+namespace kay
+{
+class JobSystem;
+} // namespace kay
 
 namespace kay::sandbox
 {
@@ -58,7 +63,7 @@ struct SceneSetup
 {
     // Without lights: they are in `lights`, each to be placed by a node of its own (addLight).
     assets::SceneAsset asset;
-    std::vector<assets::PlacedLight> lights;
+    std::vector<import::PlacedLight> lights;
     std::string name; // "cube", "spheres" or the name of the file
     StartingView start;
     bool fromFile = false; // a glTF file, not the cube or the spheres
@@ -83,7 +88,7 @@ inline constexpr u32 kMaxCopiedNodes = 20000;
 //   a lights file beside it (lightsPath), its lights replace those of the scene. `sourceFolder` is the
 //   content/ folder of the repository, for lightsSavePaths.
 // nullopt, after logging why, when a file cannot be loaded, the lights file included. With `jobs` the images
-// of a file are decoded in parallel (assets::loadGltf).
+// of a file are decoded in parallel (import::loadGltf).
 // With `copies` more than 1, the cube or the spheres are there that many times (at most kMaxCopiedNodes
 // objects), side by side in rows and columns with the same meshes and materials, seen from the front: many
 // draws, to measure what recording them costs. A file has no copies: nullopt.

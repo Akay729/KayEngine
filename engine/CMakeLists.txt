@@ -8,3 +8,6 @@ add_subdirectory(rhi)
 add_subdirectory(assets)
 add_subdirectory(scene)
 add_subdirectory(render)
+# Not a module of the running engine: the readers of the source formats, for the tools and for the programs that
+# want them. It uses assets and the modules before it.
+add_subdirectory(import)

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Regenerates the glTF files of tests/assets/SceneAssetTests.cpp. The files are committed, so this only runs
-# when they need to change:  python3 -I tests/assets/data/make_test_gltf.py
+# when they need to change:  python3 -I tests/import/data/make_test_gltf.py
 # Standard library only. The JSON is written by hand below; only the binary buffer is computed.
 #
 #   scene.gltf + scene.bin   the test scene, with its images as separate files (rgba_2x2.png, orange_16x8.jpg)
@@ -85,7 +85,7 @@ wedge_normals = buffer.floats("VEC3", [(0, 1, 0)] * 3)
 wedge_indices = buffer.indices([0, 1, 2], UNSIGNED_INT)
 
 gltf = {
-    "asset": {"version": "2.0", "generator": "KayEngine tests/assets/data/make_test_gltf.py"},
+    "asset": {"version": "2.0", "generator": "KayEngine tests/import/data/make_test_gltf.py"},
     "extensionsUsed": ["KHR_lights_punctual", "KHR_materials_emissive_strength"],
     "scene": 0,
     # Nodes, in an order the loader changes: it lists parents before children, depth first, and drops the

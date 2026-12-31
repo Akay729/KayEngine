@@ -18,6 +18,8 @@
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
+#include "kay/import/Gltf.h"
+#include "kay/import/ImageFile.h"
 #include "kay/scene/Camera.h"
 
 namespace kay::sandbox
@@ -64,9 +66,9 @@ constexpr f32 kSphereGridFov = math::radians(20.0f);
 }
 
 // Moves the lights of `asset` out of it.
-[[nodiscard]] std::vector<assets::PlacedLight> takeLights(assets::SceneAsset& asset)
+[[nodiscard]] std::vector<import::PlacedLight> takeLights(assets::SceneAsset& asset)
 {
-    std::vector<assets::PlacedLight> lights = placedLights(asset);
+    std::vector<import::PlacedLight> lights = placedLights(asset);
     for (assets::Node& node : asset.nodes)
     {
         node.light = assets::kNoIndex;
@@ -117,7 +119,7 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
 // setUpScene for the glTF file in `path`.
 [[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path, JobSystem* jobs)
 {
-    std::optional<assets::SceneAsset> asset = assets::loadGltf(path, jobs);
+    std::optional<assets::SceneAsset> asset = import::loadGltf(path, jobs);
     if (!asset)
     {
         return std::nullopt; // loadGltf has logged why
@@ -132,7 +134,7 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
     std::error_code error;
     if (std::filesystem::exists(lightsFile, error))
     {
-        std::optional<assets::SceneAsset> lights = assets::loadGltf(lightsFile, jobs);
+        std::optional<assets::SceneAsset> lights = import::loadGltf(lightsFile, jobs);
         if (!lights)
         {
             return std::nullopt; // loadGltf has logged why
@@ -250,7 +252,7 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const std::files
     };
     if (argument.empty())
     {
-        std::optional<assets::Image> checker = assets::loadImage(contentFolder / "textures" / "checker.png");
+        std::optional<assets::Image> checker = import::loadImage(contentFolder / "textures" / "checker.png");
         if (!checker)
         {
             return std::nullopt; // loadImage has logged why

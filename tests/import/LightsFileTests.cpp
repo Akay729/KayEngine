@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// assets::saveLights: what it writes, and that assets::loadGltf reads it back.
+// import::saveLights: what it writes, and that import::loadGltf reads it back.
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -15,10 +15,11 @@
 
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
-#include "kay/assets/LightsFile.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
+#include "kay/import/Gltf.h"
+#include "kay/import/LightsFile.h"
 
 namespace
 {
@@ -27,8 +28,8 @@ using kay::f32;
 using kay::usize;
 using kay::assets::Light;
 using kay::assets::LightType;
-using kay::assets::PlacedLight;
 using kay::assets::SceneAsset;
+using kay::import::PlacedLight;
 using kay::tests::ExpectedErrors;
 using kay::tests::ScratchDirectory;
 
@@ -59,7 +60,7 @@ using Vector3 = std::array<f32, 3>;
 
 } // namespace
 
-TEST_CASE("assets::saveLights: the lights are read back as they were")
+TEST_CASE("import::saveLights: the lights are read back as they were")
 {
     std::vector<PlacedLight> lights;
     // Names that JSON must escape, and one that it must not touch.
@@ -86,12 +87,12 @@ TEST_CASE("assets::saveLights: the lights are read back as they were")
 
     const ScratchDirectory scratch("kay-lights");
     const std::filesystem::path file = scratch.path() / "room.lights.gltf";
-    REQUIRE(kay::assets::saveLights(lights, file));
+    REQUIRE(kay::import::saveLights(lights, file));
     // JSON has no control characters inside its strings; cgltf, less strict, would read them back anyway.
     const std::optional<std::string> text = kay::readTextFile(file);
     REQUIRE(text.has_value());
     CHECK(text->find(R"("Lamp \"A\" C:\\lamps\u000a\u0001")") != std::string::npos);
-    const std::optional<SceneAsset> loaded = kay::assets::loadGltf(file);
+    const std::optional<SceneAsset> loaded = kay::import::loadGltf(file);
     REQUIRE(loaded.has_value());
     CHECK(loaded->meshes.empty());
     REQUIRE(loaded->lights.size() == lights.size());
@@ -132,7 +133,7 @@ TEST_CASE("assets::saveLights: the lights are read back as they were")
     }
 }
 
-TEST_CASE("assets::saveLights: one line for each light, short numbers, no lists when there are no lights")
+TEST_CASE("import::saveLights: one line for each light, short numbers, no lists when there are no lights")
 {
     const ScratchDirectory scratch("kay-lights");
     const std::filesystem::path file = scratch.path() / "room.lights.gltf";
@@ -147,7 +148,7 @@ TEST_CASE("assets::saveLights: one line for each light, short numbers, no lists 
     lights.back().light.innerConeAngle = 0.25f;
     lights.back().light.outerConeAngle = 0.4f;
     lights.back().light.castsShadow = true;
-    REQUIRE(kay::assets::saveLights(lights, file));
+    REQUIRE(kay::import::saveLights(lights, file));
     const std::optional<std::string> text = kay::readTextFile(file);
     REQUIRE(text.has_value());
     CHECK(*text == R"({
@@ -170,14 +171,14 @@ TEST_CASE("assets::saveLights: one line for each light, short numbers, no lists 
 }
 )");
 
-    REQUIRE(kay::assets::saveLights({}, file));
-    const std::optional<SceneAsset> empty = kay::assets::loadGltf(file);
+    REQUIRE(kay::import::saveLights({}, file));
+    const std::optional<SceneAsset> empty = kay::import::loadGltf(file);
     REQUIRE(empty.has_value());
     CHECK(empty->nodes.empty());
     CHECK(empty->lights.empty());
 }
 
-TEST_CASE("assets::loadGltf: a light casts the shadow only when its extras say castsShadow true")
+TEST_CASE("import::loadGltf: a light casts the shadow only when its extras say castsShadow true")
 {
     // The flag as saveLights writes it, with other spaces, false, under another key, and without extras.
     constexpr std::string_view kText = R"({
@@ -203,7 +204,7 @@ TEST_CASE("assets::loadGltf: a light casts the shadow only when its extras say c
     const ScratchDirectory scratch("kay-lights");
     const std::filesystem::path file = scratch.path() / "flags.gltf";
     REQUIRE(kay::writeBinaryFile(file, std::as_bytes(std::span(kText))));
-    const std::optional<SceneAsset> loaded = kay::assets::loadGltf(file);
+    const std::optional<SceneAsset> loaded = kay::import::loadGltf(file);
     REQUIRE(loaded.has_value());
     REQUIRE(loaded->lights.size() == 5);
     std::vector<bool> casts;
@@ -214,12 +215,12 @@ TEST_CASE("assets::loadGltf: a light casts the shadow only when its extras say c
     CHECK(casts == std::vector<bool>{true, true, false, false, false});
 }
 
-TEST_CASE("assets::saveLights: a light that cannot be written leaves the previous file as it was")
+TEST_CASE("import::saveLights: a light that cannot be written leaves the previous file as it was")
 {
     const ScratchDirectory scratch("kay-lights");
     const std::filesystem::path file = scratch.path() / "room.lights.gltf";
     const PlacedLight good = placedLight("Good", LightType::Spot, {1.0f, 2.0f, 3.0f}, {0.0f, -1.0f, 0.0f});
-    REQUIRE(kay::assets::saveLights(std::array{good}, file));
+    REQUIRE(kay::import::saveLights(std::array{good}, file));
     const std::optional<std::string> before = kay::readTextFile(file);
     REQUIRE(before.has_value());
 
@@ -239,8 +240,8 @@ TEST_CASE("assets::saveLights: a light that cannot be written leaves the previou
     for (usize i = 0; i < bad.size(); ++i)
     {
         CAPTURE(i);
-        CHECK_FALSE(kay::assets::saveLights(std::array{good, bad[i]}, file));
+        CHECK_FALSE(kay::import::saveLights(std::array{good, bad[i]}, file));
     }
-    CHECK_FALSE(kay::assets::saveLights(std::array{good}, scratch.path() / "missing" / "room.lights.gltf"));
+    CHECK_FALSE(kay::import::saveLights(std::array{good}, scratch.path() / "missing" / "room.lights.gltf"));
     CHECK(kay::readTextFile(file) == before);
 }

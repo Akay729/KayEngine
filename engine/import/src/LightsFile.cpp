@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // saveLights writes its JSON by itself: cgltf_write, the writer that comes with cgltf, copies the names as
 // they are, quotes included, and gives every number nine digits.
-#include "kay/assets/LightsFile.h"
+#include "kay/import/LightsFile.h"
 
 #include <array>
 #include <cmath>
@@ -16,7 +16,7 @@
 #include "kay/core/Log.h"
 #include "kay/core/Types.h"
 
-namespace kay::assets
+namespace kay::import
 {
 namespace
 {
@@ -59,15 +59,15 @@ template <typename Number, usize N>
 }
 
 // The name of the type in KHR_lights_punctual.
-[[nodiscard]] std::string_view typeName(LightType type)
+[[nodiscard]] std::string_view typeName(assets::LightType type)
 {
     switch (type)
     {
-        case LightType::Directional:
+        case assets::LightType::Directional:
             return "directional";
-        case LightType::Point:
+        case assets::LightType::Point:
             return "point";
-        case LightType::Spot:
+        case assets::LightType::Spot:
             return "spot";
     }
     return "point";
@@ -110,7 +110,7 @@ template <typename Number, usize N>
 
 [[nodiscard]] bool isFinite(const PlacedLight& placed)
 {
-    const Light& light = placed.light;
+    const assets::Light& light = placed.light;
     bool finite = std::isfinite(light.intensity) && std::isfinite(light.range) &&
                   std::isfinite(light.innerConeAngle) && std::isfinite(light.outerConeAngle);
     for (usize i = 0; i < 3; ++i)
@@ -130,9 +130,9 @@ bool saveLights(std::span<const PlacedLight> lights, const std::filesystem::path
     std::string punctual;   // and one for each light
     for (usize i = 0; i < lights.size(); ++i)
     {
-        const Light& light = lights[i].light;
+        const assets::Light& light = lights[i].light;
         const std::optional<std::array<f32, 4>> rotation = rotationTo(lights[i].direction);
-        if (!isFinite(lights[i]) || (light.type != LightType::Point && !rotation.has_value()))
+        if (!isFinite(lights[i]) || (light.type != assets::LightType::Point && !rotation.has_value()))
         {
             logError("Cannot save {}: a value of the light '{}' is not a number, or it has no direction",
                      pathText, light.name);
@@ -144,7 +144,7 @@ bool saveLights(std::span<const PlacedLight> lights, const std::filesystem::path
         std::format_to(std::back_inserter(sceneNodes), "{}{}", i > 0 ? ", " : "", i);
         std::format_to(std::back_inserter(nodes), "{}\n    {{\"name\": {}, \"translation\": {}", separator,
                        name, jsonArray(lights[i].position));
-        if (light.type != LightType::Point)
+        if (light.type != assets::LightType::Point)
         {
             std::format_to(std::back_inserter(nodes), ", \"rotation\": {}", jsonArray(*rotation));
         }
@@ -158,7 +158,7 @@ bool saveLights(std::span<const PlacedLight> lights, const std::filesystem::path
         {
             std::format_to(std::back_inserter(punctual), ", \"range\": {}", light.range);
         }
-        if (light.type == LightType::Spot)
+        if (light.type == assets::LightType::Spot)
         {
             std::format_to(std::back_inserter(punctual),
                            ", \"spot\": {{\"innerConeAngle\": {}, \"outerConeAngle\": {}}}",
@@ -200,4 +200,4 @@ bool saveLights(std::span<const PlacedLight> lights, const std::filesystem::path
     return true;
 }
 
-} // namespace kay::assets
+} // namespace kay::import

@@ -49,7 +49,6 @@
 #include "SceneSetup.h"
 #include "SceneView.h"
 #include "SceneWindow.h"
-#include "kay/assets/LightsFile.h"
 #include "kay/core/CVar.h"
 #include "kay/core/CrashHandler.h"
 #include "kay/core/File.h"
@@ -62,6 +61,7 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
+#include "kay/import/LightsFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/SettingsFile.h"
 #include "kay/math/Math.h"
@@ -1448,7 +1448,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     }
     else
     {
-        for (const kay::assets::PlacedLight& light : setup->lights)
+        for (const kay::import::PlacedLight& light : setup->lights)
         {
             kay::sandbox::addLight(scene, light);
         }

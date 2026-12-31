@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// assets::loadGltf, with the files of tests/assets/data/ that make_test_gltf.py writes: scene.gltf with its
+// import::loadGltf, with the files of tests/import/data/ that make_test_gltf.py writes: scene.gltf with its
 // buffer and images in separate files, the same scene as scene.glb, and requires_draco.gltf. The script
 // describes the scene and what the loader should make of it.
 #include <array>
@@ -22,6 +22,8 @@
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
+#include "kay/import/Gltf.h"
+#include "kay/import/ImageFile.h"
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 
@@ -50,7 +52,7 @@ using kay::tests::ScratchDirectory;
 
 [[nodiscard]] std::filesystem::path dataPath(std::string_view name)
 {
-    return std::filesystem::path(KAY_TEST_DATA_DIR) / "assets" / "data" / std::filesystem::path(name);
+    return std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" / std::filesystem::path(name);
 }
 
 // The scene makes warnings on purpose: a line primitive, and a mesh without tangents whose material has a
@@ -58,7 +60,7 @@ using kay::tests::ScratchDirectory;
 [[nodiscard]] std::optional<SceneAsset> loadQuietly(const std::filesystem::path& path)
 {
     const ExpectedErrors expectedErrors;
-    return kay::assets::loadGltf(path);
+    return kay::import::loadGltf(path);
 }
 
 template <usize N>
@@ -235,7 +237,7 @@ void checkTestScene(const SceneAsset& scene)
         kay::assets::ImageLoadOptions srgb;
         srgb.colorSpace = ColorSpace::Srgb;
         const std::optional<kay::assets::Image> checker =
-            kay::assets::loadImage(dataPath("rgba_2x2.png"), srgb);
+            kay::import::loadImage(dataPath("rgba_2x2.png"), srgb);
         REQUIRE(checker.has_value());
         CHECK(scene.images[0].image.width == checker->width);
         CHECK(scene.images[0].image.height == checker->height);
@@ -304,21 +306,21 @@ TEST_CASE("assets::computeBounds: the vertices that the indices of each part use
     CHECK(mesh.bounds.isEmpty());
 }
 
-TEST_CASE("assets::loadGltf: a .gltf with its buffer and images in separate files")
+TEST_CASE("import::loadGltf: a .gltf with its buffer and images in separate files")
 {
     const std::optional<SceneAsset> scene = loadQuietly(dataPath("scene.gltf"));
     REQUIRE(scene.has_value());
     checkTestScene(*scene);
 }
 
-TEST_CASE("assets::loadGltf: the same scene from a .glb, with an image inside it")
+TEST_CASE("import::loadGltf: the same scene from a .glb, with an image inside it")
 {
     const std::optional<SceneAsset> scene = loadQuietly(dataPath("scene.glb"));
     REQUIRE(scene.has_value());
     checkTestScene(*scene);
 }
 
-TEST_CASE("assets::loadGltf: an image that cannot be loaded leaves its texture slots empty")
+TEST_CASE("import::loadGltf: an image that cannot be loaded leaves its texture slots empty")
 {
     // The .gltf and its buffer without the images next to them.
     const ScratchDirectory scratch("kay-gltf-tests");
@@ -386,13 +388,13 @@ void checkSameScene(const SceneAsset& actual, const SceneAsset& expected)
 
 } // namespace
 
-TEST_CASE("assets::loadGltf: with a job system the images decode in parallel and the scene is the same")
+TEST_CASE("import::loadGltf: with a job system the images decode in parallel and the scene is the same")
 {
     const ExpectedErrors expectedErrors;
     for (const char* file : {"scene.gltf", "scene.glb"})
     {
         CAPTURE(file);
-        const std::optional<SceneAsset> serial = kay::assets::loadGltf(dataPath(file));
+        const std::optional<SceneAsset> serial = kay::import::loadGltf(dataPath(file));
         REQUIRE(serial.has_value());
         CHECK_FALSE(serial->images.empty());
         for (const u32 threads : {1u, 4u})
@@ -402,7 +404,7 @@ TEST_CASE("assets::loadGltf: with a job system the images decode in parallel and
             desc.threadCount = threads;
             std::optional<kay::JobSystem> jobs = kay::JobSystem::create(desc);
             REQUIRE(jobs.has_value());
-            const std::optional<SceneAsset> parallel = kay::assets::loadGltf(dataPath(file), &*jobs);
+            const std::optional<SceneAsset> parallel = kay::import::loadGltf(dataPath(file), &*jobs);
             REQUIRE(parallel.has_value());
             checkSameScene(*parallel, *serial);
         }
@@ -413,7 +415,7 @@ TEST_CASE("assets::loadGltf: with a job system the images decode in parallel and
     copyDataFile("scene.bin", scratch.path());
     std::optional<kay::JobSystem> jobs = kay::JobSystem::create();
     REQUIRE(jobs.has_value());
-    const std::optional<SceneAsset> missing = kay::assets::loadGltf(scratch.path() / "scene.gltf", &*jobs);
+    const std::optional<SceneAsset> missing = kay::import::loadGltf(scratch.path() / "scene.gltf", &*jobs);
     REQUIRE(missing.has_value());
     CHECK(missing->images.empty());
     for (const Material& material : missing->materials)
@@ -427,7 +429,7 @@ TEST_CASE("assets::loadGltf: with a job system the images decode in parallel and
     }
 }
 
-TEST_CASE("assets::loadGltf: names and image files that the JSON writes with escapes")
+TEST_CASE("import::loadGltf: names and image files that the JSON writes with escapes")
 {
     const ScratchDirectory scratch("kay-gltf-tests");
     std::error_code error;
@@ -444,7 +446,7 @@ TEST_CASE("assets::loadGltf: names and image files that the JSON writes with esc
         "scene": 0
     })";
     REQUIRE(kay::writeBinaryFile(scratch.path() / "names.gltf", std::as_bytes(std::span(text))));
-    const std::optional<SceneAsset> scene = kay::assets::loadGltf(scratch.path() / "names.gltf");
+    const std::optional<SceneAsset> scene = kay::import::loadGltf(scratch.path() / "names.gltf");
     REQUIRE(scene.has_value());
     REQUIRE(scene->nodes.size() == 1);
     CHECK(scene->nodes[0].name == "Caff\u00e8 \\ t\u00e8");
@@ -455,31 +457,31 @@ TEST_CASE("assets::loadGltf: names and image files that the JSON writes with esc
     CHECK(scene->images[0].image.width == 2);
 }
 
-TEST_CASE("assets::loadGltf: files that cannot be loaded give nothing")
+TEST_CASE("import::loadGltf: files that cannot be loaded give nothing")
 {
     const ExpectedErrors expectedErrors;
     SUBCASE("a file that does not exist")
     {
-        CHECK_FALSE(kay::assets::loadGltf(dataPath("no_such_scene.gltf")).has_value());
+        CHECK_FALSE(kay::import::loadGltf(dataPath("no_such_scene.gltf")).has_value());
     }
     SUBCASE("a .gltf whose buffer is missing")
     {
         const ScratchDirectory scratch("kay-gltf-tests");
         copyDataFile("scene.gltf", scratch.path());
-        CHECK_FALSE(kay::assets::loadGltf(scratch.path() / "scene.gltf").has_value());
+        CHECK_FALSE(kay::import::loadGltf(scratch.path() / "scene.gltf").has_value());
     }
     SUBCASE("a file that is not glTF")
     {
         const ScratchDirectory scratch("kay-gltf-tests");
         const std::string text = "{ this is not JSON";
         REQUIRE(kay::writeBinaryFile(scratch.path() / "broken.gltf", std::as_bytes(std::span(text))));
-        CHECK_FALSE(kay::assets::loadGltf(scratch.path() / "broken.gltf").has_value());
+        CHECK_FALSE(kay::import::loadGltf(scratch.path() / "broken.gltf").has_value());
         // An image is not glTF either.
-        CHECK_FALSE(kay::assets::loadGltf(dataPath("rgba_2x2.png")).has_value());
+        CHECK_FALSE(kay::import::loadGltf(dataPath("rgba_2x2.png")).has_value());
     }
     SUBCASE("a file that requires an extension the engine does not read")
     {
-        CHECK_FALSE(kay::assets::loadGltf(dataPath("requires_draco.gltf")).has_value());
+        CHECK_FALSE(kay::import::loadGltf(dataPath("requires_draco.gltf")).has_value());
     }
 }
 

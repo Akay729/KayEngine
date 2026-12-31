@@ -75,13 +75,15 @@ sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel spirv-tools vulkan-loa
 | `platform` | finestra, input (anche di testo), cartella dei dati utente (unico a usare SDL) | `core` |
 | `io` | file con percorsi logici, JSON, impostazioni salvate (unico a usare yyjson) | `core` |
 | `rhi` | device, swapchain, risorse, comandi (unico a usare Vulkan) | `core`, `platform` |
-| `assets` | da glTF e immagini a dati CPU | `core`, `math` |
+| `assets` | scene, mesh, materiali e immagini in memoria della CPU; lettura dei formati cotti | `core`, `math`, `io` |
 | `scene` | trasformazioni, istanze, luci, camera | `core`, `math`, `assets` |
 | `render` | render graph, pass, materiali, upload su GPU, interfaccia ImGui | `core`, `math`, `platform`, `rhi`, `assets` |
+| `import` | lettura dei formati sorgente (glTF, PNG, JPEG) e scrittura di quelli cotti. Nessun modulo lo usa: lo collegano gli strumenti e i programmi che lo vogliono | `core`, `math`, `io`, `assets` |
 | `sandbox` | eseguibile: ciclo principale, collega `scene` a `render` | tutti |
 
 - **`render` non conosce `scene`.** Ogni frame `sandbox` copia ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci). Così il renderer si prova da solo e in futuro può girare su un altro thread.
-- **`assets` non conosce la GPU.** È una modifica rispetto al documento di ricerca: permette al futuro cooker di girare senza device.
+- **`assets` non conosce la GPU.** È una modifica rispetto al documento di ricerca: permette al cooker di girare senza device.
+- **`import` sta fuori dal gioco** (da M8.2): un gioco che legge solo dati cotti non lo collega, e con lui restano fuori cgltf, stb_image e gli encoder.
 - I moduli delle tappe successive entrano nella tabella quando nascono: `physics` e `game` in M10, `audio` in M11, gli strumenti `editor` e `bake` in M13 e M14 (v0.3), `ui` in M22 (v0.5), `anim` in M26 (v0.6), `nav` in M30 (v0.7). Il loro posto previsto è nel piano, in [TODO.md](TODO.md).
 
 ```text
@@ -202,9 +204,9 @@ Da M5.4 c'è il pass 6, in due parti. "Exposure", un pass compute che c'è solo 
 | Componente | Minimo | Note |
 | --- | --- | --- |
 | GPU dedicata | NVIDIA GTX 10 (Pascal, 2016) o successive: GTX 16, RTX 20 e oltre | Le GTX 600 e 700 (Kepler) non sono supportate: i loro driver si fermano a Vulkan 1.2. Gli equivalenti AMD e Intel sono da definire |
-| GPU integrata | Classe Radeon 610M, circa 1,7 GiB di memoria video utilizzabile | È la GPU della macchina minima qui sotto. La stanza della v0.1 a 1280×720 usa da 211 a 296 MiB di memoria video, secondo l'antialiasing. Dal 17 dicembre 2026 la classe della 610M non è più il riferimento della fascia bassa, ma l'engine deve continuare a girarci; il requisito minimo è da rivedere (sezione 8) |
-| CPU | Classe Ryzen 7 2700 (Zen+, 8 core e 16 thread) o Ryzen 5 7520U (Zen 2, 4 core e 8 thread), la CPU del portatile con la 610M | Entrambe supportano AVX2, ma la build non lo richiede: non usa `-march` |
-| RAM | 7 GB utilizzabili | Quella della macchina minima. La sandbox della v0.1 con la stanza ne usa al massimo 420 MiB; per compilare con poca RAM, `--parallel 2` |
+| GPU integrata | Classe Radeon "Lucienne", l'integrata della Ryzen 3 5300U (dal 31 dicembre 2026), a 1280×720 e 60 fps | È la GPU della macchina in uso, qui sotto. Fino al 17 dicembre 2026 era la classe Radeon 610M, circa 1,7 GiB di memoria video utilizzabile, su cui l'engine deve continuare a girare. La stanza della v0.1 a 1280×720 usa da 211 a 296 MiB di memoria video, secondo l'antialiasing |
+| CPU | Classe Ryzen 7 2700 (Zen+, 8 core e 16 thread) o Ryzen 3 5300U (Zen 2, 4 core e 8 thread), la CPU della macchina minima | Entrambe supportano AVX2, ma la build non lo richiede: non usa `-march` |
+| RAM | 7 GB utilizzabili | Quella del portatile con la 610M. La sandbox della v0.1 con la stanza ne usa al massimo 420 MiB; per compilare con poca RAM, `--parallel 2` |
 
 ### Macchine di sviluppo e budget
 
@@ -213,8 +215,8 @@ Il progetto è nato su due macchine, a cui se n'è aggiunta una terza. Tutte e t
 | Ruolo | Macchina | Cosa si verifica |
 | --- | --- | --- |
 | Riferimento (dal 12 dicembre 2026) | Desktop con RTX 4060 8 GB (driver NVIDIA 620), Ryzen 7 2700, 16 GB di RAM, Fedora 44 con KDE Plasma su Wayland, due monitor 2560×1440 (144 Hz e 75 Hz) | Budget finale: 60 fps a 1440p nativi |
-| Minimo | Portatile con Ryzen 5 7520U e Radeon 610M integrata (RADV, Mesa 26.2), circa 1,7 GiB di memoria video utilizzabile, 7 GB di RAM in totale, Fedora 44 con KDE Plasma su Wayland; usato con un monitor esterno 2560×1440 a 120 Hz. Non funziona più dal 30 dicembre 2026 | Correttezza e regressioni; obiettivo, dal 17 dicembre 2026, 60 fps a 1280×720 (dal 16 dicembre erano 40–45 fps a 1920×1080, prima 30 fps a 1280×720). Con M7.0 la stanza con la TAA sta in 11–16 ms a 1280×720 da ogni vista e in 24–25 ms a 1920×1080 dalla spot, con l'alimentatore (misure nella sezione 9). Non è più il riferimento della fascia bassa, ma l'engine deve girarci; il requisito minimo va rivisto (sezione 8) |
-| In uso (dal 30 dicembre 2026) | Portatile con Ryzen 3 5300U e Radeon "Lucienne" integrata (RADV RENOIR, Mesa 26.3), 8 thread, 14 GB di RAM, Fedora 44 con KDE Plasma su Wayland | Correttezza, e le misure da M7.3 in poi. Non ha un obiettivo suo, e i suoi numeri non si confrontano con quelli della 610M |
+| Fascia bassa fino al 30 dicembre 2026 | Portatile con Ryzen 5 7520U e Radeon 610M integrata (RADV, Mesa 26.2), circa 1,7 GiB di memoria video utilizzabile, 7 GB di RAM in totale, Fedora 44 con KDE Plasma su Wayland; usato con un monitor esterno 2560×1440 a 120 Hz. Non funziona più dal 30 dicembre 2026 | Correttezza e regressioni; obiettivo, dal 17 dicembre 2026, 60 fps a 1280×720 (dal 16 dicembre erano 40–45 fps a 1920×1080, prima 30 fps a 1280×720). Con M7.0 la stanza con la TAA sta in 11–16 ms a 1280×720 da ogni vista e in 24–25 ms a 1920×1080 dalla spot, con l'alimentatore (misure nella sezione 9). Non è più il riferimento della fascia bassa, ma l'engine deve girarci |
+| Minimo (dal 31 dicembre 2026), e in uso dal 30 | Portatile con Ryzen 3 5300U e Radeon "Lucienne" integrata (RADV RENOIR, Mesa 26.3), 8 thread, 14 GB di RAM, Fedora 44 con KDE Plasma su Wayland | Correttezza, e le misure da M7.3 in poi. Obiettivo: 60 fps a 1280×720. I suoi numeri non si confrontano con quelli della 610M |
 
 - **Texture della v0.1:** massimo 1024×1024, perché non sono ancora compresse. Il limite viene dalla macchina minima e resta anche ora che c'è la 4060.
 - **Banda verso la GPU:** sulla macchina di riferimento la scheda lavora in PCIe 3.0 x8, perché scheda madre B450 e Ryzen 2700 non arrivano alla 4.0: circa 8 GB/s teorici, metà di quanto la 4060 supporterebbe. Gli upload vanno dimensionati su questa banda.
@@ -273,6 +275,8 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-31 | Il requisito minimo dell'hardware è la classe della Radeon "Lucienne" (Ryzen 3 5300U), a 1280×720 e 60 fps, al posto della Radeon 610M. L'engine deve continuare a girare sulla 610M | È la macchina su cui si lavora: ogni tappa si misura subito lì. La 610M non è più disponibile |
+| 2026-12-31 | M8.2 comprende i livelli di dettaglio delle mesh, calcolati dal cooker e scelti dal renderer a ogni frame, e toglie la doppia faccia alle parti opache che il cooker riconosce come chiuse | Sono le due ottimizzazioni della geometria che rendono di più ([Docs/ottimizzazioni.md](Docs/ottimizzazioni.md)), e il formato cotto nasce già con i livelli |
 | 2026-12-31 | M8.1. Il modulo `io` usa solo `core`. Il file system appartiene al programma, che monta le cartelle; un punto di montaggio è di sola lettura se il programma non dice altro. `io::Json` è un valore nostro, con gli oggetti in ordine, e yyjson resta nascosto nell'implementazione | Chi legge un file non sa se viene da una cartella o, da M8.4, da un pacchetto. Con un tipo nostro la libreria si cambia senza toccare chi la usa, e un file riletto e riscritto cambia solo dove è cambiato |
 | 2026-12-31 | Il file delle impostazioni tiene solo ciò che l'utente ha cambiato: non i valori di default, né quelli della riga di comando. La sandbox con `--frames` non lo legge e non lo scrive | Un default migliore arriva anche a chi ha già il file. Le misure e le catture non devono dipendere da ciò che si è scelto prima |
 | 2026-12-31 | `core::replaceBinaryFile` aspetta che i dati siano sul disco (`fsync`) prima di sostituire il file | Senza, se la corrente manca, al posto del file può restarne uno vuoto. Costa 2–3 ms su un SSD, e chi la usa scrive di rado: impostazioni, luci, cache delle pipeline |
@@ -432,7 +436,6 @@ Non rimetterle in discussione senza un motivo nuovo.
   - M8.1, fatta il 31 dicembre 2026: il modulo `io`. `FileSystem`, con i percorsi `content:/` e `user:/` e la scrittura tutta in una volta; `Json`, su yyjson 0.13.0; `SettingsFile`, che ricorda le variabili con il flag `Saved` in `user:/settings.json`. In `core`, `replaceBinaryFile` aspetta il disco. Nella sandbox, `--settings on|off`.
 - **Prossima:** M8.2, il cooker con il database degli asset e le mesh. M7 è chiusa: il branch `m7` è pronto per l'unione a `main` e per il tag `v0.1.1`, che vanno chiesti. I conti a 16 bit in "Lighting" e "TAA", decisi come prova (M7.0b) e rimandati, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#conti-a-16-bit-in-lighting-e-taa). Il 16 dicembre 2026 `m6` è stata unita a `main`, con il tag `v0.1.0`, e sono state prese le decisioni della v0.2 (sezione 8). Il piano è in [TODO.md](TODO.md): da M5 a M19 in sotto-tappe, fino alla v0.4 che chiude la fase 1; da M20 a M39, fino alla v1.0, come proposta. Per ogni tappa indica le decisioni da prendere prima e le dipendenze da approvare.
 - **Da decidere:** le decisioni ancora aperte della tabella "Decisioni da prendere" di [TODO.md](TODO.md), ognuna con la tappa entro cui serve.
-  - Prima di M8: il nuovo requisito minimo dell'hardware, che non è più la Radeon 610M (sezione 8).
   - Prima di M10.4: l'approvazione di Jolt e le forme di collisione. Prima di M11: la libreria audio, l'uscita e i formati (D9, D10, D11).
   - Prima della v0.3: la reflection (D5), l'editor come programma separato (D17), le dipendenze dell'editor e del baker.
   - Prima della v0.5: tipo di gioco (D2), multiplayer (D3), scripting (D14), interfaccia (D15), lingue (D16), modding (D24).

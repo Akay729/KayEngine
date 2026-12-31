@@ -75,7 +75,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.6 Stack trace e marcatori della GPU | fatto |
 | | M7.7 Comandi registrati su più thread | fatto |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | fatto |
-| | M8.2 Cooker, database degli asset e mesh | da fare |
+| | M8.2 Cooker, database degli asset e mesh | in corso |
 | | M8.3 Texture compresse BC in KTX2 | da fare |
 | | M8.4 Pacchetti e thread di I/O | da fare |
 | | M8.5 Caricamento asincrono sulla GPU | da fare |
@@ -146,7 +146,6 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 Le ottimizzazioni possibili di tutto l'engine, con le misure e le soluzioni, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md), che dal 15 dicembre 2026 sta nel repository (decisione del progetto). Chi ne vede una la scrive lì, anche se non la farà. Si applicano quando il progetto lo decide, una alla volta, misurando prima e dopo. Quelle che aspettano:
 
 - **L'occlusione ambientale (M5.3)** ([voce](Docs/ottimizzazioni.md#occlusione-ambientale)), da ottimizzare su richiesta del progetto (15 dicembre 2026). Con il frustum culling è il pass più caro su entrambe le macchine. Il primo passo è scegliere Alta a mezza risoluzione per le GPU deboli: 2,9 ms invece di 4,4 sulla Radeon 610M, già misurato. Si applica in M7.0, con le altre che servono ai 1080p nativi sulla 610M.
-- **I livelli di dettaglio delle mesh** ([voce](Docs/ottimizzazioni.md#livelli-di-dettaglio-delle-mesh)): la stanza ha più triangoli che pixel, e un quinto basterebbe. È l'ottimizzazione che rende di più, e il piano di M8.2, dove arriva meshoptimizer, non la comprende ancora.
 
 ## Regole che valgono per ogni sotto-tappa
 
@@ -250,7 +249,8 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M7 | Dividere la v0.2 | *Decisa il 16 dicembre 2026:* in cinque tappe, M7–M11, ognuna una release: M7 la v0.1.1, M8 la v0.1.2, M9 la v0.1.3, M10 e M11 insieme la v0.2.0. L'unione a `main` e il tag si chiedono alla fine di ogni tappa | D22 |
 | M7 | Piattaforme | *Decisa il 16 dicembre 2026:* come nel piano, Linux e Windows (M18). Oggi conta Linux in generale, che comprende lo Steam Deck: lo si tiene in considerazione, purché non rallenti il lavoro. Le console solo come progetto a parte | D1 |
 | M7 | Obiettivo della macchina minima | *Decisa il 16 dicembre 2026:* almeno 40–45 fps a 1920 × 1080 nativi sulla Radeon 610M (22–25 ms per frame), non più 30 fps a 1280 × 720. Il lavoro per arrivarci viene subito, prima di M7 (M7.0). *Rivista il 17 dicembre 2026, a M7.0 finita:* sulla 610M basta 1280 × 720 a 60 fps, per ora. Non è più il riferimento della fascia bassa, perché è troppo debole per dimensionare su di lei le tecniche dell'engine, ma si continua a svilupparci e l'engine deve girarci: le ottimizzazioni che una tecnica chiede per girare sulla 610M si fanno, chiedendo ogni volta al progetto fino a che punto, per tenere la resa grafica migliore. M7.0 l'ha portata a 24–25 ms a 1080p e a 11–16 ms a 720p | D20 |
-| M8 | Il nuovo requisito minimo dell'hardware | Aperta dal 17 dicembre 2026: la 610M non è più la GPU su cui si dimensionano le tecniche. Da scegliere la classe minima (per esempio quella dello Steam Deck, RDNA 2 con 8 CU, o una dedicata della generazione GTX 10) e il suo obiettivo; la 610M resta una macchina su cui l'engine deve girare | — |
+| M8 | Il nuovo requisito minimo dell'hardware | *Decisa il 31 dicembre 2026:* la classe del portatile in uso, la Radeon "Lucienne" integrata nella Ryzen 3 5300U, a 1280 × 720 e 60 fps. Si misura a ogni tappa. La 610M resta una macchina su cui l'engine deve girare | — |
+| M8 | I livelli di dettaglio delle mesh e la doppia faccia delle mesh chiuse | *Decisa il 31 dicembre 2026:* tutti e due in M8.2. Il cooker calcola i livelli con meshoptimizer, e il renderer sceglie a ogni frame il più semplice con l'errore sotto un pixel, con un'impostazione per spegnerli. La doppia faccia si toglie solo alle parti opache chiuse, e si può tenere dal file `.meta` | — |
 | M7 | Budget per sistema | *Decisa il 16 dicembre 2026:* i valori qui sotto, mostrati nel pannello e corretti con le misure | D20 |
 | M7 | Modello dei thread | *Decisa il 16 dicembre 2026:* il thread principale distribuisce lavori in ogni fase del frame e ne esegue anche lui; il pool si dimensiona a runtime sui core della macchina, con un'impostazione per il massimo dei thread. L'opzione per riservare due o più thread, utile per le console e per certo hardware, si valuta più avanti. Un thread di rendering separato solo se le misure lo chiedono. Su Vulkan, come su D3D12, i pass pesanti non si registrano tutti su un thread: comandi su più thread in M7.7 | D19 |
 | M7 | Job system | *Decisa il 16 dicembre 2026:* enkiTS dietro un'API nostra, con work stealing, il thread principale che partecipa e dipendenze esplicite | D6 |
@@ -4085,7 +4085,7 @@ Struttura:
 
 ### M8.2 · Cooker, database degli asset e mesh
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Nasce `kay-cook`, che trasforma i sorgenti di `content/` nei formati di runtime in `content/.cooked/` e ricostruisce solo ciò che è cambiato. Qui cuoce scene e mesh; le texture arrivano in M8.3.
 
@@ -4116,6 +4116,11 @@ Struttura:
   - meshoptimizer riordina gli indici per la cache dei vertici e per l'overdraw, e i vertici per l'ordine di lettura;
   - su disco vertici e indici passano dai codec di meshoptimizer;
   - in memoria il formato dei vertici non cambia (`MeshVertex`, 48 byte); la quantizzazione si valuta con le misure.
+- **Livelli di dettaglio** (deciso il 31 dicembre 2026):
+  - tre o quattro livelli per parte, calcolati dal cooker con `meshopt_simplifyWithAttributes`, ognuno con il suo errore in metri; tutti usano gli stessi vertici, e cambia solo l'intervallo degli indici;
+  - a ogni frame il renderer sceglie, per ogni parte, il più semplice il cui errore sullo schermo resta sotto un pixel;
+  - si spegne con un'impostazione, e il costo si misura.
+- **Doppia faccia** (deciso il 31 dicembre 2026): il cooker la toglie alle parti opache chiuse, cioè quelle in cui ogni spigolo appartiene a due triangoli che lo percorrono in versi opposti. Si può tenere dal `.meta`.
 - **Quando gira il cooker:** a mano (`kay-cook content/ content/.cooked/`) e come target della build (`kay-content`), da cui dipende la sandbox.
 
 **Lavoro**
@@ -4124,6 +4129,8 @@ Struttura:
 - [ ] `kay::import` (con il codice che esce da `assets`) e `tools/cook/`.
 - [ ] Il formato cotto di scene e mesh, con la lettura in `assets`.
 - [ ] La sandbox apre la scena cotta.
+- [ ] I livelli di dettaglio, nel cooker e nel renderer.
+- [ ] La doppia faccia tolta alle parti chiuse.
 
 **Test**
 

@@ -237,7 +237,7 @@ std::vector<NodeHandle> Scene::addAsset(const assets::SceneAsset& asset, const A
     {
         NodeDesc desc;
         desc.name = source.name;
-        // A SceneAsset lists parents before their children (assets::loadGltf), so the parent already exists.
+        // A SceneAsset lists parents before their children (import::loadGltf), so the parent already exists.
         if (source.parent != assets::kNoIndex)
         {
             KAY_ASSERT_MSG(source.parent < nodes.size(), "addAsset: a node comes before its parent");

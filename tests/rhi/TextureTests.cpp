@@ -14,6 +14,7 @@
 #include "ScopedLogLevel.h"
 #include "kay/assets/Image.h"
 #include "kay/core/Types.h"
+#include "kay/import/ImageFile.h"
 #include "kay/rhi/Device.h"
 #include "kay/rhi/Texture.h"
 
@@ -320,7 +321,7 @@ TEST_CASE("rhi::Device: an image from assets becomes a texture with all its mip 
     REQUIRE(device.has_value());
 
     const std::optional<kay::assets::Image> image =
-        kay::assets::loadImage(std::string(KAY_TEST_DATA_DIR) + "/assets/data/orange_16x8.jpg");
+        kay::import::loadImage(std::string(KAY_TEST_DATA_DIR) + "/import/data/orange_16x8.jpg");
     REQUIRE(image.has_value());
     const auto levels = static_cast<u32>(image->levels.size());
     const TextureHandle texture =
