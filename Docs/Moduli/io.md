@@ -112,7 +112,7 @@ while (inCorso)
 }
 ```
 
-- **Le funzioni del lettore sono del thread principale.** Solo `decode` gira altrove, e segue le regole dei [lavori](core.md#job-system). `decode` si può omettere: `finished` riceve comunque i byte, che valgono solo finché non ritorna.
+- **Le funzioni del lettore sono del thread principale.** Solo `decode` gira altrove, e segue le regole dei [lavori](core.md#job-system). `decode` si può omettere: allora i byte arrivano a `finished`, e valgono solo finché non ritorna. Con un `decode` in `finished` i byte sono vuoti: il lavoro che li ha letti li ha già liberati, perché liberare un file grande costa tempo che non deve pagare il thread principale.
 - **L'ordine:** prima le richieste `High`, poi `Normal`, poi `Low`; a pari priorità, prima chi ha chiesto prima.
 - **`cancel(biglietto)`** rinuncia: quando ritorna, nessuna delle due funzioni della richiesta gira, né girerà. Quindi dopo si può distruggere ciò che usano. Aspetta solo se `decode` sta girando in quel momento. Distruggere il lettore rinuncia a tutto.
 - **Un file che non si legge, è rovinato o che `decode` rifiuta** arriva a `finished` con `succeeded` falso, e il log dice perché.

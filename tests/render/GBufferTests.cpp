@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -324,6 +325,137 @@ TEST_CASE("render::GpuAssets: the meshes, materials and images of scenes, number
     CHECK(memory.liveBuffers == 0u);
     CHECK(memory.liveTextures == 0u);
     checkNoMessages(*device);
+}
+
+TEST_CASE("render::GpuAssets: an asset that arrives a piece at a time")
+{
+    GBufferFixture fixture(createTestDevice());
+    Device& device = *fixture.device;
+    GpuAssets& assets = *fixture.assets;
+    // White, with a red texture; it emits the light of a green one.
+    Material material;
+    material.baseColorTexture = 0;
+    material.emissiveTexture = 1;
+    material.emissiveFactor = {0.5f, 0.5f, 0.5f};
+    const SceneAsset asset = squareAsset(material, {onePixel({255, 0, 0, 255}, ColorSpace::Srgb),
+                                                    onePixel({0, 255, 0, 255}, ColorSpace::Srgb)});
+    // The program that reads the files knows the lists, and nothing else.
+    SceneAsset lists;
+    lists.meshes.emplace_back().name = asset.meshes[0].name;
+    lists.materials = asset.materials;
+    lists.images.resize(asset.images.size());
+    const auto mesh = std::make_shared<const kay::assets::SceneMesh>(asset.meshes[0]);
+    const auto image = [&asset](usize index)
+    {
+        return std::make_shared<const SceneImage>(asset.images[index]);
+    };
+    // What a frame does, until everything that was given is in use.
+    const auto updateUntil = [&](u32 ready)
+    {
+        for (u32 i = 0; i < 100000 && assets.loadingProgress().ready < ready; ++i)
+        {
+            device.updateUploads();
+            assets.update();
+        }
+        // No more than this: a program stops here, when the last piece is ready.
+        REQUIRE(assets.loadingProgress().ready == ready);
+    };
+    GBufferPassParams params;
+    params.background = kBackground;
+    // The dark color that stands for the texture: a fifth of the white factor, encoded to sRGB.
+    const std::array<u8, 4> standIn = {124, 124, 124, 255};
+
+    const kay::render::LoadingAsset loading = assets.beginAsset(lists);
+    CHECK(assets.meshCount() == 1);
+    CHECK(assets.materialCount() == 2);
+    CHECK(assets.textureCount() == 0);
+    CHECK(assets.loadingProgress().total == 3);
+    CHECK_FALSE(assets.loadingProgress().isDone());
+
+    SUBCASE("each piece changes the image when it is there")
+    {
+        checkEmpty(drawMiddlePixel(fixture, viewOf(loading.firstMesh), params));
+        CHECK(fixture.geometry->skippedInstances() == 0); // a mesh that is not there yet is no mistake
+
+        assets.addMesh(loading.id, 0, mesh);
+        CHECK(assets.loadingProgress().waitingBytes > 0);
+        updateUntil(1);
+        CHECK(assets.loadingProgress().waitingBytes == 0);
+        CHECK(mesh.use_count() == 1); // nobody keeps the memory of what is on the GPU
+        GBufferPixel pixel = drawMiddlePixel(fixture, viewOf(loading.firstMesh), params);
+        checkBytes(pixel.albedo, standIn);
+        CHECK(pixel.hdr[1] == 0.0f);
+
+        // In any order.
+        assets.addImage(loading.id, 1, image(1));
+        updateUntil(2);
+        pixel = drawMiddlePixel(fixture, viewOf(loading.firstMesh), params);
+        checkBytes(pixel.albedo, standIn);
+        CHECK(pixel.hdr[0] == 0.0f);
+        CHECK(pixel.hdr[1] == doctest::Approx(0.5f).epsilon(0.002));
+
+        assets.addImage(loading.id, 0, image(0));
+        updateUntil(3);
+        CHECK(assets.loadingProgress().isDone());
+        CHECK(assets.textureCount() == 2);
+        pixel = drawMiddlePixel(fixture, viewOf(loading.firstMesh), params);
+        checkBytes(pixel.albedo, {255, 0, 0, 255});
+
+        // The same as the asset that comes whole.
+        const std::optional<u32> whole = assets.addAsset(asset);
+        REQUIRE(whole.has_value());
+        const GBufferPixel expected = drawMiddlePixel(fixture, viewOf(*whole), params);
+        CHECK((pixel.albedo == expected.albedo));
+        CHECK((pixel.normal == expected.normal));
+        CHECK((pixel.material == expected.material));
+        CHECK((pixel.hdr == expected.hdr));
+        CHECK(pixel.depth == expected.depth);
+    }
+    SUBCASE("what cannot be read does not stop the rest")
+    {
+        assets.addImage(loading.id, 0, nullptr);
+        assets.addMesh(loading.id, 0, mesh);
+        assets.addImage(loading.id, 1, image(1));
+        assets.waitForUploads();
+        CHECK(assets.loadingProgress().ready == 2);
+        CHECK(assets.loadingProgress().failed == 1);
+        CHECK(assets.loadingProgress().isDone());
+        const GBufferPixel pixel = drawMiddlePixel(fixture, viewOf(loading.firstMesh), params);
+        checkBytes(pixel.albedo, standIn);
+        CHECK(pixel.hdr[1] == doctest::Approx(0.5f).epsilon(0.002));
+    }
+    SUBCASE("two assets at once, one of them whole")
+    {
+        const kay::render::LoadingAsset second = assets.beginAsset(lists);
+        CHECK(second.firstMesh == 1);
+        assets.addMesh(second.id, 0, mesh);
+        device.updateUploads();
+        assets.update();
+        const std::optional<u32> whole = assets.addAsset(asset);
+        CHECK(whole == 2u);
+        assets.addImage(second.id, 0, image(0));
+        assets.addImage(second.id, 1, image(1));
+        assets.waitForUploads();
+        checkEmpty(drawMiddlePixel(fixture, viewOf(loading.firstMesh), params));
+        for (const u32 number : {second.firstMesh, *whole})
+        {
+            CAPTURE(number);
+            checkBytes(drawMiddlePixel(fixture, viewOf(number), params).albedo, {255, 0, 0, 255});
+        }
+    }
+    SUBCASE("the assets go while they load")
+    {
+        assets.addMesh(loading.id, 0, mesh);
+        assets.addImage(loading.id, 0, image(0));
+        device.updateUploads();
+        assets.update();
+        assets.addImage(loading.id, 1, image(1));
+        fixture.assets.reset();
+        device.waitForUploads();
+        CHECK(device.memoryStats().liveTextures == 0u);
+        CHECK(mesh.use_count() == 1);
+    }
+    checkNoMessages(device);
 }
 
 TEST_CASE("render::GBufferPass: a square fills the G-buffer with its material")

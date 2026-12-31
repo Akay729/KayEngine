@@ -315,6 +315,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | `vsync` | `true` | `rhi::Device::setVsync` |
 | `anisotropy` | `8` | `rhi::Device::setAnisotropy`: 1 la spegne, il limite della GPU la ferma |
 | `textureMaxSize` | `2048` | Il lato massimo delle texture: 256, 512, 1024 o 2048 (`kTextureSizes`). I livelli più grandi restano su disco. Vale da quando il programma carica una scena, che lo passa a chi legge i file ([assets](assets.md#leggere-i-file-cotti)): quelle già sulla GPU non cambiano |
+| `uploadMiBPerFrame` | `8` | Quanti MiB al massimo ogni frame copia sulla GPU mentre una scena si carica, da 1 a 256: di più accorcia il caricamento e allunga i suoi frame ([un pezzo alla volta](#un-pezzo-alla-volta)) |
 | `frameRateLimit` | `FrameRateLimit::Off` | Il limite agli fps: `Off`, nessuno; `Display`, la frequenza del monitor su cui sta la finestra; `Custom`, il valore di `customFrameRate` |
 | `customFrameRate` | `60` | Fps per `Custom`, da `kMinFrameRate` (10) a `kMaxFrameRate` (1000) |
 | `resolutionScale` | `1.0` | Frazione di ogni lato dell'uscita a cui si disegna l'immagine 3D, da `kMinResolutionScale` (0,25) a 1 |
@@ -407,7 +408,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 | `r.shadow.resolution`, `.filter`; `r.pass.Shadow` | `Saved` |
 | `r.exposure.mode`, `.ev100`, `.compensation`, `.minEv100`, `.maxEv100`, `.lowPercentile`, `.highPercentile`, `.speedToLight`, `.speedToDark`; `r.tonemapper`, `r.dithering` | `Saved` |
 | `r.ambientLuminance`, `r.emissiveScale` | nessuno: dipendono dalla scena |
-| `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`, `r.recording.parallel`, `.minDraws`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
+| `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`, `r.recording.parallel`, `.minDraws`, `r.uploadMiBPerFrame`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
 
 - Un campo nuovo di `RenderSettings` va aggiunto anche in `RenderCVars.cpp`, con la sua riga nel test.
 - `r.anisotropy`, `r.textureMaxSize`, `r.msaa.samples` e `r.shadow.resolution` accettano solo i numeri della loro lista (`help NOME` la mostra).
@@ -634,6 +635,30 @@ scene.addAsset(*asset, placement);
 Le copie arrivano alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame` del device. Se un buffer o una texture non si crea, `addAsset` scrive il motivo nel log, distrugge ciò che aveva creato per quell'asset e restituisce `nullopt`. Non si chiama dentro `Device::submitImmediate`. Il distruttore distrugge buffer e texture; il device li libera quando la GPU ha finito.
 
 I materiali con `AlphaMode::Blend` si disegnano per ora come maschere, con soglia 0,5 e un avviso nel log: il pass dei trasparenti, che li fonderà, non c'è ancora.
+
+### Un pezzo alla volta
+
+`addAsset` carica tutto insieme, e chi la chiama aspetta le copie: va bene per i test e per una scena piccola. Per una scena grande c'è un altro modo, che non ferma i frame:
+
+```cpp
+// `scena` ha i nodi, i materiali e i box delle mesh, non i vertici né i pixel (assets::openCookedScene).
+const kay::render::LoadingAsset caricamento = gpuAssets.beginAsset(scena.asset);
+placement.firstMesh = caricamento.firstMesh; // i numeri delle mesh ci sono da subito
+scene.addAsset(scena.asset, placement);
+
+// Quando una mesh o un'immagine è stata letta, in qualunque ordine:
+gpuAssets.addMesh(caricamento.id, indice, mesh);         // std::shared_ptr; nullptr se non si legge
+gpuAssets.addImage(caricamento.id, indice, immagine);
+
+// A ogni frame, dopo beginFrame e prima di disegnare:
+gpuAssets.update();
+```
+
+- **Una mesh compare quando è sulla GPU.** Fino ad allora non ha parti, quindi non si disegna.
+- **Una texture che manca non ferma il suo materiale.** Il colore di base si scurisce a un quinto del suo fattore, l'emissivo si spegne, e per il resto valgono i fattori da soli. Quando la texture arriva, la tabella dei materiali la nomina, dal frame dopo.
+- **`update`** dà al device ciò che si copia in un paio di frame e non di più, e crea buffer e texture per al massimo 1 ms a frame. Il resto aspetta in memoria. Quanto si copia a frame lo dice `r.uploadMiBPerFrame`, 8 MiB di default ([rhi](rhi.md#caricamenti-che-non-aspettano)).
+- **`loadingProgress`** conta i pezzi: quanti in tutto, quanti in uso, quanti falliti, e quanti byte aspettano. Chi legge i file lo guarda per non leggerne troppi. `waitForUploads` aspetta tutto ciò che è stato dato.
+- La sandbox lo usa in `sandbox/src/SceneLoader.cpp`, che è anche l'esempio completo ([sandbox](sandbox.md#il-caricamento-della-scena)).
 
 ## Cosa si disegna
 

@@ -428,3 +428,26 @@ TEST_CASE("rhi::Device: frames go on while uploads run and use what is complete"
     checkContents(device, texture);
     checkNoMessages(device);
 }
+
+TEST_CASE("rhi::Device: uploads go on while the window is hidden")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(false));
+    Device& device = *fixture.device;
+    device.setUploadBytesPerFrame(kMiB);
+    REQUIRE(fixture.renderFrame(0.1f));
+    const TestBuffer buffer = uploadNewBuffer(device, 5 * kMiB, 1);
+    const TestTexture texture = uploadNewTexture(device, Format::Bc5Unorm, 512, 512, 2);
+    u32 skipped = 0;
+    while (!device.isUploadComplete(texture.ticket) && skipped < 1000000)
+    {
+        REQUIRE_FALSE(device.beginFrame({0, 0})); // the size of a minimized window
+        ++skipped;
+    }
+    CHECK(skipped >= 6);
+    CHECK(device.isUploadComplete(buffer.ticket));
+    REQUIRE(fixture.renderFrame(0.1f)); // the window is back
+    checkContents(device, buffer);
+    checkContents(device, texture);
+    checkNoMessages(device);
+}

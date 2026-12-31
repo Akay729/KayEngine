@@ -125,15 +125,18 @@ TEST_CASE("io::AsyncReader: many files at once, the same bytes from a folder and
             {
                 const std::string path = std::format("{}{}", mount, i);
                 const Bytes expected = Fixture::content(i);
-                ReadRequest one = request(path,
-                                          [&finished, path, expected, mainThread](const ReadResult& result)
-                                          {
-                                              ++finished[path];
-                                              CHECK(result.succeeded);
-                                              CHECK(std::ranges::equal(result.bytes, expected));
-                                              CHECK(std::this_thread::get_id() == mainThread);
-                                          });
-                if (i % 2 == 0) // the others have nothing to decode
+                const bool decodes = i % 2 == 0; // the others get the bytes at the end
+                ReadRequest one =
+                    request(path,
+                            [&finished, path, expected, decodes, mainThread](const ReadResult& result)
+                            {
+                                ++finished[path];
+                                CHECK(result.succeeded);
+                                CHECK(result.bytes.empty() == decodes);
+                                CHECK((decodes || std::ranges::equal(result.bytes, expected)));
+                                CHECK(std::this_thread::get_id() == mainThread);
+                            });
+                if (decodes)
                 {
                     one.decode = [&decoded, expected](std::span<const std::byte> bytes)
                     {

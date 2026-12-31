@@ -141,10 +141,14 @@ std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::sp
     KAY_ASSERT_MSG(meshes.size() == scene.meshes.size() && images.size() == scene.images.size(),
                    "writeCookedScene: each mesh and each image needs its Guid");
     Strings strings;
-    std::vector<assets::CookedReference> meshRecords;
+    std::vector<assets::CookedMeshReference> meshRecords;
     for (usize i = 0; i < meshes.size(); ++i)
     {
-        meshRecords.push_back({meshes[i], strings.add(scene.meshes[i].name), {}});
+        const math::Aabb& bounds = scene.meshes[i].bounds;
+        meshRecords.push_back({meshes[i],
+                               strings.add(scene.meshes[i].name),
+                               {bounds.min.x, bounds.min.y, bounds.min.z},
+                               {bounds.max.x, bounds.max.y, bounds.max.z}});
     }
     std::vector<assets::CookedReference> imageRecords;
     for (usize i = 0; i < images.size(); ++i)
@@ -199,7 +203,7 @@ std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::sp
     CookedWriter writer;
     writer.add<char>(id(CookedSceneSection::Strings), strings.characters());
     writer.add<assets::CookedNode>(id(CookedSceneSection::Nodes), nodes);
-    writer.add<assets::CookedReference>(id(CookedSceneSection::Meshes), meshRecords);
+    writer.add<assets::CookedMeshReference>(id(CookedSceneSection::Meshes), meshRecords);
     writer.add<assets::CookedReference>(id(CookedSceneSection::Images), imageRecords);
     writer.add<assets::CookedMaterial>(id(CookedSceneSection::Materials), materials);
     writer.add<assets::CookedLight>(id(CookedSceneSection::Lights), lights);

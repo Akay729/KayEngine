@@ -261,6 +261,7 @@ void applyDeviceSettings(rhi::Device& device, const RenderSettings& settings, f3
 {
     device.setVsync(settings.vsync);
     device.setAnisotropy(settings.anisotropy);
+    device.setUploadBytesPerFrame(u64{settings.uploadMiBPerFrame} * 1024 * 1024);
     device.setFrameRateLimit(settings.frameRateLimitFor(displayRefreshRate));
 }
 

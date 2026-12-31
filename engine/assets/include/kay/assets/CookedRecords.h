@@ -56,11 +56,21 @@ enum class CookedSceneSection : u32
 {
     Strings = 1, // char: every name, one after the other
     Nodes = 2,
-    Meshes = 3, // CookedReference
+    Meshes = 3, // CookedMeshReference
     Images = 4, // CookedReference
     Materials = 5,
     Lights = 6,
 };
+
+// A mesh that the scene uses, with its box: a program knows how large the scene is before the meshes arrive.
+struct CookedMeshReference
+{
+    Guid guid;
+    CookedText name;
+    std::array<f32, 3> boundsMin{}; // SceneMesh::bounds
+    std::array<f32, 3> boundsMax{};
+};
+static_assert(sizeof(CookedMeshReference) == 48);
 
 // Another cooked file that the scene uses.
 struct CookedReference

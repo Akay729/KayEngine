@@ -617,7 +617,7 @@ kay::logInfo("Memoria video: {} MiB usati, budget {} MiB", memory.videoMemoryUse
 
 | Campo di `MemoryStats` | Significato |
 | --- | --- |
-| `videoMemoryReserved` | Byte di memoria video chiesti al driver. La memoria si chiede a blocchi, fino a 64 MiB, che contengono più buffer e texture |
+| `videoMemoryReserved` | Byte di memoria video chiesti al driver. La memoria si chiede a blocchi, fino a 8 MiB, che contengono più buffer e texture: un blocco nuovo costa da 0,2 a 0,35 ms per MiB, e più grande si vedrebbe come uno scatto. Ciò che è più grande ha un blocco suo |
 | `videoMemoryUsed` | Byte occupati da buffer e texture dentro quei blocchi |
 | `videoMemoryByCategory` | `videoMemoryUsed` divisa per categoria, nell'ordine di `kMemoryCategories`; la somma è la stessa |
 | `videoMemoryBudget` | Quanta memoria video l'engine può usare: la stima del driver (`VK_EXT_memory_budget`), oppure il budget simulato |

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <random>
 #include <span>
@@ -31,6 +32,7 @@
 #include "kay/import/Gltf.h"
 #include "kay/import/Ktx2Writer.h"
 #include "kay/import/MeshOptimizer.h"
+#include "kay/io/AsyncReader.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/Json.h"
 
@@ -450,6 +452,66 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
         }
     }
 
+    // A piece at a time: first the scene without what is heavy, then the same meshes and images.
+    const std::optional<kay::assets::CookedScene> opened =
+        kay::assets::openCookedScene(files, "content:/", guid);
+    REQUIRE(opened.has_value());
+    REQUIRE(opened->asset.meshes.size() == scene.meshes.size());
+    for (usize i = 0; i < scene.meshes.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(opened->asset.meshes[i].name == scene.meshes[i].name);
+        CHECK((opened->asset.meshes[i].bounds == scene.meshes[i].bounds));
+        CHECK(opened->asset.meshes[i].vertices.empty());
+    }
+    CHECK(opened->asset.nodes.size() == scene.nodes.size());
+    CHECK(opened->asset.materials.size() == scene.materials.size());
+    struct Received
+    {
+        std::vector<std::shared_ptr<const SceneMesh>> meshes;
+        std::vector<std::shared_ptr<const kay::assets::SceneImage>> images;
+        u32 calls = 0;
+    };
+    const auto stream = [&](u32 maxImageSize)
+    {
+        Received received;
+        received.meshes.resize(meshes.size());
+        received.images.resize(images.size());
+        kay::io::AsyncReader reader(files, *jobs);
+        kay::assets::streamCookedScene(reader, "content:/", *opened,
+                                       {[&](u32 index, std::shared_ptr<const SceneMesh> mesh)
+                                        {
+                                            ++received.calls;
+                                            received.meshes.at(index) = std::move(mesh);
+                                        },
+                                        [&](u32 index, std::shared_ptr<const kay::assets::SceneImage> image)
+                                        {
+                                            ++received.calls;
+                                            received.images.at(index) = std::move(image);
+                                        }},
+                                       maxImageSize);
+        reader.waitForAll();
+        return received;
+    };
+    const Received streamed = stream(kay::assets::kAnyImageSize);
+    CHECK(streamed.calls == meshes.size() + images.size());
+    for (usize i = 0; i < meshes.size(); ++i)
+    {
+        CAPTURE(i);
+        REQUIRE(streamed.meshes[i] != nullptr);
+        CHECK(streamed.meshes[i]->name == scene.meshes[i].name);
+        CHECK(sameVertices(streamed.meshes[i]->vertices, scene.meshes[i].vertices));
+        checkSameParts(*streamed.meshes[i], scene.meshes[i]);
+    }
+    for (usize i = 0; i < images.size(); ++i)
+    {
+        CAPTURE(i);
+        REQUIRE(streamed.images[i] != nullptr);
+        CHECK(streamed.images[i]->name == scene.images[i].name);
+        CHECK((streamed.images[i]->image.pixels == scene.images[i].image.pixels));
+    }
+    CHECK(stream(4).images[1]->image.width == 4);
+
     // Without the largest levels of its images: the second one is 16 x 8.
     const std::optional<SceneAsset> small = kay::assets::loadCookedScene(files, "content:/", guid, &*jobs, 4);
     REQUIRE(small.has_value());
@@ -468,6 +530,18 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
         scratch.path() / kay::assets::cookedFileName(images[0], CookedKind::Image), error));
     const ExpectedErrors expectedErrors;
     CHECK_FALSE(kay::assets::loadCookedScene(files, "content:/", guid, &*jobs).has_value());
+    // The others arrive all the same.
+    const Received incomplete = stream(kay::assets::kAnyImageSize);
+    CHECK(incomplete.calls == meshes.size() + images.size());
+    CHECK(incomplete.images[0] == nullptr);
+    CHECK(incomplete.images[1] != nullptr);
+    CHECK(incomplete.meshes[0] != nullptr);
+
+    // A mesh made for a scene with more materials.
+    SceneMesh stray = scene.meshes[0];
+    stray.parts[0].material = static_cast<u32>(scene.materials.size());
+    save(meshes[0], CookedKind::Mesh, kay::import::writeCookedMesh(stray, kKey));
+    CHECK(stream(kay::assets::kAnyImageSize).meshes[0] == nullptr);
 }
 
 TEST_CASE("assets: a cooked file cut short or changed is refused")

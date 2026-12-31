@@ -5,6 +5,8 @@ add_executable(kay-sandbox
     src/DebugShapes.h
     src/SceneLights.cpp
     src/SceneLights.h
+    src/SceneLoader.cpp
+    src/SceneLoader.h
     src/SceneSetup.cpp
     src/SceneSetup.h
     src/SceneView.cpp

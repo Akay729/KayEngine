@@ -32,7 +32,8 @@ struct ReadResult
 {
     // False when the file cannot be read, is damaged, or ReadRequest::decode says so: the log has why.
     bool succeeded = false;
-    // The file, empty without success. It goes away when ReadRequest::finished returns.
+    // The file, which goes away when ReadRequest::finished returns; empty without success, and for a request
+    // with a `decode`, whose thread has already let it go.
     std::span<const std::byte> bytes;
 };
 

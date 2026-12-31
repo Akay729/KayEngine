@@ -53,6 +53,27 @@ struct GpuMaterialInfo
     bool doubleSided = false;
 };
 
+// An asset whose meshes and images arrive a few at a time (GpuAssets::beginAsset).
+struct LoadingAsset
+{
+    u32 id = 0; // for GpuAssets::addMesh and addImage
+    // The number of its first mesh, for scene::AssetPlacement::firstMesh: its meshes have their numbers from
+    // the start, and until one is on the GPU it has no parts, so nothing of it is drawn.
+    u32 firstMesh = 0;
+};
+
+// How far the assets of beginAsset have got.
+struct LoadingProgress
+{
+    u32 total = 0;  // meshes and images
+    u32 ready = 0;  // that the frames can use
+    u32 failed = 0; // that will never be there: they could not be read, or the GPU has no room for them
+    // Of those that addMesh and addImage gave and that are still in system memory, waiting for their turn.
+    u64 waitingBytes = 0;
+
+    [[nodiscard]] bool isDone() const { return ready + failed == total; }
+};
+
 // The meshes, materials and images of SceneAssets on the GPU, for the passes that draw them:
 // - meshes are numbered from 0 in the order they arrive. addAsset returns the number of an asset's first
 //   mesh: give it to scene::Scene::addAsset (AssetPlacement::firstMesh), and RenderInstance::mesh names the
@@ -60,7 +81,19 @@ struct GpuMaterialInfo
 // - materials are a table in a GPU buffer (Material in shaders/common/gbuffer.slang). Material 0 is glTF's
 //   default one, for the parts that name none;
 // - images become sampled textures of the bindless set, with their mip levels.
-// Created after the Device and destroyed before it.
+//
+// An asset comes whole (addAsset), and the program waits for the copies; or a piece at a time while frames go
+// on:
+//
+//     const LoadingAsset loading = assets.beginAsset(scene); // no vertices and no pixels yet
+//     ... each time a mesh or an image has been read:
+//     assets.addMesh(loading.id, index, mesh);
+//     ... at every frame, after Device::beginFrame:
+//     assets.update();
+//
+// A mesh appears when it is on the GPU. Until a texture is there, the materials that use it do without: a
+// dark color in place of the base color, no light in place of the emissive one, the factors alone for the
+// rest. Created after the Device and destroyed before it.
 class GpuAssets
 {
 public:
@@ -79,14 +112,33 @@ public:
     // Device::submitImmediate, which does not allow uploads.
     [[nodiscard]] std::optional<u32> addAsset(const assets::SceneAsset& asset);
 
+    // Makes room for the meshes, the materials and the images of `asset`, of which only the lists count:
+    // their vertices, indices and pixels are not looked at, and come later with addMesh and addImage, from
+    // the asset or from elsewhere. Never waits.
+    [[nodiscard]] LoadingAsset beginAsset(const assets::SceneAsset& asset);
+    // Gives the mesh or the image number `index` of an asset of beginAsset, once each, in any order; nullptr
+    // for one that could not be read. It goes to the GPU in the next updates, and stays in memory until then.
+    void addMesh(u32 asset, u32 index, std::shared_ptr<const assets::SceneMesh> mesh);
+    void addImage(u32 asset, u32 index, std::shared_ptr<const assets::SceneImage> image);
+    // Sends what has been given to the GPU, as much as the device copies in a couple of frames
+    // (Device::uploadBufferAsync), and starts using what is there. Once per frame, after Device::beginFrame
+    // and before the frame is drawn. When nothing is loading it costs nothing.
+    void update();
+    // Returns when all that has been given is on the GPU and in use. Not between beginFrame and endFrame.
+    void waitForUploads();
+    // Of all the assets of beginAsset.
+    [[nodiscard]] LoadingProgress loadingProgress() const;
+
     [[nodiscard]] u32 meshCount() const;
     // `number` < meshCount().
     [[nodiscard]] const GpuMesh& mesh(u32 number) const;
     // Materials, default one included.
     [[nodiscard]] u32 materialCount() const;
     [[nodiscard]] const GpuMaterialInfo& materialInfo(u32 material) const;
-    // The material table, read by shaders through its address; invalid until the first addAsset.
+    // The material table, read by shaders through its address; invalid until the first asset is there. It has
+    // the materials of every mesh that has parts.
     [[nodiscard]] rhi::BufferHandle materialBuffer() const;
+    // The textures that the materials can use.
     [[nodiscard]] u32 textureCount() const;
     // The bytes of system memory that the lists above hold; the video memory is in Device::memoryStats.
     [[nodiscard]] u64 systemMemoryBytes() const;

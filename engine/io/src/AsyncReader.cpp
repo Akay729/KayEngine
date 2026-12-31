@@ -40,6 +40,7 @@ struct Pending
     ReadRequest request;
     // From the thread to the main one, with the lock of the reader. nullopt when it could not be read.
     std::optional<StoredFile> file;
+    usize memoryBytes = 0; // of `file`, which `decode` lets go
     // Written by the main thread, with the lock while the thread has the request.
     bool cancelled = false;
     // The main thread makes the jobs and looks at whether they are done; in between, they write these.
@@ -146,7 +147,8 @@ void AsyncReader::Impl::readFiles()
             ++stats.filesRead;
             stats.storedBytes += file->storedSize();
             stats.bytes += file->bytes().size();
-            bytesInFlight += file->memoryBytes();
+            pending->memoryBytes = file->memoryBytes();
+            bytesInFlight += pending->memoryBytes;
         }
         pending->file = std::move(file);
         readDone.push_back(std::move(pending));
@@ -185,6 +187,8 @@ void AsyncReader::Impl::startJobs(Pending& pending)
                 {
                     target->good = false;
                 }
+                // Nobody else needs it, and giving megabytes back to the system takes time.
+                target->file.reset();
             });
         if (pending.unpack)
         {
@@ -340,14 +344,12 @@ void AsyncReader::update()
             continue;
         }
         const std::unique_ptr<Pending> pending = std::move(impl.working[i]);
-        if (pending->file)
-        {
-            released += pending->file->memoryBytes();
-        }
+        released += pending->memoryBytes;
         if (!pending->cancelled && pending->request.finished)
         {
             const bool good = pending->good;
-            pending->request.finished({good, good ? pending->file->bytes() : std::span<const std::byte>()});
+            pending->request.finished(
+                {good, good && pending->file ? pending->file->bytes() : std::span<const std::byte>()});
         }
     }
     std::erase(impl.working, nullptr);

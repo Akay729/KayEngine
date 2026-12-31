@@ -46,6 +46,7 @@
 
 #include "DebugShapes.h"
 #include "SceneLights.h"
+#include "SceneLoader.h"
 #include "SceneSetup.h"
 #include "SceneView.h"
 #include "SceneWindow.h"
@@ -148,6 +149,7 @@ using kay::render::Tonemapper;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
+using kay::sandbox::SceneLoader;
 using kay::sandbox::SceneSetup;
 using kay::sandbox::SceneWindow;
 using kay::scene::Camera;
@@ -167,7 +169,8 @@ enum class ContentFrom : kay::u8
 constexpr ContentFrom kDefaultContent = KAY_CONTENT_IN_PACKAGE ? ContentFrom::Package : ContentFrom::Cooked;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--scene FILE|spheres] [--content package|cooked|source] [--frames N]\n"
+    "Usage: kay-sandbox [--scene FILE|spheres] [--content package|cooked|source] [--loading stream|wait]\n"
+    "                   [--frames N]\n"
     "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view "
     "NAME]\n"
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
@@ -188,6 +191,10 @@ constexpr const char* kUsage =
     "                  (default in the others), or read their sources, to compare them. A scene given by "
     "its\n"
     "                  path is always read from its source\n"
+    "  --loading stream|wait\n"
+    "                  load a cooked scene while the frames go on, each mesh and texture appearing when it\n"
+    "                  is there (default), or all of it before the first frame (default with --frames, so\n"
+    "                  that captures and measurements are of the whole scene)\n"
     "  --scene spheres draw the sphere grid, the check of the materials: from left to right the spheres get\n"
     "                  rougher, from the bottom to the top more metallic\n"
     "  --copies N      draw the cube (1 to 20000), or the sphere grid (1 to 408), N times side by side, to\n"
@@ -360,6 +367,9 @@ struct Options
     bool interfaceShown = true;
     std::string scene; // --scene (sandbox::setUpScene): empty for the cube
     ContentFrom content = kDefaultContent;
+    // --loading: whether a cooked scene loads while the frames go on, or before the first. Without it, only
+    // without --frames: a measurement or a capture is of the whole scene.
+    std::optional<bool> streamScene;
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
@@ -723,6 +733,17 @@ template <usize Size>
             options.content = value == "package"  ? ContentFrom::Package
                               : value == "cooked" ? ContentFrom::Cooked
                                                   : ContentFrom::Source;
+            continue;
+        }
+        if (argument == "--loading")
+        {
+            const std::string_view value = i + 1 < argc ? argv[++i] : "";
+            if (value != "stream" && value != "wait")
+            {
+                std::fputs("kay-sandbox: --loading needs 'stream' or 'wait'\n", stderr);
+                return std::nullopt;
+            }
+            options.streamScene = value == "stream";
             continue;
         }
         if (argument == "--view")
@@ -1376,6 +1397,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     sceneFolders.content = platform->basePath() / "content";
     sceneFolders.source = KAY_CONTENT_DIR;
     sceneFolders.cooked = options.content != ContentFrom::Source ? &files : nullptr;
+    sceneFolders.stream = options.streamScene.value_or(options.frameLimit == std::numeric_limits<u64>::max());
     std::optional<SceneSetup> setup = kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs,
                                                                options.copies, settings.textureMaxSize);
     if (!setup)
@@ -1414,17 +1436,28 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // The asset on the GPU: the number of its first mesh goes to the scene below. The Renderer draws it.
     // Both are declared after the device, so they go first.
     GpuAssets gpuAssets(*device);
-    const kay::Stopwatch uploadStopwatch;
-    const std::optional<u32> firstMesh = gpuAssets.addAsset(setup->asset);
-    device->flushUploads();
-    if (firstMesh && setup->fromFile)
+    std::optional<u32> firstMesh;
+    // Brings the meshes and the images of a cooked scene while the frames go on.
+    std::optional<SceneLoader> sceneLoader;
+    if (setup->toLoad)
     {
-        kay::logInfo(
-            "Scene on the GPU in {:.0f} ms: {} meshes, {} materials, {} textures, from {:.1f} MiB of "
-            "system memory",
-            uploadStopwatch.elapsedMilliseconds(), gpuAssets.meshCount(), gpuAssets.materialCount(),
-            gpuAssets.textureCount(),
-            static_cast<f64>(kay::assets::systemMemoryBytes(setup->asset)) / kBytesPerMiB);
+        sceneLoader.emplace(files, *jobs, gpuAssets);
+        firstMesh = sceneLoader->start(kay::sandbox::kCookedPath, *setup->toLoad, settings.textureMaxSize);
+    }
+    else
+    {
+        const kay::Stopwatch uploadStopwatch;
+        firstMesh = gpuAssets.addAsset(setup->asset);
+        device->flushUploads();
+        if (firstMesh && setup->fromFile)
+        {
+            kay::logInfo(
+                "Scene on the GPU in {:.0f} ms: {} meshes, {} materials, {} textures, from {:.1f} MiB of "
+                "system memory",
+                uploadStopwatch.elapsedMilliseconds(), gpuAssets.meshCount(), gpuAssets.materialCount(),
+                gpuAssets.textureCount(),
+                static_cast<f64>(kay::assets::systemMemoryBytes(setup->asset)) / kBytesPerMiB);
+        }
     }
     // With --capture, every frame is drawn a second time into an image that can be read back; the one of the
     // last frame is written at exit.
@@ -1629,6 +1662,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
         // beginFrame decides whether there is anything to draw into: not while the window is minimized or has
         // zero size. Calling it at every iteration also keeps the pauses out of the CPU times.
         const bool drawing = device->beginFrame(window->pixelSize());
+        if (sceneLoader)
+        {
+            sceneLoader->update(); // with the window hidden too
+        }
         if (drawing)
         {
             // The interface of this frame, first, so that the settings it changes apply to this frame; the
@@ -1643,6 +1680,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 if (ImGui::Begin(DebugPanel::kWindowName))
                 {
                     ImGui::TextUnformatted(sceneLabel.c_str());
+                    if (sceneLoader)
+                    {
+                        sceneLoader->drawPanelSection();
+                    }
                     ImGui::Text("Camera %s", cameraArgument(camera).c_str());
                     // Of the previous frame: the parts of the meshes drawn and those out of view, and the
                     // time to tell them apart; the triangles; the lights of the scene, and those the pass
@@ -1740,6 +1781,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
 
             // A pause, such as a minimized window, is not a frame time: the interval counts only when no
             // frame was skipped since the previous drawn one. The first interval also holds the start-up.
+            if (sceneLoader && frameIntervalValid)
+            {
+                sceneLoader->addFrameTime(frameStopwatch.elapsedMilliseconds());
+            }
             if (collectStatistics && frameIntervalValid && statistics.frameTimes.size() < kMaxFrameTimes)
             {
                 statistics.frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
@@ -1873,9 +1918,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
         kay::logError("Video memory went over the simulated budget {} times: see the log above", overruns);
         exitCode = 1;
     }
-    if (captureFailed)
+    if (captureFailed || (sceneLoader && sceneLoader->progress().failed > 0))
     {
-        exitCode = 1;
+        exitCode = 1; // logged already
     }
     return exitCode;
 }

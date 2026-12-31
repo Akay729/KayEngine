@@ -82,6 +82,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | 0,3 ms con la mappa a 2048, quasi niente a 1024; sulla RTX 4060 niente | Piccolo | Con i preset (M17.3) |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda delle GPU integrate | Circa 33 MiB su 268 | Medio | Quando si vuole |
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
+| [Copia nello staging](#la-copia-nello-staging-durante-un-caricamento) e [lavori lunghi in un frame](#i-lavori-lunghi-che-capitano-dentro-un-frame) | I frame durante un caricamento | Da 1 a 6 ms nei frame che caricano | Medio | M15.3, M9 |
 | [Memoria di sistema dopo il caricamento](#memoria-di-sistema-dopo-il-caricamento) | RAM del processo | Nella stanza 180 MiB sul picco e 100–125 dopo | Piccolo | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
 | [Dati delle istanze](#dati-delle-istanze-a-ogni-frame) e [disegni uno per uno](#disegni-registrati-uno-per-uno) | CPU del frame | Niente oggi; conta da qualche migliaio di parti | Medio | M7, M24 |
@@ -528,7 +529,27 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 1. **Mipmap più veloci:** una tabella al posto di `pow` e un ciclo apposta per i lati pari, in `downsample` (`engine/assets/src/Image.cpp`). Provato fuori dal repository il 15 dicembre 2026 su immagini delle stesse misure: da 1119 a 341 ms, con gli stessi byte. È piccola e si somma alle altre.
 2. **Un lavoro per immagine** nel job system (M7.2), già nel piano: le immagini sono indipendenti. Con 8 core, stimato sotto il mezzo secondo; l'immagine più grande da sola ne prende 0,16.
 3. **Il cooker** (M8.2, M8.3), fatto: a runtime si leggono texture già compresse e con le mipmap, e resta solo zstd da decomprimere. La stanza si legge in 57 ms.
-4. **Caricare mentre il gioco gira** (M8.5), già nel piano: non si aspetta più.
+4. **Caricare mentre il gioco gira** (M8.5), fatto: la finestra disegna subito e la stanza arriva in circa 200 ms, senza un frame più lungo del doppio della mediana.
+
+### La copia nello staging durante un caricamento
+
+**Oggi.** Misurato il 31 dicembre 2026 sulla stanza, Ryzen 3 5300U con la Radeon "Lucienne", `release`. Il thread principale copia fino a 8 MiB a frame dalla memoria di sistema all'anello di staging: 1,2 ms se nessun altro lavora, fino a 6 mentre gli altri thread decomprimono i file, perché la memoria è condivisa. È quasi tutto ciò che un frame di caricamento costa in più.
+
+**Soluzioni.**
+
+1. **Decodificare direttamente nell'anello**, senza passare da un vettore: la copia sparisce dal thread principale. Chi decodifica deve però chiedere il posto a `rhi` prima di sapere se il file è buono, e `assets` non conosce la GPU: serve un'interfaccia tra i due.
+2. **Copiare in un lavoro** del job system, che finisce prima della sottomissione. Più semplice, ma il frame lo aspetta comunque se è breve.
+3. **Meno MiB per frame** (`r.uploadMiBPerFrame`): con 4 il caricamento dura 250–260 ms invece di 200, e il frame più lungo non cambia. Con 16 dura 127 ms, con un frame da 17–19 ms.
+
+**Quando.** Con lo streaming delle texture (M15.3), che copierà di continuo e non solo all'avvio.
+
+### I lavori lunghi che capitano dentro un frame
+
+**Oggi.** Non misurato: è un rischio letto nel codice. Quando un frame con molti disegni aspetta i suoi lavori, il thread principale aiuta, e può prendere un file da decodificare, che dura millisecondi. La stanza ha 56 disegni, sotto i 512 che servono a dividerli su più thread, e quindi non succede.
+
+**Soluzioni.** Lavori a bassa priorità per la decodifica, che chi aspetta non prende: enkiTS ha le priorità, `JobSystem` non le mostra ancora.
+
+**Quando.** Con i livelli grandi (M9), se lo storico dei frame lo fa vedere.
 
 ### Memoria di sistema dopo il caricamento
 
@@ -546,7 +567,7 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 **Soluzioni.**
 
 1. **Copiare solo i livelli tenuti** in un vettore della misura giusta, e riservare vertici e indici prima di riempirli (`cgltf` dice quanti sono). Toglie quasi tutto il riservato in più; non cambia ciò che resta dopo.
-2. **`malloc_trim(0)` dopo il caricamento**, solo con glibc: una riga, che costa 13–18 ms, ma va deciso dove. Il punto giusto è il programma, o il futuro cambio di livello (M8.5).
+2. **`malloc_trim(0)` dopo il caricamento**, solo con glibc: una riga, che costa 13–18 ms, ma va deciso dove. Il punto giusto è il programma, o il futuro cambio di livello (M12).
 3. **Un altro allocatore.** Provato mimalloc 3.7.3 (M7.4, note in [TODO.md](../TODO.md)): carica la stanza in 0,1 s in meno, ma di suo tiene ancora più memoria, 522 MiB; se la restituisce subito il guadagno sparisce.
 4. **Il cooker** (M8.2, M8.3): a runtime non si decodifica più nulla, e i dati vanno alla GPU senza una copia intera in RAM.
 
@@ -633,7 +654,8 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 | Mesh riordinate, livelli di dettaglio e solidi chiusi, calcolati dal cooker | `import::optimizeMesh`, `FrameGeometry::partsInside`, M8.2 | GPU del frame −0,8 e −1,1 ms a 1280×720 rispetto alla scena letta dal sorgente (Radeon "Lucienne", 31 dicembre 2026) |
 | Texture compresse in BC7, BC5 e BC4, con zstd sul disco | `import::buildTexture`, `assets::readKtx2`, `rhi`, M8.3 | Memoria delle texture della stanza da 144 a 88 MiB, con il lato fino a 2048 invece di 1024; lettura da 94 a 57 ms (Ryzen 3 5300U, Radeon "Lucienne", 31 dicembre 2026) |
 | Immagini già decodificate e con le mipmap, lette dai file cotti | `kay-cook`, `assets::loadCookedScene`, M8.2 | Lettura della stanza da 573 a 67 ms, memoria di sistema dopo il caricamento da 229 a 98 MiB (Ryzen 3 5300U) |
-| Un thread solo legge, e i lavori decomprimono e decodificano, da un pacchetto che si legge in sequenza | `io::AsyncReader`, `io::Package`, M8.4 | Stanza letta dal disco in 72 ms contro 81–110 degli altri modi; con 4 thread e i file in memoria, 54 contro 91 (Ryzen 3 5300U, 31 dicembre 2026). La sandbox lo userà da M8.5 |
+| Un thread solo legge, e i lavori decomprimono e decodificano, da un pacchetto che si legge in sequenza | `io::AsyncReader`, `io::Package`, M8.4 | Stanza letta dal disco in 72 ms contro 81–110 degli altri modi; con 4 thread e i file in memoria, 54 contro 91 (Ryzen 3 5300U, 31 dicembre 2026) |
+| La scena si carica mentre i frame vanno avanti, con blocchi di memoria video da 8 MiB invece di 64 e i file letti liberati dai lavori | `rhi` (`DeviceUpload.cpp`), `render::GpuAssets`, `sandbox::SceneLoader`, M8.5 | Il frame più lungo durante il caricamento da 19–22 a 10–13 ms; memoria video riservata da 256 a 219 MiB, per 211 in uso (Radeon "Lucienne", 31 dicembre 2026) |
 
 ## Provate e scartate
 

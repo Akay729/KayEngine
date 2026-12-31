@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "kay/assets/CookedAssets.h"
 #include "kay/assets/Ktx2.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
@@ -64,6 +65,9 @@ inline constexpr f32 kMinWalkableSize = 2.0f;
 // corners.
 [[nodiscard]] StartingView frontView(const math::Aabb& bounds, f32 verticalFov);
 
+// What kay-cook made of the content, in SceneFolders::cooked.
+inline constexpr std::string_view kCookedPath = "content:/.cooked";
+
 // What the sandbox shows, in CPU memory, before the GPU and the scene have their copies.
 struct SceneSetup
 {
@@ -73,6 +77,9 @@ struct SceneSetup
     std::string name; // "cube", "spheres" or the name of the file
     StartingView start;
     bool fromFile = false; // a glTF file, not the cube or the spheres
+    // With SceneFolders::stream, for a scene that has been cooked: the files of its meshes and of its images,
+    // for a SceneLoader. `asset` then has only their names and the boxes of the meshes.
+    std::optional<assets::CookedScene> toLoad;
     // The files the lights are saved into (SceneLights.h); empty when there is no scene file to go with.
     std::vector<std::filesystem::path> lightsSavePaths;
 };
@@ -95,6 +102,8 @@ struct SceneFolders
     // With `content`, or the package made of it, mounted as "content": what kay-cook made is read from
     // "content:/.cooked", where it is there. nullptr: the sources are read.
     const io::FileSystem* cooked = nullptr;
+    // A cooked scene is read without its meshes and its images (SceneSetup::toLoad).
+    bool stream = false;
 };
 
 // Sets up what --scene names in `argument`:

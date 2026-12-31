@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (da M8.1 a M8.4 fatte sul branch `m8`; la prossima è M8.5, il caricamento asincrono sulla GPU. M7 è chiusa e unita a `main` dal 31 dicembre 2026; il tag `v0.1.1` va chiesto).
+Ultimo aggiornamento: 31 dicembre 2026 (da M8.1 a M8.5 fatte sul branch `m8`; la prossima è M8.6, la ricarica a caldo dei contenuti. M7 è chiusa e unita a `main` dal 31 dicembre 2026; il tag `v0.1.1` va chiesto).
 
 ## Come si usa
 
@@ -78,7 +78,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M8.2 Cooker, database degli asset e mesh | fatta |
 | | M8.3 Texture compresse BC in KTX2 | fatta |
 | | M8.4 Pacchetti e thread di I/O | fatta |
-| | M8.5 Caricamento asincrono sulla GPU | in corso |
+| | M8.5 Caricamento asincrono sulla GPU | fatta |
 | | M8.6 Ricarica a caldo dei contenuti | da fare |
 | M9 | M9.1 Livello di più stanze, celle e portali | da fare |
 | | M9.2 Culling attraverso i portali | da fare |
@@ -4319,7 +4319,7 @@ Parte 2, il thread di I/O (31 dicembre 2026):
 
 ### M8.5 · Caricamento asincrono sulla GPU
 
-**Stato:** in corso
+**Stato:** fatta il 31 dicembre 2026, tranne la prova sulla RTX 4060
 
 **Obiettivo.** Mesh e texture salgono sulla GPU mentre i frame continuano: con una coda di trasferimento dedicata dove esiste, con la coda grafica dove manca, e con un limite di MB per frame. La stanza si carica senza scatti, e ogni oggetto compare quando i suoi dati sono pronti.
 
@@ -4346,8 +4346,8 @@ Parte 2, il thread di I/O (31 dicembre 2026):
 **Lavoro**
 
 - [x] `rhi`: la coda di trasferimento e i caricamenti asincroni.
-- [ ] `render`: `GpuAssets` asincrono.
-- [ ] Sandbox: il progresso del caricamento nel pannello.
+- [x] `render`: `GpuAssets` asincrono.
+- [x] Sandbox: il progresso del caricamento nel pannello.
 
 **Test**
 
@@ -4376,6 +4376,21 @@ Parte 2, il thread di I/O (31 dicembre 2026):
 - **Quale coda.** La Radeon "Lucienne" con RADV non ha una famiglia solo per i trasferimenti: ha quella grafica e una di calcolo con quattro code. `rhi` sceglie quindi tra tre strade, nell'ordine: trasferimento, calcolo, grafica. La prima resta da provare sulla RTX 4060.
 - **Una corsa trovata dalla suite sotto carico.** `finishUploadsNow` leggeva la timeline due volte, e un gruppo poteva finire tra le due letture, quando nessuno aveva aperto il command buffer per l'acquisizione. Ora la legge una volta sola.
 - **Con la finestra nascosta** il caricamento continua: anche un `beginFrame` che salta il frame lo porta avanti.
+
+**`assets`, `render` e sandbox (fatto).** Il file della scena si legge da solo (`openCookedScene`) e porta il box di ogni mesh; mesh e immagini arrivano una alla volta (`streamCookedScene`, `GpuAssets::addMesh` e `addImage`), e `sandbox::SceneLoader` mette insieme i pezzi. La versione del file della scena passa a 2: `kay-cook` li rifà da solo.
+
+Misure sulla stanza, 95 file, `release`, 1280×720, senza vsync, Ryzen 3 5300U con la Radeon "Lucienne" (coda di calcolo):
+
+| | Durata | Frame | Mediana | Il più lungo | Rapporto |
+| --- | --- | --- | --- | --- | --- |
+| 15 prove, coda di calcolo | 191–212 ms | 23–25 | 7,1–8,2 ms | 10,2–13,1 ms | 1,32–1,70 |
+| 5 prove, `KAY_TRANSFER_QUEUE=0` | 165–176 ms | — | — | — | 1,43–1,62 |
+| Prima delle correzioni qui sotto | — | — | — | 19–22 ms | fino a 2,7 |
+
+- **Che cosa allungava i frame.** Tre cose, trovate una alla volta: i blocchi di memoria video da 64 MiB (11–12 ms per averne uno; ora sono da 8); i file letti, liberati sul thread principale (5,5 ms; ora li libera il lavoro che li ha decodificati); troppi file decodificati insieme, che rallentavano la copia nello staging (ora al massimo 16 MiB in volo e 16 in attesa).
+- **Una texture restava col colore di riserva** (il tappeto e un quadro): contava come pronta prima che la tabella dei materiali che la nomina fosse in uso, e il caricamento si dichiarava finito. Il test non lo vedeva perché chiamava `waitForUploads`; ora non lo fa, e prima della correzione falliva.
+- **L'immagine** a caricamento finito è uguale byte per byte a quella di `--loading wait`, senza antialiasing, in 5 prove su 5. Con la TAA cambia fino a 38 livelli su 255, perché la sua storia dipende dai frame visti prima: anche due prove `wait` a 8 frame di distanza differiscono, fino a 29.
+- **Da provare:** la coda di solo trasferimento e i blocchi da 8 MiB sulla RTX 4060; ASan, che qui non è installato; la barra del caricamento su una finestra vera.
 
 ### M8.6 · Ricarica a caldo dei contenuti (chiude M8 e la v0.1.2)
 

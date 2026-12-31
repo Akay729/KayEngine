@@ -1,6 +1,6 @@
 # assets
 
-> **Stato: parziale.** Descrive in memoria scene, mesh, materiali e immagini, e legge i file che [kay-cook](cook.md) prepara (da M8.2). Genera le mipmap, il cubo, la sfera e la griglia di sfere con cui si controllano i materiali. La lettura di glTF, PNG e JPEG sta in [import](import.md). Le immagini cotte sono texture compresse in file KTX2 (da M8.3). Manca il caricamento a pezzi (M8.5).
+> **Stato: parziale.** Descrive in memoria scene, mesh, materiali e immagini, e legge i file che [kay-cook](cook.md) prepara (da M8.2). Genera le mipmap, il cubo, la sfera e la griglia di sfere con cui si controllano i materiali. La lettura di glTF, PNG e JPEG sta in [import](import.md). Le immagini cotte sono texture compresse in file KTX2 (da M8.3). Una scena si legge tutta insieme o un pezzo alla volta, mentre il programma va avanti (da M8.5).
 
 | | |
 | --- | --- |
@@ -34,6 +34,7 @@ std::optional<kay::assets::SceneAsset> scene =
 ```
 
 - `loadCookedScene` legge la scena, le sue mesh e le sue immagini, sui thread del job system se c'è, e dà la stessa `SceneAsset` che darebbe `import::loadGltf`, più ciò che il cooker ha migliorato. `loadCookedImage` legge un'immagine sola.
+- Per caricare mentre i frame continuano ci sono due passi. `openCookedScene` legge solo il file della scena: nodi, luci, materiali, e di ogni mesh il nome e il box, quanto basta per mettere ogni cosa al suo posto e la camera davanti. `streamCookedScene` chiede poi mesh e immagini a un [`AsyncReader`](io.md#leggere-senza-aspettare) e ritorna subito: ognuna arriva da sola a una funzione del programma, prima le mesh e poi le immagini, e chi la riceve di solito la dà a [`render::GpuAssets`](render.md#un-pezzo-alla-volta). Un file che non si legge arriva come `nullptr`, così chi conta i pezzi non resta ad aspettarlo.
 - Ogni file si controlla prima dell'uso: versione, hash del contenuto, posizione e dimensione di ogni sezione, indici dentro le loro liste. Un file rovinato dà un errore nel log e `std::nullopt`, mai un crash; `kay-cook --force` lo rifà.
 - Un file porta il nome del suo GUID: 32 cifre esadecimali e `.kscene`, `.kmesh` o, per un'immagine, `.ktx2`.
 - L'ultimo parametro di `loadCookedScene` e di `loadCookedImage` è il lato massimo delle immagini: i livelli più grandi restano nel file, senza nemmeno decomprimerli. Serve alle GPU con poca memoria (`r.textureMaxSize` in [render](render.md)).

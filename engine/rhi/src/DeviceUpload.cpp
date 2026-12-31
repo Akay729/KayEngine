@@ -608,6 +608,7 @@ UploadStats Device::uploadStats() const
     const Impl& impl = *m_impl;
     UploadStats stats;
     stats.pendingBytes = impl.pendingUploadBytes;
+    stats.bytesPerFrame = impl.uploadBytesPerFrame;
     stats.pendingUploads = static_cast<u32>(impl.uploadRequests.size());
     for (u32 i = 0; i < impl.uploadBatchCount && impl.uploadChangesOwner(); ++i)
     {

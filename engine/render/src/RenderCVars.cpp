@@ -76,6 +76,9 @@ void registerFrame(CVarRegistry& registry, RenderSettings& settings)
         registry,
         {"r.textureMaxSize", "Largest side of the textures, in pixels, from the next scene loaded", kSaved},
         settings.textureMaxSize, RenderSettings::kTextureSizes);
+    registry.addInt({"r.uploadMiBPerFrame", "The most MiB that a frame copies to the GPU while a scene loads",
+                     kDevelopment},
+                    settings.uploadMiBPerFrame, 1u, RenderSettings::kMaxUploadMiBPerFrame);
     registry.addBool({"r.frustumCulling", "Leaves out what the camera cannot see", kDevelopment},
                      settings.frustumCulling);
     registry.addBool(

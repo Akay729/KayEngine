@@ -27,9 +27,12 @@ constexpr const char* kBudgetVariable = "KAY_VRAM_BUDGET_MB";
 constexpr u64 kBytesPerMiB = 1024ull * 1024;
 constexpr f64 kBytesPerMiBFloat = 1024.0 * 1024.0;
 
-// VMA allocates video memory in blocks shared by many resources. Its default for large heaps is 256 MiB;
-// 64 MiB keeps the steps fine against the 1.7 GiB of the minimum GPU (ARCHITECTURE.md §5).
-constexpr u64 kVideoMemoryBlockSize = 64 * kBytesPerMiB;
+// VMA allocates video memory in blocks shared by many resources; one larger than half a block gets memory of
+// its own. A new block costs the driver time that grows with its size, and it comes in the middle of a frame
+// while a scene loads: 0.2 to 0.35 ms per MiB on the Radeon "Lucienne", which clears it. VMA's default for
+// large heaps is 256 MiB; 8 MiB keeps every step under the time of a frame, and leaves less memory unused.
+// The devices allow at least 4096 of them.
+constexpr u64 kVideoMemoryBlockSize = 8 * kBytesPerMiB;
 
 [[nodiscard]] f64 toMiB(u64 bytes)
 {

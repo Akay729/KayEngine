@@ -325,6 +325,8 @@ struct RenderSettings
     static constexpr f32 kMaxDetailError = 50.0f;
     // The values of textureMaxSize: the last is the largest side of a cooked texture.
     static constexpr std::array<u32, 4> kTextureSizes = {256, 512, 1024, 2048};
+    // Largest uploadMiBPerFrame.
+    static constexpr u32 kMaxUploadMiBPerFrame = 256;
     // Largest ambientLuminance, in cd/m²: a bright overcast sky.
     static constexpr f32 kMaxAmbientLuminance = 10000.0f;
     // Largest emissiveScale.
@@ -336,6 +338,9 @@ struct RenderSettings
     // the disk. Each step down takes a quarter of the video memory, for the GPUs that have little. It counts
     // when a scene is loaded, by the program that loads it: those already on the GPU stay as they are.
     u32 textureMaxSize = kTextureSizes.back();
+    // The most MiB that each frame copies to the GPU while a scene loads
+    // (rhi::Device::setUploadBytesPerFrame): more makes the loading shorter and its frames longer.
+    u32 uploadMiBPerFrame = 8;
     // Off by default, so that without vsync the frame rate shows what the machine can do. With vsync off and
     // Display, frames follow the display even where the window system slows vsync down, as KWin does on a
     // display that is being captured (ARCHITECTURE.md §9).

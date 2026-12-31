@@ -85,6 +85,7 @@ add_executable(kay-tests
     rhi/UploadTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/SceneLightsTests.cpp
+    sandbox/SceneLoaderTests.cpp
     sandbox/SceneSetupTests.cpp
     sandbox/SceneViewTests.cpp
     sandbox/SceneWindowTests.cpp
@@ -105,6 +106,7 @@ target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # shapes of the debug drawing.
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLoader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp")

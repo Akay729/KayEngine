@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -20,6 +22,7 @@ class JobSystem;
 
 namespace kay::io
 {
+class AsyncReader;
 class FileSystem;
 } // namespace kay::io
 
@@ -37,13 +40,35 @@ namespace kay::assets
 // A scene, whose meshes and images are files of their own.
 struct CookedScene
 {
-    // Complete but for its meshes and its images, which have only their names.
+    // Complete but for its meshes, which have only their names and their bounds, and its images, which have
+    // only their names.
     SceneAsset asset;
     std::vector<Guid> meshes; // one for each of asset.meshes
     std::vector<Guid> images; // one for each of asset.images
 };
 [[nodiscard]] std::optional<CookedScene> readCookedScene(std::span<const std::byte> file,
                                                          std::string_view name);
+
+// Reads the file of the scene `guid` in `folder`, such as "content:/.cooked", without its meshes and its
+// images: enough to place its nodes, its lights and the camera. nullopt, after logging why, when it cannot be
+// read.
+[[nodiscard]] std::optional<CookedScene> openCookedScene(const io::FileSystem& files, std::string_view folder,
+                                                         const Guid& guid);
+
+// Who receives what streamCookedScene reads. Each function is called once for each mesh or image, by
+// AsyncReader::update or waitForAll, with its index in CookedScene::asset; nullptr when its file cannot be
+// read: the log says why.
+struct CookedSceneReceiver
+{
+    std::function<void(u32 index, std::shared_ptr<const SceneMesh> mesh)> mesh;
+    std::function<void(u32 index, std::shared_ptr<const SceneImage> image)> image;
+};
+
+// Asks `reader` for the meshes and the images of `scene`, which openCookedScene has read from `folder`, and
+// returns at once: the meshes first, then the images, each decoded on the job system. `maxImageSize` as for
+// loadCookedScene. They arrive as loadCookedScene would give them.
+void streamCookedScene(io::AsyncReader& reader, std::string_view folder, const CookedScene& scene,
+                       CookedSceneReceiver receiver, u32 maxImageSize = kAnyImageSize);
 
 // Reads the scene `guid` with its meshes and its images from `folder`, such as "content:/.cooked": the same
 // SceneAsset that kay::import::loadGltf gives for the source, but for what the cooker improved, the order of

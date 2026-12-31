@@ -33,9 +33,6 @@ namespace kay::sandbox
 namespace
 {
 
-// What kay-cook made of the content, in SceneFolders::cooked.
-constexpr std::string_view kCookedPath = "content:/.cooked";
-
 // The field of view the sphere grid is seen with.
 constexpr f32 kSphereGridFov = math::radians(20.0f);
 
@@ -154,21 +151,35 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
         inContent ? findCooked(folders, toUtf8String(path.lexically_relative(folders.content)),
                                assets::CookedKind::Scene)
                   : std::nullopt;
-    std::optional<assets::SceneAsset> asset =
-        cooked ? assets::loadCookedScene(*folders.cooked, kCookedPath, *cooked, jobs, maxImageSize)
-               : import::loadGltf(path, jobs);
-    if (!asset)
-    {
-        return std::nullopt; // logged
-    }
-    for (assets::SceneImage& image : asset->images)
-    {
-        assets::limitSize(image.image, maxImageSize); // those of a source: the cooked ones already are
-    }
-    logInfo("Scene {}, {}: read in {:.0f} ms", toUtf8String(path.filename()),
-            cooked ? "cooked" : "from its source", stopwatch.elapsedMilliseconds());
     SceneSetup setup;
-    setup.asset = std::move(*asset);
+    if (cooked && folders.stream)
+    {
+        setup.toLoad = assets::openCookedScene(*folders.cooked, kCookedPath, *cooked);
+        if (!setup.toLoad)
+        {
+            return std::nullopt; // logged
+        }
+        setup.asset = setup.toLoad->asset;
+        logInfo("Scene {}, cooked: {} meshes and {} images to load while it is drawn",
+                toUtf8String(path.filename()), setup.asset.meshes.size(), setup.asset.images.size());
+    }
+    else
+    {
+        std::optional<assets::SceneAsset> asset =
+            cooked ? assets::loadCookedScene(*folders.cooked, kCookedPath, *cooked, jobs, maxImageSize)
+                   : import::loadGltf(path, jobs);
+        if (!asset)
+        {
+            return std::nullopt; // logged
+        }
+        for (assets::SceneImage& image : asset->images)
+        {
+            assets::limitSize(image.image, maxImageSize); // those of a source: the cooked ones already are
+        }
+        setup.asset = std::move(*asset);
+        logInfo("Scene {}, {}: read in {:.0f} ms", toUtf8String(path.filename()),
+                cooked ? "cooked" : "from its source", stopwatch.elapsedMilliseconds());
+    }
     setup.lights = takeLights(setup.asset);
     setup.name = toUtf8String(path.filename());
     setup.fromFile = true;

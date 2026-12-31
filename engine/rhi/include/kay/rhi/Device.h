@@ -132,6 +132,7 @@ struct UploadStats
 {
     u32 pendingUploads = 0; // those that are not complete
     u64 pendingBytes = 0;   // still to be copied out of the memory of the program
+    u64 bytesPerFrame = 0;  // DeviceDesc::uploadBytesPerFrame
 };
 
 // How far the GPU has got with the work between beginMarker and endMarker.
