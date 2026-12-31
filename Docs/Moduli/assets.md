@@ -33,7 +33,7 @@ std::optional<kay::assets::SceneAsset> scene =
     kay::assets::loadCookedScene(files, "content:/.cooked", source->guid, &jobs);
 ```
 
-- `loadCookedScene` legge la scena, le sue mesh e le sue immagini, sui thread del job system se c'è, e dà la stessa `SceneAsset` che darebbe `import::loadGltf`, più ciò che il cooker ha migliorato. `loadCookedImage` legge un'immagine sola.
+- `loadCookedScene` legge la scena, le sue mesh e le sue immagini, sui thread del job system se c'è, e dà la stessa `SceneAsset` che darebbe `import::loadGltf`, più ciò che il cooker ha migliorato. `loadCookedImage` legge un'immagine sola, e `streamCookedImage` la chiede a un `AsyncReader` senza aspettare: serve a [ricaricare](sandbox.md#la-ricarica-dei-contenuti) un'immagine cambiata.
 - Per caricare mentre i frame continuano ci sono due passi. `openCookedScene` legge solo il file della scena: nodi, luci, materiali, e di ogni mesh il nome e il box, quanto basta per mettere ogni cosa al suo posto e la camera davanti. `streamCookedScene` chiede poi mesh e immagini a un [`AsyncReader`](io.md#leggere-senza-aspettare) e ritorna subito: ognuna arriva da sola a una funzione del programma, prima le mesh e poi le immagini, e chi la riceve di solito la dà a [`render::GpuAssets`](render.md#un-pezzo-alla-volta). Un file che non si legge arriva come `nullptr`, così chi conta i pezzi non resta ad aspettarlo.
 - Ogni file si controlla prima dell'uso: versione, hash del contenuto, posizione e dimensione di ogni sezione, indici dentro le loro liste. Un file rovinato dà un errore nel log e `std::nullopt`, mai un crash; `kay-cook --force` lo rifà.
 - Un file porta il nome del suo GUID: 32 cifre esadecimali e `.kscene`, `.kmesh` o, per un'immagine, `.ktx2`.

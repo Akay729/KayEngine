@@ -44,12 +44,14 @@
 
 #include <imgui.h>
 
+#include "ContentReloader.h"
 #include "DebugShapes.h"
 #include "SceneLights.h"
 #include "SceneLoader.h"
 #include "SceneSetup.h"
 #include "SceneView.h"
 #include "SceneWindow.h"
+#include "kay/assets/CookedIndex.h"
 #include "kay/core/CVar.h"
 #include "kay/core/CrashHandler.h"
 #include "kay/core/File.h"
@@ -149,6 +151,7 @@ using kay::render::Tonemapper;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
+using kay::sandbox::ContentReloader;
 using kay::sandbox::SceneLoader;
 using kay::sandbox::SceneSetup;
 using kay::sandbox::SceneWindow;
@@ -170,7 +173,7 @@ constexpr ContentFrom kDefaultContent = KAY_CONTENT_IN_PACKAGE ? ContentFrom::Pa
 
 constexpr const char* kUsage =
     "Usage: kay-sandbox [--scene FILE|spheres] [--content package|cooked|source] [--loading stream|wait]\n"
-    "                   [--frames N]\n"
+    "                   [--watch on|off] [--frames N]\n"
     "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view "
     "NAME]\n"
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
@@ -195,6 +198,9 @@ constexpr const char* kUsage =
     "                  load a cooked scene while the frames go on, each mesh and texture appearing when it\n"
     "                  is there (default), or all of it before the first frame (default with --frames, so\n"
     "                  that captures and measurements are of the whole scene)\n"
+    "  --watch on|off  when a source of the content that is drawn is saved, cook it again and show the\n"
+    "                  images and the materials that have changed: on without --frames, off with it. Only\n"
+    "                  with --content cooked, where the sandbox was built\n"
     "  --scene spheres draw the sphere grid, the check of the materials: from left to right the spheres get\n"
     "                  rougher, from the bottom to the top more metallic\n"
     "  --copies N      draw the cube (1 to 20000), or the sphere grid (1 to 408), N times side by side, to\n"
@@ -370,6 +376,7 @@ struct Options
     // --loading: whether a cooked scene loads while the frames go on, or before the first. Without it, only
     // without --frames: a measurement or a capture is of the whole scene.
     std::optional<bool> streamScene;
+    std::optional<bool> watchContent; // --watch: without it, only without --frames
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
@@ -744,6 +751,17 @@ template <usize Size>
                 return std::nullopt;
             }
             options.streamScene = value == "stream";
+            continue;
+        }
+        if (argument == "--watch")
+        {
+            const std::string_view value = i + 1 < argc ? argv[++i] : "";
+            if (value != "on" && value != "off")
+            {
+                std::fputs("kay-sandbox: --watch needs 'on' or 'off'\n", stderr);
+                return std::nullopt;
+            }
+            options.watchContent = value == "on";
             continue;
         }
         if (argument == "--view")
@@ -1442,7 +1460,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     if (setup->toLoad)
     {
         sceneLoader.emplace(files, *jobs, gpuAssets);
-        firstMesh = sceneLoader->start(kay::sandbox::kCookedPath, *setup->toLoad, settings.textureMaxSize);
+        firstMesh =
+            sceneLoader->start(kay::sandbox::kCookedPath, setup->cooked->parts, settings.textureMaxSize);
     }
     else
     {
@@ -1458,6 +1477,29 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 gpuAssets.textureCount(),
                 static_cast<f64>(kay::assets::systemMemoryBytes(setup->asset)) / kBytesPerMiB);
         }
+    }
+    // Loads the images again when the largest size of the textures changes and, where the sources and
+    // kay-cook are, what somebody saves.
+    std::optional<ContentReloader> contentReloader;
+    if (firstMesh && *firstMesh < gpuAssets.meshCount() && setup->cooked)
+    {
+        contentReloader.emplace(files, *jobs, gpuAssets);
+        contentReloader->start(kay::sandbox::kCookedPath, std::move(*setup->cooked),
+                               gpuAssets.assetOf(*firstMesh), settings.textureMaxSize);
+        // Not from the package, which kay-cook would write whole every time.
+        std::error_code error;
+        const std::filesystem::path sources = KAY_CONTENT_DIR;
+        const bool canWatch = !usePackage && std::filesystem::exists(sources, error) &&
+                              std::filesystem::exists(KAY_COOK_COMMAND, error);
+        if (canWatch && options.watchContent.value_or(options.frameLimit == std::numeric_limits<u64>::max()))
+        {
+            contentReloader->watch({sources, sources / kay::assets::kCookedFolder, KAY_COOK_COMMAND});
+        }
+    }
+    if (options.watchContent.value_or(false) && !(contentReloader && contentReloader->isWatching()))
+    {
+        kay::logWarn("--watch on: nothing is watched. It needs --content cooked, something to draw that "
+                     "kay-cook has made, and the folder where the sandbox was built");
     }
     // With --capture, every frame is drawn a second time into an image that can be read back; the one of the
     // last frame is written at exit.
@@ -1666,6 +1708,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
         {
             sceneLoader->update(); // with the window hidden too
         }
+        if (contentReloader)
+        {
+            contentReloader->update(settings.textureMaxSize);
+        }
         if (drawing)
         {
             // The interface of this frame, first, so that the settings it changes apply to this frame; the
@@ -1699,6 +1745,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
                         ImGui::Text("Shadow map parts %u", renderer->shadowDrawCount());
                     }
                     shaderReloader.drawPanelSection();
+                    if (contentReloader)
+                    {
+                        contentReloader->drawPanelSection();
+                    }
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
                 ImGui::End();

@@ -335,8 +335,9 @@ struct RenderSettings
     bool vsync = true;  // rhi::Device::setVsync
     u32 anisotropy = 8; // rhi::Device::setAnisotropy: 1 turns it off, the GPU's limit caps it
     // Largest side of the textures, in pixels, one of kTextureSizes: the levels larger than this are left on
-    // the disk. Each step down takes a quarter of the video memory, for the GPUs that have little. It counts
-    // when a scene is loaded, by the program that loads it: those already on the GPU stay as they are.
+    // the disk. Each step down takes a quarter of the video memory, for the GPUs that have little. It is
+    // up to the program that loads the files, which gives them to GpuAssets: when the size changes, it can
+    // load the images again and put them in place of those that are there (GpuAssets::addImage).
     u32 textureMaxSize = kTextureSizes.back();
     // The most MiB that each frame copies to the GPU while a scene loads
     // (rhi::Device::setUploadBytesPerFrame): more makes the loading shorter and its frames longer.

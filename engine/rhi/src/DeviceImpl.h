@@ -488,6 +488,9 @@ struct Device::Impl
     // Writes `sampler` into element `index` of `binding`, one of the two sampler bindings. No frame in flight
     // may use it.
     void writeSamplerDescriptor(u32 binding, u32 index, VkSampler sampler) const;
+    // Writes a view of a Sampled texture of one sample into element `index` of its binding. No frame in
+    // flight may use it.
+    void writeSampledDescriptor(u32 index, VkImageView view) const;
     // Destroys every texture still alive; called by destroyMemoryResources before the allocator goes.
     void destroyAllTextures();
     // The record of a texture that has not been destroyed, or nullptr.

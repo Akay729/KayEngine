@@ -41,6 +41,7 @@ add_executable(kay-tests
     io/SettingsFileTests.cpp
     math/BoundsTests.cpp
     math/MathTests.cpp
+    platform/FileWatcherTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
     platform/ProcessTests.cpp
@@ -80,9 +81,11 @@ add_executable(kay-tests
     rhi/PresentTests.cpp
     rhi/RenderingPartsTests.cpp
     rhi/ShaderReloadTests.cpp
+    rhi/TextureReplaceTests.cpp
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
     rhi/UploadTests.cpp
+    sandbox/ContentReloaderTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/SceneLightsTests.cpp
     sandbox/SceneLoaderTests.cpp
@@ -104,7 +107,8 @@ target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
 # the setup of the scenes, their lights, the bridge between scene and render, the window "Scene" and the
 # shapes of the debug drawing.
-target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloader.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLoader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
@@ -130,15 +134,16 @@ kay_add_shaders(kay-test-shaders
             shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
-# subfolders hold the test files, and of cmake, the program the platform::Process tests run; the version of
-# project(), which kay/core/Version.h must give.
+# subfolders hold the test files, of cmake, the program the platform::Process tests run, and of kay-cook, which
+# the sandbox runs when the content changes; the version of project(), which kay/core/Version.h must give.
 target_compile_definitions(kay-tests PRIVATE
     "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
     "KAY_TEST_SHADER_DIR=\"${kay_test_shader_dir}\""
     "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\""
+    "KAY_COOK_COMMAND=\"$<TARGET_FILE:kay-cook>\""
     "KAY_TEST_PROJECT_VERSION=\"${PROJECT_VERSION}\"")
-add_dependencies(kay-tests kay-shaders kay-test-shaders)
+add_dependencies(kay-tests kay-cook kay-shaders kay-test-shaders)
 
 add_test(NAME kay-tests COMMAND kay-tests)
 # The same binary again, with only the case that needs to create the first Vulkan instance of its process.

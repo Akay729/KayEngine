@@ -1,6 +1,6 @@
 # cook
 
-> **Stato: completo per scene, mesh e texture (M8.2, M8.3), con il pacchetto (M8.4).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato.
+> **Stato: completo per scene, mesh e texture (M8.2, M8.3), con il pacchetto (M8.4) e la ricarica mentre la sandbox gira (M8.6).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato.
 
 | | |
 | --- | --- |
@@ -66,6 +66,12 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 
 Per leggere ciò che ha scritto: [assets](assets.md#leggere-i-file-cotti).
 
+## Mentre la sandbox gira
+
+Con `--content cooked`, il default in `debug` e `profile`, la sandbox osserva `content/`: quando si salva un sorgente lancia `kay-cook` e mostra ciò che è cambiato, senza riavviarsi ([come funziona](sandbox.md#la-ricarica-dei-contenuti)). Lancia `kay-cook` su tutta la cartella, non sul solo file salvato: ciò che non è cambiato costa 0,06 s in tutto, e un'immagine 2048×2048 della stanza 1,2 s in `release` e 1,8 in `debug` (Ryzen 3 5300U).
+
+Il pacchetto non si rifà: lo fa la build, quando la si lancia.
+
 ## Il pacchetto
 
 Con `--package FILE` l'indice e tutti i file cotti finiscono anche in un file solo, un [pacchetto](io.md#i-pacchetti) da montare al posto della cartella dei contenuti:
@@ -123,5 +129,4 @@ Regole:
 
 | Funzione | Quando |
 | --- | --- |
-| Cuocere mentre la sandbox gira, e ricaricare | M8.6 |
 | Il lucchetto sulla cartella anche su Windows | M18 |

@@ -66,7 +66,7 @@ struct LoadingAsset
 struct LoadingProgress
 {
     u32 total = 0;  // meshes and images
-    u32 ready = 0;  // that the frames can use
+    u32 ready = 0;  // that the frames can use; not those that addImage is replacing
     u32 failed = 0; // that will never be there: they could not be read, or the GPU has no room for them
     // Of those that addMesh and addImage gave and that are still in system memory, waiting for their turn.
     u64 waitingBytes = 0;
@@ -93,7 +93,11 @@ struct LoadingProgress
 //
 // A mesh appears when it is on the GPU. Until a texture is there, the materials that use it do without: a
 // dark color in place of the base color, no light in place of the emissive one, the factors alone for the
-// rest. Created after the Device and destroyed before it.
+// rest.
+//
+// An image or the materials of an asset that is already there can change too, for a program that loads again
+// the files that somebody is working on (addImage, setMaterials). Created after the Device and destroyed
+// before it.
 class GpuAssets
 {
 public:
@@ -116,10 +120,18 @@ public:
     // their vertices, indices and pixels are not looked at, and come later with addMesh and addImage, from
     // the asset or from elsewhere. Never waits.
     [[nodiscard]] LoadingAsset beginAsset(const assets::SceneAsset& asset);
-    // Gives the mesh or the image number `index` of an asset of beginAsset, once each, in any order; nullptr
-    // for one that could not be read. It goes to the GPU in the next updates, and stays in memory until then.
+    // Gives the mesh or the image number `index` of an asset of beginAsset, in any order; nullptr for one
+    // that could not be read. It goes to the GPU in the next updates, and stays in memory until then. A mesh
+    // comes once. An image that has already come, or that addAsset brought, takes the place of the one that
+    // was there, which is drawn until then and stays when the new one is nullptr: the size and the format can
+    // be others, the bindless index is the same (Device::replaceTexture).
     void addMesh(u32 asset, u32 index, std::shared_ptr<const assets::SceneMesh> mesh);
     void addImage(u32 asset, u32 index, std::shared_ptr<const assets::SceneImage> image);
+    // The asset, for addImage and setMaterials, that has the mesh number `mesh` < meshCount().
+    [[nodiscard]] u32 assetOf(u32 mesh) const;
+    // Gives the materials of an asset other values, in the same places: as many as they were, with textures
+    // among the same images. The next updates put them in use.
+    void setMaterials(u32 asset, std::span<const assets::Material> materials);
     // Sends what has been given to the GPU, as much as the device copies in a couple of frames
     // (Device::uploadBufferAsync), and starts using what is there. Once per frame, after Device::beginFrame
     // and before the frame is drawn. When nothing is loading it costs nothing.

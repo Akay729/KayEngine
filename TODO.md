@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (da M8.1 a M8.5 fatte sul branch `m8`; la prossima è M8.6, la ricarica a caldo dei contenuti. M7 è chiusa e unita a `main` dal 31 dicembre 2026; il tag `v0.1.1` va chiesto).
+Ultimo aggiornamento: 31 dicembre 2026 (M8 è chiusa: con M7 è unita a `main` dal 31 dicembre 2026, e i tag `v0.1.1` e `v0.1.2` vanno chiesti. La prossima è M9.1, il livello di più stanze con celle e portali).
 
 ## Come si usa
 
@@ -79,7 +79,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M8.3 Texture compresse BC in KTX2 | fatta |
 | | M8.4 Pacchetti e thread di I/O | fatta |
 | | M8.5 Caricamento asincrono sulla GPU | fatta |
-| | M8.6 Ricarica a caldo dei contenuti | da fare |
+| | M8.6 Ricarica a caldo dei contenuti | fatto |
 | M9 | M9.1 Livello di più stanze, celle e portali | da fare |
 | | M9.2 Culling attraverso i portali | da fare |
 | | M9.3 Luci clustered | da fare |
@@ -4394,7 +4394,7 @@ Misure sulla stanza, 95 file, `release`, 1280×720, senza vsync, Ryzen 3 5300U c
 
 ### M8.6 · Ricarica a caldo dei contenuti (chiude M8 e la v0.1.2)
 
-**Stato:** da fare
+**Stato:** fatto (31 dicembre 2026)
 
 **Obiettivo.** Nelle build di sviluppo, salvare una texture o un materiale in `content/` lo fa ricuocere e lo mostra nella sandbox in pochi secondi, senza riavviare: quello che F5 fa per gli shader.
 
@@ -4418,9 +4418,9 @@ Misure sulla stanza, 95 file, `release`, 1280×720, senza vsync, Ryzen 3 5300U c
 
 **Lavoro**
 
-- [ ] `platform`: `FileWatcher`.
-- [ ] `rhi` e `render`: sostituire il contenuto di texture e materiali sotto lo stesso handle.
-- [ ] Sandbox: il collegamento tra watcher, cooker e ricarica.
+- [x] `platform`: `FileWatcher`.
+- [x] `rhi` e `render`: sostituire il contenuto di texture e materiali sotto lo stesso handle.
+- [x] Sandbox: il collegamento tra watcher, cooker e ricarica.
 
 **Test**
 
@@ -4435,7 +4435,7 @@ Misure sulla stanza, 95 file, `release`, 1280×720, senza vsync, Ryzen 3 5300U c
 - le tabelle prima e dopo M8 (caricamento, disco, memoria video) sono in ARCHITECTURE.md §9;
 - la versione in `CMakeLists.txt` è `0.1.2`.
 
-Il branch `m8` è pronto per l'unione e per il tag `v0.1.2`, che vanno chiesti.
+L'unione di `m8` a `main` è già approvata (31 dicembre 2026). Il tag `v0.1.2` va chiesto.
 
 **Documenti:**
 
@@ -4446,7 +4446,23 @@ Il branch `m8` è pronto per l'unione e per il tag `v0.1.2`, che vanno chiesti.
 
 **Note di lavoro**
 
-—
+**Come è fatta.** `platform::FileWatcher` dice cosa è cambiato in `content/`; `sandbox::ContentReloader` lancia `kay-cook`, confronta le date dei file cotti con quelle dei file in uso e ricarica ciò che è diverso. Le immagini passano da `assets::streamCookedImage` e `GpuAssets::addImage`, che chiama `Device::replaceTexture`; i materiali da `GpuAssets::setMaterials`. Come si usa è nella scheda [sandbox](Docs/Moduli/sandbox.md#la-ricarica-dei-contenuti).
+
+- **Diverso dal piano:** `kay-cook` gira su tutta la cartella, non sul solo asset cambiato. Sa già cosa rifare: 0,06 s se non è cambiato nulla.
+- **In più:** `r.textureMaxSize` ora vale subito, perché ricaricare un'immagine è la stessa strada. Funziona anche con il pacchetto.
+- **Mesh, nodi e luci del file** non si ricaricano: log e pannello dicono di riavviare.
+
+Misure sulla stanza, cambiando il pavimento (2048×2048) dentro il `.glb`, 1280×720, limite a 60 fps, Ryzen 3 5300U con la Radeon "Lucienne":
+
+| | `release` | `debug` |
+| --- | --- | --- |
+| `kay-cook` (94 file su 96 già fatti) | 1,2 s | 1,8 s |
+| Dal salvataggio all'immagine | 1,6–1,8 s | 2,2 s |
+
+- Il frame più lungo durante la ricarica dura 22,5 ms, contro i 17,3 di una prova senza; la mediana resta 16,7.
+- L'immagine dopo la ricarica è uguale byte per byte a quella di un avvio da capo con lo stesso file (`release`).
+- Le tabelle prima e dopo M8 sono in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
+- **Da provare:** un editor di immagini vero (qui i salvataggi li fa uno script, scrivendo o con copia e rinomina); la sezione "Content" su una finestra vera; tutta M8 sulla RTX 4060; ASan, che qui non è installato.
 
 ---
 

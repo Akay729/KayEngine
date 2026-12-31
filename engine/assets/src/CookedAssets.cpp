@@ -400,13 +400,21 @@ void streamCookedScene(io::AsyncReader& reader, std::string_view folder, const C
     }
     for (u32 i = 0; i < scene.images.size(); ++i)
     {
-        const std::string path = cookedPath(folder, scene.images[i], CookedKind::Image);
-        streamFile<SceneImage>(
-            reader, path, io::ReadPriority::Normal,
-            [path, name = scene.asset.images[i].name, maxImageSize](std::span<const std::byte> bytes)
-            { return readSceneImage(bytes, path, name, maxImageSize); },
-            [shared, i](std::shared_ptr<const SceneImage> image) { shared->image(i, std::move(image)); });
+        streamCookedImage(
+            reader, folder, scene.images[i], scene.asset.images[i].name,
+            [shared, i](std::shared_ptr<const SceneImage> image) { shared->image(i, std::move(image)); },
+            maxImageSize);
     }
+}
+
+void streamCookedImage(io::AsyncReader& reader, std::string_view folder, const Guid& guid,
+                       const std::string& name,
+                       std::function<void(std::shared_ptr<const SceneImage>)> receive, u32 maxImageSize)
+{
+    const std::string path = cookedPath(folder, guid, CookedKind::Image);
+    streamFile<SceneImage>(
+        reader, path, io::ReadPriority::Normal, [path, name, maxImageSize](std::span<const std::byte> bytes)
+        { return readSceneImage(bytes, path, name, maxImageSize); }, std::move(receive));
 }
 
 std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::string_view folder,

@@ -90,6 +90,8 @@ struct Material
     AlphaMode alphaMode = AlphaMode::Opaque;
     f32 alphaCutoff = 0.5f; // for AlphaMode::Mask
     bool doubleSided = false;
+
+    [[nodiscard]] bool operator==(const Material& other) const = default;
 };
 
 // An image of the scene, decoded with its mipmaps (loadImage) in the color space its use asks for: sRGB for
@@ -126,6 +128,8 @@ struct Light
     // Casts a shadow: KayEngine's own flag, which glTF does not have. It is kept in the light's extras, the
     // place glTF leaves to programs, as {"castsShadow": true} (saveLights writes it).
     bool castsShadow = false;
+
+    [[nodiscard]] bool operator==(const Light& other) const = default;
 };
 
 // A node of the scene: a transform, and what it places.
@@ -139,6 +143,8 @@ struct Node
     std::array<f32, 16> worldTransform{};
     u32 mesh = kNoIndex;  // into SceneAsset::meshes
     u32 light = kNoIndex; // into SceneAsset::lights
+
+    [[nodiscard]] bool operator==(const Node& other) const = default;
 };
 
 // What a glTF file holds for the engine, in CPU memory: the nodes of its scene, and every mesh, material,

@@ -312,8 +312,8 @@ const bool allowed = kay::environmentFlag("KAY_ALLOW_NO_VALIDATION"); // true so
 ```cpp
 #include "kay/core/Version.h"
 
-kay::logInfo("KayEngine {}, commit {}", kay::versionString(), kay::buildCommit()); // 0.1.1, 35f2b06
-const kay::Version version = kay::engineVersion(); // {0, 1, 0}
+kay::logInfo("KayEngine {}, commit {}", kay::versionString(), kay::buildCommit()); // 0.1.2, 35f2b06
+const kay::Version version = kay::engineVersion(); // {0, 1, 2}
 ```
 
 - La versione è quella di `project()` nel `CMakeLists.txt` principale.

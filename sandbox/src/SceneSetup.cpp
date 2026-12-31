@@ -152,14 +152,20 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
                                assets::CookedKind::Scene)
                   : std::nullopt;
     SceneSetup setup;
-    if (cooked && folders.stream)
+    if (cooked)
     {
-        setup.toLoad = assets::openCookedScene(*folders.cooked, kCookedPath, *cooked);
-        if (!setup.toLoad)
+        std::optional<assets::CookedScene> parts =
+            assets::openCookedScene(*folders.cooked, kCookedPath, *cooked);
+        if (!parts)
         {
             return std::nullopt; // logged
         }
-        setup.asset = setup.toLoad->asset;
+        setup.cooked = CookedContent{*cooked, std::move(*parts)};
+    }
+    if (cooked && folders.stream)
+    {
+        setup.asset = setup.cooked->parts.asset;
+        setup.toLoad = true;
         logInfo("Scene {}, cooked: {} meshes and {} images to load while it is drawn",
                 toUtf8String(path.filename()), setup.asset.meshes.size(), setup.asset.images.size());
     }
@@ -318,6 +324,13 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolde
         assets::limitSize(*checker, maxImageSize);
         SceneSetup setup;
         setup.asset = makeCubeAsset(std::move(*checker));
+        if (cooked)
+        {
+            CookedContent& content = setup.cooked.emplace();
+            content.parts.asset.materials = setup.asset.materials;
+            content.parts.asset.images.emplace_back().name = setup.asset.images[0].name;
+            content.parts.images = {*cooked};
+        }
         setup.name = "cube";
         // From here it shows its front, right and top faces.
         setup.start.position = math::Vec3(1.6f, 1.3f, 2.4f);

@@ -241,6 +241,7 @@ Gli usi si combinano con `|`. Chiedi solo quelli che servono: su alcune GPU un u
 - `readTexture(texture, livello)` restituisce i byte di un livello, nello stesso formato di `uploadTexture`. Aspetta la GPU: serve a test e strumenti. Vuole l'uso `CopySource`.
 - `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures`, `gStorageTexturesRgba16f` e, per quelle a più campioni, `gTexturesMultisampled`, in [shader](shader.md#texture-bindless)).
 - `destroyTexture(texture)` funziona come `destroyBuffer`. In più, l'indice bindless torna libero solo quando la GPU ha finito con la texture: un frame in volo non legge mai un descriptor riscritto.
+- `replaceTexture(texture, nuova)` mette l'immagine di `nuova` al posto di quella di `texture`, che tiene handle e indice bindless: chi la usa non si accorge di nulla, anche se dimensione e formato sono altri. `nuova` si distrugge, insieme all'immagine vecchia. Serve durante lo sviluppo, quando un file cambia su disco: **aspetta che la GPU finisca tutto**, quindi non va chiamata a ogni frame. Le due texture sono `Sampled` e nessun pass ci disegna dentro; si può chiamare anche dentro un frame, e allora i disegni già registrati mostrano l'immagine nuova.
 - Una texture appena creata ha un contenuto indefinito finché qualcosa non la scrive.
 
 ### Caricamenti che non aspettano

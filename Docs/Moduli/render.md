@@ -314,7 +314,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | --- | --- | --- |
 | `vsync` | `true` | `rhi::Device::setVsync` |
 | `anisotropy` | `8` | `rhi::Device::setAnisotropy`: 1 la spegne, il limite della GPU la ferma |
-| `textureMaxSize` | `2048` | Il lato massimo delle texture: 256, 512, 1024 o 2048 (`kTextureSizes`). I livelli più grandi restano su disco. Vale da quando il programma carica una scena, che lo passa a chi legge i file ([assets](assets.md#leggere-i-file-cotti)): quelle già sulla GPU non cambiano |
+| `textureMaxSize` | `2048` | Il lato massimo delle texture: 256, 512, 1024 o 2048 (`kTextureSizes`). I livelli più grandi restano su disco. Lo applica il programma, che lo passa a chi legge i file ([assets](assets.md#leggere-i-file-cotti)). La sandbox, quando cambia, [rilegge subito le immagini](sandbox.md#la-ricarica-dei-contenuti); un programma che non lo fa le cambia alla scena dopo |
 | `uploadMiBPerFrame` | `8` | Quanti MiB al massimo ogni frame copia sulla GPU mentre una scena si carica, da 1 a 256: di più accorcia il caricamento e allunga i suoi frame ([un pezzo alla volta](#un-pezzo-alla-volta)) |
 | `frameRateLimit` | `FrameRateLimit::Off` | Il limite agli fps: `Off`, nessuno; `Display`, la frequenza del monitor su cui sta la finestra; `Custom`, il valore di `customFrameRate` |
 | `customFrameRate` | `60` | Fps per `Custom`, da `kMinFrameRate` (10) a `kMaxFrameRate` (1000) |
@@ -658,6 +658,8 @@ gpuAssets.update();
 - **Una texture che manca non ferma il suo materiale.** Il colore di base si scurisce a un quinto del suo fattore, l'emissivo si spegne, e per il resto valgono i fattori da soli. Quando la texture arriva, la tabella dei materiali la nomina, dal frame dopo.
 - **`update`** dà al device ciò che si copia in un paio di frame e non di più, e crea buffer e texture per al massimo 1 ms a frame. Il resto aspetta in memoria. Quanto si copia a frame lo dice `r.uploadMiBPerFrame`, 8 MiB di default ([rhi](rhi.md#caricamenti-che-non-aspettano)).
 - **`loadingProgress`** conta i pezzi: quanti in tutto, quanti in uso, quanti falliti, e quanti byte aspettano. Chi legge i file lo guarda per non leggerne troppi. `waitForUploads` aspetta tutto ciò che è stato dato.
+- **Un'immagine si può dare un'altra volta**, anche quella di un asset di `addAsset`: la nuova prende il posto della vecchia, che si vede fino ad allora, con lo stesso indice bindless ([rhi](rhi.md#texture)). Se arriva `nullptr`, resta la vecchia. Una mesh invece si dà una volta sola.
+- **`setMaterials(asset, materiali)`** cambia i valori dei materiali di un asset, che restano nello stesso ordine e nello stesso numero. `assetOf(mesh)` dice di quale asset è una mesh. Insieme servono a [ricaricare i contenuti](sandbox.md#la-ricarica-dei-contenuti) su cui qualcuno sta lavorando.
 - La sandbox lo usa in `sandbox/src/SceneLoader.cpp`, che è anche l'esempio completo ([sandbox](sandbox.md#il-caricamento-della-scena)).
 
 ## Cosa si disegna

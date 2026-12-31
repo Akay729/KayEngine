@@ -1,6 +1,6 @@
 # platform
 
-> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display; da M3.6 `Process` lancia un programma senza fermare il ciclo dei frame. Mancano il gamepad e gli appunti del sistema; Windows non è ancora provato.
+> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display; da M3.6 `Process` lancia un programma senza fermare il ciclo dei frame, e da M8.6 `FileWatcher` dice quali file di una cartella sono cambiati, per ora solo su Linux. Mancano il gamepad e gli appunti del sistema; Windows non è ancora provato.
 
 | | |
 | --- | --- |
@@ -21,6 +21,7 @@ Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tie
 | `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel e in coordinate della finestra, ridimensionamento, riduzione a icona, frequenza del monitor, titolo, cattura del mouse, input di testo |
 | `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina, testo scritto |
 | `Process` | Un programma lanciato dall'engine che gira mentre i frame continuano, con l'output raccolto: per esempio la build degli shader che F5 avvia nella sandbox |
+| `FileWatcher` | Quali file di una cartella sono cambiati, per ricaricare ciò che si salva mentre il programma gira. Solo su Linux |
 
 ## Come si usa
 
@@ -154,6 +155,27 @@ if (build && build->poll())
 - Distruggere un `Process` che gira ancora gli chiede di terminare e lo aspetta; dopo `Process::kStopTimeoutSeconds` (2 s) lo termina d'autorità. Un `Process` spostato altrove resta vuoto: si può solo distruggere o assegnare.
 - Non serve una `Platform`: `Process` usa l'API dei processi di SDL3, che funziona anche prima di `SDL_Init`, su Linux come su Windows.
 
+### Sapere quando un file cambia
+
+```cpp
+#include "kay/platform/FileWatcher.h"
+
+std::optional<kay::platform::FileWatcher> watcher = kay::platform::FileWatcher::create(cartella);
+
+// a ogni giro del ciclo:
+for (const std::filesystem::path& file : watcher->update())
+{
+    // un percorso dentro la cartella, come "textures/checker.png"
+}
+```
+
+- Serve durante lo sviluppo: la sandbox lo usa per [ricaricare i contenuti](sandbox.md#la-ricarica-dei-contenuti). Osserva la cartella e tutte quelle che contiene, anche quelle create dopo.
+- `update()` non aspetta mai. Dà insieme tutto ciò che è cambiato, ogni percorso una volta sola, quando non cambia più nulla da 200 ms (`kQuietMilliseconds`): un salvataggio è spesso più di un evento, perché molti editor scrivono un file nuovo e poi gli danno il nome di quello vecchio. Se qualcosa non smette mai di cambiare, lo dà comunque dopo 2 s (`kLongestMilliseconds`).
+- Dice che un file è cambiato, non come: creato, scritto, rinominato (con tutti e due i nomi) o cancellato. Una cartella che compare porta anche i file che contiene; una che sparisce, solo se stessa.
+- I nomi che cominciano con un punto non contano, e nemmeno ciò che c'è dentro quelle cartelle: così `content/.cooked/`, che `kay-cook` riscrive, non fa partire un altro giro. Le cartelle che sono collegamenti non si seguono.
+- Il percorso `"."` vuol dire che è cambiato troppo tutto insieme per dire cosa: chi legge ricontrolla tutto.
+- `create` dà `nullopt`, con il motivo nel log, se la cartella non si può osservare. Su Linux usa inotify; sugli altri sistemi dà sempre `nullopt`, finché non arriva il port.
+
 ## Regole
 
 - Una sola `Platform` per processo, creata prima di ogni finestra e distrutta dopo l'ultima. Dichiarala per prima: le variabili locali si distruggono in ordine inverso.
@@ -170,5 +192,5 @@ if (build && build->poll())
 | Composizione del testo (IME) | Non pianificato | Il testo composto arriva già in `text()`, ma senza mostrare la composizione in corso, che serve per esempio al giapponese |
 | Più finestre | Non pianificato | `pumpEvents` lavora con una finestra |
 | Schermo intero | Non pianificato | |
-| Windows | Port | Non ancora provato; potrebbe servire `SDL_SetMainReady()` |
+| Windows | Port | Non ancora provato; potrebbe servire `SDL_SetMainReady()`. `FileWatcher` va scritto, con `ReadDirectoryChangesW` |
 | Ingresso, ambiente e cartella di lavoro di un `Process` | Quando servono | SDL3 li offre già (`SDL_PROP_PROCESS_CREATE_*`): oggi l'ingresso è vuoto, e ambiente e cartella sono quelli dell'engine |

@@ -103,9 +103,10 @@ TEST_CASE("sandbox::SceneLoader: the same scene as the one that is loaded whole"
 {
     Content content;
     const SceneSetup whole = content.setUp(false);
-    CHECK_FALSE(whole.toLoad.has_value());
+    CHECK_FALSE(whole.toLoad);
     const SceneSetup streamed = content.setUp(true);
-    REQUIRE(streamed.toLoad.has_value());
+    REQUIRE(streamed.toLoad);
+    REQUIRE(streamed.cooked.has_value());
 
     // Before anything has been loaded: the nodes, the lights and where the camera starts.
     CHECK(streamed.asset.nodes.size() == whole.asset.nodes.size());
@@ -122,7 +123,7 @@ TEST_CASE("sandbox::SceneLoader: the same scene as the one that is loaded whole"
     REQUIRE(firstWhole.has_value());
     {
         SceneLoader loader(content.files, *content.jobs, assets);
-        const u32 first = loader.start(kay::sandbox::kCookedPath, *streamed.toLoad);
+        const u32 first = loader.start(kay::sandbox::kCookedPath, streamed.cooked->parts);
         CHECK(first == whole.asset.meshes.size());
         CHECK(loader.progress().total == whole.asset.meshes.size() + whole.asset.images.size());
         CHECK_FALSE(loader.isDone());
@@ -155,11 +156,11 @@ TEST_CASE("sandbox::SceneLoader: a file that is missing leaves the rest")
 {
     Content content;
     const SceneSetup setup = content.setUp(true);
-    REQUIRE(setup.toLoad.has_value());
+    REQUIRE(setup.cooked.has_value());
     std::error_code error;
     REQUIRE(std::filesystem::remove(
         content.scratch.path() / kay::assets::kCookedFolder /
-            kay::assets::cookedFileName(setup.toLoad->images[0], kay::assets::CookedKind::Image),
+            kay::assets::cookedFileName(setup.cooked->parts.images[0], kay::assets::CookedKind::Image),
         error));
 
     std::optional<kay::rhi::Device> device = createTestDevice();
@@ -167,7 +168,7 @@ TEST_CASE("sandbox::SceneLoader: a file that is missing leaves the rest")
     GpuAssets assets(*device);
     const ExpectedErrors expectedErrors;
     SceneLoader loader(content.files, *content.jobs, assets);
-    static_cast<void>(loader.start(kay::sandbox::kCookedPath, *setup.toLoad));
+    static_cast<void>(loader.start(kay::sandbox::kCookedPath, setup.cooked->parts));
     load(*device, loader);
     CHECK(loader.progress().failed == 1);
     CHECK(loader.progress().ready + 1 == loader.progress().total);

@@ -1,6 +1,6 @@
 # io
 
-> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, da M8.3 la compressione, da M8.4 i pacchetti e la lettura asincrona. Gli avvisi quando un file cambia arrivano in M8.6.
+> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, da M8.3 la compressione, da M8.4 i pacchetti e la lettura asincrona.
 
 | | |
 | --- | --- |
@@ -222,6 +222,5 @@ if (!piccolo || !kay::io::decompress(*piccolo, grande))
 | --- | --- | --- |
 | Letture con io_uring | Se una misura lo chiede | Oggi una lettura alla volta con `pread` |
 | Scrittura delle impostazioni fuori dal thread principale | Quando si vuole | `AsyncReader` legge soltanto. Oggi il frame in cui si salvano dura 2–3 ms in più, su un SSD |
-| Avviso quando un file cambia | M8.6 | `info` dà già la data di modifica |
 | Struct C++ lette e scritte da sole | M12.2 | Oggi si va campo per campo |
 | Scrittura durevole su Windows | Con il port | Il file cambia già tutto insieme, ma senza aspettare il disco |

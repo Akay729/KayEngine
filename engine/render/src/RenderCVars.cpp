@@ -72,10 +72,10 @@ void registerFrame(CVarRegistry& registry, RenderSettings& settings)
     addChoice(registry,
               {"r.anisotropy", "Sharpness of the textures seen at a grazing angle: 1 is off", kSaved},
               settings.anisotropy, kAnisotropies);
-    addChoice(
-        registry,
-        {"r.textureMaxSize", "Largest side of the textures, in pixels, from the next scene loaded", kSaved},
-        settings.textureMaxSize, RenderSettings::kTextureSizes);
+    addChoice(registry,
+              {"r.textureMaxSize",
+               "Largest side of the textures, in pixels: the larger levels stay on the disk", kSaved},
+              settings.textureMaxSize, RenderSettings::kTextureSizes);
     registry.addInt({"r.uploadMiBPerFrame", "The most MiB that a frame copies to the GPU while a scene loads",
                      kDevelopment},
                     settings.uploadMiBPerFrame, 1u, RenderSettings::kMaxUploadMiBPerFrame);

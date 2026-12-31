@@ -356,6 +356,14 @@ public:
     [[nodiscard]] TextureHandle createTexture(const TextureDesc& desc);
     // Like destroyBuffer. The texture's bindless index is reused only after the GPU has finished with it.
     void destroyTexture(TextureHandle texture);
+    // For development: `texture` gets the image of `replacement`, whose size and format may be others, and
+    // keeps its handle and its bindless index, so the code and the materials that use it notice nothing.
+    // `replacement` is destroyed, with the old image. Both are Sampled textures that nothing draws into, and
+    // `replacement` holds what was uploaded into it. Waits for the GPU to finish all submitted work, which
+    // may read the old image: for a file that has changed on the disk, not for every frame. Between
+    // beginFrame and endFrame, the draws already recorded show the new image too. False (logged) when the
+    // GPU cannot be waited for: then both stay as they are. Not inside submitImmediate.
+    [[nodiscard]] bool replaceTexture(TextureHandle texture, TextureHandle replacement);
     [[nodiscard]] bool isAlive(TextureHandle texture) const;
     // Uploads one mip level of a Sampled texture: `pixels` holds the formatImageBytes of that level, rows
     // from the top (of blocks, for the compressed formats), without padding. Like uploadBuffer, the copy

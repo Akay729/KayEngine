@@ -13,6 +13,7 @@
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/Ktx2.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/core/Guid.h"
 #include "kay/core/Types.h"
 #include "kay/import/LightsFile.h"
 #include "kay/math/Bounds.h"
@@ -68,6 +69,16 @@ inline constexpr f32 kMinWalkableSize = 2.0f;
 // What kay-cook made of the content, in SceneFolders::cooked.
 inline constexpr std::string_view kCookedPath = "content:/.cooked";
 
+// The cooked files of what the sandbox shows, to load it a piece at a time (SceneLoader) and to load again
+// what changes (ContentReloader).
+struct CookedContent
+{
+    // The file of the scene; nullopt when there is none, as for the cube, of which only the image is cooked.
+    std::optional<Guid> scene;
+    // As openCookedScene gives it: the meshes and the images have only their names, and the boxes.
+    assets::CookedScene parts;
+};
+
 // What the sandbox shows, in CPU memory, before the GPU and the scene have their copies.
 struct SceneSetup
 {
@@ -76,10 +87,11 @@ struct SceneSetup
     std::vector<import::PlacedLight> lights;
     std::string name; // "cube", "spheres" or the name of the file
     StartingView start;
-    bool fromFile = false; // a glTF file, not the cube or the spheres
-    // With SceneFolders::stream, for a scene that has been cooked: the files of its meshes and of its images,
-    // for a SceneLoader. `asset` then has only their names and the boxes of the meshes.
-    std::optional<assets::CookedScene> toLoad;
+    bool fromFile = false;               // a glTF file, not the cube or the spheres
+    std::optional<CookedContent> cooked; // nullopt when it comes from the sources, or there are no files
+    // With SceneFolders::stream, for a scene that has been cooked: `asset` has only the names of the meshes
+    // and of the images, and the boxes, and a SceneLoader brings the rest from `cooked`.
+    bool toLoad = false;
     // The files the lights are saved into (SceneLights.h); empty when there is no scene file to go with.
     std::vector<std::filesystem::path> lightsSavePaths;
 };

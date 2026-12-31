@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -69,6 +70,13 @@ struct CookedSceneReceiver
 // loadCookedScene. They arrive as loadCookedScene would give them.
 void streamCookedScene(io::AsyncReader& reader, std::string_view folder, const CookedScene& scene,
                        CookedSceneReceiver receiver, u32 maxImageSize = kAnyImageSize);
+
+// Asks `reader` for one image, called `name` in its scene, and returns at once. `receive` gets it as
+// CookedSceneReceiver::image does.
+void streamCookedImage(io::AsyncReader& reader, std::string_view folder, const Guid& guid,
+                       const std::string& name,
+                       std::function<void(std::shared_ptr<const SceneImage>)> receive,
+                       u32 maxImageSize = kAnyImageSize);
 
 // Reads the scene `guid` with its meshes and its images from `folder`, such as "content:/.cooked": the same
 // SceneAsset that kay::import::loadGltf gives for the source, but for what the cooker improved, the order of

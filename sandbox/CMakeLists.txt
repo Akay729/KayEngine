@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 add_executable(kay-sandbox
     src/main.cpp
+    src/ContentReloader.cpp
+    src/ContentReloader.h
     src/DebugShapes.cpp
     src/DebugShapes.h
     src/SceneLights.cpp
@@ -23,9 +25,10 @@ add_dependencies(kay-sandbox kay-shaders kay-content)
 # the cooked files, which kay-cook changes one at a time, in the others.
 target_compile_definitions(kay-sandbox PRIVATE "KAY_CONTENT_IN_PACKAGE=$<CONFIG:Release>")
 # Only for development: F5 rebuilds the shaders with the CMake and the build folder that built the sandbox (one
-# copied elsewhere says that it has no build folder), and the lights of the scenes copied from content/ are
-# saved there too.
+# copied elsewhere says that it has no build folder), the lights of the scenes copied from content/ are saved
+# there too, and what changes there is cooked again with the kay-cook of the same build.
 target_compile_definitions(kay-sandbox PRIVATE
     "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\""
     "KAY_BUILD_DIR=\"${CMAKE_BINARY_DIR}\""
-    "KAY_CONTENT_DIR=\"${PROJECT_SOURCE_DIR}/content\"")
+    "KAY_CONTENT_DIR=\"${PROJECT_SOURCE_DIR}/content\""
+    "KAY_COOK_COMMAND=\"$<TARGET_FILE:kay-cook>\"")

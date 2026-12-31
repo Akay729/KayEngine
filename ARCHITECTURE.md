@@ -76,7 +76,7 @@ sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel spirv-tools vulkan-loa
 | --- | --- | --- |
 | `core` | log, assert, stack e crash, handle, file, tempo, job system, variabili e comandi | — |
 | `math` | vettori, matrici, quaternioni: GLM con le convenzioni della sezione 4; volumi (box, sfere, frustum) | `core` |
-| `platform` | finestra, input (anche di testo), cartella dei dati utente (unico a usare SDL) | `core` |
+| `platform` | finestra, input (anche di testo), cartella dei dati utente, processi, avviso quando un file cambia (unico a usare SDL) | `core` |
 | `io` | file con percorsi logici, pacchetti, lettura asincrona, compressione, JSON, impostazioni salvate (unico a usare yyjson e zstd) | `core` |
 | `rhi` | device, swapchain, risorse, comandi (unico a usare Vulkan) | `core`, `platform` |
 | `assets` | scene, mesh, materiali e immagini in memoria della CPU; lettura dei formati cotti | `core`, `math`, `io` |
@@ -279,6 +279,11 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-31 | M8.6, la ricarica a caldo: `platform::FileWatcher`, con inotify scritto da noi, osserva `content/`, e la sandbox lancia `kay-cook` su tutta la cartella, non sul solo asset cambiato come diceva il piano. Poi confronta le date dei file cotti con quelle dei file in uso | `kay-cook` sa già cosa è cambiato, e quando non è cambiato nulla ci mette 0,06 s. Così un file usato da più scene non ha regole a parte, e chi ricarica non deve sapere quale sorgente ha fatto quale file |
+| 2026-12-31 | `Device::replaceTexture` mette un'immagine al posto di un'altra sotto lo stesso handle e lo stesso indice bindless, aspettando che la GPU finisca tutto | Materiali e shader non cambiano. L'attesa toglie di mezzo ogni caso difficile, come un descriptor che un frame in volo sta leggendo, e costa un frame più lungo solo quando qualcuno salva un file |
+| 2026-12-31 | Si ricaricano le immagini e i valori dei materiali. Mesh, nodi, luci del file e liste con un altro numero di elementi chiedono di riavviare la sandbox, che lo dice | È ciò che si ritocca più spesso guardando il risultato. Il resto cambia la scena e non solo la GPU: arriva con l'editor (M13) |
+| 2026-12-31 | `release` legge dal pacchetto e non osserva nulla: `--content cooked` lo accende | Il pacchetto si riscriverebbe tutto a ogni salvataggio |
+| 2026-12-31 | Nella sandbox `r.textureMaxSize` vale subito: quando cambia, le immagini si rileggono. Supera la decisione di M8.3 qui sotto. Resta fuori dal pannello | Ricaricare un'immagine ora si può. Il pannello è di `render`, che non sa se il programma che lo usa rilegge i file |
 | 2026-12-31 | M8.5, `rhi`: `uploadBufferAsync` e `uploadTextureAsync` danno un biglietto e passano da un anello di staging da 32 MiB e da una timeline semaphore loro, sulla prima coda che c'è tra trasferimento, calcolo e grafica. Supera la decisione del 13 dicembre sui caricamenti sincroni, che restano per test, strumenti e scene lette dal sorgente | Alcune GPU, come la Radeon "Lucienne" con RADV, non hanno una coda di solo trasferimento ma ne hanno di calcolo. `KAY_TRANSFER_QUEUE=0` prova il ripiego ovunque |
 | 2026-12-31 | Ogni frame copia al massimo 8 MiB (`r.uploadMiBPerFrame`), e la memoria video si chiede a blocchi da 8 MiB invece di 64 | Misurato sulla stanza: con 4 MiB il caricamento dura un quarto in più e il frame più lungo non cambia, con 16 il frame più lungo passa da 10–13 a 17–19 ms. Un blocco da 64 MiB fermava un frame per 11–12 ms, e quelli piccoli ne lasciano meno di vuoti |
 | 2026-12-31 | Una texture non ancora arrivata non ha una texture di riserva, come diceva il piano: la riga del suo materiale porta un colore più scuro e nessuna luce emessa, e quando la texture c'è la tabella si riscrive in un buffer nuovo. Una mesh che manca non ha parti, e non si disegna | Lo shader non cambia e non c'è nulla da creare prima. Finché i frame in volo leggono la tabella vecchia, nessuno la tocca |
@@ -450,13 +455,14 @@ Non rimetterle in discussione senza un motivo nuovo.
   - M7.5, fatta il 30 dicembre 2026: CVar e console. In `core`, `CVarRegistry` (variabili di cinque tipi con default, intervallo e flag, comandi, completamento) e `LogHistory`, le ultime righe del log. In `render`, `registerCVars`, 42 variabili per le `RenderSettings`, e `Console`, una finestra di ImGui. Nella sandbox, F2, `--set NOME=VALORE` e `jobs.maxThreads`. La console aperta costa circa 0,05 ms di CPU e 0,06 ms di GPU sulla Radeon "Lucienne"; nascosta, nulla.
   - M7.6, fatta il 30 dicembre 2026: stack trace e marcatori della GPU. In `core`, `StackTrace` e `CrashHandler`: assert, `panic` e crash lasciano nel log lo stack del thread ([come si legge](Docs/Moduli/core.md#stack-e-crash)). In `rhi`, `CommandList::beginMarker`, `Device::gpuProgress` e il resoconto di un *device lost* ([come si legge](Docs/Moduli/rhi.md#marcatori-della-gpu)); in `render`, un marcatore per pass. La strada di NVIDIA è scritta ma mai provata, e nessuna delle due ha visto un *device lost* vero.
   - M7.7, fatta il 31 dicembre 2026: comandi registrati su più thread. In `rhi`, `RenderingDesc::parts` e `CommandList::beginPart`; in `render`, `PassBuilder::executeDraws`, che "GBuffer" e "Shadow" usano, con `RenderSettings::recording` e due variabili (44 in tutto); in `core`, `JobSystem::parallelFor` non alloca più; nella sandbox `--copies N`. L'immagine è identica byte per byte a quella di un thread solo. ThreadSanitizer passa sull'intera suite. La versione è 0.1.1. Provata sulla Radeon "Lucienne" e su llvmpipe; non ancora sulla RTX 4060.
-- **M8, in corso sul branch `m8`:**
+- **M8, chiusa il 31 dicembre 2026 sul branch `m8`:**
   - M8.1, fatta il 31 dicembre 2026: il modulo `io`. `FileSystem`, con i percorsi `content:/` e `user:/` e la scrittura tutta in una volta; `Json`, su yyjson 0.13.0; `SettingsFile`, che ricorda le variabili con il flag `Saved` in `user:/settings.json`. In `core`, `replaceBinaryFile` aspetta il disco. Nella sandbox, `--settings on|off`.
   - M8.2, fatta il 31 dicembre 2026: il cooker. Il modulo `import` esce da `assets` con la lettura di glTF, PNG e JPEG, e ottimizza le mesh con meshoptimizer; `assets` legge i formati cotti; `kay-cook` (`tools/cook/`) li scrive in `content/.cooked/` e rifà solo ciò che è cambiato, lanciato dalla build. In `core`, hash XXH3 e GUID. In `render`, i livelli di dettaglio e i solidi chiusi, con due variabili (46 in tutto). Nella sandbox, `--content cooked|source`. La stanza si legge in 67 ms invece di 573, e il frame della GPU scende di 0,8–1,1 ms a 1280×720 (Radeon "Lucienne"). La scena letta dal sorgente dà la stessa immagine di M7.7, byte per byte. ThreadSanitizer passa sull'intera suite e su `kay-cook`; con ASan non è stata provata, perché su questa macchina manca `libasan`.
   - M8.3, fatta il 31 dicembre 2026: le texture compresse. `import::buildTexture` fa le mipmap e comprime in BC7, BC5 e BC4 secondo l'uso dell'immagine; i file sono KTX2 con zstd (`import::writeKtx2`, `assets::readKtx2`); `rhi` carica i formati BC; `io` ha `compress` e `decompress`. Il lato arriva a 2048 pixel, e `r.textureMaxSize` lo abbassa al caricamento (47 variabili in tutto). Sulla stanza, rispetto alle stesse immagini non compresse: texture da 144 a 88 MiB, lettura da 94 a 57 ms, frame della GPU uguale, 49 dB di PSNR (Radeon "Lucienne"). Cuocerla richiede 9,3 s. ThreadSanitizer passa sull'intera suite. Provata sulla "Lucienne" e su llvmpipe, non ancora sulla RTX 4060.
   - M8.4, fatta il 31 dicembre 2026: i pacchetti e la lettura asincrona. In `io`, `Package` e `PackageWriter` (file `.kpak`), `FileSystem::mountPackage` e `AsyncReader`, con priorità, annullamento e un limite alla memoria in volo; in `core`, `ReadOnlyFile`. `kay-cook --package` scrive `content/.cooked/content.kpak`, 64,0 MiB, e la sandbox in `release` legge da lì (`--content package`). La stanza letta dal pacchetto dà la stessa immagine della cartella, byte per byte. Con `AsyncReader` si legge in 56 ms a cache calda e 72 a cache fredda (Ryzen 3 5300U, SSD NVMe). `kay-package-check` la carica senza collegare `import`. ThreadSanitizer passa sull'intera suite; ASan non è stata provata.
   - M8.5, fatta il 31 dicembre 2026: il caricamento asincrono sulla GPU. In `rhi`, `uploadBufferAsync`, `uploadTextureAsync` e i loro biglietti, con una coda a parte dove c'è; in `assets`, `openCookedScene` e `streamCookedScene`; in `render`, `GpuAssets` che riceve una scena un pezzo alla volta; nella sandbox `SceneLoader`, la barra del caricamento e `--loading`. La stanza arriva in 191–212 ms mentre si disegnano 23–25 frame: il più lungo dura da 1,3 a 1,7 volte la mediana, in 15 prove su 15 (Ryzen 3 5300U con la Radeon "Lucienne", `release`, 1280×720, senza vsync). Sulla RTX 4060, l'unica con la coda di solo trasferimento, resta da provare; ASan non è stata provata.
-- **Prossima:** M8.6, la ricarica a caldo dei contenuti, che chiude M8. M7 è chiusa e dal 31 dicembre 2026 è unita a `main`; resta da chiedere il tag `v0.1.1`. I conti a 16 bit in "Lighting" e "TAA", decisi come prova (M7.0b) e rimandati, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#conti-a-16-bit-in-lighting-e-taa). Il 16 dicembre 2026 `m6` è stata unita a `main`, con il tag `v0.1.0`, e sono state prese le decisioni della v0.2 (sezione 8). Il piano è in [TODO.md](TODO.md): da M5 a M19 in sotto-tappe, fino alla v0.4 che chiude la fase 1; da M20 a M39, fino alla v1.0, come proposta. Per ogni tappa indica le decisioni da prendere prima e le dipendenze da approvare.
+  - M8.6, fatta il 31 dicembre 2026: la ricarica a caldo dei contenuti. In `platform`, `FileWatcher`; in `rhi`, `replaceTexture`; in `assets`, `streamCookedImage`; in `render`, `GpuAssets` che riceve un'altra volta un'immagine o i materiali di un asset; nella sandbox `ContentReloader`, la sezione "Content" e `--watch`. Una texture 2048×2048 della stanza salvata in `content/` si vede dopo 1,6–1,8 s in `release` e 2,2 in `debug`, con la stessa immagine di un avvio da capo. La versione è 0.1.2. Provata sulla Radeon "Lucienne" e su llvmpipe, con file copiati e rinominati da script: resta da provare con un editor di immagini, e il pannello con un mouse vero.
+- **Prossima:** M9.1, il livello di più stanze con celle e portali. M7 e M8 sono chiuse e unite a `main` dal 31 dicembre 2026; restano da chiedere i tag `v0.1.1` e `v0.1.2`. I conti a 16 bit in "Lighting" e "TAA", decisi come prova (M7.0b) e rimandati, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#conti-a-16-bit-in-lighting-e-taa). Il 16 dicembre 2026 `m6` è stata unita a `main`, con il tag `v0.1.0`, e sono state prese le decisioni della v0.2 (sezione 8). Il piano è in [TODO.md](TODO.md): da M5 a M19 in sotto-tappe, fino alla v0.4 che chiude la fase 1; da M20 a M39, fino alla v1.0, come proposta. Per ogni tappa indica le decisioni da prendere prima e le dipendenze da approvare.
 - **Da decidere:** le decisioni ancora aperte della tabella "Decisioni da prendere" di [TODO.md](TODO.md), ognuna con la tappa entro cui serve.
   - Prima di M10.4: l'approvazione di Jolt e le forme di collisione. Prima di M11: la libreria audio, l'uscita e i formati (D9, D10, D11).
   - Prima della v0.3: la reflection (D5), l'editor come programma separato (D17), le dipendenze dell'editor e del baker.
@@ -497,6 +503,34 @@ Il 31 dicembre 2026, in `release` sul portatile con la Ryzen 3 5300U e la Radeon
 - Con le impostazioni di default la stanza sta sotto i 16,6 ms anche a 1920×1080, con poco margine.
 - La CPU è lontana dal limite: nella stanza "GBuffer" ha 56 disegni, troppo pochi per dividerli fra i thread. Con 10.000 disegni la CPU del frame passa da 3,26 a 2,83 ms (scheda [render](Docs/Moduli/render.md#disegni-su-più-thread)).
 - Il tempo della CPU cambia fino al 40% tra una prova e l'altra della stessa vista.
+
+**Misure della v0.1.2: prima e dopo M8**
+
+Il 31 dicembre 2026, sulla stessa macchina e con le stesse opzioni della tabella qui sopra. "Prima" è la v0.1.1, compilata da `main` (`23eb613`) lo stesso giorno, che legge il `.glb`; "dopo" è la v0.1.2, che legge il pacchetto. Le due si alternano, tre prove da 400 frame per riga: mediana della migliore, in millisecondi.
+
+| Risoluzione, antialiasing | GBuffer | Shadow | Frame della GPU | Memoria video |
+| --- | --- | --- | --- | --- |
+| 1280×720, nessuno | 2,46 → 1,70 | 2,25 → 1,78 | 7,2 → **6,0** | 240,4 → 191,9 MiB |
+| 1280×720, TAA (il default) | 2,56 → 2,03 | 2,17 → 1,70 | 8,6 → **7,6** | 259,2 → 210,7 MiB |
+| 1280×720, MSAA 4× | 6,94 → 6,22 | 2,18 → 1,71 | 13,6 → **12,5** | 325,9 → 277,5 MiB |
+| 1920×1080, nessuno | 4,45 → 3,82 | 2,06 → 1,70 | 12,0 → **11,0** | 274,9 → 226,4 MiB |
+| 1920×1080, TAA (il default) | 4,57 → 3,79 | 2,12 → 1,75 | 15,2 → **14,2** | 315,3 → 266,8 MiB |
+| 1920×1080, MSAA 4× | 13,86 → 12,32 | 2,26 → 1,78 | 25,8 → **23,8** | 460,0 → 411,6 MiB |
+
+Gli altri pass non cambiano. Il caricamento, nelle 18 prove di ognuna, con i file già nella cache del sistema:
+
+| | v0.1.1 | v0.1.2 |
+| --- | --- | --- |
+| Leggere la stanza | 531–603 ms | **56–62 ms** |
+| Copiarla sulla GPU, aspettando la fine | 55–61 ms | 34–40 ms |
+| Dall'avvio alla scena pronta | 0,65–0,73 s | **0,15–0,19 s** |
+| Memoria di sistema del processo, al massimo | 547–619 MiB | **212–222 MiB** |
+| Texture nella memoria video | 144,1 MiB, lato fino a 1024 | 87,9 MiB, lato fino a 2048 |
+| Vertici, indici e altri buffer | 52,6 MiB | 60,4 MiB, con i livelli di dettaglio |
+| Sul disco | 59,9 MiB (`.glb`) | 64,0 MiB (pacchetto) |
+
+- Le texture hanno fino a quattro volte i pixel di prima e nella memoria video occupano il 39% in meno. Il disco invece non scende: le mesh passano da 34,5 a 19,9 MiB, ma le immagini, che nel `.glb` sono JPEG e PNG, da 25,3 a 46,8.
+- Con `--loading stream`, il default senza `--frames`, la v0.1.2 disegna subito e la stanza arriva in circa 200 ms ([sandbox](Docs/Moduli/sandbox.md#il-caricamento-della-scena)); la v0.1.1 non poteva.
 
 **Misure di M7.0**
 

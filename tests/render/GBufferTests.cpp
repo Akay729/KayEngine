@@ -327,6 +327,111 @@ TEST_CASE("render::GpuAssets: the meshes, materials and images of scenes, number
     checkNoMessages(*device);
 }
 
+TEST_CASE("render::GpuAssets: an image and the materials of an asset that is there change")
+{
+    GBufferFixture fixture(createTestDevice());
+    Device& device = *fixture.device;
+    GpuAssets& assets = *fixture.assets;
+    Material material;
+    material.baseColorTexture = 0;
+    const SceneAsset asset = squareAsset(material, {onePixel({255, 0, 0, 255}, ColorSpace::Srgb)});
+    // One of another size: 4x4 pixels of one color.
+    const auto larger = [](std::array<u8, 4> color)
+    {
+        std::vector<std::byte> pixels;
+        for (u32 i = 0; i < 16; ++i)
+        {
+            for (const u8 value : color)
+            {
+                pixels.push_back(std::byte{value});
+            }
+        }
+        SceneImage image;
+        image.name = "larger";
+        image.image = kay::assets::imageFromPixels(4, 4, std::move(pixels), "test: larger");
+        return std::make_shared<const SceneImage>(std::move(image));
+    };
+    const auto update = [&]
+    {
+        for (u32 i = 0; i < 100000 && !assets.loadingProgress().isDone(); ++i)
+        {
+            device.updateUploads();
+            assets.update();
+        }
+        REQUIRE(assets.loadingProgress().isDone());
+    };
+    GBufferPassParams params;
+    params.background = kBackground;
+
+    // Another asset before it: the numbers are not all 0.
+    REQUIRE(assets.addAsset(squareAsset(Material{})) == 0u);
+    u32 mesh = 0;
+    SUBCASE("one that came whole")
+    {
+        const std::optional<u32> whole = assets.addAsset(asset);
+        REQUIRE(whole.has_value());
+        mesh = *whole;
+        CHECK(assets.loadingProgress().total == 0);
+    }
+    SUBCASE("one that came a piece at a time")
+    {
+        const kay::render::LoadingAsset loading = assets.beginAsset(asset);
+        mesh = loading.firstMesh;
+        assets.addMesh(loading.id, 0, std::make_shared<const kay::assets::SceneMesh>(asset.meshes[0]));
+        assets.addImage(loading.id, 0, std::make_shared<const SceneImage>(asset.images[0]));
+        update();
+        CHECK(assets.assetOf(mesh) == loading.id);
+    }
+    const u32 id = assets.assetOf(mesh);
+    CHECK(id != assets.assetOf(0));
+    checkBytes(drawMiddlePixel(fixture, viewOf(mesh), params).albedo, {255, 0, 0, 255});
+    const u32 total = std::max(assets.loadingProgress().total, 1u);
+    const kay::rhi::BufferHandle table = assets.materialBuffer();
+
+    // The old image is drawn until the new one is there, and the materials notice nothing.
+    assets.addImage(id, 0, larger({0, 255, 0, 255}));
+    CHECK_FALSE(assets.loadingProgress().isDone());
+    CHECK(assets.loadingProgress().total == total);
+    checkBytes(drawMiddlePixel(fixture, viewOf(mesh), params).albedo, {255, 0, 0, 255});
+    update();
+    CHECK(assets.loadingProgress().ready == total);
+    checkBytes(drawMiddlePixel(fixture, viewOf(mesh), params).albedo, {0, 255, 0, 255});
+    CHECK((assets.materialBuffer() == table));
+    CHECK(assets.textureCount() == 1);
+    const u64 textures = device.memoryStats().liveTextures;
+
+    // The last one wins, and one that cannot be read leaves what was there.
+    assets.addImage(id, 0, larger({255, 255, 0, 255}));
+    assets.addImage(id, 0, larger({0, 0, 255, 255}));
+    assets.addImage(id, 0, nullptr);
+    update();
+    CHECK(assets.loadingProgress().total == total);
+    CHECK(assets.loadingProgress().ready == total);
+    CHECK(assets.loadingProgress().failed == 0);
+    checkBytes(drawMiddlePixel(fixture, viewOf(mesh), params).albedo, {0, 0, 255, 255});
+    CHECK(device.memoryStats().liveTextures == textures);
+
+    // Other materials in the same places.
+    std::vector<Material> materials = {material};
+    materials[0].baseColorTexture = kay::assets::kNoIndex;
+    materials[0].baseColorFactor = {1.0f, 0.0f, 0.0f, 1.0f};
+    materials[0].doubleSided = true;
+    const u32 number = assets.mesh(mesh).parts[0].material;
+    CHECK_FALSE(assets.materialInfo(number).doubleSided);
+    assets.setMaterials(id, materials);
+    assets.waitForUploads();
+    CHECK(assets.materialInfo(number).doubleSided);
+    CHECK_FALSE((assets.materialBuffer() == table));
+    checkBytes(drawMiddlePixel(fixture, viewOf(mesh), params).albedo, {255, 0, 0, 255});
+    // With the texture that is there by now.
+    materials[0] = material;
+    assets.setMaterials(id, materials);
+    assets.waitForUploads();
+    checkBytes(drawMiddlePixel(fixture, viewOf(mesh), params).albedo, {0, 0, 255, 255});
+    checkBytes(drawMiddlePixel(fixture, viewOf(0), params).albedo, {255, 255, 255, 255});
+    checkNoMessages(device);
+}
+
 TEST_CASE("render::GpuAssets: an asset that arrives a piece at a time")
 {
     GBufferFixture fixture(createTestDevice());

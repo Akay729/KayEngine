@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `SceneView.cpp` copia la scena nella `RenderView`; `SceneLights.cpp` sposta le luci e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `SceneView.cpp` copia la scena nella `RenderView`; `SceneLights.cpp` sposta le luci e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -61,6 +61,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--resolution PERCENT` | Disegna l'immagine 3D a PERCENT di ogni lato della finestra, da 25 a 100 (di default 100): per misurare quanto costa la risoluzione. Il pannello la cambia |
 | `--scene FILE` | Disegna una scena glTF (`.gltf` o `.glb`) invece del cubo. FILE è un percorso, oppure il nome di un file in `bin/content/scenes/`, dove la build copia le scene di `content/scenes/`: `--scene shapespark-example-room.glb` (vedi [La stanza di prova](#la-stanza-di-prova)). Se accanto c'è il suo [file delle luci](#il-file-delle-luci), usa quelle |
 | `--content package`, `cooked` o `source` | Da dove legge le scene e le immagini di `content/`: come le ha preparate [kay-cook](cook.md), dal [pacchetto](cook.md#il-pacchetto) `bin/content.kpak` (`package`, il default in `release`) o dalla loro cartella (`cooked`, il default negli altri preset), oppure dai sorgenti, per confrontarle. Se il pacchetto non c'è, la sandbox avvisa e usa la cartella. Una scena data per percorso si legge sempre dal sorgente. Se una scena non è stata cotta la sandbox lo dice nel log e legge il sorgente. `--set r.textureMaxSize=1024` lascia su disco i livelli più grandi delle texture |
+| `--watch on` o `off` | Se osservare `content/` e [ricaricare ciò che cambia](#la-ricarica-dei-contenuti): di default sì, tranne con `--frames`. Vale solo con `--content cooked`, e solo dove la sandbox è stata compilata |
 | `--loading stream` o `wait` | Una scena cotta si carica mentre i frame vanno avanti (`stream`, il default) o tutta prima del primo frame (`wait`, il default con `--frames`, così misure e catture partono sempre dalla scena intera). Vedi [Il caricamento della scena](#il-caricamento-della-scena) |
 | `--scene spheres` | Disegna la [griglia di sfere](#la-griglia-di-sfere): da sinistra a destra cresce la rugosità, dal basso in alto il metallo |
 | `--view NAME` | Parte mostrando un target del G-buffer invece dell'immagine finale: `final` (il default), `albedo`, `map-occlusion` (l'occlusione delle mappe dei materiali), `ambient-occlusion` (quella calcolata a ogni frame), `normal`, `roughness`, `metallic`, `depth`, `shadow-map` (la [shadow map](render.md#lombra-della-spot) della spot che fa ombra) `velocity` (quanto si è mosso ogni pixel dal frame prima: con la camera ferma tutto grigio medio) o `msaa-edges` (con `--aa msaa`, in rosso i pixel di cui "LightingEdges" calcola ogni campione), senza distinzione tra maiuscole e minuscole. Il pannello la cambia |
@@ -82,7 +83,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--settings on\|off` | Se leggere e ricordare le [impostazioni dell'utente](#le-impostazioni-ricordate): di default sì, tranne con `--frames` |
 | `--capture FILE` | All'uscita scrive in FILE l'ultimo frame come lo mostra la finestra, grande come lei, senza l'interfaccia, in un PPM binario: con l'esposizione e il tonemapping, oppure la vista del G-buffer. Con questa opzione lo sfondo tiene un solo colore, quindi due catture della stessa vista con un'esposizione fissa sono uguali byte per byte. Aggiunge al frame il pass "Capture". Per confrontare macchine e versioni e guardare un cambiamento anche senza display; `magick FILE immagine.png` la converte |
 | `--wait-for-profiler` | Prima di aprire la finestra e di caricare la scena aspetta che un profiler Tracy si colleghi, così la cattura comprende anche l'avvio; Ctrl+C rinuncia. Vale solo nelle build con Tracy, cioè nel preset `profile`: nelle altre la sandbox lo dice ed esce con codice 2 (vedi [Profiling](core.md#profiling)) |
-| `--version` | Scrive versione e commit della build, come `kay-sandbox 0.1.1 (35f2b06)`, ed esce |
+| `--version` | Scrive versione e commit della build, come `kay-sandbox 0.1.2 (35f2b06)`, ed esce |
 | `--help` | Elenca le opzioni |
 
 | Variabile d'ambiente | Effetto |
@@ -125,6 +126,7 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - la memoria di sistema, con quella della scena e di `render`, e la memoria video; la GPU e il driver, e la casella "ImGui demo", che apre la finestra dimostrativa di ImGui con tutti i suoi elementi;
 - durante il [caricamento della scena](#il-caricamento-della-scena), una barra con i pezzi arrivati ("Loading: 40 of 95"), che poi sparisce;
 - in fondo, dopo le righe della sandbox, la sezione "Shaders" della sandbox: il pulsante "Rebuild (F5)", che fa ciò che fa F5, l'esito dell'ultima ricompilazione e, se è fallita, l'output del compilatore in un riquadro che scorre;
+- la sezione "Content", con le ultime sei [ricariche dei contenuti](#la-ricarica-dei-contenuti) e, se `kay-cook` è fallito, ciò che ha scritto;
 - la sezione "Debug" della sandbox, chiusa all'avvio, con le caselle del [disegno di debug](#il-disegno-di-debug).
 
 Le impostazioni valgono dal frame successivo. Quelle della qualità, dell'esposizione, del vsync e degli fps si ricordano da un avvio all'altro ([sotto](#le-impostazioni-ricordate)); le altre tornano ai valori di default. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
@@ -308,6 +310,20 @@ Una scena cotta si carica mentre i frame vanno avanti: la sandbox legge solo il 
 - **Se un pezzo non si legge** il resto si carica comunque, il log dice quale, e all'uscita il codice è 1.
 - **Con `--frames`** la scena si carica tutta prima del primo frame, così misure e catture partono sempre uguali. `--loading stream` e `--loading wait` scelgono a mano.
 - **Le scene lette dal sorgente**, il cubo e le sfere si caricano sempre tutte insieme, prima del primo frame.
+
+### La ricarica dei contenuti
+
+È per i contenuti ciò che F5 è per gli shader, ma senza premere nulla: si salva una texture o una scena in `content/`, e la sandbox la mostra.
+
+1. `platform::FileWatcher` osserva `content/` e le sue sottocartelle, e aspetta che il salvataggio sia finito ([platform](platform.md#sapere-quando-un-file-cambia)).
+2. La sandbox lancia [`kay-cook`](cook.md#mentre-la-sandbox-gira), che rifà solo ciò che è cambiato, mentre i frame continuano.
+3. Le immagini e i materiali cambiati prendono il posto dei vecchi sulla GPU, sotto gli stessi handle ([render](render.md#un-pezzo-alla-volta)). Il log e la sezione "Content" del pannello dicono cosa si è ricaricato, e in quanto.
+
+- **Quanto dura:** da quando si salva una texture 2048×2048 della stanza a quando si vede, 1,6–1,8 s in `release` e 2,2 in `debug` (Ryzen 3 5300U con la Radeon "Lucienne", 31 dicembre 2026). Quasi tutto è `kay-cook`, che comprime. Il frame più lungo, intanto, dura 22,5 ms contro i 17,3 di una prova senza ricariche, con il limite a 60 fps.
+- **Cosa si ricarica:** il contenuto delle immagini e i valori dei materiali. Se cambiano le mesh, i nodi o le luci del file, oppure se si aggiungono o si tolgono materiali e immagini, il log e il pannello dicono di riavviare la sandbox.
+- **Se `kay-cook` fallisce**, per esempio per un'immagine rovinata, resta tutto com'era e il pannello mostra il suo errore. Corretto il file, la ricarica riparte da sola.
+- **`r.textureMaxSize`**, cambiata dalla console, fa rileggere subito tutte le immagini, anche dal pacchetto.
+- **Quando è attiva:** con `--content cooked`, il default in `debug` e `profile`, se la sandbox trova i sorgenti e `kay-cook` dove è stata compilata, e senza `--frames`. In `release` si aggiunge `--content cooked`. `--watch on` e `--watch off` scelgono a mano. Il cubo ricarica la sua scacchiera. Le sfere non hanno file, e una scena data per percorso viene dal sorgente: lì non c'è nulla da ricaricare.
 
 ### La vista iniziale
 

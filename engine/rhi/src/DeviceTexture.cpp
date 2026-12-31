@@ -7,6 +7,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "DeviceImpl.h"
@@ -582,6 +583,20 @@ void Device::Impl::writeSamplerDescriptor(u32 binding, u32 index, VkSampler samp
     vkUpdateDescriptorSets(device.device, 1, &samplerWrite, 0, nullptr);
 }
 
+void Device::Impl::writeSampledDescriptor(u32 index, VkImageView view) const
+{
+    const VkDescriptorImageInfo info{VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = bindlessSet;
+    write.dstBinding = kBindlessTexturesBinding;
+    write.dstArrayElement = index;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    write.pImageInfo = &info;
+    vkUpdateDescriptorSets(device.device, 1, &write, 0, nullptr);
+}
+
 void Device::Impl::destroyBindlessResources()
 {
     // Destroying a null handle is a no-op, so a partly created set needs no special case.
@@ -811,6 +826,38 @@ void Device::destroyTexture(TextureHandle texture)
     objects.allocation = record->allocation;
     objects.textureSlot = texture;
     impl.releaseLater(objects); // may free the slot at once, so `record` is not used after this
+}
+
+bool Device::replaceTexture(TextureHandle texture, TextureHandle replacement)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    Impl& impl = *m_impl;
+    TextureRecord* const record = impl.liveTexture(texture);
+    TextureRecord* const other = impl.liveTexture(replacement);
+    KAY_ASSERT_MSG(record != nullptr && other != nullptr && record != other,
+                   "replaceTexture: invalid or stale texture handles, or the same twice");
+    KAY_ASSERT_MSG(!impl.insideSubmitImmediate, "replaceTexture: not inside submitImmediate");
+    KAY_ASSERT_MSG(!impl.isUploading(texture) && !impl.isUploading(replacement),
+                   "replaceTexture: an upload that does not wait is writing one of them");
+    const auto isOnlyRead = [](const TextureRecord& read)
+    {
+        return hasUsage(read.usage, TextureUsage::Sampled) &&
+               !hasUsage(read.usage, TextureUsage::ColorAttachment) &&
+               !hasUsage(read.usage, TextureUsage::DepthAttachment) &&
+               !hasUsage(read.usage, TextureUsage::Storage);
+    };
+    KAY_ASSERT_MSG(isOnlyRead(*record) && isOnlyRead(*other),
+                   "replaceTexture: only for Sampled textures that nothing draws into");
+    // The frames in flight read the descriptor, as in setAnisotropy: it can change once they have finished.
+    // The commands being recorded now have not been submitted, and will find the new one.
+    if (!succeeded(vkDeviceWaitIdle(impl.device.device), "vkDeviceWaitIdle"))
+    {
+        return false;
+    }
+    std::swap(*record, *other);
+    impl.writeSampledDescriptor(texture.index(), record->view);
+    destroyTexture(replacement); // which has the old image now
+    return true;
 }
 
 bool Device::isAlive(TextureHandle texture) const
