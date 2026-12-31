@@ -4,6 +4,7 @@ add_library(kay::io ALIAS kay-io)
 
 target_sources(kay-io
     PRIVATE
+        src/AsyncReader.cpp
         src/Compression.cpp
         src/FileSystem.cpp
         src/Json.cpp
@@ -15,6 +16,7 @@ target_sources(kay-io
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/io/AsyncReader.h
             include/kay/io/Compression.h
             include/kay/io/FileSystem.h
             include/kay/io/Json.h

@@ -148,7 +148,6 @@ Le sfere hanno il raggio di 10 cm e i centri a 25 cm l'uno dall'altro. Il nodo, 
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Un file solo per tutti i contenuti | M8.4 | I pacchetti, al posto della cartella `.cooked/` |
 | Vertici più piccoli | Se le misure lo chiedono | Vedi [ottimizzazioni](../ottimizzazioni.md) |
 
 ## Da decidere

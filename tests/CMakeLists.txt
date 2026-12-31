@@ -33,6 +33,7 @@ add_executable(kay-tests
     import/LightsFileTests.cpp
     import/MeshOptimizerTests.cpp
     import/TextureBuilderTests.cpp
+    io/AsyncReaderTests.cpp
     io/CompressionTests.cpp
     io/FileSystemTests.cpp
     io/JsonTests.cpp
@@ -154,6 +155,17 @@ if(CMAKE_NM AND NOT WIN32)
             "-DKAY_BINARIES=${kay_symbol_binaries}" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckTracySymbols.cmake")
 endif()
 
+# Loads the content of the sandbox from its package, with kay::io and kay::assets alone: that it links without
+# kay::import is part of the test.
+set(kay_package_tests)
+if(TARGET kay-content)
+    add_executable(kay-package-check package/PackageCheck.cpp)
+    target_link_libraries(kay-package-check PRIVATE kay::core kay::io kay::assets kay-engine-options)
+    add_dependencies(kay-package-check kay-content)
+    add_test(NAME kay-package-check COMMAND kay-package-check "${CMAKE_BINARY_DIR}/bin/content.kpak")
+    set(kay_package_tests kay-package-check)
+endif()
+
 # Cases that need a changed environment: skipped in the normal run, each one run in an entry of its own.
 # kay_add_environment_test(<entry> <test case> <VARIABLE=value>...)
 set(kay_environment_tests)
@@ -239,7 +251,8 @@ if(KAY_SANITIZERS)
     # instance is destroyed, which leaves that memory unreachable, and LeakSanitizer reports it. Keeping the
     # drivers loaded until the process exits makes the memory reachable again. Leaks that stay inside a driver
     # anyway, like NVIDIA's, are listed in lsan.supp.
-    foreach(test IN ITEMS kay-tests kay-tests-first-instance LISTS kay_environment_tests kay_extra_suites)
+    foreach(test IN ITEMS kay-tests kay-tests-first-instance LISTS kay_environment_tests kay_extra_suites
+            kay_package_tests)
         set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
             "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1"
             "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp"

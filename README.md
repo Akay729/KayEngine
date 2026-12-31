@@ -51,7 +51,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | `core` | log, assert, stack e crash, handle, file, tempo, job system, variabili e comandi | nessuno |
 | `math` | vettori, matrici, quaternioni; volumi per il culling | `core` |
 | `platform` | finestra, input, processi; gamepad dalla M10 | `core` |
-| `io` | file system virtuale, JSON, impostazioni salvate; pacchetti e thread di I/O nella M8.4 | `core` |
+| `io` | file system virtuale, pacchetti, lettura asincrona, JSON, impostazioni salvate | `core` |
 | `rhi` | astrazione Vulkan, bindless | `core`, `platform` |
 | `assets` | modelli, materiali e immagini in memoria; lettura dei formati cotti | `core`, `math`, `io` |
 | `scene` | trasformazioni, istanze, luci, camera; celle e portali dalla M9 | `core`, `math`, `assets` |
@@ -180,7 +180,7 @@ cmake --build --preset release               # la compila, e cuoce la stanza in 
 ./build/release/bin/kay-sandbox --scene shapespark-example-room.glb
 ```
 
-A cuocere è [`kay-cook`](Docs/Moduli/cook.md), che rifà solo ciò che è cambiato; a mano si lancia con `./build/release/bin/kay-cook content`. Una scena nuova si mette in `content/scenes/` e si ricompila.
+A cuocere è [`kay-cook`](Docs/Moduli/cook.md), che rifà solo ciò che è cambiato; a mano si lancia con `./build/release/bin/kay-cook content`. La build mette i file cotti anche in un pacchetto solo, `bin/content.kpak`: la sandbox in `release` legge da lì. Una scena nuova si mette in `content/scenes/` e si ricompila.
 
 Le lampade della stanza sono accese da [un file di sole luci](Docs/Moduli/sandbox.md#il-file-delle-luci), che sta nel repository. `--scene` accetta anche il percorso di un altro file `.gltf` o `.glb`, e `--scene spheres` mostra la [griglia di sfere](Docs/Moduli/sandbox.md#la-griglia-di-sfere): rugosità crescente da sinistra a destra, metallo dal basso in alto. Il pannello di debug ("View") o `--view NAME` mostrano al posto dell'immagine un target del G-buffer o l'occlusione ambientale: `albedo`, `map-occlusion` (l'occlusione delle mappe dei materiali), `ambient-occlusion` (quella calcolata a ogni frame), `normal`, `roughness`, `metallic`, `depth`, `shadow-map`, `velocity` o, con l'MSAA, `msaa-edges` (i pixel sui bordi, che l'MSAA calcola campione per campione). `--capture FILE` scrive l'ultimo frame in un file PPM, come lo mostra la finestra ma senza l'interfaccia, per confrontare macchine e versioni anche senza display; con `--exposure EV` l'esposizione è la stessa in ogni cattura.
 

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (da M8.1 a M8.3 fatte sul branch `m8`; la prossima è M8.4, i pacchetti e il thread di I/O. M7 è chiusa e unita a `main` dal 31 dicembre 2026; il tag `v0.1.1` va chiesto).
+Ultimo aggiornamento: 31 dicembre 2026 (da M8.1 a M8.4 fatte sul branch `m8`; la prossima è M8.5, il caricamento asincrono sulla GPU. M7 è chiusa e unita a `main` dal 31 dicembre 2026; il tag `v0.1.1` va chiesto).
 
 ## Come si usa
 
@@ -77,7 +77,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | fatto |
 | | M8.2 Cooker, database degli asset e mesh | fatta |
 | | M8.3 Texture compresse BC in KTX2 | fatta |
-| | M8.4 Pacchetti e thread di I/O | da fare |
+| | M8.4 Pacchetti e thread di I/O | fatta |
 | | M8.5 Caricamento asincrono sulla GPU | da fare |
 | | M8.6 Ricarica a caldo dei contenuti | da fare |
 | M9 | M9.1 Livello di più stanze, celle e portali | da fare |
@@ -4080,7 +4080,7 @@ Struttura:
 - Le opzioni della sandbox sono diventate facoltative (`std::optional`): prima ogni opzione non data rimetteva il default, e avrebbe coperto le impostazioni salvate.
 - La sandbox monta `content:/`, ma ancora non legge nulla da lì: `import` e gli shader usano percorsi veri. Il primo a usarlo sarà chi legge i dati cotti (M8.2).
 - `r.msaa.samples` è una scelta fra nomi ("2", "4", "8"): nel file si accetta anche il numero senza virgolette.
-- La scrittura sta sul thread principale: 2–3 ms su questo SSD, un secondo dopo l'ultimo cambiamento. Passa al thread di I/O con M8.4.
+- La scrittura sta sul thread principale: 2–3 ms su questo SSD, un secondo dopo l'ultimo cambiamento. `io::AsyncReader` di M8.4 legge soltanto: resta così finché non dà fastidio.
 - Provato: 22 casi nuovi, tra cui tutte le variabili salvate di `render` da un avvio all'altro. La sandbox è stata provata senza display, con un file scritto a mano e con uno rovinato; il pannello, con mouse e tastiera, no.
 
 ### M8.2 · Cooker, database degli asset e mesh
@@ -4254,7 +4254,7 @@ Struttura:
 
 ### M8.4 · Pacchetti e thread di I/O
 
-**Stato:** in corso (parte 1 fatta: il pacchetto)
+**Stato:** fatta (31 dicembre 2026)
 
 **Obiettivo.** I file cotti si raccolgono in pacchetti: un indice e blocchi compressi con zstd, letti da un thread di I/O e decompressi nei lavori del job system. Un gioco può leggere il contenuto solo dai pacchetti; la sandbox in `release` lo fa di default, e un file glTF passato con `--scene` lo legge ancora con `kay::import`.
 
@@ -4281,7 +4281,7 @@ Struttura:
 **Lavoro**
 
 - [x] Il formato `.kpak`: scrittura nel cooker, lettura in `io`.
-- [ ] Il thread di I/O e la decompressione nei lavori.
+- [x] Il thread di I/O e la decompressione nei lavori.
 - [x] La sandbox in `release` legge dai pacchetti di default.
 
 **Test**
@@ -4308,6 +4308,14 @@ Parte 1, il pacchetto (31 dicembre 2026):
 - **Blocchi:** ognuno ha il suo hash, controllato prima di decomprimerlo. Un blocco che zstd non rimpicciolisce almeno del 2% resta com'è, e la lettura lo mette direttamente al suo posto. Il cooker prova prima il livello 3 e solo se serve il 19.
 - **La stanza:** 98 file in 64,0 MiB contro 66,8. Letta dal pacchetto o dalla cartella: 58 e 56 ms a cache calda (mediana di 15), 73 e 73 ms a cache fredda (mediana di 8, con i file tolti dalla memoria con `posix_fadvise`). Le immagini sono identiche.
 - **Il pacchetto si fa a ogni build**, in tutti i preset, perché la cartella `.cooked` è una sola: circa 4 secondi quando qualcosa è cambiato.
+
+Parte 2, il thread di I/O (31 dicembre 2026):
+
+- **`io::AsyncReader`:** un `std::thread`, una coda ordinata per priorità e arrivo, `update` sul thread principale. È `update` ad avviare i lavori, non il thread di I/O, che così non va registrato in enkiTS. Con un job system di un thread solo i lavori girano dentro `update`.
+- **L'annullamento** garantisce che dopo `cancel` nessuna funzione della richiesta giri più: aspetta solo se `decode` è già partita.
+- **Misure** (`release`, 8 thread, tutta la stanza): dal pacchetto 56 ms a cache calda e 72 a cache fredda, dalla cartella 59 e 110. Senza il thread di I/O, 67 e 81 dal pacchetto, 65 e 84 dalla cartella. La tabella è nella [scheda di io](Docs/Moduli/io.md#leggere-senza-aspettare).
+- **La sandbox** carica ancora la scena tutta insieme, con i lavori che leggono da soli: passa ad `AsyncReader` in M8.5.
+- **Controlli:** 469 casi su GPU e llvmpipe in `debug`, `release`, `profile` e `debug` con Tracy; ThreadSanitizer senza segnalazioni sull'intera suite e su `kay-package-check`. Il test dell'indice rovinato con gli hash giusti cambia ogni byte dell'indice in quattro modi. Non provata: ASan, che su questa macchina manca.
 
 ### M8.5 · Caricamento asincrono sulla GPU
 

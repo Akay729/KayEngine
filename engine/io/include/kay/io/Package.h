@@ -40,6 +40,8 @@ public:
 
     // How many bytes came from the disk.
     [[nodiscard]] usize storedSize() const { return m_storedSize; }
+    // How many this object holds: those, and the ones they are decompressed into.
+    [[nodiscard]] usize memoryBytes() const { return m_storedSize + (m_unpacked != nullptr ? m_size : 0); }
     [[nodiscard]] u32 blockCount() const { return static_cast<u32>(m_blocks.size()); }
 
     // Checks a block and decompresses it. Any thread, several at once, each block once. False, after logging

@@ -1,11 +1,11 @@
 # io
 
-> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, da M8.3 la compressione, da M8.4 i pacchetti. Il thread di I/O è in arrivo, sempre in M8.4.
+> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, da M8.3 la compressione, da M8.4 i pacchetti e la lettura asincrona. Gli avvisi quando un file cambia arrivano in M8.6.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::io` (porta con sé `kay::core`) |
-| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h`, `kay/io/Compression.h`, `kay/io/Package.h`, `kay/io/PackageWriter.h` |
+| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h`, `kay/io/Compression.h`, `kay/io/Package.h`, `kay/io/PackageWriter.h`, `kay/io/AsyncReader.h` |
 | Namespace | `kay::io` |
 | Dipende da | `core` |
 
@@ -17,6 +17,7 @@
 - **`Json`:** legge e scrive JSON, per i file che anche una persona apre: le impostazioni, i file `.meta` e l'indice degli asset ([cook](cook.md)), i livelli (M12).
 - **`SettingsFile`:** ricorda da un avvio all'altro le [variabili](core.md#variabili-e-comandi) con il flag `Saved`.
 - **`Package` e `PackageWriter`:** molti file in uno solo (`.kpak`), compressi, da montare al posto di una cartella.
+- **`AsyncReader`:** legge i file mentre il programma fa altro.
 - **`compress` e `decompress`:** rendono più piccoli i byte che vanno su disco, con zstd.
 
 ## Come si usa
@@ -80,6 +81,65 @@ std::optional<std::vector<std::byte>> muro = files.readFile("content:/textures/m
 - **Com'è fatto:** ogni file parte da un multiplo di 4 KiB ed è diviso in blocchi da 256 KiB, ognuno compresso da solo. Così `readRange` legge solo i blocchi che servono, e più thread decomprimono insieme lo stesso file. Un blocco che zstd non rimpicciolisce almeno del 2% resta com'è: succede a quasi tutte le texture, che sono già compresse. L'indice dei file, in ordine di percorso, è in fondo.
 - **I danni** si riconoscono: l'intestazione, l'indice e ogni blocco hanno il loro hash. Un pacchetto con l'indice rovinato non si monta; un blocco rovinato fa fallire la lettura di quel pezzo di quel file, e gli altri si leggono.
 - **Il file resta aperto** finché vive il `FileSystem`. Su Linux chi rifà il pacchetto nel frattempo non disturba: il programma continua a leggere quello che ha aperto.
+
+### Leggere senza aspettare
+
+`readFile` ferma chi la chiama finché il disco non ha finito. `AsyncReader` no: un thread suo, `kay-io`, legge un file alla volta, e il job system decomprime e decodifica.
+
+```cpp
+#include "kay/io/AsyncReader.h"
+
+kay::io::AsyncReader lettore(files, jobs); // uno, dopo aver montato tutto
+
+auto mesh = std::make_shared<std::optional<SceneMesh>>();
+kay::io::ReadRequest richiesta;
+richiesta.path = "content:/.cooked/0123.kmesh";
+richiesta.priority = kay::io::ReadPriority::High;
+richiesta.decode = [mesh](std::span<const std::byte> byte) // su un thread del job system
+{
+    *mesh = kay::assets::readCookedMesh(byte, "la sedia");
+    return mesh->has_value();
+};
+richiesta.finished = [mesh](const kay::io::ReadResult& esito) // sul thread principale
+{
+    if (esito.succeeded) { /* la mesh è pronta */ }
+};
+kay::io::ReadTicket biglietto = lettore.read(std::move(richiesta));
+
+while (inCorso)
+{
+    lettore.update(); // una volta per frame: chiama le finished
+}
+```
+
+- **Le funzioni del lettore sono del thread principale.** Solo `decode` gira altrove, e segue le regole dei [lavori](core.md#job-system). `decode` si può omettere: `finished` riceve comunque i byte, che valgono solo finché non ritorna.
+- **L'ordine:** prima le richieste `High`, poi `Normal`, poi `Low`; a pari priorità, prima chi ha chiesto prima.
+- **`cancel(biglietto)`** rinuncia: quando ritorna, nessuna delle due funzioni della richiesta gira, né girerà. Quindi dopo si può distruggere ciò che usano. Aspetta solo se `decode` sta girando in quel momento. Distruggere il lettore rinuncia a tutto.
+- **Un file che non si legge, è rovinato o che `decode` rifiuta** arriva a `finished` con `succeeded` falso, e il log dice perché.
+- **`waitForAll`** aspetta tutte le richieste, comprese quelle che le `finished` aggiungono, e intanto il thread principale aiuta con i lavori: è per le schermate di caricamento.
+- **La memoria** tra il disco e `finished` ha un limite, `AsyncReaderDesc::maxBytesInFlight`, 64 MiB: oltre, il thread aspetta.
+- **`stats`** dice quanti file e byte ha letto e in quanto tempo.
+
+**Quanto è veloce:** tutta la stanza di prova, 97 file e 64 MiB, letta e decodificata (Ryzen 3 5300U, SSD NVMe, `release`, 8 thread, 31 dicembre 2026; mediane di 15 giri a cache calda e 8 a cache fredda):
+
+| | Pacchetto | Cartella |
+| --- | --- | --- |
+| `AsyncReader`, cache calda | 56 ms, 1135 MiB/s | 59 ms, 1130 MiB/s |
+| Ogni lavoro legge il suo file, cache calda | 67 ms, 949 MiB/s | 65 ms, 1022 MiB/s |
+| `AsyncReader`, cache fredda | 72 ms, 885 MiB/s | 110 ms, 606 MiB/s |
+| Ogni lavoro legge il suo file, cache fredda | 81 ms, 784 MiB/s | 84 ms, 798 MiB/s |
+
+Con 4 thread `AsyncReader` resta a 54 ms, e l'altro modo sale a 91: i lavori non restano fermi ad aspettare il disco. Si rimisura con `kay-package-check` ([come](#misurare-la-lettura)).
+
+### Misurare la lettura
+
+`kay-package-check` carica tutto ciò che c'è in un pacchetto, o nella cartella dei contenuti, nei due modi della tabella, e scrive i tempi. È anche una voce di ctest: collega solo `kay::io` e `kay::assets`, quindi prova che per leggere i contenuti cotti `kay::import` non serve.
+
+```sh
+./build/release/bin/kay-package-check build/release/bin/content.kpak --runs 15 [--threads N]
+```
+
+A cache fredda i file vanno tolti dalla memoria prima di ogni giro: `sync; echo 3 | sudo tee /proc/sys/vm/drop_caches`, e poi `--runs 1`. Di quel giro vale solo la prima riga dei tempi, perché la seconda lettura trova i file già in memoria. I numeri della tabella vengono da una copia del programma che li toglieva da sé con `posix_fadvise`, prima di ognuna delle due letture.
 
 ### Il JSON
 
@@ -160,8 +220,8 @@ if (!piccolo || !kay::io::decompress(*piccolo, grande))
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Thread di I/O | M8.4 | Oggi ogni lettura blocca il thread che la chiede |
-| Scrittura delle impostazioni fuori dal thread principale | Con il thread di I/O | Oggi il frame in cui si salvano dura 2–3 ms in più, su un SSD |
+| Letture con io_uring | Se una misura lo chiede | Oggi una lettura alla volta con `pread` |
+| Scrittura delle impostazioni fuori dal thread principale | Quando si vuole | `AsyncReader` legge soltanto. Oggi il frame in cui si salvano dura 2–3 ms in più, su un SSD |
 | Avviso quando un file cambia | M8.6 | `info` dà già la data di modifica |
 | Struct C++ lette e scritte da sole | M12.2 | Oggi si va campo per campo |
 | Scrittura durevole su Windows | Con il port | Il file cambia già tutto insieme, ma senza aspettare il disco |

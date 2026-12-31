@@ -633,6 +633,7 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 | Mesh riordinate, livelli di dettaglio e solidi chiusi, calcolati dal cooker | `import::optimizeMesh`, `FrameGeometry::partsInside`, M8.2 | GPU del frame −0,8 e −1,1 ms a 1280×720 rispetto alla scena letta dal sorgente (Radeon "Lucienne", 31 dicembre 2026) |
 | Texture compresse in BC7, BC5 e BC4, con zstd sul disco | `import::buildTexture`, `assets::readKtx2`, `rhi`, M8.3 | Memoria delle texture della stanza da 144 a 88 MiB, con il lato fino a 2048 invece di 1024; lettura da 94 a 57 ms (Ryzen 3 5300U, Radeon "Lucienne", 31 dicembre 2026) |
 | Immagini già decodificate e con le mipmap, lette dai file cotti | `kay-cook`, `assets::loadCookedScene`, M8.2 | Lettura della stanza da 573 a 67 ms, memoria di sistema dopo il caricamento da 229 a 98 MiB (Ryzen 3 5300U) |
+| Un thread solo legge, e i lavori decomprimono e decodificano, da un pacchetto che si legge in sequenza | `io::AsyncReader`, `io::Package`, M8.4 | Stanza letta dal disco in 72 ms contro 81–110 degli altri modi; con 4 thread e i file in memoria, 54 contro 91 (Ryzen 3 5300U, 31 dicembre 2026). La sandbox lo userà da M8.5 |
 
 ## Provate e scartate
 

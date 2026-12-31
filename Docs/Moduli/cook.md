@@ -73,9 +73,9 @@ Con `--package FILE` l'indice e tutti i file cotti finiscono anche in un file so
 - I percorsi sono gli stessi della cartella (`.cooked/index.json`, `.cooked/<guid>.kmesh`), quindi il codice che carica non cambia.
 - I file stanno nell'ordine in cui una scena li legge: la scena, le sue mesh, le sue immagini.
 - Si rifà solo se l'indice è cambiato, o con `--force`.
-- Con il pacchetto un programma non ha bisogno dei sorgenti, né del modulo `import`.
+- Con il pacchetto un programma non ha bisogno dei sorgenti, né del modulo `import`: lo prova [kay-package-check](io.md#misurare-la-lettura).
 
-Per la stanza sono 98 file in 64,0 MiB, contro i 66,8 della cartella, scritti in circa 4 secondi. Leggerla dal pacchetto o dalla cartella richiede lo stesso tempo (`release`, 31 dicembre 2026): 58 e 56 ms con i file già in memoria (mediana di 15), 73 e 73 ms dal disco, un SSD NVMe (mediana di 8).
+Per la stanza sono 98 file in 64,0 MiB, contro i 66,8 della cartella, scritti in circa 4 secondi. Leggerla dal pacchetto o dalla cartella richiede lo stesso tempo (`release`, 31 dicembre 2026): 58 e 56 ms con i file già in memoria (mediana di 15), 73 e 73 ms dal disco, un SSD NVMe (mediana di 8). Il pacchetto conviene con la [lettura asincrona](io.md#leggere-senza-aspettare), che dal disco impiega 72 ms invece dei 110 della cartella.
 
 ## Il file `.meta`
 
