@@ -19,8 +19,8 @@ struct CookOptions
     std::filesystem::path contentFolder; // the sources
     std::filesystem::path cookedFolder;  // what is made of them: created when it is not there
     // Where to put a package (kay/io/Package.h) with the index and all the cooked files, under the folder
-    // assets::kCookedFolder as they are in the content folder. Empty: none is made. It is made again when
-    // what it holds has changed.
+    // assets::kCookedFolder as they are in the content folder, and with the data files, where they are there.
+    // Empty: none is made. It is made again when what it holds has changed.
     std::filesystem::path package;
     // Make everything again, also what is up to date.
     bool force = false;
@@ -31,7 +31,7 @@ struct CookReport
     // Sources.
     u32 cooked = 0;
     u32 upToDate = 0;
-    u32 failed = 0; // what was made of them the time before, if anything, is still there
+    u32 failed = 0; // what was made of them the time before, if anything, is still there; data files too
     // Cooked files.
     u32 filesWritten = 0;
     u32 filesReused = 0; // of a source that changed, those that stayed the same
@@ -45,6 +45,9 @@ struct CookReport
 // - every .gltf and .glb is a scene, with a file for each of its meshes and of its images, but for the files
 //   of lights (import::kLightsFileSuffix);
 // - every .png, .jpg and .jpeg that no scene uses is an image.
+// Every .json is a data file, which the engine reads as it is: it goes into the package, without a .meta file
+// or a place in the index. One that is not valid JSON is logged and counted as failed, and left out.
+//
 // Folders and files whose name starts with a dot are left alone. Each source gets a .meta file beside it
 // (AssetMeta.h).
 //

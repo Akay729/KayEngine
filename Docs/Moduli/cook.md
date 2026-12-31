@@ -62,6 +62,7 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 
 - ogni `.gltf` e `.glb` è una scena, con un file per ogni sua mesh e per ogni sua immagine. Le [celle e i portali](import.md#celle-e-portali) di un livello stanno nel file della scena; se uno è sbagliato, per esempio un portale verso una cella che non c'è, la scena non si cuoce;
 - ogni `.png`, `.jpg` e `.jpeg` che nessuna scena usa è un'immagine;
+- ogni `.json` è un file di dati, che l'engine legge com'è: per esempio [i collegamenti dei tasti](game.md#il-file-dei-collegamenti). Va nel pacchetto al suo percorso, senza `.meta` e senza un posto nell'indice. Se non è JSON valido conta tra i falliti e resta fuori;
 - i file `<nome>.lights.gltf` ([le luci salvate](import.md#salvare-le-luci)), i nomi che iniziano con un punto e tutto il resto si lasciano stare.
 
 Per leggere ciò che ha scritto: [assets](assets.md#leggere-i-file-cotti).
@@ -78,7 +79,8 @@ Con `--package FILE` l'indice e tutti i file cotti finiscono anche in un file so
 
 - I percorsi sono gli stessi della cartella (`.cooked/index.json`, `.cooked/<guid>.kmesh`), quindi il codice che carica non cambia.
 - I file stanno nell'ordine in cui una scena li legge: la scena, le sue mesh, le sue immagini.
-- Si rifà solo se l'indice è cambiato, o con `--force`.
+- I file di dati (`.json`) sono al loro percorso, come `input/default.json`.
+- Si rifà solo se l'indice o i file di dati sono cambiati, o con `--force`.
 - Con il pacchetto un programma non ha bisogno dei sorgenti, né del modulo `import`: lo prova [kay-package-check](io.md#misurare-la-lettura).
 
 Per la stanza sono 98 file in 64,0 MiB, contro i 66,8 della cartella, scritti in circa 4 secondi. Leggerla dal pacchetto o dalla cartella richiede lo stesso tempo (`release`, 31 dicembre 2026): 58 e 56 ms con i file già in memoria (mediana di 15), 73 e 73 ms dal disco, un SSD NVMe (mediana di 8). Il pacchetto conviene con la [lettura asincrona](io.md#leggere-senza-aspettare), che dal disco impiega 72 ms invece dei 110 della cartella.

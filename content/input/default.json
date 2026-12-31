@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "contexts": {
+        "camera": {
+            "Move": ["A,D,S,W", "Gamepad.LeftStick"],
+            "Ascend": ["Q,E", "Gamepad.LeftTrigger,Gamepad.RightTrigger"],
+            "Look": ["Mouse.Right+Mouse.Motion", "Gamepad.RightStick"],
+            "Fast": ["LeftShift", "RightShift", "Gamepad.LeftStickPress"]
+        }
+    }
+}

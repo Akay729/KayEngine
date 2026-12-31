@@ -7,6 +7,32 @@
 namespace kay::game
 {
 
+FlyCameraActions addFlyCameraActions(ActionMap& actions)
+{
+    ActionContextDesc desc;
+    desc.name = "camera";
+    desc.priority = kFlyCameraPriority;
+    FlyCameraActions camera;
+    camera.context = actions.addContext(desc);
+    camera.move = actions.addAction(camera.context, "Move", ActionType::Axis2D);
+    camera.ascend = actions.addAction(camera.context, "Ascend", ActionType::Axis1D);
+    camera.look = actions.addAction(camera.context, "Look", ActionType::Look);
+    camera.fast = actions.addAction(camera.context, "Fast", ActionType::Button);
+    return camera;
+}
+
+FlyCameraInput flyCameraInput(const ActionMap& actions, const FlyCameraActions& camera)
+{
+    const math::Vec2 move = actions.state(camera.move).value;
+    const math::Vec2 look = actions.state(camera.look).value;
+    FlyCameraInput input;
+    input.move = math::Vec3(move.x, actions.state(camera.ascend).value.x, move.y);
+    input.yawDelta = -look.x; // the yaw grows to the left
+    input.pitchDelta = look.y;
+    input.speed = actions.state(camera.fast).down ? kFastFlySpeed : kFlySpeed;
+    return input;
+}
+
 void FlyCamera::update(scene::Camera& camera, const FlyCameraInput& input, u64 frameNanoseconds)
 {
     camera.yaw = std::remainder(camera.yaw + input.yawDelta, 2.0f * math::kPi);

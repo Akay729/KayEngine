@@ -4923,7 +4923,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 **Lavoro**
 
 - [x] `platform`: i gamepad.
-- [ ] `game`: le azioni.
+- [x] `game`: le azioni.
 - [ ] La camera libera passa alle azioni.
 
 **Test**
@@ -4950,6 +4950,12 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - `Input` tiene lo stato di ogni gamepad ma lo legge insieme agli altri: il gioco è per un giocatore solo. I pulsanti hanno il nome della posizione (`South`, non A).
   - `SDL_Init` dei gamepad allunga l'avvio di circa 33 ms, una volta sola (da 0,002 a 0,035 s alla riga "Content:" del log, 5 prove). Se fallisce è solo un avviso.
   - I test collegano un joystick virtuale di SDL: per questo `kay-tests`, e solo lui, si collega anche a `SDL3::SDL3`.
+- Parte 2, `game`:
+  - `ActionMap` (contesti e azioni dichiarati nel codice), `InputBinding` (i testi dei collegamenti), `BindingsFile` (il file del gioco e quello del giocatore), `InputSettings` (sensibilità, inversione, zona morta, curva).
+  - Le azioni hanno due stati: quello del frame, per le camere, e quello del passo fisso, dove ogni pressione arriva a un passo solo anche se il frame non ne ha avuti. Serve al personaggio di M10.5.
+  - Una combinazione ha un solo modificatore. Mentre è tenuto, il suo tasto non muove le altre azioni.
+  - I `.json` di `content/` entrano nel pacchetto com'è: `kay-cook` controlla solo che siano validi.
+  - I comandi `input.list`, `input.bind` e `input.reset` tengono il posto della schermata per cambiare i tasti fino alla v0.5.
 
 ### M10.4 · Fisica con Jolt
 

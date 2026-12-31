@@ -1,11 +1,11 @@
 # game
 
-> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Le azioni del giocatore arrivano con M10.3, la copia da e verso la fisica con M10.4, il personaggio con M10.5.
+> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. La copia da e verso la fisica arriva con M10.4, il personaggio con M10.5.
 
 | | |
 | --- | --- |
-| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::assets`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `FlyCamera.h`, `SceneView.h`, `GameCVars.h` |
+| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `SceneView.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
@@ -13,15 +13,19 @@
 
 - **Lo stesso gioco a ogni frame rate.** La logica, e da M10.4 la fisica, avanzano sempre di 1/60 di secondo alla volta: gli stessi comandi danno lo stesso risultato a 30 come a 144 fps.
 - **Un movimento fluido.** Lo schermo non mostra i passi, ma ciò che sta tra gli ultimi due.
+- **Azioni, non tasti.** Il gioco chiede se il giocatore salta, non se preme la barra spaziatrice: quali tasti lo fanno è scritto in un file, e il giocatore può cambiarli.
 - **Un collegamento.** `render` non conosce [scene](scene.md), e la fisica non conoscerà nessuna delle due: la copia dei dati da una parte all'altra sta qui.
 
 ## Cosa fa già
 
 - **`FixedStepClock`:** trasforma la durata di ogni frame in un numero intero di passi, e dice quanto manca al prossimo (`alpha`). `TimeControl` ferma il tempo, lo rallenta o lo fa avanzare di un passo.
 - **`Motion`:** il componente di ciò che si muove, con la posa prima e dopo l'ultimo passo. `beginStep` e `interpolateMotion` sono i due sistemi che lo usano.
+- **`ActionMap`:** le azioni del giocatore, in contesti che si accendono e si spengono, da tastiera, mouse e gamepad.
+- **`BindingsFile`:** i collegamenti tra tasti e azioni, quelli del gioco e quelli cambiati dal giocatore, in JSON.
+- **`InputSettings`:** sensibilità, inversione, zona morta e curva degli stick.
 - **`FlyCamera`:** la camera libera, per gli strumenti e il debug.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
-- **`registerCVars`:** `game.paused`, `game.speed` e `game.step`, per la [console](render.md#la-console) e `--set`.
+- **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, per la [console](render.md#la-console) e `--set`.
 
 ## Come si usa
 
@@ -99,29 +103,127 @@ void moveThings(kay::scene::World& world)
 - L'orologio conta nanosecondi interi. Con i numeri in virgola mobile, frame lunghi esattamente un passo ne farebbero ogni tanto due e ogni tanto nessuno.
 - **`TimeControl`** è del programma, che lo cambia tra un frame e l'altro: `paused`; `speed`, da 0,05 a 2; `singleSteps`, i passi da fare anche in pausa.
 
+### Le azioni
+
+```cpp
+#include "kay/game/ActionMap.h"
+#include "kay/game/BindingsFile.h"
+
+using namespace kay::game;
+
+ActionMap actions;
+ActionContextDesc desc;
+desc.name = "game";
+const ActionContextId gameContext = actions.addContext(desc);
+const ActionId jump = actions.addAction(gameContext, "Jump", ActionType::Button);
+const ActionId move = actions.addAction(gameContext, "Move", ActionType::Axis2D);
+const ActionId look = actions.addAction(gameContext, "Look", ActionType::Look);
+
+BindingsFile bindings(files, actions, {"content:/input/default.json", "user:/input.json"});
+if (!bindings.load())
+{
+    return 1; // gli errori sono nel log
+}
+
+// A ogni frame, dopo Platform::pumpEvents.
+actions.update(input, inputSettings, seconds);
+// In ogni passo.
+actions.beginStep();
+if (actions.stepState(jump).pressed)
+{
+    // salta
+}
+```
+
+Il programma dichiara contesti e azioni; quali tasti le muovono sta nel file.
+
+| Tipo | Cosa dà | Cosa accetta |
+| --- | --- | --- |
+| `Button` | `down`, `pressed`, `released` | un tasto, un pulsante, un grilletto, uno scatto della rotellina |
+| `Axis1D` | `value.x`, da -1 a 1 | due tasti, il negativo e il positivo |
+| `Axis2D` | `value`, lungo al massimo 1: x a destra, y in alto | uno stick, o quattro tasti: sinistra, destra, giù, su |
+| `Look` | `value`, in radianti: di quanto girare a destra e in alto | il movimento del mouse, uno stick, o quattro tasti |
+
+- **Per frame o per passo.** Una camera legge `state`, che vale per il frame. Ciò che avanza a passo fisso legge `stepState`, dopo `beginStep`: un frame può non avere passi o averne più d'uno, e lì una pressione arriva a un passo solo, il primo che viene. Lo stesso vale per la strada di un `Look`.
+- **Più collegamenti, un'azione.** Un secondo tasto premuto mentre il primo è tenuto non è una seconda pressione. Gli assi si sommano, senza superare 1.
+- **I contesti.** Quello con la priorità più alta legge per primo e toglie agli altri ciò che usa: `InputConsumption::Bound`, il default, toglie i tasti collegati alle sue azioni; `All` tutto, per un menu; `None` niente. `setEnabled` li accende e li spegne, dall'`update` che segue. Spegnerne uno rilascia le sue azioni.
+- **Il tasto che chiude un menu non fa anche saltare.** Un `Button` parte da una pressione, non da un tasto già tenuto quando il contesto si accende. Gli assi invece seguono subito i tasti.
+- **Una combinazione** (`LeftCtrl+S`) vale solo mentre il modificatore è tenuto, e in quel momento il suo tasto è solo suo: `S` da sola non cammina.
+- **Il mouse.** Finché `isMouseFollowed()` è vero, un'azione segue il movimento del mouse: il programma nasconde il cursore con `Window::setRelativeMouseMode`.
+- **`InputAccess`** dice se tastiera e mouse sono del gioco. Quando non lo sono, per esempio perché si scrive in un pannello, contano come rilasciati; il gamepad resta.
+- Un grilletto usato come pulsante scatta a metà corsa e si rilascia un po' prima, così non trema. Uno scatto della rotellina è una pressione; più scatti in un frame arrivano uno per frame, al massimo quattro.
+- `update` non alloca memoria.
+
+### Il file dei collegamenti
+
+```json
+{
+    "version": 1,
+    "contexts": {
+        "camera": {
+            "Move": ["A,D,S,W", "Gamepad.LeftStick"],
+            "Look": ["Mouse.Right+Mouse.Motion", "Gamepad.RightStick"],
+            "Fast": ["LeftShift", "RightShift", "Gamepad.LeftStickPress"]
+        }
+    }
+}
+```
+
+| | |
+| --- | --- |
+| Tasti | I nomi di `platform::Key`, che sono posizioni sulla tastiera americana: `Space`, `W`, `Num1`, `LeftCtrl`, `Keypad5` |
+| Mouse | `Mouse.Left`, `Mouse.Middle`, `Mouse.Right`, `Mouse.X1`, `Mouse.X2`, `Mouse.WheelUp`, `Mouse.WheelDown`, `Mouse.Motion` |
+| Pulsanti del gamepad | `Gamepad.South`, `East`, `West`, `North`, `Back`, `Guide`, `Start`, `LeftShoulder`, `RightShoulder`, `LeftStickPress`, `RightStickPress`, `DpadUp`, `DpadDown`, `DpadLeft`, `DpadRight` |
+| Stick e grilletti | `Gamepad.LeftStick`, `Gamepad.RightStick`, `Gamepad.LeftTrigger`, `Gamepad.RightTrigger` |
+| Più tasti per un asse | separati da virgole, senza spazi: `Q,E` o `A,D,S,W` |
+| Un modificatore | uno solo, con `+`: `LeftCtrl+S` |
+
+- Le maiuscole non contano. Un'azione ha al massimo 16 collegamenti.
+- **I collegamenti del gioco** stanno in `content/input/default.json` e devono avere ogni azione, con una lista vuota per quelle che niente muove. Un nome sbagliato o un'azione che manca è un errore di chi fa il gioco: `load` scrive nel log tutti quelli che trova e restituisce `false`.
+- **Quelli del giocatore** stanno in `user:/input.json`, che contiene solo le azioni cambiate: le altre seguono il gioco quando cambia i suoi. Lì un errore è un avviso, e quell'azione tiene il default. Un file illeggibile resta accanto con `.bad` in fondo al nome.
+- Finché non c'è una schermata per cambiarli (v0.5), si usa la console:
+
+| Comando | Cosa fa |
+| --- | --- |
+| `input.list [CONTESTO]` | Le azioni e ciò che le muove |
+| `input.bind camera.Fast LeftShift Gamepad.South` | Cambia i collegamenti di un'azione, e lo ricorda; `none` li toglie. Se un tasto muove già un'altra azione dello stesso contesto lo dice, ma lo accetta |
+| `input.reset [CONTESTO.AZIONE]` | Rimette quelli del gioco, a un'azione o a tutte |
+
+### Sensibilità e stick
+
+Sono variabili della console, ricordate da un avvio all'altro.
+
+| Variabile | Default | |
+| --- | --- | --- |
+| `input.mouseSensitivity` | 1 | Da 0,1 a 10. 1 gira di 0,0025 radianti (0,14°) per pixel |
+| `input.stickSensitivity` | 1 | Da 0,1 a 10. 1 gira di 180° al secondo con lo stick a fondo |
+| `input.invertMouseY`, `input.invertStickY` | `off` | Spingere avanti guarda in basso |
+| `input.stickDeadZone` | 0,15 | Da 0 a 0,5: la parte di corsa, dal centro, che non conta |
+| `input.stickCurve` | 2 | Da 1 a 4: sopra 1 lo stick gira piano all'inizio, per mirare, e veloce in fondo. Vale solo per lo sguardo |
+
+- La zona morta è un cerchio, non una per asse: così un piccolo movimento di lato, con lo stick quasi a fondo in avanti, non si perde. Appena fuori dal cerchio il valore riparte da 0, senza scatti, e arriva a 1 poco prima del bordo, perché pochi stick ci arrivano in ogni direzione.
+- Uno stick gira per il tempo passato, il mouse per la strada fatta: il mouse non dipende dalla durata del frame. Dopo un blocco lungo lo stick conta al massimo un decimo di secondo.
+
 ### La camera libera
 
 ```cpp
 #include "kay/game/FlyCamera.h"
 
+const kay::game::FlyCameraActions camera = kay::game::addFlyCameraActions(actions); // prima di BindingsFile::load
 kay::game::FlyCamera flyCamera;
 
-// A ogni frame.
-kay::game::FlyCameraInput fly;
-fly.move = kay::math::Vec3(right, up, forward); // ogni componente da -1 a 1
-fly.yawDelta = -mouseDeltaX * 0.0025f;          // radianti: il mouse a destra gira a destra
-fly.pitchDelta = -mouseDeltaY * 0.0025f;        // il mouse in basso guarda in basso
-fly.speed = fast ? 12.0f : 3.0f;                // metri al secondo
-flyCamera.update(scene.camera(), fly, nanoseconds);
+// A ogni frame, dopo ActionMap::update.
+flyCamera.update(scene.camera(), kay::game::flyCameraInput(actions, camera), nanoseconds);
 ```
 
+- Le sue azioni sono nel contesto `camera`, con una priorità bassa: `Move`, `Ascend`, `Look` e `Fast`. Un programma senza azioni riempie da sé un `FlyCameraInput`.
 - Si sposta a passo fisso, come il gioco, ma con un orologio suo: si può girare attorno a un gioco in pausa o al rallentatore.
 - Lo sguardo gira subito, con tutto il movimento del mouse di quel frame. Aspettare il passo darebbe una vista che segue la mano in ritardo.
 - `move.z` sposta lungo la direzione dello sguardo, quindi anche in alto o in basso se la camera è inclinata; `move.x` va a destra, in orizzontale; `move.y` sale e scende lungo la Y del mondo. Un `move` più lungo di 1 viene accorciato: in diagonale non si va più veloci.
 - Il pitch si ferma a ±89°, così la vista non si capovolge mai; lo yaw resta tra -π e π.
 - Tiene la sua velocità fino a 10 fps. Dopo un blocco più lungo, per esempio trascinando la finestra, si sposta al massimo di un decimo di secondo di movimento.
 - Il programma può spostare la camera quando vuole: il volo riparte da lì.
-- Come la sandbox traduce tasti e mouse è nella sua [scheda](sandbox.md#comandi).
+- I tasti della sandbox sono nella sua [scheda](sandbox.md#comandi).
 
 ### La copia per render
 
@@ -134,8 +236,9 @@ flyCamera.update(scene.camera(), fly, nanoseconds);
 ## Regole
 
 - `registerComponents` si chiama una volta, prima di aggiungere un `Motion`.
+- Contesti e azioni si dichiarano prima di `BindingsFile::load`. Un nome doppio o non valido è un errore di programmazione.
 - I sistemi di un passo usano `kStepSeconds`, mai la durata del frame.
-- `beginStep` è il primo sistema di ogni passo: senza, i frame mostrerebbero la strada di due passi insieme.
+- `beginStep` di `Motion` è il primo sistema di ogni passo: senza, i frame mostrerebbero la strada di due passi insieme.
 - Una posa non può contenere un taglio (*shear*): un nodo che ne ha uno lo perde quando riceve un `Motion` ([math](math.md#pose)).
 - Solo dal thread principale, come la scena.
 
@@ -155,7 +258,7 @@ Quasi tutto è l'interpolazione delle rotazioni, a ogni frame. Come ridurla è i
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Azioni al posto dei tasti, gamepad | M10.3 | `ActionMap`, con contesti e priorità |
 | Copia da e verso la fisica | M10.4 | I corpi scrivono la loro posa nel `Motion` |
 | Personaggio e oggetti dinamici | M10.5 | |
 | Suono delle entità | M11 | |
+| Schermata per cambiare i tasti | v0.5 | Con l'interfaccia di gioco; oggi file e console |

@@ -566,3 +566,41 @@ TEST_CASE("cook::cookContent: the package has what the folder has, and is made a
     CHECK(content.cook(false, path).packageWritten);
     CHECK_FALSE(content.cook(false, path).packageWritten);
 }
+
+TEST_CASE("cook::cookContent: the data files go into the package as they are")
+{
+    const Content content;
+    const std::filesystem::path path = content.cookedFolder() / "content.kpak";
+    content.write("scenes/data.json", "{ \"version\": 1 }");
+    CookReport report = content.cook(false, path);
+    CHECK(report.cooked == 2); // it is not a source
+    CHECK(report.failed == 0);
+    CHECK(content.read("scenes/data.json.meta").empty());
+    const auto packaged = [&path](std::string_view name)
+    {
+        kay::io::FileSystem files;
+        REQUIRE(files.mountPackage("content", path));
+        return files.info(name) ? files.readText(name) : std::nullopt;
+    };
+    CHECK((packaged("content:/scenes/data.json") == "{ \"version\": 1 }"));
+    CHECK_FALSE(content.cook(false, path).packageWritten);
+
+    // Changed, one more, one less.
+    content.write("scenes/data.json", "{ \"version\": 2 }");
+    CHECK(content.cook(false, path).packageWritten);
+    CHECK((packaged("content:/scenes/data.json") == "{ \"version\": 2 }"));
+    content.write("other.JSON", "[]");
+    CHECK(content.cook(false, path).packageWritten);
+    CHECK((packaged("content:/other.JSON") == "[]"));
+    content.remove("scenes/data.json");
+    CHECK(content.cook(false, path).packageWritten);
+    CHECK_FALSE(packaged("content:/scenes/data.json").has_value());
+    CHECK_FALSE(content.cook(false, path).packageWritten);
+
+    // One with a mistake is found here, not by the program that reads it.
+    content.write("other.JSON", "[,]");
+    report = content.cook(false, path);
+    CHECK(report.failed == 1);
+    CHECK(report.packageWritten);
+    CHECK_FALSE(packaged("content:/other.JSON").has_value());
+}

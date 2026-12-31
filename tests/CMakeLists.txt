@@ -27,9 +27,13 @@ add_executable(kay-tests
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
+    game/ActionMapTests.cpp
+    game/BindingsFileTests.cpp
     game/FixedStepClockTests.cpp
     game/FlyCameraTests.cpp
     game/GameCVarsTests.cpp
+    game/InputBindingTests.cpp
+    game/InputSettingsTests.cpp
     game/MotionTests.cpp
     game/SceneViewTests.cpp
     import/CellsTests.cpp

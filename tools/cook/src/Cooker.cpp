@@ -68,6 +68,13 @@ struct Source
     CookedKind kind = CookedKind::Scene;
 };
 
+// A file that the engine reads as it is.
+struct DataFile
+{
+    std::string path; // inside the content folder
+    std::vector<std::byte> bytes;
+};
+
 // What a source is made of, for its key.
 struct SourceFiles
 {
@@ -85,19 +92,11 @@ struct SourceFiles
     return std::format("{}{}", kCooked, assets::cookedFileName(guid, kind));
 }
 
-// The kind of source that `name` is, by its extension; nullopt for the other files.
-[[nodiscard]] std::optional<CookedKind> sourceKind(std::string_view name)
+// ".png" for "Wall.PNG"; empty without one.
+[[nodiscard]] std::string extensionOf(std::string_view name)
 {
-    if (name.ends_with(import::kLightsFileSuffix))
-    {
-        return std::nullopt; // the lights that a program has saved for the scene beside it
-    }
     const usize dot = name.rfind('.');
-    if (dot == std::string_view::npos)
-    {
-        return std::nullopt;
-    }
-    std::string extension(name.substr(dot));
+    std::string extension(dot != std::string_view::npos ? name.substr(dot) : std::string_view{});
     std::ranges::transform(extension, extension.begin(),
                            [](char character)
                            {
@@ -105,6 +104,17 @@ struct SourceFiles
                                           ? static_cast<char>(character + ('a' - 'A'))
                                           : character;
                            });
+    return extension;
+}
+
+// The kind of source that `name` is, by its extension; nullopt for the other files.
+[[nodiscard]] std::optional<CookedKind> sourceKind(std::string_view name)
+{
+    if (name.ends_with(import::kLightsFileSuffix))
+    {
+        return std::nullopt; // the lights that a program has saved for the scene beside it
+    }
+    const std::string extension = extensionOf(name);
     if (extension == ".gltf" || extension == ".glb")
     {
         return CookedKind::Scene;
@@ -116,10 +126,10 @@ struct SourceFiles
     return std::nullopt;
 }
 
-// Adds the sources of `folder`, a path inside the content folder that is empty or ends with "/", and of its
-// folders.
+// Adds the sources and the paths of the data files of `folder`, a path inside the content folder that is
+// empty or ends with "/", and of its folders.
 [[nodiscard]] bool findSources(const io::FileSystem& files, const std::string& folder,
-                               std::vector<Source>& sources)
+                               std::vector<Source>& sources, std::vector<std::string>& data)
 {
     const std::optional<std::vector<io::DirectoryEntry>> entries = files.listDirectory(contentPath(folder));
     if (!entries)
@@ -135,7 +145,7 @@ struct SourceFiles
         std::string path = folder + entry.name;
         if (entry.isDirectory)
         {
-            if (!findSources(files, path + "/", sources))
+            if (!findSources(files, path + "/", sources, data))
             {
                 return false;
             }
@@ -144,8 +154,32 @@ struct SourceFiles
         {
             sources.push_back({std::move(path), *kind});
         }
+        else if (extensionOf(entry.name) == ".json")
+        {
+            data.push_back(std::move(path));
+        }
     }
     return true;
+}
+
+// The files at `paths` that can go into the package; the others are logged and added to `failed`.
+[[nodiscard]] std::vector<DataFile> readData(const io::FileSystem& files,
+                                             const std::vector<std::string>& paths, u32& failed)
+{
+    std::vector<DataFile> data;
+    for (const std::string& path : paths)
+    {
+        std::optional<std::vector<std::byte>> bytes = files.readFile(contentPath(path));
+        if (!bytes ||
+            !io::Json::parse(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()),
+                             path))
+        {
+            ++failed; // both have logged why
+            continue;
+        }
+        data.push_back({path, std::move(*bytes)});
+    }
+    return data;
 }
 
 // Of everything that a cooked source comes from. nullopt when one of the files is not there or cannot be
@@ -586,8 +620,21 @@ private:
     return files.writeTextAtomic(path, *text);
 }
 
-// Whether the package in `path` holds what `indexText`, the text of the index, lists.
-[[nodiscard]] bool isPackageUpToDate(const std::filesystem::path& path, std::string_view indexText)
+[[nodiscard]] bool holds(const io::Package& package, std::string_view path, std::span<const std::byte> bytes)
+{
+    const io::Package::File* const file = package.find(path);
+    if (file == nullptr || file->size != bytes.size())
+    {
+        return false;
+    }
+    const std::optional<std::vector<std::byte>> held = package.read(*file, 0, static_cast<usize>(file->size));
+    return held && std::ranges::equal(*held, bytes);
+}
+
+// Whether the package in `path` holds what `indexText`, the text of the index, lists, the files of `data` and
+// no other data file.
+[[nodiscard]] bool isPackageUpToDate(const std::filesystem::path& path, std::string_view indexText,
+                                     std::span<const DataFile> data)
 {
     std::error_code error;
     if (!std::filesystem::exists(path, error))
@@ -595,19 +642,20 @@ private:
         return false;
     }
     const std::optional<io::Package> package = io::Package::open(path);
-    const io::Package::File* const index =
-        package ? package->find(std::format("{}/{}", assets::kCookedFolder, assets::kCookedIndexName))
-                : nullptr;
-    const std::optional<std::vector<std::byte>> bytes =
-        index != nullptr ? package->read(*index, 0, static_cast<usize>(index->size)) : std::nullopt;
-    // The keys in the index stand for the bytes of the files too.
-    return bytes && std::ranges::equal(*bytes, std::as_bytes(std::span(indexText)));
+    // The keys in the index stand for the bytes of the cooked files too.
+    return package &&
+           holds(*package, std::format("{}/{}", assets::kCookedFolder, assets::kCookedIndexName),
+                 std::as_bytes(std::span(indexText))) &&
+           package->files().size() == package->filesIn(assets::kCookedFolder).size() + data.size() &&
+           std::ranges::all_of(data,
+                               [&](const DataFile& file) { return holds(*package, file.path, file.bytes); });
 }
 
-// Puts the index and the files that it lists in the package `path`, in the order in which a scene loads them:
-// the scene, its meshes, its images.
+// Puts in the package `path` the files of `data`, which a program reads first, then the index and the files
+// that it lists, in the order in which a scene loads them: the scene, its meshes, its images.
 [[nodiscard]] bool writePackage(const io::FileSystem& files, const CookedIndex& index,
-                                const std::filesystem::path& path, JobSystem& jobs)
+                                std::span<const DataFile> data, const std::filesystem::path& path,
+                                JobSystem& jobs)
 {
     KAY_PROFILE_ZONE("Write package");
     const Stopwatch stopwatch;
@@ -624,6 +672,13 @@ private:
     {
         return false; // create has logged why
     }
+    for (const DataFile& file : data)
+    {
+        if (!package->add(file.path, file.bytes))
+        {
+            return false; // logged
+        }
+    }
     for (const std::string& name : names)
     {
         const std::optional<std::vector<std::byte>> bytes =
@@ -639,8 +694,9 @@ private:
     }
     std::error_code error;
     const std::uintmax_t size = std::filesystem::file_size(path, error);
-    logInfo("Package {}: {} files, {:.1f} MiB, in {:.0f} ms", toUtf8String(path.filename()), names.size(),
-            error ? 0.0 : static_cast<f64>(size) / (1024.0 * 1024.0), stopwatch.elapsedMilliseconds());
+    logInfo("Package {}: {} files, {:.1f} MiB, in {:.0f} ms", toUtf8String(path.filename()),
+            names.size() + data.size(), error ? 0.0 : static_cast<f64>(size) / (1024.0 * 1024.0),
+            stopwatch.elapsedMilliseconds());
     return true;
 }
 
@@ -664,13 +720,15 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
     }
     const std::optional<FolderLock> lock = FolderLock::acquire(options.cookedFolder);
     std::vector<Source> found;
-    if (!lock || !findSources(files, "", found))
+    std::vector<std::string> dataPaths;
+    if (!lock || !findSources(files, "", found, dataPaths))
     {
         return std::nullopt;
     }
     const CookedIndex previous = CookedIndex::load(files, "cooked:").value_or(CookedIndex{});
 
     CookReport report;
+    const std::vector<DataFile> data = readData(files, dataPaths, report.failed);
     Cooker cooker(files, jobs, options.force);
     std::vector<CookedSource> cooked;
     std::set<std::string> partsOfScenes;
@@ -739,9 +797,9 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
     {
         const std::string indexText =
             files.readText(std::format("{}{}", kCooked, assets::kCookedIndexName)).value_or("");
-        if (options.force || !isPackageUpToDate(options.package, indexText))
+        if (options.force || !isPackageUpToDate(options.package, indexText, data))
         {
-            if (!writePackage(files, index, options.package, jobs))
+            if (!writePackage(files, index, data, options.package, jobs))
             {
                 return std::nullopt; // logged
             }

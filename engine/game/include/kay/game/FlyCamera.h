@@ -2,6 +2,7 @@
 #pragma once
 
 #include "kay/core/Types.h"
+#include "kay/game/ActionMap.h"
 #include "kay/game/FixedStepClock.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Camera.h"
@@ -9,8 +10,10 @@
 namespace kay::game
 {
 
-// What the player asks of a flying camera in one frame, already translated from keys and mouse by the
-// program.
+inline constexpr f32 kFlySpeed = 3.0f;      // meters per second
+inline constexpr f32 kFastFlySpeed = 12.0f; // while the action Fast is held
+
+// What the player asks of a flying camera in one frame.
 struct FlyCameraInput
 {
     // Movement: x to the right, y up along the world's Y, z forward along the view direction (up or down too,
@@ -19,8 +22,25 @@ struct FlyCameraInput
     math::Vec3 move{0.0f};
     f32 yawDelta = 0.0f;   // radians; positive turns left
     f32 pitchDelta = 0.0f; // radians; positive looks up
-    f32 speed = 3.0f;      // meters per second at full movement
+    f32 speed = kFlySpeed; // meters per second at full movement
 };
+
+// The actions of a flying camera, in the context "camera" (content/input/default.json).
+struct FlyCameraActions
+{
+    ActionContextId context{};
+    ActionId move{};   // to the sides and forward
+    ActionId ascend{}; // up, and down
+    ActionId look{};
+    ActionId fast{};
+};
+// A camera for debugging takes what it wants only after the contexts of the game.
+inline constexpr i32 kFlyCameraPriority = -100;
+
+// Adds them to `actions`, without bindings.
+[[nodiscard]] FlyCameraActions addFlyCameraActions(ActionMap& actions);
+// What they ask in this frame.
+[[nodiscard]] FlyCameraInput flyCameraInput(const ActionMap& actions, const FlyCameraActions& camera);
 
 // Flies a camera through the scene, for tools and debugging. It moves in fixed steps, as the game does, and
 // is drawn between the last two; but it has a clock of its own, so that one can go around and look at a game
