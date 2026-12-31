@@ -4,7 +4,9 @@
 #include <algorithm>
 
 #include "Miniaudio.h"
+#include "SoundDecoder.h"
 #include "kay/core/Log.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/io/FileSystem.h"
 
@@ -16,62 +18,51 @@ namespace
 // How much is decoded at a time: the length that a file declares is not to be trusted with the memory.
 constexpr u64 kPieceFrames = 32'768;
 
+// Whether `frames` are some, and not more than `maxSeconds`.
+[[nodiscard]] bool isLengthValid(u64 frames, u32 maxSeconds, std::string_view name)
+{
+    if (frames == 0)
+    {
+        logError("Sound '{}': there is nothing in it", name);
+        return false;
+    }
+    if (frames > u64{maxSeconds} * kSampleRate)
+    {
+        logError("Sound '{}': it is longer than {} s", name, maxSeconds);
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 std::optional<SoundData> decodeSound(std::span<const std::byte> bytes, std::string_view name)
 {
     KAY_PROFILE_ZONE("Decode sound");
-    ma_decoder decoder;
-    ma_decoder_config config = ma_decoder_config_init(ma_format_s16, 0, kSampleRate);
-    config.encodingFormat = ma_encoding_format_wav;
-    if (const ma_result result = ma_decoder_init_memory(bytes.data(), bytes.size(), &config, &decoder);
-        result != MA_SUCCESS)
+    SoundDecoder decoder;
+    if (!decoder.open(bytes, ma_format_s16, name))
     {
-        logError("Sound '{}': it is not a WAV file that can be read ({})", name,
-                 ma_result_description(result));
         return std::nullopt;
     }
     SoundData sound;
-    sound.channels = decoder.outputChannels;
-    bool valid = sound.channels == 1 || sound.channels == 2;
-    if (!valid)
-    {
-        logError("Sound '{}': it has {} channels, and only 1 or 2 can be played", name, sound.channels);
-    }
-    while (valid)
+    sound.channels = decoder.channels();
+    for (bool ended = false; !ended && sound.seconds() <= kMaxSoundSeconds;)
     {
         const usize before = sound.samples.size();
         sound.samples.resize(before + kPieceFrames * sound.channels);
-        ma_uint64 read = 0;
-        const ma_result result =
-            ma_decoder_read_pcm_frames(&decoder, sound.samples.data() + before, kPieceFrames, &read);
-        sound.samples.resize(before + read * sound.channels);
-        if (sound.frameCount() > u64{kMaxSoundSeconds} * kSampleRate)
+        const std::optional<u64> read = decoder.read(sound.samples.data() + before, kPieceFrames);
+        if (!read)
         {
-            logError("Sound '{}': it is longer than {} s", name, kMaxSoundSeconds);
-            valid = false;
+            return std::nullopt;
         }
-        else if (result != MA_SUCCESS && result != MA_AT_END)
-        {
-            logError("Sound '{}': reading it failed ({})", name, ma_result_description(result));
-            valid = false;
-        }
-        else if (read < kPieceFrames)
-        {
-            break;
-        }
+        sound.samples.resize(before + *read * sound.channels);
+        ended = *read < kPieceFrames;
     }
-    ma_decoder_uninit(&decoder);
-    if (valid && sound.samples.empty())
-    {
-        logError("Sound '{}': there is nothing in it", name);
-        valid = false;
-    }
-    if (!valid)
+    if (!isLengthValid(sound.frameCount(), kMaxSoundSeconds, name))
     {
         return std::nullopt;
     }
-    sound.samples.shrink_to_fit();
+    shrinkToFit(sound.samples);
     return sound;
 }
 
@@ -79,6 +70,51 @@ std::optional<SoundData> loadSound(const io::FileSystem& files, std::string_view
 {
     const std::optional<std::vector<std::byte>> bytes = files.readFile(path);
     return bytes ? decodeSound(*bytes, path) : std::nullopt; // readFile has logged why
+}
+
+std::optional<StreamedSound> openStream(std::vector<std::byte> file, std::string_view name)
+{
+    KAY_PROFILE_ZONE("Open sound stream");
+    SoundDecoder decoder;
+    if (!decoder.open(file, ma_format_f32, name) || !isLengthValid(decoder.length(), kMaxStreamSeconds, name))
+    {
+        return std::nullopt;
+    }
+    StreamedSound sound;
+    sound.name = name;
+    sound.channels = decoder.channels();
+    sound.frameCount = decoder.length();
+    sound.file = std::move(file); // its bytes stay where they are, for the decoder that is about to go
+    return sound;
+}
+
+std::optional<StreamedSound> loadStream(const io::FileSystem& files, std::string_view path)
+{
+    std::optional<std::vector<std::byte>> bytes = files.readFile(path);
+    return bytes ? openStream(std::move(*bytes), path) : std::nullopt; // readFile has logged why
+}
+
+std::optional<u64> checkSound(std::span<const std::byte> bytes, std::string_view name)
+{
+    KAY_PROFILE_ZONE("Check sound");
+    SoundDecoder decoder;
+    if (!decoder.open(bytes, ma_format_s16, name))
+    {
+        return std::nullopt;
+    }
+    std::vector<i16> piece(kPieceFrames * decoder.channels());
+    u64 frames = 0;
+    for (bool ended = false; !ended && frames <= u64{kMaxStreamSeconds} * kSampleRate;)
+    {
+        const std::optional<u64> read = decoder.read(piece.data(), kPieceFrames);
+        if (!read)
+        {
+            return std::nullopt;
+        }
+        frames += *read;
+        ended = *read < kPieceFrames;
+    }
+    return isLengthValid(frames, kMaxStreamSeconds, name) ? std::optional(frames) : std::nullopt;
 }
 
 } // namespace kay::audio

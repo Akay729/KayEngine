@@ -1,13 +1,13 @@
 # audio
 
-> **Stato: parziale.** Ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV (M11.1), gli eventi con varianti, limiti e priorità (M11.2), e la direzione da cui arrivano (M11.3). La musica in streaming e i suoni del gioco arrivano con il resto di M11.3.
+> **Stato: parziale.** Ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV (M11.1), gli eventi con varianti, limiti e priorità (M11.2), la direzione da cui arrivano e la musica in Ogg Vorbis, decodificata mentre suona (M11.3). I suoni del gioco arrivano con il resto di M11.3.
 
 | | |
 | --- | --- |
 | Header | `kay/audio/` |
 | Target | `kay::audio` |
 | Usa | `core`, `math`, `io` |
-| Librerie | miniaudio 0.11.26, che nessun altro modulo vede |
+| Librerie | miniaudio 0.11.26 e stb_vorbis 1.25, che nessun altro modulo vede |
 
 ## A cosa serve
 
@@ -24,7 +24,7 @@ Il gioco non suona file, suona **eventi**, come "Test.Knock": un file dice quali
 
 using namespace kay::audio;
 
-std::optional<Mixer> mixer = Mixer::create();
+std::optional<Mixer> mixer = Mixer::create(&jobs); // il job system decodifica la musica
 SoundPlayer player(*mixer); // dopo il mixer, e distrutti prima di lui
 Output output(*mixer);
 
@@ -71,6 +71,7 @@ Un file che finisce in `.sounds.json`, per esempio `content/sounds/sandbox.sound
 | `distance` | Due distanze in metri: fino alla prima si sente al massimo, dalla seconda non si sente | Si sente uguale dappertutto |
 | `attenuation` | Come cala tra le due: `natural` dimezza a ogni raddoppio della distanza, come all'aperto; `linear` cala piano, per ciò che si deve sentire bene fino in fondo | `natural` |
 | `loops` | Se ricomincia da capo finché non lo si ferma | `false` |
+| `streams` | Se si legge a pezzi mentre suona ([musica](#la-musica)), invece di stare tutto in memoria | `false` |
 
 Un errore, anche solo un nome sbagliato, lo trova [`kay-cook`](cook.md) durante la build; `SoundPlayer::load` lo trova di nuovo, e allora non carica nessun evento del file. Un programma può caricare più file: gli eventi devono avere nomi diversi.
 
@@ -113,10 +114,33 @@ const VoiceId voice = mixer->play(bell, {.bus = Bus::Interface, .volume = 0.5f})
 
 ### I suoni
 
-- `loadSound` legge un WAV con uno o due canali, attraverso i [percorsi logici](io.md); `decodeSound` lo legge dalla memoria. Tutte e due si possono chiamare da qualunque thread, e quando non riescono restituiscono `nullopt` e scrivono il motivo nel log.
+- `loadSound` legge un WAV o un Ogg Vorbis con uno o due canali, attraverso i [percorsi logici](io.md); `decodeSound` lo legge dalla memoria. Tutte e due si possono chiamare da qualunque thread, e quando non riescono restituiscono `nullopt` e scrivono il motivo nel log.
 - In memoria un suono è a 48 kHz e 16 bit: 94 KiB al secondo per canale. Un file con un'altra frequenza si converte mentre si legge.
-- La durata massima è di 60 secondi: ciò che è più lungo è musica, che dalla M11.3 si legge a pezzi.
-- `kay-cook` controlla ogni `.wav` di `content/` e lo mette nel pacchetto ([cook](cook.md)).
+- La durata massima è di 60 secondi: ciò che è più lungo si legge [a pezzi](#la-musica).
+- `kay-cook` legge fino in fondo ogni `.wav` e `.ogg` di `content/`, e lo mette nel pacchetto com'è ([cook](cook.md)).
+
+### La musica
+
+Un evento con `"streams": true` non tiene i campioni in memoria: tiene il file, che in Vorbis è da 10 a 30 volte più piccolo, e lo decodifica mentre suona. È per la musica e per gli ambienti lunghi, fino a un'ora.
+
+- **Mezzo secondo di anticipo.** Un job decodifica pezzi di 128 ms, quattro in anticipo. Se il gioco si ferma per più di mezzo secondo, la musica tace e poi riprende da dov'era. `Mixer::statistics().lateFrames` conta il silenzio, e la sezione "Audio" lo mostra.
+- **Parte con un attimo di ritardo**, circa 1 ms, perché il primo pezzo va decodificato. Per un suono che deve partire insieme a ciò che si vede, tienilo in memoria.
+- **Ogni voce decodifica per conto suo.** Va bene per la musica, non per un suono che si ripete spesso.
+- **Quando ricomincia** (`loops`) non c'è silenzio tra la fine e l'inizio: se il file è fatto per ripetersi, la giuntura non si sente.
+- Con il solo `Mixer` si usano `loadStream` e `addStream`, al posto di `loadSound` e `addSound`. `Mixer::create` senza un job system decodifica nel thread principale.
+
+| Un'ora di musica | |
+| --- | --- |
+| In memoria tutta insieme | 659 MiB |
+| In streaming, a 112 kbit/s | 48 MiB, il file |
+
+| Costo dello streaming | Ryzen 3 5300U, `release`, 31 dicembre 2026 |
+| --- | --- |
+| Decodificare un pezzo di 128 ms, su un job | 0,11 ms, meno dello 0,1% di un core |
+| Aprire il file, all'avvio e a ogni voce | 0,7 ms |
+| Al thread principale, a ogni frame | 3 µs |
+| Al thread dell'audio, a ogni blocco | 1 µs, come una voce in memoria |
+| Memoria di una voce | 0,4 MiB |
 
 ### Le voci
 
@@ -193,7 +217,8 @@ I test non aprono mai il dispositivo: chiamano `Mixer::render` e guardano i camp
 | Funzione | Quando | Come fare intanto |
 | --- | --- | --- |
 | Un componente per le entità che suonano | M11.3 | `SoundInstanceId` e `setPosition` |
-| Musica e file lunghi letti a pezzi, Ogg Vorbis | M11.3 | — |
+| Leggere la musica dal disco un pezzo per volta, senza tenere il file in memoria | Non pianificato | Il file compresso è piccolo: un'ora a 112 kbit/s occupa 48 MiB |
+| Due musiche che si danno il cambio sfumando | v0.5 *(proposta)* | `setVolume` a ogni frame sulle due istanze |
 | I suoni di passi, urti e ambienti | M11.3 | Passi e urti sono già [eventi](game.md) da ascoltare |
 | Volumi che si abbassano da soli quando qualcuno parla (ducking) e insiemi di volumi per situazione | v0.5 *(proposta)* | `setBusVolume` |
 | Riverbero per stanza, muri che attutiscono, suoni dai portali | M23 *(proposta)* | — |

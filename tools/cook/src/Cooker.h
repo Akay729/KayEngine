@@ -46,10 +46,11 @@ struct CookReport
 //   is drawn and its shapes for the collisions (import::buildCollision), but for the files of lights
 //   (import::kLightsFileSuffix);
 // - every .png, .jpg and .jpeg that no scene uses is an image.
-// Every .json, and every sound (.wav), is a data file, which the engine reads as it is: it goes into the
-// package, without a .meta file or a place in the index. One that is not valid JSON, not a sound that the
-// engine can play (audio::decodeSound), or not a file of sound events (audio::kSoundBankSuffix) whose sounds
-// are there, is logged and counted as failed, and left out.
+// Every .json, and every sound (.wav, .ogg), is a data file, which the engine reads as it is: it goes into
+// the package, without a .meta file or a place in the index. One that is not valid JSON, not a sound that the
+// engine can play from its start to its end (audio::checkSound), or not a file of sound events
+// (audio::kSoundBankSuffix) whose sounds are there and can stay in memory, is logged and counted as failed,
+// and left out.
 //
 // Folders and files whose name starts with a dot are left alone. Each source gets a .meta file beside it
 // (AssetMeta.h).

@@ -49,7 +49,7 @@ TEST_CASE("sandbox::GameAudio: plays an event at the start, with the volumes of 
     CVarRegistry registry;
     audio.registerCVars(registry);
     CHECK(registry.execute("audio.volume.main 0.5").succeeded);
-    REQUIRE(audio.start(files, true, "Fan"));
+    REQUIRE(audio.start(files, nullptr, true, "Fan"));
     CHECK(audio.output().isSilent());
     CHECK(audio.mixer().statistics().sounds == 2);
     CHECK(audio.player().instanceCount() == 0);
@@ -85,13 +85,13 @@ TEST_CASE("sandbox::GameAudio: does not start without its events")
         io::FileSystem files;
         REQUIRE(files.mount("content", scratch.path(), io::MountAccess::ReadWrite));
         GameAudio audio;
-        CHECK_FALSE(audio.start(files, true));
+        CHECK_FALSE(audio.start(files, nullptr, true));
     }
     const tests::ScratchDirectory scratch;
     io::FileSystem files;
     writeSounds(files, scratch, kEvents);
     GameAudio audio;
-    CHECK_FALSE(audio.start(files, true, "Drum"));
+    CHECK_FALSE(audio.start(files, nullptr, true, "Drum"));
 }
 
 TEST_CASE("sandbox::GameAudio: the section of the panel plays the events")
@@ -102,7 +102,7 @@ TEST_CASE("sandbox::GameAudio: the section of the panel plays the events")
     GameAudio audio;
     CVarRegistry registry;
     audio.registerCVars(registry);
-    REQUIRE(audio.start(files, true));
+    REQUIRE(audio.start(files, nullptr, true));
 
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();

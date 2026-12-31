@@ -11,7 +11,11 @@ target_sources(kay-audio
         src/Output.cpp
         src/SoundBank.cpp
         src/SoundData.cpp
+        src/SoundDecoder.cpp
+        src/SoundDecoder.h
         src/SoundPlayer.cpp
+        src/SoundStream.cpp
+        src/SoundStream.h
         src/Spatializer.cpp
         src/Spatializer.h
     PUBLIC

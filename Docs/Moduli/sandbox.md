@@ -216,7 +216,7 @@ Le superfici vengono dal `.meta` della scena ([cook](cook.md#il-file-meta)): dov
 
 - **L'uscita:** il dispositivo su cui si sente, attraverso che cosa e con quanto ritardo; oppure "No output", quando non ce n'è uno o con `--audio off`.
 - **Il costo** di mescolare nell'ultimo secondo, in media e nel caso peggiore, in percentuale di un core. Oltre il 100% si sentirebbero degli scrocchi.
-- **Le voci** che si mescolano e quelle [virtuali](audio.md#le-voci-virtuali), che non si possono sentire.
+- **Le voci** che si mescolano e quelle [virtuali](audio.md#le-voci-virtuali), che non si possono sentire. Se la [musica](audio.md#la-musica) è rimasta senza un pezzo, qui sotto c'è per quanto tempo ha taciuto.
 - **I volumi,** uno per [bus](audio.md#i-bus), ognuno sotto una barra che mostra quanto forte è adesso, da −60 a 0 dB. Con "Silent in the background" la sandbox tace quando passi a un'altra finestra. Si ricordano.
 - **Gli eventi** di `content/sounds/sandbox.sounds.json`, ognuno con "Play". Chi ha una distanza resta dov'è la camera in quel momento: allontanati per sentirlo calare.
 - **Ciò che suona:** l'evento, quale dei suoi suoni, quanto forte arriva all'orecchio e "Stop". Le istanze virtuali sono in grigio.
@@ -226,8 +226,9 @@ Le superfici vengono dal `.meta` della scena ([cook](cook.md#il-file-meta)): dov
 | `Test.Bell` | Una campanella | Il bus dell'interfaccia: si sente uguale dappertutto |
 | `Test.Knock` | Un colpo su una porta, in tre versioni | Le varianti, il volume e l'altezza a caso; si sente fino a 15 m |
 | `Test.Hum` | Il ronzio di una macchina, che continua | Le voci virtuali: oltre gli 8 m diventa virtuale, e tornando riprende |
+| `Test.Music` | Quattro accordi lenti con qualche nota, 32 secondi che si ripetono | La [musica](audio.md#la-musica) decodificata mentre suona, sul suo bus |
 
-I suoni li genera `python3 content/sounds/make_sounds.py`.
+I suoni li genera `python3 content/sounds/make_sounds.py`; con `--vorbis` rifà anche la musica, e allora serve `oggenc` (su Fedora `sudo dnf install vorbis-tools`).
 
 ### La sezione "Input"
 

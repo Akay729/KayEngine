@@ -134,6 +134,10 @@ template <typename T>
     {
         return assign(value.toBool(), event.loops) ? "" : "true or false";
     }
+    if (name == "streams")
+    {
+        return assign(value.toBool(), event.streams) ? "" : "true or false";
+    }
     if (name == "distance")
     {
         const std::optional<SoundRange> range = parseRange(value, kMinDistance, kMaxDistance);

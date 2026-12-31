@@ -48,7 +48,15 @@ bool SoundPlayer::load(const io::FileSystem& files, std::string_view path)
         return false; // already logged why, here and below
     }
     // Everything is read before anything is added.
-    std::vector<std::pair<std::string, SoundData>> read;
+    struct ReadSound
+    {
+        std::string path;
+        bool streams;
+        // Of the two, the one that `streams` says.
+        SoundData data;
+        StreamedSound stream;
+    };
+    std::vector<ReadSound> read;
     bool valid = true;
     for (const SoundEventDesc& event : *events)
     {
@@ -59,32 +67,34 @@ bool SoundPlayer::load(const io::FileSystem& files, std::string_view path)
         }
         for (const std::string& sound : event.sounds)
         {
-            const auto isSame = [&sound](const auto& other)
+            const auto isSame = [&](const auto& other)
             {
-                return other.first == sound;
+                return other.path == sound && other.streams == event.streams;
             };
-            if (std::ranges::find(m_sounds, sound, &Sound::path) != m_sounds.end() ||
-                std::ranges::any_of(read, isSame))
+            if (std::ranges::any_of(m_sounds, isSame) || std::ranges::any_of(read, isSame))
             {
                 continue;
             }
-            std::optional<SoundData> data = loadSound(files, sound);
-            if (!data)
+            std::optional<SoundData> data = event.streams ? SoundData{} : loadSound(files, sound);
+            std::optional<StreamedSound> stream = event.streams ? loadStream(files, sound) : StreamedSound{};
+            if (!data || !stream)
             {
                 valid = false;
                 continue;
             }
-            read.emplace_back(sound, std::move(*data));
+            read.push_back({sound, event.streams, std::move(*data), std::move(*stream)});
         }
     }
     if (!valid)
     {
         return false;
     }
-    for (auto& [sound, data] : read)
+    for (ReadSound& sound : read)
     {
-        const u64 frames = data.frameCount();
-        m_sounds.push_back({sound, m_mixer.addSound(std::move(data)), frames});
+        const u64 frames = sound.streams ? sound.stream.frameCount : sound.data.frameCount();
+        const SoundHandle handle = sound.streams ? m_mixer.addStream(std::move(sound.stream))
+                                                 : m_mixer.addSound(std::move(sound.data));
+        m_sounds.push_back({std::move(sound.path), sound.streams, handle, frames});
     }
     for (SoundEventDesc& desc : *events)
     {
@@ -92,7 +102,9 @@ bool SoundPlayer::load(const io::FileSystem& files, std::string_view path)
         event.desc = std::move(desc);
         for (const std::string& sound : event.desc.sounds)
         {
-            const auto found = std::ranges::find(m_sounds, sound, &Sound::path);
+            const auto found =
+                std::ranges::find_if(m_sounds, [&](const Sound& other)
+                                     { return other.path == sound && other.streams == event.desc.streams; });
             event.sounds.push_back(static_cast<u32>(found - m_sounds.begin()));
         }
     }

@@ -5,7 +5,7 @@
 #   volk            loads the Vulkan loader at run time, so nothing links libvulkan
 #   vk-bootstrap    instance, device and swapchain creation
 #   VMA             GPU memory allocation (header only)
-#   stb_image       PNG and JPEG decoding (header only)
+#   stb_image       PNG and JPEG decoding (header only); from the same archive, stb_vorbis for miniaudio
 #   stb_image_resize2  the mipmaps of the cooked textures (header only)
 #   bc7enc_rdo      the BC7, BC5 and BC4 encoders of the cooked textures (engine/import)
 #   zstd            lossless compression, behind kay/io/Compression.h (engine/io)
@@ -18,7 +18,8 @@
 #   meshoptimizer   the order of vertices and indices, the levels of detail and the compression of the cooked
 #                   meshes (engine/import), which engine/assets decodes
 #   Jolt Physics    collision detection and rigid bodies, behind kay/physics/PhysicsWorld.h (engine/physics)
-#   miniaudio       the output of the sound, its mixer and the reader of WAV, behind kay/audio (engine/audio)
+#   miniaudio       the output of the sound, its mixer and, with stb_vorbis, the reader of WAV and Ogg Vorbis, behind
+#                   kay/audio (engine/audio)
 #   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
@@ -349,7 +350,7 @@ kay_optimize_in_debug(Jolt)
 
 # miniaudio, in C, behind kay/audio (engine/audio): only its own sources include the header, through
 # engine/audio/src/Miniaudio.h. Its CMake project stays out of the build (SOURCE_SUBDIR, as for GLM): the library is one
-# source file. The macros sit on the target, because the header declares other structures with others:
+# source file, and stb_vorbis another. The macros sit on the target, because the header declares other structures with others:
 # - of the system's outputs, those that the engine uses, and the null one, which plays into nothing. The library opens
 #   the one that is there while the program runs, so the build needs none of them;
 # - without the readers of FLAC and MP3, the writers, and its own manager of the files, which kay/io reads.
@@ -362,7 +363,13 @@ FetchContent_MakeAvailable(miniaudio)
 kay_add_license(NAME miniaudio VERSION 0.11.26 TERMS "MIT-0 OR Unlicense (public domain)"
     SOURCE_DIR "${miniaudio_SOURCE_DIR}" FILES LICENSE)
 find_package(Threads REQUIRED)
-add_library(kay-miniaudio STATIC "${miniaudio_SOURCE_DIR}/miniaudio.c")
+add_library(kay-miniaudio STATIC "${miniaudio_SOURCE_DIR}/miniaudio.c" "${stb_SOURCE_DIR}/stb_vorbis.c")
+# miniaudio reads Ogg Vorbis with stb_vorbis, of the stb above, when its declarations come first.
+set_source_files_properties("${miniaudio_SOURCE_DIR}/miniaudio.c" PROPERTIES
+    COMPILE_DEFINITIONS STB_VORBIS_HEADER_ONLY
+    COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/FI,-include>;${stb_SOURCE_DIR}/stb_vorbis.c")
+# A damaged file breaks its assertions, on the way to an error that the engine handles.
+set_source_files_properties("${stb_SOURCE_DIR}/stb_vorbis.c" PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 target_include_directories(kay-miniaudio SYSTEM PUBLIC "${miniaudio_SOURCE_DIR}")
 target_compile_definitions(kay-miniaudio PUBLIC
     MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_WASAPI MA_ENABLE_PULSEAUDIO MA_ENABLE_ALSA MA_ENABLE_NULL

@@ -25,6 +25,15 @@
             "distance": [1, 8],
             "attenuation": "linear",
             "loops": true
+        },
+        "Test.Music": {
+            "sounds": ["music.ogg"],
+            "volume": 0.6,
+            "bus": "music",
+            "priority": 100,
+            "maxInstances": 1,
+            "loops": true,
+            "streams": true
         }
     }
 }

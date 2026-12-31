@@ -16,6 +16,7 @@ add_executable(kay-tests
     audio/SoundBankTests.cpp
     audio/SoundDataTests.cpp
     audio/SoundPlayerTests.cpp
+    audio/SoundStreamTests.cpp
     cook/CookerTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp

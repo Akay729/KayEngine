@@ -5,7 +5,9 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -748,6 +750,45 @@ TEST_CASE("cook::cookContent: a file of sound events goes into the package if it
                   R"({"version": 1, "events": {"Bell": {"sounds": ["sine.wav"], "bus": "all"}}})");
     CHECK(content.cook(false, path).failed == 1);
     CHECK_FALSE(isPackaged());
+}
+
+TEST_CASE("cook::cookContent: a long sound is only for the events that stream it")
+{
+    const Content content;
+    const std::filesystem::path path = content.cookedFolder() / "content.kpak";
+    const std::vector<std::byte> sound = kay::tests::wavFile(kay::tests::sineSound(61.0));
+    content.write("scenes/a_long.wav", {reinterpret_cast<const char*>(sound.data()), sound.size()});
+    content.write("scenes/test.sounds.json",
+                  R"({"version": 1, "events": {"Music": {"sounds": ["a_long.wav"], "streams": true}}})");
+    CHECK(content.cook(false, path).failed == 0);
+
+    const kay::tests::ExpectedErrors expected;
+    content.write("scenes/test.sounds.json",
+                  R"({"version": 1, "events": {"Music": {"sounds": ["a_long.wav"]}}})");
+    CHECK(content.cook(false, path).failed == 1);
+    kay::io::FileSystem files;
+    REQUIRE(files.mountPackage("content", path));
+    CHECK(files.info("content:/scenes/a_long.wav").has_value()); // nothing is wrong with it
+    CHECK_FALSE(files.info("content:/scenes/test.sounds.json").has_value());
+}
+
+TEST_CASE("cook::cookContent: a sound in Ogg Vorbis goes into the package too")
+{
+    const Content content;
+    const std::filesystem::path path = content.cookedFolder() / "content.kpak";
+    std::ifstream file(std::filesystem::path(KAY_TEST_DATA_DIR) / "audio/data/two_sines.ogg",
+                       std::ios::binary);
+    const std::string sound{std::istreambuf_iterator<char>(file), {}};
+    REQUIRE(sound.size() > 4096);
+    content.write("scenes/two_sines.ogg", sound);
+    CHECK(content.cook(false, path).failed == 0);
+    kay::io::FileSystem files;
+    REQUIRE(files.mountPackage("content", path));
+    CHECK(files.info("content:/scenes/two_sines.ogg").has_value());
+
+    const kay::tests::ExpectedErrors expected;
+    content.write("scenes/two_sines.ogg", std::string_view(sound).substr(0, 2000));
+    CHECK(content.cook(false, path).failed == 1);
 }
 
 TEST_CASE("cook::cookContent: the data files go into the package as they are")

@@ -123,6 +123,7 @@ private:
     struct Sound
     {
         std::string path;
+        bool streams = false; // the same file can be here twice, once for each
         SoundHandle handle;
         u64 frames = 0;
     };

@@ -5,6 +5,7 @@
 
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 
 namespace kay::io
@@ -23,7 +24,7 @@ std::optional<std::vector<std::byte>> compress(std::span<const std::byte> bytes,
         return std::nullopt;
     }
     compressed.resize(size);
-    compressed.shrink_to_fit();
+    shrinkToFit(compressed);
     return compressed;
 }
 

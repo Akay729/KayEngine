@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "Miniaudio.h"
+#include "SoundStream.h"
 #include "Spatializer.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
@@ -58,12 +59,23 @@ constexpr ma_node_vtable kLevelMeterTable{&measureLevel, nullptr, 1, 1, MA_NODE_
 
 struct Mixer::Impl
 {
+    // Of the two, the one that has something in it.
+    struct Sound
+    {
+        SoundData data;
+        StreamedSound stream;
+
+        [[nodiscard]] bool isStreamed() const { return !stream.file.empty(); }
+        [[nodiscard]] u64 frameCount() const { return isStreamed() ? stream.frameCount : data.frameCount(); }
+    };
+
     // miniaudio keeps the addresses of all of these: they never move.
     struct Voice
     {
         ma_sound sound;
-        ma_audio_buffer_ref samples;
-        Spatializer spatializer; // between the sound and its bus, for one with a direction
+        ma_audio_buffer_ref samples;         // of a sound in memory
+        std::unique_ptr<SoundStream> stream; // the others have this instead
+        Spatializer spatializer;             // between the sound and its bus, for one with a direction
         SoundHandle data;
         u32 serial = 0;       // of the last one that was here
         bool taken = false;   // there is a sound here, played or about to be freed
@@ -76,7 +88,9 @@ struct Mixer::Impl
     // The one of a bus is between it and Main; the one of Main, between it and who listens.
     std::array<LevelMeter, kBusCount> meters;
     std::array<Voice, kMaxVoices> voices;
-    HandlePool<SoundData, SoundTag> sounds;
+    HandlePool<Sound, SoundTag> sounds;
+    JobSystem* jobs = nullptr;
+    u64 lateFrames = 0;
     std::array<f32, kBusCount> busVolumes{};
     std::array<f32, kBusCount> busLevels{};
     u64 levelTime = 0; // when they were last updated
@@ -172,13 +186,42 @@ struct Mixer::Impl
         return result;
     }
 
+    // What the voice will read, from `desc.startFrame`; null (with why in `result`) when there is none.
+    [[nodiscard]] static ma_data_source* openSource(Voice& voice, const Sound& sound, const PlayDesc& desc,
+                                                    ma_result& result)
+    {
+        if (sound.isStreamed())
+        {
+            voice.stream = std::make_unique<SoundStream>(sound.stream, desc.startFrame, desc.loops);
+            result = MA_SUCCESS;
+            return voice.stream->source();
+        }
+        const SoundData& data = sound.data;
+        result = ma_audio_buffer_ref_init(ma_format_s16, data.channels, data.samples.data(),
+                                          data.frameCount(), &voice.samples);
+        voice.samples.sampleRate = kSampleRate; // the function above does not ask for it
+        if (result == MA_SUCCESS)
+        {
+            result = ma_audio_buffer_ref_seek_to_pcm_frame(&voice.samples, desc.startFrame);
+        }
+        return result == MA_SUCCESS ? &voice.samples : nullptr;
+    }
+    static void releaseSource(Voice& voice)
+    {
+        if (!voice.stream)
+        {
+            ma_audio_buffer_ref_uninit(&voice.samples);
+        }
+        voice.stream.reset();
+    }
+
     // Waits, if it must, until render has finished with it.
     static void free(Voice& voice)
     {
         if (voice.taken)
         {
             ma_sound_uninit(&voice.sound);
-            ma_audio_buffer_ref_uninit(&voice.samples);
+            releaseSource(voice);
             if (voice.placed)
             {
                 voice.spatializer.disconnect();
@@ -200,9 +243,10 @@ struct Mixer::Impl
     }
 };
 
-std::optional<Mixer> Mixer::create()
+std::optional<Mixer> Mixer::create(JobSystem* jobs)
 {
     auto impl = std::make_unique<Impl>();
+    impl->jobs = jobs;
     if (const ma_result result = impl->start(); result != MA_SUCCESS)
     {
         logError("The audio mixer did not start: {}", ma_result_description(result));
@@ -221,7 +265,15 @@ SoundHandle Mixer::addSound(SoundData sound)
     KAY_ASSERT_MSG(!sound.samples.empty() && sound.samples.size() % sound.channels == 0 &&
                        (sound.channels == 1 || sound.channels == 2),
                    "This is not a sound");
-    return m_impl->sounds.emplace(std::move(sound));
+    return m_impl->sounds.emplace(Impl::Sound{std::move(sound), {}});
+}
+
+SoundHandle Mixer::addStream(StreamedSound sound)
+{
+    KAY_ASSERT_MSG(!sound.file.empty() && sound.frameCount > 0 &&
+                       (sound.channels == 1 || sound.channels == 2),
+                   "This is not a sound");
+    return m_impl->sounds.emplace(Impl::Sound{{}, std::move(sound)});
 }
 
 void Mixer::removeSound(SoundHandle sound)
@@ -242,7 +294,7 @@ void Mixer::removeSound(SoundHandle sound)
 
 VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
 {
-    const SoundData* const data = m_impl->sounds.get(sound);
+    const Impl::Sound* const data = m_impl->sounds.get(sound);
     KAY_ASSERT_MSG(data != nullptr, "This sound is not there any more");
     KAY_ASSERT_MSG(desc.startFrame < data->frameCount(), "It would start after its end");
     const auto free = std::ranges::find(m_impl->voices, false, &Impl::Voice::taken);
@@ -251,13 +303,8 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
         return {};
     }
     Impl::Voice& voice = *free;
-    ma_result result = ma_audio_buffer_ref_init(ma_format_s16, data->channels, data->samples.data(),
-                                                data->frameCount(), &voice.samples);
-    voice.samples.sampleRate = kSampleRate; // the function above does not ask for it
-    if (result == MA_SUCCESS)
-    {
-        result = ma_audio_buffer_ref_seek_to_pcm_frame(&voice.samples, desc.startFrame);
-    }
+    ma_result result = MA_SUCCESS;
+    ma_data_source* const source = Impl::openSource(voice, *data, desc, result);
     ma_node* next = &m_impl->buses[static_cast<usize>(desc.bus)];
     voice.placed = result == MA_SUCCESS && desc.direction.has_value();
     if (voice.placed)
@@ -268,10 +315,10 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
     if (result == MA_SUCCESS)
     {
         ma_sound_config config = ma_sound_config_init_2(&m_impl->engine);
-        config.pDataSource = &voice.samples;
+        config.pDataSource = source;
         config.pInitialAttachment = next;
         config.flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
-        if (desc.loops)
+        if (desc.loops && !data->isStreamed()) // a stream goes around by itself
         {
             config.flags |= MA_SOUND_FLAG_LOOPING;
         }
@@ -287,6 +334,7 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
         {
             voice.spatializer.disconnect();
         }
+        Impl::releaseSource(voice);
         logError("A sound did not start: {}", ma_result_description(result));
         return {};
     }
@@ -300,6 +348,10 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
     ma_sound_set_fade_in_pcm_frames(&voice.sound, fadesIn ? 0.0f : desc.volume, desc.volume,
                                     fadesIn ? kSmoothFrames : 0);
     ma_sound_set_pitch(&voice.sound, desc.pitch); // ignored with the flag above
+    if (voice.stream)
+    {
+        voice.stream->update(m_impl->jobs);
+    }
     ma_sound_start(&voice.sound);
     return {static_cast<u32>(free - m_impl->voices.begin()), voice.serial};
 }
@@ -366,6 +418,14 @@ void Mixer::update()
 {
     for (Impl::Voice& voice : m_impl->voices)
     {
+        if (voice.taken && voice.stream)
+        {
+            m_impl->lateFrames += voice.stream->takeLateFrames();
+            if (!voice.stopped)
+            {
+                voice.stream->update(m_impl->jobs);
+            }
+        }
         if (voice.taken && Impl::hasEnded(voice))
         {
             Impl::free(voice);
@@ -421,6 +481,7 @@ MixerStatistics Mixer::statistics() const
     MixerStatistics statistics;
     statistics.voices = static_cast<u32>(std::ranges::count(m_impl->voices, true, &Impl::Voice::taken));
     statistics.sounds = m_impl->sounds.size();
+    statistics.lateFrames = m_impl->lateFrames;
     statistics.load = m_impl->load;
     statistics.worstLoad = m_impl->worstLoad;
     return statistics;
@@ -429,8 +490,12 @@ MixerStatistics Mixer::statistics() const
 u64 Mixer::memoryBytes() const
 {
     u64 bytes = sizeof(Impl) + m_impl->sounds.heapBytes();
-    m_impl->sounds.forEach([&bytes](SoundHandle, const SoundData& sound)
-                           { bytes += heapBytes(sound.samples); });
+    m_impl->sounds.forEach([&bytes](SoundHandle, const Impl::Sound& sound)
+                           { bytes += heapBytes(sound.data.samples) + heapBytes(sound.stream.file); });
+    for (const Impl::Voice& voice : m_impl->voices)
+    {
+        bytes += voice.stream ? sizeof(SoundStream) + voice.stream->heapBytes() : 0;
+    }
     return bytes;
 }
 

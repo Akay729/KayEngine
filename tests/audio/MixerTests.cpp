@@ -15,6 +15,7 @@
 using namespace kay;
 using namespace kay::audio;
 using kay::tests::channelPeak;
+using kay::tests::largestStep;
 using kay::tests::peak;
 using kay::tests::render;
 using kay::tests::sineSound;
@@ -30,17 +31,6 @@ constexpr f64 kSettled = 0.02;
     std::optional<Mixer> mixer = Mixer::create();
     REQUIRE(mixer.has_value());
     return std::move(*mixer);
-}
-
-// The largest difference between a sample and the next one of the same channel: a click is a large one.
-[[nodiscard]] f32 largestStep(std::span<const f32> samples)
-{
-    f32 largest = 0.0f;
-    for (usize i = Mixer::kChannels; i < samples.size(); ++i)
-    {
-        largest = std::max(largest, std::abs(samples[i] - samples[i - Mixer::kChannels]));
-    }
-    return largest;
 }
 
 // How many times the left channel goes from below 0 to above.

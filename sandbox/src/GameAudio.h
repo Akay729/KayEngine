@@ -14,6 +14,7 @@
 #include "kay/audio/Output.h"
 #include "kay/audio/SoundPlayer.h"
 #include "kay/core/CVar.h"
+#include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
@@ -29,10 +30,11 @@ public:
     void registerCVars(CVarRegistry& registry);
 
     // Opens the device of the system, or none with `silent`, and reads the events and their sounds from
-    // `files`. `playedFirst` is the name of an event to play at the start, unless it is empty. False (logged)
-    // when something cannot be read, there is no such event, or there is no mixer. Without a device it goes
-    // on in silence.
-    [[nodiscard]] bool start(const io::FileSystem& files, bool silent, std::string_view playedFirst = {});
+    // `files`. `jobs` decodes the music (audio::Mixer::create). `playedFirst` is the name of an event to play
+    // at the start, unless it is empty. False (logged) when something cannot be read, there is no such event,
+    // or there is no mixer. Without a device it goes on in silence.
+    [[nodiscard]] bool start(const io::FileSystem& files, JobSystem* jobs, bool silent,
+                             std::string_view playedFirst = {});
 
     // Once a frame, with the camera that hears. The first one plays the event of `start`, where the camera
     // is.

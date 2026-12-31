@@ -11,6 +11,7 @@
 
 #include "kay/audio/Mixer.h"
 #include "kay/audio/SoundData.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Types.h"
 
 namespace kay::tests
@@ -30,7 +31,7 @@ namespace kay::tests
         const auto sample = static_cast<i16>(std::lround(std::sin(angle) * amplitude * 32767.0));
         sound.samples.insert(sound.samples.end(), channels, sample);
     }
-    sound.samples.shrink_to_fit();
+    shrinkToFit(sound.samples);
     return sound;
 }
 
@@ -70,6 +71,7 @@ namespace kay::tests
     {
         add(static_cast<u16>(sample), 2);
     }
+    shrinkToFit(file);
     return file;
 }
 
@@ -101,6 +103,17 @@ namespace kay::tests
     for (usize i = channel; i < samples.size(); i += audio::Mixer::kChannels)
     {
         largest = std::max(largest, std::abs(samples[i]));
+    }
+    return largest;
+}
+
+// The largest difference between a sample and the next one of the same channel: a click is a large one.
+[[nodiscard]] inline f32 largestStep(std::span<const f32> samples)
+{
+    f32 largest = 0.0f;
+    for (usize i = audio::Mixer::kChannels; i < samples.size(); ++i)
+    {
+        largest = std::max(largest, std::abs(samples[i] - samples[i - audio::Mixer::kChannels]));
     }
     return largest;
 }

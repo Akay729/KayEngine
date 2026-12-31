@@ -1507,11 +1507,6 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         return 1; // already logged why
     }
-    const bool heard = options.audio.value_or(options.frameLimit == std::numeric_limits<u64>::max());
-    if (!audio.start(files, !heard, options.sound))
-    {
-        return 1; // already logged why
-    }
 
     // Read before the window opens, like the scene, so that a broken build or a missing scene does not flash
     // an empty window on screen. The Renderer reads the shaders of its passes from the same folder. The
@@ -1531,6 +1526,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
         return 1; // JobSystem::create has already logged why
     }
     kay::logInfo("Job system: {} threads", jobs->threadCount());
+    const bool heard = options.audio.value_or(options.frameLimit == std::numeric_limits<u64>::max());
+    if (!audio.start(files, &*jobs, !heard, options.sound))
+    {
+        return 1; // already logged why
+    }
     // What the sandbox draws, in CPU memory until the GPU and the scene have their copies.
     kay::sandbox::SceneFolders sceneFolders;
     sceneFolders.content = platform->basePath() / "content";
@@ -2198,8 +2198,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
                      clusters->overflowed);
     }
     const kay::audio::MixerStatistics mixing = audio.mixer().statistics();
-    kay::logInfo("Audio: {} voices; mixing takes {:.3f}% of a core, at worst {:.3f}%", mixing.voices,
-                 mixing.load * 100.0f, mixing.worstLoad * 100.0f);
+    kay::logInfo("Audio: {} voices; mixing takes {:.3f}% of a core, at worst {:.3f}%; {} frames of streamed "
+                 "sounds late",
+                 mixing.voices, mixing.load * 100.0f, mixing.worstLoad * 100.0f, mixing.lateFrames);
     if (settings.antiAliasing == AntiAliasing::Msaa)
     {
         kay::logInfo("MSAA: {} samples per pixel", renderer->msaaSamples());

@@ -63,8 +63,8 @@ struct SoundEventDesc
     static constexpr u32 kMaxPriority = 100;
 
     std::string name; // "Footstep.Concrete"
-    // The files, one of which is picked each time, and never the same twice in a row: logical paths, such as
-    // "content:/sounds/knock_1.wav".
+    // The files, WAV or Ogg Vorbis, one of which is picked each time, and never the same twice in a row:
+    // logical paths, such as "content:/sounds/knock_1.wav".
     std::vector<std::string> sounds;
     SoundRange volume;
     SoundRange pitch;
@@ -74,6 +74,9 @@ struct SoundEventDesc
     WhenFull whenFull = WhenFull::StopOldest;
     std::optional<SoundDistance> distance; // without it, it is as loud everywhere
     bool loops = false;
+    // Decoded while it plays (StreamedSound), and not kept in memory: for music, and for what lasts more than
+    // kMaxSoundSeconds.
+    bool streams = false;
 };
 
 // The end of the name of a file of events, for kay-cook.
@@ -94,7 +97,8 @@ inline constexpr std::string_view kSoundBankSuffix = ".sounds.json";
 //                 "whenFull": "stop-oldest",
 //                 "distance": [1, 20],
 //                 "attenuation": "natural",
-//                 "loops": false
+//                 "loops": false,
+//                 "streams": false
 //             }
 //         }
 //     }

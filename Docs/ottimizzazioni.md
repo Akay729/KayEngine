@@ -797,6 +797,14 @@ Misurato il 30 dicembre 2026 su un Ryzen 3 5300U (8 thread) con la Radeon "Lucie
 - LTO non è stata riprovata: vale per i nostri moduli, che nel passo contano poco.
 - **Quando riprovare:** quando fisica, animazione o intelligenza artificiale peseranno almeno 1 ms per frame.
 
+## Il controllo dei suoni in `kay-cook`
+
+A ogni giro `kay-cook` decodifica tutti i suoni, anche quelli che non sono cambiati, per controllarli.
+
+- **Costo di oggi:** 28 ms per 32 secondi di musica, sul Ryzen 3 5300U. Un'ora di musica costerebbe circa 3 secondi a ogni build che tocca `content/`.
+- **Soluzione:** ricordare l'hash e la durata dei suoni già controllati accanto a `index.json`, e decodificare solo quelli nuovi.
+- **Quando:** quando il controllo supera mezzo secondo, cioè con circa dieci minuti di musica.
+
 ## Fonti
 
 - Jimenez e altri, *Practical Real-Time Strategies for Accurate Indirect Occlusion* (2016): il GTAO, con mezza risoluzione e accumulo nel tempo.

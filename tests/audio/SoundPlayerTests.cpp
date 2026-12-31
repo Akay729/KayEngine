@@ -334,6 +334,51 @@ TEST_CASE("audio::SoundPlayer: what is too far is not mixed, and goes on from wh
     }
 }
 
+TEST_CASE("audio::SoundPlayer: a streamed event plays as the others do, and stays out of the memory")
+{
+    // A ramp from silence to 0.5 in 10 s: how loud it is says where it is.
+    Fixture fixture(R"("Bell": {"sounds": ["short.wav"]})");
+    SoundData ramp = sineSound(10.0);
+    const auto count = static_cast<f32>(ramp.samples.size());
+    for (usize i = 0; i < ramp.samples.size(); ++i)
+    {
+        ramp.samples[i] = static_cast<i16>(static_cast<f32>(ramp.samples[i]) * static_cast<f32>(i) / count);
+    }
+    REQUIRE(fixture.files.writeFileAtomic("content:/ramp.wav", wavFile(ramp)));
+    const u64 before = fixture.mixer->memoryBytes();
+    REQUIRE(fixture.load(R"("Music": {"sounds": ["ramp.wav"], "streams": true, "distance": [1, 10]},
+                            "InMemory": {"sounds": ["ramp.wav"], "distance": [1, 10]})"));
+    // Its file, and its samples: as they are both 16 bits, twice the same.
+    const u64 bytes = ramp.samples.size() * sizeof(i16);
+    CHECK(fixture.mixer->memoryBytes() - before >= 2 * bytes);
+    CHECK(fixture.mixer->memoryBytes() - before < 2 * bytes + 1024);
+    CHECK(fixture.mixer->statistics().sounds == 3);
+
+    SoundPlayer& player = *fixture.player;
+    const SoundInstanceId instance = player.play(fixture.event("Music"), {.position = Vec3(0.0f)});
+    const auto play = [&fixture](f64 seconds)
+    {
+        f32 loudest = 0.0f;
+        for (u32 i = 0; i < static_cast<u32>(std::lround(seconds / 0.1)); ++i)
+        {
+            loudest = peak(fixture.frame(0.1));
+        }
+        return loudest;
+    };
+    CHECK(play(2.0) == doctest::Approx(0.1f).epsilon(0.02));
+    CHECK(fixture.mixer->statistics().voices == 1);
+    // Too far to be heard, it is not decoded, and goes on from where it would be.
+    player.setPosition(instance, Vec3(50.0f, 0.0f, 0.0f));
+    static_cast<void>(play(4.0));
+    CHECK(fixture.mixer->statistics().voices == 0);
+    player.setPosition(instance, Vec3(0.0f));
+    CHECK(play(1.0) == doctest::Approx(0.35f).epsilon(0.02));
+    CHECK(play(2.9) == doctest::Approx(0.495f).epsilon(0.02));
+    static_cast<void>(play(0.3));
+    CHECK_FALSE(player.isPlaying(instance));
+    CHECK(fixture.mixer->statistics().lateFrames == 0);
+}
+
 TEST_CASE("audio::SoundPlayer: a sound that starts too far is virtual from the start")
 {
     Fixture fixture(R"("Bell": {"sounds": ["short.wav"], "distance": [1, 10]})");

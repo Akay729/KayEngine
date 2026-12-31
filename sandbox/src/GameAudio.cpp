@@ -33,9 +33,9 @@ void GameAudio::registerCVars(CVarRegistry& registry)
     audio::registerCVars(registry, m_settings);
 }
 
-bool GameAudio::start(const io::FileSystem& files, bool silent, std::string_view playedFirst)
+bool GameAudio::start(const io::FileSystem& files, JobSystem* jobs, bool silent, std::string_view playedFirst)
 {
-    m_mixer = audio::Mixer::create();
+    m_mixer = audio::Mixer::create(jobs);
     if (!m_mixer)
     {
         return false; // already logged why
@@ -100,6 +100,13 @@ void GameAudio::drawPanelSection()
                 m_player->instanceCount() - std::min(real, m_player->instanceCount()));
     ImGui::SetItemTooltip("The virtual ones cannot be heard, and are not mixed: too far, in a silent bus, or "
                           "left out by others that matter more.");
+    if (statistics.lateFrames > 0)
+    {
+        ImGui::Text("Late music: %.2f s",
+                    static_cast<f64>(statistics.lateFrames) / static_cast<f64>(audio::kSampleRate));
+        ImGui::SetItemTooltip(
+            "The silence where a piece of a streamed sound was not ready, since the start.");
+    }
     drawBuses();
     ImGui::Checkbox("Silent in the background", &m_settings.muteInBackground);
     ImGui::SetItemTooltip("While the window does not have the keyboard.");
@@ -137,7 +144,7 @@ void GameAudio::drawEvents()
             m_player->play(id, {.position = m_listener});
         }
         ImGui::SameLine();
-        ImGui::TextUnformatted(event.name.c_str());
+        ImGui::Text(event.streams ? "%s, streamed" : "%s", event.name.c_str());
         if (event.distance)
         {
             ImGui::SetItemTooltip("Bus %s, priority %u. It stays where the camera is now, and is heard up to "

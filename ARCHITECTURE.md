@@ -30,6 +30,7 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, lu
 | Job system | enkiTS, dietro `kay::JobSystem` (da M7.1) | 1.12 | Un solo sorgente, work stealing, dipendenze, lavori legati a un thread, niente eccezioni |
 | Fisica | Jolt Physics, dietro `kay/physics` (da M10.4) | 5.7.0 | Licenza MIT, più thread, usata in giochi grandi; si compila senza eccezioni né RTTI, e i suoi lavori girano sul nostro job system |
 | Audio | miniaudio, dietro `kay/audio` (da M11.1) | 0.11.26 | Un solo sorgente in C, senza dipendenze: dispositivo, mixer a grafo e decodifica; dominio pubblico o MIT-0 |
+| Musica | stb_vorbis, attraverso miniaudio (da M11.3) | 1.25, commit `6b5799b` | Un solo sorgente, nello stesso archivio di stb_image: legge Ogg Vorbis dalla memoria, un pezzo per volta, 1000 volte più in fretta di quanto suona |
 | JSON | yyjson, dietro `kay::io::Json` (da M8.1) | 0.13.0 | Scritta in C, veloce, nessuna eccezione; dice dove sta un errore e ha un limite all'annidamento |
 | Hash | xxHash (XXH3), dietro `kay::Hash128` (da M8.2) | 0.8.4 | Riconosce contenuti uguali o rovinati, a decine di GB/s; un solo header |
 | Texture | bc7enc_rdo, con rgbcx (da M8.3) | commit `b943862` | BC7, BC5 e BC4 di buona qualità senza altre dipendenze, e una riduzione per file più piccoli; sta in `import`, fuori da un gioco che legge i file cotti |
@@ -47,7 +48,7 @@ Con Tracy (`KAY_TRACY=ON`, il preset `profile`) il suo client definisce `dlclose
 - enkiTS (job system) e Tracy (profiler) sono arrivati in M7.1 e M7.3;
 - yyjson è arrivata in M8.1, xxHash e meshoptimizer in M8.2, bc7enc_rdo, stb_image_resize2 e zstd in M8.3;
 - Jolt (fisica) è arrivata in M10.4;
-- miniaudio (audio) è arrivata in M11.1; stb_vorbis arriva in M11.3;
+- miniaudio (audio) è arrivata in M11.1, stb_vorbis in M11.3;
 - la variante *docking* di Dear ImGui e ImGuizmo (editor): M13;
 - xatlas e Open Image Denoise (baker, solo negli strumenti): M14;
 - gli shader di SMAA (antialiasing): M16;
@@ -289,6 +290,7 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-31 | M11.3, la musica in streaming tiene in memoria il file compresso, e un job decodifica mezzo secondo di anticipo in un anello che il thread dell'audio svuota senza lock. `kay-cook` decodifica ogni suono fino in fondo, e `stb_vorbis.c` si compila senza i suoi `assert` | Un'ora di musica è 48 MiB: leggerla dal disco a pezzi costerebbe un thread e un formato, per poco. Un file rovinato rompe un `assert` di stb_vorbis prima di arrivare all'errore, e senza il programma continua: circa 16.000 file rovinati a caso, sotto ASan e UBSan, non hanno dato errori di memoria |
 | 2026-12-31 | M11.3, la direzione di un suono la dà uno stadio nostro tra la voce e il suo bus (`Spatializer`), con guadagni a potenza costante, e non lo `ma_spatializer` di miniaudio. Niente effetto Doppler | È il punto in cui Steam Audio prende un blocco con un canale e ne restituisce uno con due: si cambierà solo quello. La distanza la calcola già `SoundPlayer`, che deve conoscerla per scegliere le voci, e il Doppler farebbe ricampionare ogni voce, otto volte più cara |
 | 2026-12-31 | M11.2, un file di eventi sonori (`*.sounds.json`) resta JSON anche nel pacchetto, e l'engine rilegge ciò che `kay-cook` ha controllato | Lo legge una volta, all'avvio, e 300 eventi costano 0,5 ms (Ryzen 3 5300U); un formato binario sarebbe un altro da mantenere. Gli errori, anche un suono che manca, si vedono già nella build |
 | 2026-12-31 | M11.2, un suono che non si può sentire diventa virtuale: `SoundPlayer` lo segue con l'orologio del mixer e non lo mescola. Al più 256 istanze e 64 voci, scelte per priorità e poi per intensità; chi ha la voce la perde solo contro uno più forte di un quarto | Un livello può avere centinaia di suoni, ma se ne sentono pochi. L'orologio del mixer, e non quello del gioco, fa riprendere un suono dal punto giusto anche dopo un frame lento. Il margine evita che due suoni quasi uguali si scambino la voce a ogni frame |

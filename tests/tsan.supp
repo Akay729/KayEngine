@@ -10,6 +10,11 @@
 # on 17 December 2026; the fix belongs in enkiTS (memory_order_acq_rel).
 race:enki::TaskScheduler::TaskComplete
 
+# stb_vorbis 1.25: every decoder that opens writes again the same 256 numbers in a table shared by all of them
+# (crc32_init), and two jobs that start two pieces of music write it together, or while a third reads it. Each number is
+# written once, whole, and is always the same. Seen with tests/audio/SoundStreamTests.cpp on 31 December 2026.
+race:crc32_init
+
 # Mesa's llvmpipe (26.3.2) and LLVM (22.1), which it compiles the shaders with: neither is compiled with
 # ThreadSanitizer, which does not see how their threads take turns and reports the memory they hand to each
 # other. The tests that record on one thread show it too. What the engine does with a driver from several

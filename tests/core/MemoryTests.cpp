@@ -2,6 +2,7 @@
 // Tests for the memory of the process and for the heap that containers hold.
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,6 +40,21 @@ TEST_CASE("Memory: processMemoryBytes counts the memory the process has written"
 #else
     CHECK_FALSE(before.has_value());
 #endif
+}
+
+TEST_CASE("Memory: shrinkToFit gives back what a vector does not use")
+{
+    std::vector<std::unique_ptr<u32>> numbers;
+    numbers.reserve(100);
+    numbers.push_back(std::make_unique<u32>(7));
+    numbers.push_back(std::make_unique<u32>(8));
+    kay::shrinkToFit(numbers);
+    CHECK(numbers.capacity() == 2);
+    REQUIRE(numbers.size() == 2);
+    CHECK(*numbers[1] == 8);
+    const auto* const data = numbers.data();
+    kay::shrinkToFit(numbers);
+    CHECK(numbers.data() == data); // there was nothing to give back
 }
 
 TEST_CASE("Memory: heapBytes counts what a container has reserved")

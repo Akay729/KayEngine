@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
@@ -68,7 +69,6 @@ constexpr u32 kCollisionBuilderVersion = 2;
 
 constexpr std::string_view kContent = "content:/";
 constexpr std::string_view kCooked = "cooked:/";
-constexpr std::string_view kSoundExtension = ".wav";
 
 // A source found in the content folder.
 struct Source
@@ -114,6 +114,12 @@ struct SourceFiles
                                           : character;
                            });
     return extension;
+}
+
+// Of the files that audio::decodeSound reads.
+[[nodiscard]] bool isSoundExtension(std::string_view extension)
+{
+    return extension == ".wav" || extension == ".ogg";
 }
 
 // The kind of source that `name` is, by its extension; nullopt for the other files.
@@ -164,7 +170,7 @@ struct SourceFiles
             sources.push_back({std::move(path), *kind});
         }
         else if (const std::string extension = extensionOf(entry.name);
-                 extension == ".json" || extension == kSoundExtension)
+                 extension == ".json" || isSoundExtension(extension))
         {
             data.push_back(std::move(path));
         }
@@ -172,9 +178,13 @@ struct SourceFiles
     return true;
 }
 
-// Whether the engine can play the events of `text`, the file at `path`: what they say, and that their sounds
-// are there. Whether each of those can be read is seen at its own turn. Logs why it cannot.
-[[nodiscard]] bool isSoundBankValid(const io::FileSystem& files, std::string_view text, std::string_view path)
+// How long the sounds last, in frames, by their logical paths: those that the engine can play.
+using SoundLengths = std::map<std::string, u64, std::less<>>;
+
+// Whether the engine can play the events of `text`, the file at `path`: what they say, that their sounds are
+// there, and that one which stays in memory is not too long for it. Logs why it cannot.
+[[nodiscard]] bool isSoundBankValid(const io::FileSystem& files, const SoundLengths& lengths,
+                                    std::string_view text, std::string_view path)
 {
     const std::optional<std::vector<audio::SoundEventDesc>> events =
         audio::parseSoundBank(text, contentPath(path));
@@ -188,25 +198,29 @@ struct SourceFiles
                 logError("Cook: in {}, '{}' wants {}, which is not there", path, event.name, sound);
                 valid = false;
             }
+            // One that is not among the lengths is wrong in itself, and has been logged at its turn.
+            else if (const auto length = lengths.find(sound);
+                     !event.streams && length != lengths.end() &&
+                     length->second > u64{audio::kMaxSoundSeconds} * audio::kSampleRate)
+            {
+                logError("Cook: in {}, {} of '{}' is longer than {} s: it needs \"streams\": true", path,
+                         sound, event.name, audio::kMaxSoundSeconds);
+                valid = false;
+            }
         }
     }
     return valid;
 }
 
-// Whether the engine can read `bytes`, those of the data file at `path`; logs why it cannot.
-[[nodiscard]] bool isDataValid(const io::FileSystem& files, std::span<const std::byte> bytes,
-                               std::string_view path)
+// Whether the engine can read `file`, which is not a sound; logs why it cannot.
+[[nodiscard]] bool isTextValid(const io::FileSystem& files, const SoundLengths& lengths, const DataFile& file)
 {
-    if (extensionOf(path) == kSoundExtension)
+    const std::string_view text(reinterpret_cast<const char*>(file.bytes.data()), file.bytes.size());
+    if (file.path.ends_with(audio::kSoundBankSuffix))
     {
-        return audio::decodeSound(bytes, path).has_value();
+        return isSoundBankValid(files, lengths, text, file.path);
     }
-    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    if (path.ends_with(audio::kSoundBankSuffix))
-    {
-        return isSoundBankValid(files, text, path);
-    }
-    return io::Json::parse(text, path).has_value();
+    return io::Json::parse(text, file.path).has_value();
 }
 
 // The files at `paths` that can go into the package; the others are logged and added to `failed`.
@@ -214,16 +228,30 @@ struct SourceFiles
                                              const std::vector<std::string>& paths, u32& failed)
 {
     std::vector<DataFile> data;
+    // The sounds first: the events are checked against them.
+    SoundLengths lengths;
     for (const std::string& path : paths)
     {
         std::optional<std::vector<std::byte>> bytes = files.readFile(contentPath(path));
-        if (!bytes || !isDataValid(files, *bytes, path))
+        bool valid = bytes.has_value();
+        if (valid && isSoundExtension(extensionOf(path)))
         {
-            ++failed; // both have logged why
+            const std::optional<u64> length = audio::checkSound(*bytes, path);
+            valid = length.has_value();
+            lengths.emplace(contentPath(path), length.value_or(0));
+        }
+        if (!valid)
+        {
+            ++failed; // already logged why, here and below
             continue;
         }
         data.push_back({path, std::move(*bytes)});
     }
+    const auto left = std::ranges::remove_if(
+        data, [&](const DataFile& file)
+        { return !isSoundExtension(extensionOf(file.path)) && !isTextValid(files, lengths, file); });
+    failed += static_cast<u32>(left.size());
+    data.erase(left.begin(), left.end());
     return data;
 }
 

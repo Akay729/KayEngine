@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,4 +25,17 @@ template <typename T>
 }
 /// 0 for a text short enough to be inside the string.
 [[nodiscard]] u64 heapBytes(const std::string& text);
+
+/// Gives back the memory that `vector` has reserved and does not use, for one that will not grow any more.
+/// In the place of std::vector::shrink_to_fit, which in GCC's library does nothing in a program without
+/// exceptions.
+template <typename T>
+void shrinkToFit(std::vector<T>& vector)
+{
+    if (vector.capacity() > vector.size())
+    {
+        std::vector<T>(std::make_move_iterator(vector.begin()), std::make_move_iterator(vector.end()))
+            .swap(vector);
+    }
+}
 } // namespace kay

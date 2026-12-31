@@ -11,6 +11,11 @@
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 
+namespace kay
+{
+class JobSystem;
+}
+
 namespace kay::audio
 {
 
@@ -44,7 +49,10 @@ struct PlayDesc
 struct MixerStatistics
 {
     u32 voices = 0; // that are played
-    u32 sounds = 0; // in memory
+    u32 sounds = 0; // that it has, those that are decoded while they play included
+    // The time that streamed sounds have been silent because a piece of them was late, in frames, since the
+    // mixer was made.
+    u64 lateFrames = 0;
     // The time that mixing takes, over the time that what it mixes lasts: 0.01 is 1% of a core. Of the last
     // second, and of its slowest call.
     f32 load = 0.0f;
@@ -60,8 +68,9 @@ struct MixerStatistics
 //     // at each frame:
 //     mixer->update();
 //
-// render runs on the thread of the audio, everything else on the main one. The two never wait for each other
-// for longer than a block takes to mix, and render allocates no memory and takes no lock.
+// render runs on the thread of the audio, everything else on the main one, but for the streamed sounds, which
+// jobs decode half a second ahead: without an `update` for longer than that, they break. The two never wait
+// for each other for longer than a block takes to mix, and render allocates no memory and takes no lock.
 //
 // It always mixes kBlockFrames at a time, whatever render is asked for: an effect that wants blocks of one
 // length, as Steam Audio does, can be put on the way from a voice to its bus.
@@ -72,16 +81,19 @@ public:
     static constexpr u32 kBlockFrames = 512; // 10.7 ms
     static constexpr u32 kChannels = 2;      // left and right
 
-    // nullopt (logged) when miniaudio does not start.
-    [[nodiscard]] static std::optional<Mixer> create();
+    // nullopt (logged) when miniaudio does not start. `jobs` decodes the streamed sounds, and must live until
+    // the last `update`; without it, `update` does.
+    [[nodiscard]] static std::optional<Mixer> create(JobSystem* jobs = nullptr);
     ~Mixer();
     Mixer(Mixer&& other) noexcept;
     Mixer& operator=(Mixer&& other) noexcept;
     Mixer(const Mixer&) = delete;
     Mixer& operator=(const Mixer&) = delete;
 
-    // `sound` must not be empty (assert).
+    // `sound` must not be empty (assert), here and below.
     [[nodiscard]] SoundHandle addSound(SoundData sound);
+    // Each of its voices decodes it for itself, in 0.4 MiB, and starts when its first piece is ready.
+    [[nodiscard]] SoundHandle addStream(StreamedSound sound);
     // Its voices end at once. A handle of a sound that is not there is ignored.
     void removeSound(SoundHandle sound);
 

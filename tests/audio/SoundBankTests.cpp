@@ -29,7 +29,7 @@ TEST_CASE("audio::parseSoundBank: an event has what the file says")
 {
     const auto events = parseEvent(R"("sounds": ["a.wav", "wood/b.wav"], "volume": [0.5, 0.75], "pitch": 1.5,
         "bus": "interface", "priority": 90, "maxInstances": 3, "whenFull": "stop-quietest",
-        "attenuation": "linear", "distance": [2, 30], "loops": true)");
+        "attenuation": "linear", "distance": [2, 30], "loops": true, "streams": true)");
     REQUIRE(events.has_value());
     REQUIRE(events->size() == 1);
     const SoundEventDesc& event = events->front();
@@ -48,6 +48,7 @@ TEST_CASE("audio::parseSoundBank: an event has what the file says")
     CHECK(event.distance->farthest == 30.0f);
     CHECK((event.distance->attenuation == Attenuation::Linear));
     CHECK(event.loops);
+    CHECK(event.streams);
 }
 
 TEST_CASE("audio::parseSoundBank: only the sounds must be there")
@@ -60,6 +61,7 @@ TEST_CASE("audio::parseSoundBank: only the sounds must be there")
     CHECK(event.maxInstances == 0);
     CHECK_FALSE(event.distance.has_value());
     CHECK_FALSE(event.loops);
+    CHECK_FALSE(event.streams);
     // The distances alone fall off as in the open air.
     const auto placed = parseEvent(R"("sounds": ["a.wav"], "distance": [1, 5])");
     REQUIRE(placed.has_value());
@@ -89,6 +91,7 @@ TEST_CASE("audio::parseSoundBank: a mistake is an error")
              R"("sounds": ["a.wav"], "attenuation": "linear")", // no distance
              R"("sounds": ["a.wav"], "distance": [1, 10], "attenuation": "square")",
              R"("sounds": ["a.wav"], "loops": 1)",
+             R"("sounds": ["a.wav"], "streams": "yes")",
              R"("sounds": ["a.wav"], "loop": true)", // a name that is not there
          })
     {

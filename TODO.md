@@ -5315,7 +5315,7 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 ### M11.3 · Suono 3D, streaming e collegamento al gioco (chiude M11 e la v0.2)
 
-**Stato:** in corso (parte 1 fatta: la direzione dei suoni)
+**Stato:** in corso (parti 1 e 2 fatte: la direzione dei suoni, lo streaming)
 
 **Obiettivo.**
 
@@ -5374,6 +5374,17 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 - **I guadagni** sono a potenza costante, 1 al centro. Tutto a destra il canale sinistro resta a circa un ottavo dell'altro.
 - **Costi** (Ryzen 3 5300U, `release`): un blocco con 64 voci con una direzione costa 86 µs, lo 0,8% di un core, contro 30 senza. Il mixer passa da 117 a 326 KiB, quasi tutti per i 96 nodi, creati all'avvio.
 - **Controlli:** test verdi in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche.
+
+*Parte 2, lo streaming*
+
+- **Come funziona:** `StreamedSound` tiene il file compresso. Ogni voce ha un `SoundStream`: un anello di quattro pezzi da 128 ms, che un job riempie e il thread dell'audio svuota, senza lock. Ciò che arriva in ritardo è silenzio, e si conta.
+- **stb_vorbis** è nell'archivio di stb che il progetto scarica già: nessun download nuovo. `miniaudio.c` lo usa quando trova le sue dichiarazioni prima delle proprie. È compilato senza i suoi `assert`, perché un file rovinato ne rompeva uno in `stb_vorbis_seek`; così ha retto circa 16.000 file rovinati a caso, sotto ASan e UBSan.
+- **Una corsa innocua di stb_vorbis:** ogni apertura riscrive la stessa tabella globale con gli stessi numeri (`crc32_init`). È in `tests/tsan.supp`, con la spiegazione.
+- **`shrink_to_fit` non faceva nulla:** nella libreria di GCC, senza eccezioni, è una funzione vuota. I suoni e i dati compressi tenevano in memoria anche lo spazio in più. Ora c'è `kay::shrinkToFit`, in `kay/core/Memory.h`. In `debug` non si vedeva, perché il linker prendeva la versione dei test, che le eccezioni le hanno.
+- **`kay-cook`** legge fino in fondo ogni suono, e rifiuta un evento senza `streams` con un suono più lungo di 60 secondi.
+- **Costi** (Ryzen 3 5300U, `release`): un pezzo si decodifica in 0,11 ms; aprire il file costa 0,7 ms, su un job; il thread principale paga 3 µs a frame. Una voce occupa 0,4 MiB, metà dei quali del decodificatore, che il pannello non conta.
+- **La musica di prova** la compone `make_sounds.py`; con `--vorbis` la codifica `oggenc`, che serve solo a rifarla.
+- **Controlli:** 760 test su 760 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche. Sul dispositivo vero la musica è stata suonata a circa −53 dB per 15 secondi, senza pezzi in ritardo.
 
 ---
 
