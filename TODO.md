@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2 e M10.3 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. È in corso M10.4, la fisica con Jolt: ci sono le forme di collisione cotte, i corpi delle entità e una scena per provarla, mancano le misure e il confronto delle immagini. Poi M10.5 chiude M10).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2, M10.3 e M10.4 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. M10.4 ha portato la fisica con Jolt, con le forme di collisione cotte e una scena per provarla. La prossima è M10.5, che chiude M10).
 
 ## Come si usa
 
@@ -87,7 +87,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | fatta |
 | | M10.2 Modulo game e passo fisso | fatta |
 | | M10.3 Gamepad e input ad azioni | fatta |
-| | M10.4 Fisica con Jolt | in corso |
+| | M10.4 Fisica con Jolt | fatta |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
 | | M11.2 Eventi, bus e voci | da fare |
@@ -4964,7 +4964,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.4 · Fisica con Jolt
 
-**Stato:** in corso (manca la chiusura: misure e confronto delle immagini)
+**Stato:** fatta il 31 dicembre 2026
 
 **Prima di cominciare** si avvisa il progetto e si chiede l'approvazione di Jolt (richiesta del 16 dicembre 2026): approvata il 31 dicembre 2026, con le forme di collisione qui sotto.
 
@@ -5052,6 +5052,13 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - `BodyDesc::fast` accende il controllo continuo degli urti di Jolt. Il test prova che una palla a 180 m/s si ferma contro una superficie senza spessore, e che senza la attraversa.
   - Un prisma a sei lati sta fermo sulla rampa di 24°, perché si ribalta solo sopra i 30°: quello della scena ne ha dieci.
   - La scena ha mostrato un difetto della TAA che c'era già: attorno alle ombre in movimento restano puntini scuri. È tra i problemi noti di ARCHITECTURE.md §9.
+- Chiusura:
+  - Misure in `release` su questo portatile (Ryzen 3 5300U): nella scena della fisica, 61 corpi di cui 52 liberi, il passo costa 0,16 ms (mediana), 0,33 al più, e la memoria è 6,6 MiB. Senza palle lanciate: non c'è un'opzione che le lanci da sola. La stanza e il livello sono nelle note della parte 3.
+  - La 7520U chiesta dal piano è guasta: queste misure la sostituiscono.
+  - Le forme di collisione nel disegno di debug, ora entro 20 m, nella stanza costano 8,4 ms di CPU: la voce è in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#le-forme-di-collisione-nel-disegno-di-debug).
+  - LTO e x86-64-v3 non sono state rimisurate: la fisica costa ancora troppo poco per cambiare il risultato di M7.3. Si riguarda con M10.5.
+  - 654 test su 654 in `debug`, `release`, `profile`, ASan con UBSan e ThreadSanitizer, sulla Radeon e su llvmpipe. Le 11 viste di confronto sono identiche al byte a quelle della parte 3.
+  - Per M10.5: le forme cotte non dicono il materiale di ogni triangolo, che servirà ai passi sul pavimento. Aggiungerlo cambia la versione del formato.
 
 ### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 

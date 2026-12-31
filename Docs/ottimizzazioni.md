@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 31 dicembre 2026, con M10.2 (il passo fisso).
+Ultimo aggiornamento: 31 dicembre 2026, con M10.4 (la fisica).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -93,6 +93,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Celle degli oggetti che si muovono](#le-celle-degli-oggetti-che-si-muovono) | CPU del frame, nei livelli con centinaia di stanze | Niente con una ventina di celle; 2 ms ogni mille oggetti in movimento con 900 | Piccolo | Con gli oggetti dinamici (M10.5), se servono livelli così grandi |
 | [Durata dei test](#durata-dei-test) | Il lavoro di ogni giorno | Da un minuto a una ventina di secondi | Piccolo | Quando si vuole |
 | [Sovrapposizione del disegno di debug](#la-sovrapposizione-del-disegno-di-debug) | "Tonemap" con le linee, sulla 610M | 0,16–0,22 ms, solo nel debug | Piccolo | Se dà fastidio |
+| [Forme di collisione nel disegno di debug](#le-forme-di-collisione-nel-disegno-di-debug) | CPU del frame mentre si guardano | Quasi tutti gli 8,4 ms della stanza | Piccolo | Se dà fastidio |
 | [Memoria delle temporanee](#memoria-delle-temporanee) | Memoria video, soprattutto con l'MSAA | Da misurare con M6.6 | Medio | Dopo M6.6 |
 | [Ricostruzione della swapchain](#ricostruzione-della-swapchain), [atlante dei font](#atlante-dei-font-di-imgui), [copie della sfera](#copie-della-sfera) | Casi rari | Piccolo | Piccolo | Se danno fastidio |
 
@@ -656,6 +657,17 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 
 Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide della profondità, M32.1) e 6 (16 bit e riquadri).
 
+### Le forme di collisione nel disegno di debug
+
+**Oggi.** Con `--debug-draw collision` la sandbox richiede a ogni frame tutti i triangoli entro 20 m dalla camera, al più 60.000, e ne fa tre linee l'uno. Nella stanza la CPU per frame passa da 0,7 a 9,1 ms (misurato il 31 dicembre 2026 in `release` sul Ryzen 3 5300U); nella scena della fisica, che ha forme semplici, da 0,6 a 1,2. Non è misurato quanto vada nella raccolta e quanto nelle linee. Conta solo mentre si guardano.
+
+**Soluzioni.**
+
+1. **Tenere le linee di ciò che non si muove mai**, e rifarle solo quando la camera si sposta di qualche metro: nella stanza sono quasi tutte.
+2. **Ogni spigolo una volta sola:** due triangoli vicini disegnano due volte quello in comune. Dimezza circa le linee.
+
+**Come controllarlo:** "CPU time" con `--debug-draw collision --frames 300`, e la cattura identica.
+
 ### Conti a 16 bit in "Lighting" e "TAA"
 
 **Oggi.** Sulla 610M "Lighting" (6,6–6,9 ms a 1080p) e "TAA" (4,9–5,2) sono limitati dai calcoli ([Il costo di ogni luce sulla 610M](#luci-che-non-arrivano), [Il pass della TAA](#il-pass-della-taa)). Era la sotto-tappa M7.0b, una prova decisa il 17 dicembre 2026 e rimandata lo stesso giorno, prima di scrivere codice: si fa quando il progetto lo decide.
@@ -755,7 +767,7 @@ Misurato il 30 dicembre 2026 su un Ryzen 3 5300U (8 thread) con la Radeon "Lucie
 - Le suite di test passano in tutte e tre le varianti.
 - Le opzioni valgono per i moduli dell'engine, la sandbox e i test, non per le librerie di terzi compilate a parte. stb_image, che decodifica le immagini, è compilata dentro `assets` e quindi le prende: il guadagno nella lettura viene da lì e dalle mipmap, che ne sono la parte più lunga.
 - Con LTO GCC 16 dà al link tre `-Wstringop-overread` in `Process::readOutput`: falsi allarmi, perché non sa che `SDL_ReadIO` non restituisce mai più byte di quanti ne ha chiesti. Se un giorno si adotta LTO vanno tolti.
-- **Quando riprovare:** con l'ECS e la fisica (M10), quando la CPU per frame farà conti veri.
+- **Quando riprovare:** quando la CPU per frame farà conti veri. Con M10.4 non ancora: la fisica costa meno di 0,01 ms a frame nella stanza e nel livello, e 0,16 nella sua scena di prova. Si riguarda con il personaggio e gli oggetti dinamici (M10.5).
 
 ## Fonti
 

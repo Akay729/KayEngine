@@ -102,6 +102,7 @@ In `release` sul Ryzen 3 5300U, il 31 dicembre 2026, per frame:
 | Stanza, tutto fermo | 65 | 0,006 ms | 7,1 MiB |
 | Livello, tutto fermo | 891 | 0,004 ms | 6,7 MiB |
 | Livello, tutti gli oggetti mossi dal gioco | 891 | 0,58 ms | 7,0 MiB |
+| [Scena della fisica](sandbox.md#la-scena-della-fisica), con 52 corpi liberi di muoversi | 61 | 0,16 ms, al più 0,33 | 6,6 MiB |
 
 Della memoria, 4 MiB sono quella in cui lavora un passo (`PhysicsWorldDesc::stepMemoryBytes`). Il resto sono le forme e le tabelle dei corpi e dei contatti, grandi fin dall'inizio quanto i massimi di `PhysicsWorldDesc`.
 
