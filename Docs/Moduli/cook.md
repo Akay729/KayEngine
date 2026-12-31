@@ -110,14 +110,20 @@ Accanto a ogni sorgente, `stanza.glb.meta` per `stanza.glb`. Nasce alla prima co
 | `compressTextures` | scene e immagini | `true` | Comprime le texture nei formati BC. Spenta, restano RGBA8 con il lato fino a 1024: serve a confrontare |
 | `textureReduction` | scene e immagini | `0` | Da 0 a 10: file più piccoli in cambio di qualità, e una cottura 15 volte più lunga ([quanto](import.md#preparare-una-texture)) |
 | `transparentMaterials` | scene | assente | Materiali da rendere trasparenti anche se il file li dichiara opachi: il nome e l'alpha, da 0 a 1. Per i file che non si possono correggere alla fonte |
+| `movableObjects` | scene | assente | Gli oggetti che la fisica può muovere: il nome del nodo e il peso in chilogrammi, da 0,01 a 50.000. Vale per tutti i nodi con quel nome |
+| `attachedObjects` | scene | assente | I nodi che seguono un altro nodo, come una pianta il suo vaso: il nome dell'uno e dell'altro, ciascuno di un nodo solo |
+| `surfaces` | scene | assente | Di che cosa sono fatti i materiali, per i passi e gli urti: il nome del materiale e quello della [superficie](fisica.md#le-superfici), come `"wood"` |
 
-`transparentMaterials` si scrive a mano, e `kay-cook` si ferma con un errore se la scena non ha un materiale con quel nome. Oggi lo usa solo la stanza di prova, per i suoi cinque vetri:
+Le ultime quattro si scrivono a mano, e `kay-cook` si ferma con un errore se la scena non ha un nodo o un materiale con quel nome. La stanza di prova le usa tutte, il livello le ultime:
 
 ```json
-"transparentMaterials": { "Window glass": 0.1, "Glass table": 0.42 }
+"transparentMaterials": { "Window glass": 0.1, "Glass table": 0.42 },
+"movableObjects": { "__chair01__01": 7, "Pot": 12 },
+"attachedObjects": { "Plant_01": "Pot" },
+"surfaces": { "Floor": "wood", "Rug": "carpet" }
 ```
 
-Vale per i file cotti: letta dal sorgente (`--content source`, o una scena data per percorso), la stanza ha ancora i vetri opachi.
+Valgono per i file cotti: letta dal sorgente (`--content source`, o una scena data per percorso), la stanza ha i vetri opachi e le sedie ferme.
 
 Regole:
 

@@ -262,6 +262,26 @@ TEST_CASE("physics::Character: it pushes a crate, and not one that is too heavy"
     }
 }
 
+TEST_CASE("physics::Character: it knows what it walks on")
+{
+    PhysicsFixture fixture;
+    const physics::SurfaceId wood = physics::surfaceId("wood");
+    BodyDesc desc;
+    desc.shape = CollisionShape::box({1.0f, 0.5f, 1.0f}, Vec3(0.0f), wood);
+    desc.pose.position = {0.0f, -0.5f, 0.0f};
+    const BodyId plank = fixture.world.createBody(desc);
+    addBox(fixture, {1.0f, 0.5f, 1.0f}, {2.0f, -0.5f, 0.0f});
+    Character character(fixture.world, {});
+    CHECK((character.ground().surface == wood));
+    walk(fixture, character, {kWalkSpeed, 0.0f, 0.0f}, 40);
+    REQUIRE(character.position().x > 1.5f);
+    CHECK((character.ground().surface == physics::SurfaceId::None));
+    // It can be asked about a ground that is no longer there.
+    character.setPosition(Vec3(0.0f));
+    fixture.world.destroyBody(plank);
+    CHECK((character.ground().surface == physics::SurfaceId::None));
+}
+
 TEST_CASE("physics::Character: it bends down, and stands up only where there is room")
 {
     PhysicsFixture fixture;

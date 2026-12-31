@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "ShapeImpl.h"
 #include "WorldImpl.h"
 
 namespace kay::physics
@@ -64,6 +65,8 @@ void Impacts::OnContactAdded(const JPH::Body& first, const JPH::Body& second,
     }
     impact.bodies = {fromJolt(first.GetID()), fromJolt(second.GetID())};
     impact.userData = {first.GetUserData(), second.GetUserData()};
+    impact.surfaces = {surfaceOf(*first.GetShape(), manifold.mSubShapeID1),
+                       surfaceOf(*second.GetShape(), manifold.mSubShapeID2)};
     impact.position = fromJolt(position);
     impact.normal = fromJolt(manifold.mWorldSpaceNormal);
     impact.speed = speed;

@@ -412,6 +412,9 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
     {
         kay::import::optimizeMesh(mesh);
     }
+    // What a glTF file does not say, and the cooker adds.
+    scene.nodes[0].mass = 2.5f;
+    scene.materials[0].surface = "wood";
     const std::vector<Guid> meshes = newGuids(scene.meshes.size());
     const std::vector<Guid> images = newGuids(scene.images.size());
     const Guid guid = kay::createGuid();
@@ -453,6 +456,7 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
             CHECK(read->nodes[i].light == scene.nodes[i].light);
             CHECK((read->nodes[i].localTransform == scene.nodes[i].localTransform));
             CHECK((read->nodes[i].worldTransform == scene.nodes[i].worldTransform));
+            CHECK(read->nodes[i].mass == scene.nodes[i].mass);
         }
         CHECK((read->cells == scene.cells));
         CHECK((read->portals == scene.portals));
@@ -473,6 +477,7 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
             const kay::assets::Material& b = scene.materials[i];
             CHECK(a.name == b.name);
             CHECK((a.baseColorFactor == b.baseColorFactor));
+            CHECK(a.surface == b.surface);
             CHECK(a.baseColorTexture == b.baseColorTexture);
             CHECK(a.metallicFactor == b.metallicFactor);
             CHECK(a.roughnessFactor == b.roughnessFactor);

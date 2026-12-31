@@ -16,6 +16,7 @@ target_sources(kay-physics
         src/PhysicsLibrary.cpp
         src/PhysicsWorld.cpp
         src/ShapeImpl.h
+        src/Surface.cpp
         src/WorldImpl.h
     PUBLIC
         FILE_SET HEADERS
@@ -25,7 +26,8 @@ target_sources(kay-physics
             include/kay/physics/CollisionLayer.h
             include/kay/physics/CollisionShape.h
             include/kay/physics/PhysicsLibrary.h
-            include/kay/physics/PhysicsWorld.h)
+            include/kay/physics/PhysicsWorld.h
+            include/kay/physics/Surface.h)
 
 # physics knows neither the scene nor render: game puts the bodies of the entities in its world, and the programs draw
 # its shapes. Its public headers do not include Jolt's.

@@ -11,13 +11,15 @@
 #include "kay/core/Types.h"
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
+#include "kay/physics/Surface.h"
 
 namespace kay::physics
 {
 
 // What a body is made of, for the collisions: not what is drawn, but something close to it and much simpler.
 // A shape does not change once it is made; a copy is the same shape, not another one, and many bodies can
-// share it. Its space is that of the object: the body is at its origin, wherever its center of mass is.
+// share it. Its space is that of the object: the body is at its origin, wherever its center of mass is. It is
+// made of one `surface`, or of one for each triangle of a mesh: who touches it learns which.
 //
 // The functions need a PhysicsLibrary, and may be called from several threads.
 class CollisionShape
@@ -36,20 +38,25 @@ public:
     static constexpr f32 kMinHalfExtent = 0.0025f;
 
     [[nodiscard]] static CollisionShape box(const math::Vec3& halfExtents,
-                                            const math::Vec3& center = math::Vec3(0.0f));
-    [[nodiscard]] static CollisionShape sphere(f32 radius);
+                                            const math::Vec3& center = math::Vec3(0.0f),
+                                            SurfaceId surface = SurfaceId::None);
+    [[nodiscard]] static CollisionShape sphere(f32 radius, SurfaceId surface = SurfaceId::None);
     // Standing along Y: two half spheres and the cylinder of `halfHeight` * 2 between them.
-    [[nodiscard]] static CollisionShape capsule(f32 radius, f32 halfHeight);
+    [[nodiscard]] static CollisionShape capsule(f32 radius, f32 halfHeight,
+                                                SurfaceId surface = SurfaceId::None);
     // The smallest convex shape around `points`, solid, for the objects that move. It has 256 corners at
     // most, and a point may stay outside by `tolerance`, in meters: the larger it is, the fewer they are.
     // nullopt, after logging why, when the points have no volume.
     [[nodiscard]] static std::optional<CollisionShape> convexHull(std::span<const math::Vec3> points,
-                                                                  f32 tolerance = 0.001f);
+                                                                  f32 tolerance = 0.001f,
+                                                                  SurfaceId surface = SurfaceId::None);
     // The triangles as they are, three indices each, counterclockwise as seen from outside: a surface without
     // a volume, for what never moves. The bodies that move touch only its outer side; the queries see both.
-    // nullopt, after logging why, when no triangle has an area.
+    // `surfaces` has one for each triangle, or none at all. nullopt, after logging why, when no triangle has
+    // an area.
     [[nodiscard]] static std::optional<CollisionShape> mesh(std::span<const math::Vec3> positions,
-                                                            std::span<const u32> indices);
+                                                            std::span<const u32> indices,
+                                                            std::span<const SurfaceId> surfaces = {});
 
     // The same shape stretched along its axes, sharing its data; a negative factor mirrors it. nullopt, after
     // logging why, for a factor of 0, and for a sphere or a capsule that would not stay one.

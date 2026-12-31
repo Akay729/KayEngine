@@ -81,7 +81,30 @@ JPH::RefConst<JPH::Shape> checked(const JPH::Shape::ShapeResult& result, std::st
     return result.Get();
 }
 
+// Jolt keeps a number of ours in each shape, and in each triangle of a mesh.
+template <typename Shape>
+[[nodiscard]] Shape* madeOf(Shape* shape, SurfaceId surface)
+{
+    shape->SetUserData(static_cast<u32>(surface));
+    return shape;
+}
+
 } // namespace
+
+SurfaceId surfaceOf(const JPH::Shape& shape, const JPH::SubShapeID& part)
+{
+    JPH::SubShapeID rest;
+    const JPH::Shape* const leaf = shape.GetLeafShape(part, rest);
+    if (leaf == nullptr)
+    {
+        return SurfaceId::None;
+    }
+    if (leaf->GetSubType() == JPH::EShapeSubType::Mesh)
+    {
+        return SurfaceId{static_cast<const JPH::MeshShape*>(leaf)->GetTriangleUserData(rest)};
+    }
+    return SurfaceId{static_cast<u32>(leaf->GetUserData())};
+}
 
 CollisionShape::CollisionShape() = default;
 CollisionShape::~CollisionShape() = default;
@@ -92,14 +115,14 @@ CollisionShape& CollisionShape::operator=(CollisionShape&&) noexcept = default;
 
 CollisionShape::CollisionShape(std::shared_ptr<const Impl> impl) : m_impl(std::move(impl)) {}
 
-CollisionShape CollisionShape::box(const math::Vec3& halfExtents, const math::Vec3& center)
+CollisionShape CollisionShape::box(const math::Vec3& halfExtents, const math::Vec3& center, SurfaceId surface)
 {
     assertLibrary();
     const math::Vec3 half = glm::max(halfExtents, math::Vec3(kMinHalfExtent));
     // The edges of a box are rounded by this much, which makes the collisions cheaper: never more than it
     // has.
     const f32 radius = std::min(JPH::cDefaultConvexRadius, 0.5f * std::min({half.x, half.y, half.z}));
-    JPH::RefConst<JPH::Shape> shape = new JPH::BoxShape(toJolt(half), radius);
+    JPH::RefConst<JPH::Shape> shape = madeOf(new JPH::BoxShape(toJolt(half), radius), surface);
     if (center != math::Vec3(0.0f))
     {
         shape = new JPH::RotatedTranslatedShape(toJolt(center), JPH::Quat::sIdentity(), shape);
@@ -107,21 +130,23 @@ CollisionShape CollisionShape::box(const math::Vec3& halfExtents, const math::Ve
     return CollisionShape(std::make_shared<const Impl>(Impl{std::move(shape)}));
 }
 
-CollisionShape CollisionShape::sphere(f32 radius)
+CollisionShape CollisionShape::sphere(f32 radius, SurfaceId surface)
 {
     assertLibrary();
     KAY_ASSERT(radius > 0.0f);
-    return CollisionShape(std::make_shared<const Impl>(Impl{new JPH::SphereShape(radius)}));
+    return CollisionShape(std::make_shared<const Impl>(Impl{madeOf(new JPH::SphereShape(radius), surface)}));
 }
 
-CollisionShape CollisionShape::capsule(f32 radius, f32 halfHeight)
+CollisionShape CollisionShape::capsule(f32 radius, f32 halfHeight, SurfaceId surface)
 {
     assertLibrary();
     KAY_ASSERT(radius > 0.0f && halfHeight > 0.0f);
-    return CollisionShape(std::make_shared<const Impl>(Impl{new JPH::CapsuleShape(halfHeight, radius)}));
+    return CollisionShape(
+        std::make_shared<const Impl>(Impl{madeOf(new JPH::CapsuleShape(halfHeight, radius), surface)}));
 }
 
-std::optional<CollisionShape> CollisionShape::convexHull(std::span<const math::Vec3> points, f32 tolerance)
+std::optional<CollisionShape> CollisionShape::convexHull(std::span<const math::Vec3> points, f32 tolerance,
+                                                         SurfaceId surface)
 {
     KAY_PROFILE_ZONE("Convex hull");
     assertLibrary();
@@ -134,6 +159,7 @@ std::optional<CollisionShape> CollisionShape::convexHull(std::span<const math::V
     }
     JPH::ConvexHullShapeSettings settings(corners);
     settings.mHullTolerance = tolerance;
+    settings.mUserData = static_cast<u32>(surface);
     JPH::RefConst<JPH::Shape> shape = checked(settings.Create(), "Cannot make a convex hull");
     if (shape == nullptr)
     {
@@ -143,11 +169,14 @@ std::optional<CollisionShape> CollisionShape::convexHull(std::span<const math::V
 }
 
 std::optional<CollisionShape> CollisionShape::mesh(std::span<const math::Vec3> positions,
-                                                   std::span<const u32> indices)
+                                                   std::span<const u32> indices,
+                                                   std::span<const SurfaceId> surfaces)
 {
     KAY_PROFILE_ZONE("Collision mesh");
     assertLibrary();
     KAY_ASSERT(indices.size() % 3 == 0);
+    KAY_ASSERT_MSG(surfaces.empty() || surfaces.size() == indices.size() / 3,
+                   "One surface for each triangle");
     JPH::VertexList vertices;
     vertices.reserve(positions.size());
     for (const math::Vec3& position : positions)
@@ -159,10 +188,13 @@ std::optional<CollisionShape> CollisionShape::mesh(std::span<const math::Vec3> p
     for (usize index = 0; index + 2 < indices.size(); index += 3)
     {
         KAY_ASSERT(std::max({indices[index], indices[index + 1], indices[index + 2]}) < positions.size());
-        triangles.push_back(JPH::IndexedTriangle(indices[index], indices[index + 1], indices[index + 2], 0));
+        const SurfaceId surface = surfaces.empty() ? SurfaceId::None : surfaces[index / 3];
+        triangles.push_back(JPH::IndexedTriangle(indices[index], indices[index + 1], indices[index + 2], 0,
+                                                 static_cast<u32>(surface)));
     }
     // The constructor takes away the triangles that are there twice, and those without an area.
-    const JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
+    JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
+    settings.mPerTriangleUserData = !surfaces.empty(); // it costs a quarter of the memory
     JPH::RefConst<JPH::Shape> shape = checked(settings.Create(), "Cannot make a collision mesh");
     if (shape == nullptr)
     {

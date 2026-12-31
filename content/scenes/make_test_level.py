@@ -464,6 +464,9 @@ def door_leaf():
 # What stands on the floor, around the origin.
 
 
+CRATE_HEIGHT = 0.904
+
+
 @piece
 def crate():
     mesh = Mesh()
@@ -477,7 +480,8 @@ def crate():
         for x0, x1 in ((-0.4, -0.04), (0.04, 0.4)):
             mesh.polygon("panel", [turned(x0, 0.12, half + 0.004), turned(x1, 0.12, half + 0.004),
                                    turned(x1, 0.78, half + 0.004), turned(x0, 0.78, half + 0.004)])
-    mesh.polygon("accent", [(-0.38, 0.904, 0.38), (0.38, 0.904, 0.38), (0.38, 0.904, -0.38), (-0.38, 0.904, -0.38)])
+    mesh.polygon("accent", [(-0.38, CRATE_HEIGHT, 0.38), (0.38, CRATE_HEIGHT, 0.38), (0.38, CRATE_HEIGHT, -0.38),
+                            (-0.38, CRATE_HEIGHT, -0.38)])
     return mesh
 
 
@@ -899,11 +903,13 @@ class Level:
                 what = self.choose(((5, None), (2, "crates"), (1.5, "tank"), (1.2, "table"), (1, "partition")))
                 turn = self.pick(4)
                 if what == "crates":
-                    self.place("crate", (x - 0.3, 0.0, z - 0.2), turn)
+                    # They can move: none is inside another, or in what stands against the wall.
+                    first = x - (0.75 if column == room["x1"] - 1 else 0.3)
+                    self.place("crate", (first, 0.0, z - 0.2), turn)
                     if self.rng.random() < 0.6:
-                        self.place("crate", (x + 0.75, 0.0, z + 0.1), turn + 1)
+                        self.place("crate", (first + 1.11, 0.0, z + 0.1), turn + 1)
                     if self.rng.random() < 0.4:
-                        self.place("crate", (x - 0.25, 0.9, z - 0.15), turn + 1)
+                        self.place("crate", (first + 0.05, CRATE_HEIGHT, z - 0.15), turn + 1)
                 elif what is not None:
                     self.place(what, (x, 0.0, z), turn)
 

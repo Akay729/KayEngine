@@ -12,6 +12,53 @@
             "Stove glass": 0.3,
             "Lamp glass": 0.5,
             "Glass set": 0.15
+        },
+        "movableObjects": {
+            "__chair01__01": 7,
+            "__chair01__02": 7,
+            "__chair01__03": 7,
+            "__chair__01": 7,
+            "__chair__02": 7,
+            "__chair__03": 7,
+            "__chair__04": 7,
+            "Pot": 15,
+            "Vase": 6,
+            "candle": 2,
+            "Book stand": 4,
+            "Lamp_04": 2,
+            "Lamp_05": 4
+        },
+        "attachedObjects": {
+            "Plant_01": "Pot",
+            "Books": "Book stand"
+        },
+        "surfaces": {
+            "Floor": "wood",
+            "Balcony floor": "stone",
+            "Rug": "carpet",
+            "Wood": "wood",
+            "Table": "wood",
+            "White_Door": "wood",
+            "White window": "wood",
+            "Wall plaster": "plaster",
+            "Marble 01": "stone",
+            "Marble 02": "stone",
+            "Clay": "ceramic",
+            "Copper": "metal",
+            "Black legs": "metal",
+            "Lamp_01": "metal",
+            "Stove black": "metal",
+            "Balustrade": "metal",
+            "Chair fabric 01": "fabric",
+            "Chair fabric 02": "fabric",
+            "Armchair fabric 01": "fabric",
+            "Armchair fabric 02": "fabric",
+            "Armchair back": "fabric",
+            "Sofa fabric": "fabric",
+            "Sofa pillows": "fabric",
+            "Glass table": "glass",
+            "Window glass": "glass",
+            "Stove glass": "glass"
         }
     }
 }

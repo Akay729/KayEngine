@@ -75,7 +75,7 @@ Le parti di una `SceneAsset` si collegano con indici `u32`; `kNoIndex` vuol dire
 | `lights` | Tutte le luci di `KHR_lights_punctual`, nel loro ordine |
 | `cells`, `portals` | Le stanze di un livello e le aperture tra loro ([come si scrivono](import.md#celle-e-portali)); vuoti in una scena che non le ha |
 
-**Nodi** (`Node`): `name`, `parent` (un nodo precedente, o `kNoIndex` per le radici), `localTransform` e `worldTransform` (matrici 4×4 per colonne, rispetto al genitore e rispetto alla scena), `mesh` e `light` (gli indici di ciò che il nodo colloca, o `kNoIndex`). Una luce illumina lungo l'asse -Z del suo nodo.
+**Nodi** (`Node`): `name`, `parent` (un nodo precedente, o `kNoIndex` per le radici), `localTransform` e `worldTransform` (matrici 4×4 per colonne, rispetto al genitore e rispetto alla scena), `mesh` e `light` (gli indici di ciò che il nodo colloca, o `kNoIndex`), `mass` (i chilogrammi di ciò che la fisica può muovere, 0 per il resto; viene dal [`.meta`](cook.md#il-file-meta)). Una luce illumina lungo l'asse -Z del suo nodo.
 
 **Celle e portali**, nello spazio della scena: una `Cell` ha `name`, `planes` (i piani del volume, con le normali verso l'interno) e `bounds`; un `Portal` ha `name`, `cells` (gli indici delle due celle che unisce) e `corners` (gli angoli del poligono, in ordine). Li usa [scene](scene.md#celle-e-portali).
 
@@ -95,6 +95,7 @@ Le parti di una `SceneAsset` si collegano con indici `u32`; `kNoIndex` vuol dire
 | `emissiveFactor`, `emissiveStrength`, `emissiveTexture` | 0, 0, 0; 1; nessuna | Luce emessa, lineare; `emissiveStrength` viene da `KHR_materials_emissive_strength`; la texture è sRGB |
 | `alphaMode`, `alphaCutoff` | `Opaque`; 0,5 | `Opaque`, `Mask` (si scarta sotto la soglia) o `Blend` |
 | `doubleSided` | `false` | Si disegnano anche le facce dietro |
+| `surface` | vuoto | Di che cosa è fatto, per la fisica e i suoni: un nome come `wood`. glTF non ce l'ha: viene dal [`.meta`](cook.md#il-file-meta) |
 
 Ogni fattore moltiplica la sua texture; una texture assente (`kNoIndex`) lascia solo il fattore. Le texture si leggono con le uv della mesh, il filtro lineare e la ripetizione.
 

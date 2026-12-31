@@ -81,7 +81,7 @@ u32 cookedVersion(CookedKind kind)
     switch (kind)
     {
         case CookedKind::Scene:
-            return 3;
+            return 4;
         case CookedKind::Mesh:
             return 1;
         case CookedKind::Image:

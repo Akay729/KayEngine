@@ -14,6 +14,7 @@
 #include "ScratchDirectory.h"
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedFile.h"
+#include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Hash.h"
@@ -26,6 +27,7 @@
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
 #include "kay/physics/PhysicsWorld.h"
+#include "kay/scene/Components.h"
 #include "kay/scene/Scene.h"
 #include "physics/PhysicsFixture.h"
 
@@ -35,6 +37,7 @@ namespace
 using kay::f32;
 using kay::Guid;
 using kay::u32;
+using kay::usize;
 using kay::game::addMeshBodies;
 using kay::game::Body;
 using kay::game::Motion;
@@ -106,6 +109,67 @@ TEST_CASE("game::addMeshBodies: what stands still gets the surface, what moves t
     // Those that have one keep it.
     CHECK(addMeshBodies(scene.world(), physics.world, shapes, kFirstMesh) == 0u);
     CHECK(physics.world.stats().bodyCount == 2u);
+}
+
+TEST_CASE("game::addMovableBodies: what has a mass moves when it is touched, with what follows it")
+{
+    kay::tests::PhysicsFixture physics;
+    physics.addFloor();
+    Scene scene;
+    kay::game::registerComponents(scene.world());
+    // A pot with its plant, a table, and a crate that the game moves on its own.
+    kay::assets::SceneAsset asset;
+    asset.meshes.resize(2);
+    const auto addNode =
+        [&asset](const Vec3& position, u32 mesh, f32 mass, u32 parent = kay::assets::kNoIndex)
+    {
+        kay::assets::Node& node = asset.nodes.emplace_back();
+        node.localTransform = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f,       1.0f,       0.0f,       0.0f,
+                               0.0f, 0.0f, 1.0f, 0.0f, position.x, position.y, position.z, 1.0f};
+        node.mesh = mesh;
+        node.mass = mass;
+        node.parent = parent;
+    };
+    addNode({0.0f, 0.0f, 0.0f}, 0, 10.0f);
+    addNode({0.0f, 1.0f, 0.0f}, 1, 0.0f, 0);
+    addNode({5.0f, 0.0f, 0.0f}, 0, 0.0f);
+    addNode({-5.0f, 0.0f, 0.0f}, 0, 10.0f);
+    addNode({9.0f, 0.0f, 0.0f}, 1, 10.0f); // its mesh has no shapes
+    const std::vector<Entity> entities = scene.addAsset(asset);
+    scene.world().add(entities[3], Motion(glm::translate(Mat4(1.0f), Vec3(-5.0f, 0.0f, 0.0f))));
+    std::vector<MeshShapes> shapes{roof(), MeshShapes{}};
+
+    CHECK(kay::game::addMovableBodies(scene.world(), physics.world, asset.nodes, entities, shapes) == 1u);
+    shapes[1] = roof(); // the plant could have a body, but it has none of its own
+    CHECK(addMeshBodies(scene.world(), physics.world, shapes) == 3u);
+    const auto motionOf = [&](usize node)
+    {
+        const Body* const body = scene.world().get<Body>(entities[node]);
+        REQUIRE(body != nullptr);
+        return body->motion();
+    };
+    CHECK((motionOf(0) == BodyMotion::Dynamic));
+    CHECK_FALSE(scene.world().has<Body>(entities[1]));
+    CHECK((motionOf(2) == BodyMotion::Static));
+    CHECK((motionOf(3) == BodyMotion::Kinematic));
+
+    const auto step = [&](u32 count)
+    {
+        for (u32 i = 0; i < count; ++i)
+        {
+            kay::game::beginStep(scene.world());
+            kay::game::stepPhysics(scene.world(), physics.world);
+        }
+        kay::game::interpolateMotion(scene.world(), 1.0f);
+        scene.updateTransforms();
+        return Vec3(scene.world().get<kay::scene::WorldTransform>(entities[1])->matrix()[3]);
+    };
+    CHECK(glm::length(step(30) - Vec3(0.0f, 1.0f, 0.0f)) == 0.0f);
+    CHECK(physics.world.stats().activeBodyCount == 0u);
+    physics.world.addImpulse(scene.world().get<Body>(entities[0])->id(), {30.0f, 0.0f, 0.0f});
+    const Vec3 plant = step(60);
+    CHECK(plant.x > 0.3f); // it goes with its pot
+    CHECK(plant.y == doctest::Approx(1.0f).epsilon(0.02));
 }
 
 TEST_CASE("game::loadCollision: the shapes of a cooked scene, and nothing for those that cannot be read")

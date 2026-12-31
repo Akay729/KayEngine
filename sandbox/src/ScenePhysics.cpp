@@ -37,7 +37,9 @@ std::vector<physics::MeshShapes> collisionShapes(const SceneSetup& setup, const 
                      {
                          for (u32 i = begin; i < end; ++i)
                          {
-                             shapes[i] = import::buildCollision(meshes[i], scales[i]);
+                             shapes[i] = import::buildCollision(
+                                 meshes[i], scales[i],
+                                 import::partSurfaces(meshes[i], setup.asset.materials));
                          }
                      });
     return shapes;

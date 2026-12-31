@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "kay/assets/CookedFile.h"
+#include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
 #include "kay/game/Body.h"
@@ -27,6 +28,20 @@ namespace
         return {};
     }
     return physics::CollisionShape::load(bytes).value_or(physics::CollisionShape());
+}
+
+// Whether the physics moves something that `entity` depends on.
+[[nodiscard]] bool followsPhysics(const scene::World& world, scene::Entity entity)
+{
+    for (entity = world.parent(entity); entity.isValid(); entity = world.parent(entity))
+    {
+        const Body* const body = world.get<Body>(entity);
+        if (body != nullptr && body->motion() == physics::BodyMotion::Dynamic)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -65,6 +80,31 @@ std::vector<physics::MeshShapes> loadCollision(const io::FileSystem& files, std:
     return shapes;
 }
 
+u32 addMovableBodies(scene::World& world, physics::PhysicsWorld& physics, std::span<const assets::Node> nodes,
+                     std::span<const scene::Entity> entities, std::span<const physics::MeshShapes> shapes)
+{
+    KAY_ASSERT_MSG(nodes.size() == entities.size(), "addMovableBodies: one entity for each node");
+    KAY_PROFILE_ZONE("Add the bodies of what moves");
+    u32 count = 0;
+    for (usize i = 0; i < nodes.size(); ++i)
+    {
+        const assets::Node& node = nodes[i];
+        if (node.mass <= 0.0f || node.mesh >= shapes.size() || !shapes[node.mesh].solid.isValid() ||
+            world.has<Motion>(entities[i]))
+        {
+            continue;
+        }
+        physics::BodyDesc desc;
+        desc.shape = shapes[node.mesh].solid;
+        desc.motion = physics::BodyMotion::Dynamic;
+        desc.layer = physics::CollisionLayer::Dynamic;
+        desc.mass = node.mass;
+        desc.asleep = true;
+        count += addBody(world, physics, entities[i], std::move(desc)) ? 1u : 0u;
+    }
+    return count;
+}
+
 u32 addMeshBodies(scene::World& world, physics::PhysicsWorld& physics,
                   std::span<const physics::MeshShapes> shapes, u32 firstMesh)
 {
@@ -76,7 +116,8 @@ u32 addMeshBodies(scene::World& world, physics::PhysicsWorld& physics,
         {
             // A mesh before the first one becomes a number past the last.
             const u32 index = instance.mesh() - firstMesh;
-            if (index >= shapes.size() || !world.has<scene::Transform>(entity) || world.has<Body>(entity))
+            if (index >= shapes.size() || !world.has<scene::Transform>(entity) || world.has<Body>(entity) ||
+                followsPhysics(world, entity))
             {
                 return;
             }

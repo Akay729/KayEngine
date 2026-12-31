@@ -208,3 +208,51 @@ TEST_CASE("physics::CollisionShape: bytes cut short are refused")
         CHECK_FALSE(CollisionShape::load(std::span(bytes).first(size)).has_value());
     }
 }
+
+TEST_CASE("physics::CollisionShape: who touches it learns what it is made of")
+{
+    const physics::SurfaceId wood = physics::surfaceId("wood");
+    const physics::SurfaceId stone = physics::surfaceId("stone");
+    CHECK((wood != stone));
+    CHECK((wood == physics::surfaceId("wood")));
+    CHECK((physics::surfaceId("") == physics::SurfaceId::None));
+
+    // Two triangles of wood and two of stone, side by side, and a box of stone above a third place.
+    const std::vector<Vec3> positions{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f},
+                                      {1.0f, 0.0f, 1.0f}, {2.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 1.0f}};
+    const std::vector<u32> indices{0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5};
+    const std::vector<physics::SurfaceId> surfaces{wood, wood, stone, stone};
+    PhysicsFixture fixture;
+    const std::optional<CollisionShape> floor = CollisionShape::mesh(positions, indices, surfaces);
+    REQUIRE(floor.has_value());
+    std::vector<std::byte> bytes;
+    floor->save(bytes);
+    const std::optional<CollisionShape> read = CollisionShape::load(bytes);
+    REQUIRE(read.has_value());
+    const std::optional<CollisionShape> larger = read->scaled({2.0f, 1.0f, 2.0f});
+    REQUIRE(larger.has_value());
+    physics::BodyDesc desc;
+    desc.shape = *larger;
+    REQUIRE(fixture.world.createBody(desc).isValid());
+    desc.shape = CollisionShape::box(Vec3(0.5f), {0.0f, 1.0f, 0.0f}, stone); // inside a shape that moves it
+    desc.pose.position = {8.0f, 0.0f, 1.0f};
+    REQUIRE(fixture.world.createBody(desc).isValid());
+    desc.shape = CollisionShape::sphere(0.5f);
+    desc.pose.position = {10.0f, 0.0f, 1.0f};
+    REQUIRE(fixture.world.createBody(desc).isValid());
+
+    for (const auto& [x, surface] :
+         {std::pair{0.5f, wood}, std::pair{1.8f, wood}, std::pair{2.2f, stone}, std::pair{3.5f, stone},
+          std::pair{8.0f, stone}, std::pair{10.0f, physics::SurfaceId::None}})
+    {
+        CAPTURE(x);
+        const Vec3 above(x, 5.0f, 1.0f);
+        const auto hit = fixture.world.castRay(above, {0.0f, -1.0f, 0.0f}, 10.0f);
+        REQUIRE(hit.has_value());
+        CHECK((hit->surface == surface));
+        const auto swept =
+            fixture.world.sweep(CollisionShape::sphere(0.05f), {above}, {0.0f, -1.0f, 0.0f}, 10.0f);
+        REQUIRE(swept.has_value());
+        CHECK((swept->surface == surface));
+    }
+}

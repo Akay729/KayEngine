@@ -507,8 +507,9 @@ TEST_CASE("physics::PhysicsWorld: it tells the hits once, with how hard they wer
 {
     PhysicsFixture fixture;
     const BodyId floor = fixture.addFloor();
+    const physics::SurfaceId wood = physics::surfaceId("wood");
     BodyDesc desc;
-    desc.shape = CollisionShape::box(Vec3(0.25f));
+    desc.shape = CollisionShape::box(Vec3(0.25f), Vec3(0.0f), wood);
     desc.motion = BodyMotion::Dynamic;
     desc.layer = CollisionLayer::Dynamic;
     desc.pose.position = {1.0f, 1.25f, 0.0f}; // a meter to fall: 4.4 m/s
@@ -532,6 +533,8 @@ TEST_CASE("physics::PhysicsWorld: it tells the hits once, with how hard they wer
     CHECK(impact.impulse == doctest::Approx(44.0f).epsilon(0.1));
     checkNear(impact.position, {1.0f, 0.0f, 0.0f}, 0.05f);
     checkNear(impact.normal, {0.0f, first == 0 ? -1.0f : 1.0f, 0.0f}, 0.01f);
+    CHECK((impact.surfaces[first] == wood));
+    CHECK((impact.surfaces[1 - first] == physics::SurfaceId::None));
 }
 
 TEST_CASE("physics::PhysicsWorld: a hit that is too weak is not told")
@@ -559,4 +562,26 @@ TEST_CASE("physics::PhysicsWorld: a hit that is too weak is not told")
         CHECK(count == (mass > 15.0f ? 1u : 0u));
         fixture.world.destroyBody(crate);
     }
+}
+
+TEST_CASE("physics::PhysicsWorld: a body that starts asleep waits to be touched")
+{
+    PhysicsFixture fixture;
+    fixture.addFloor();
+    BodyDesc desc;
+    desc.shape = CollisionShape::box(Vec3(0.25f));
+    desc.motion = BodyMotion::Dynamic;
+    desc.layer = CollisionLayer::Dynamic;
+    desc.asleep = true;
+    desc.pose.position = {0.0f, 1.0f, 0.0f}; // in the air, where nothing holds it
+    const BodyId body = fixture.world.createBody(desc);
+    fixture.step(60);
+    CHECK(fixture.world.stats().activeBodyCount == 0u);
+    checkNear(fixture.world.pose(body).position, {0.0f, 1.0f, 0.0f}, 0.0f);
+
+    desc.asleep = false;
+    desc.pose.position = {0.1f, 2.0f, 0.0f};
+    REQUIRE(fixture.world.createBody(desc).isValid());
+    fixture.step(120);
+    CHECK(fixture.world.pose(body).position.y < 0.5f);
 }

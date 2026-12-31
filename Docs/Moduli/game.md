@@ -100,8 +100,9 @@ void moveThings(kay::scene::World& world)
 
 kay::physics::PhysicsWorld physics(jobs); // nato prima della scena, che lo usa fino alla fine
 
-// La stanza: le forme cotte da kay-cook, e un corpo per ogni mesh.
+// La stanza: le forme cotte da kay-cook, un corpo libero per ciò che ha un peso, e uno fermo per il resto.
 const auto shapes = kay::game::loadCollision(files, "content:/.cooked", cookedScene);
+kay::game::addMovableBodies(scene.world(), physics, cookedScene.asset.nodes, entities, shapes);
 kay::game::addMeshBodies(scene.world(), physics, shapes, firstMesh);
 
 // Una cassa che cade.
@@ -128,7 +129,8 @@ if (const auto hit = physics.castRay(eye, forward, 3.0f))
 - `addBody` mette il corpo dov'è l'entità, con la sua scala, e le dà un `Motion` se si muove e non ne ha uno.
 - Il corpo se ne va con il componente, e quindi con l'entità: `world.destroy(crate)` basta.
 - Un corpo `Dynamic` si muove nel mondo, non dentro un altro oggetto: la sua entità lascia il genitore, restando dov'è.
-- `addMeshBodies` dà la superficie, ferma, alle mesh senza `Motion`, e il solido, `Kinematic`, a quelle che ne hanno uno.
+- `addMovableBodies` dà un corpo `Dynamic` ai nodi con un peso (`assets::Node::mass`, dal [`.meta`](cook.md#il-file-meta) della scena). `entities` è ciò che ha restituito `Scene::addAsset`. Nascono addormentati: restano dove li ha messi la scena finché qualcosa non li tocca.
+- `addMeshBodies` dà la superficie, ferma, alle mesh senza `Motion`, e il solido, `Kinematic`, a quelle che ne hanno uno. Ciò che segue un oggetto mosso dalla fisica, come la pianta di un vaso, resta senza corpo.
 - Uno `Static` si sposta togliendogli il corpo e ridandoglielo. Se deve muoversi spesso è un `Kinematic`.
 - `worldMatrix` dice dov'è un'entità nel gioco adesso, senza aspettare `updateTransforms`.
 

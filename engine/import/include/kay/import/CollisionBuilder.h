@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
 #include "kay/physics/CollisionShape.h"
+#include "kay/physics/Surface.h"
 
 namespace kay::import
 {
@@ -33,8 +35,16 @@ inline constexpr f32 kBoxFill = 0.95f;
 // `scale` is how much the scene enlarges the mesh (largestScales): some are drawn in centimeters, and their
 // nodes make them a hundred times smaller.
 //
+// `surfaces` says what each part of the mesh is made of (partSurfaces), or is empty. The solid, and the
+// shapes made by hand, are of the one with the largest area.
+//
 // It needs a physics::PhysicsLibrary. The same mesh always gives the same shapes.
-[[nodiscard]] physics::MeshShapes buildCollision(const assets::SceneMesh& mesh, f32 scale = 1.0f);
+[[nodiscard]] physics::MeshShapes buildCollision(const assets::SceneMesh& mesh, f32 scale = 1.0f,
+                                                 std::span<const physics::SurfaceId> surfaces = {});
+
+// What each part of `mesh`, one of the scene of `materials`, is made of: assets::Material::surface.
+[[nodiscard]] std::vector<physics::SurfaceId> partSurfaces(const assets::SceneMesh& mesh,
+                                                           std::span<const assets::Material> materials);
 
 // For each mesh of `asset`, the largest scale that a node gives it on any axis; 1 for those that no node
 // uses.

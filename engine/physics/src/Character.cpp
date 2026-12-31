@@ -8,6 +8,7 @@
 
 #include "Jolt.h"
 #include "LayerFilters.h"
+#include "ShapeImpl.h"
 #include "WorldImpl.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Profile.h"
@@ -245,6 +246,11 @@ Ground Character::ground() const
     ground.velocity = physics::fromJolt(character.GetGroundVelocity());
     ground.body = fromJolt(character.GetGroundBodyID());
     ground.userData = character.GetGroundUserData();
+    if (const JPH::Body* const body =
+            m_impl->world->system.GetBodyLockInterfaceNoLock().TryGetBody(character.GetGroundBodyID()))
+    {
+        ground.surface = surfaceOf(*body->GetShape(), character.GetGroundSubShapeID());
+    }
     return ground;
 }
 

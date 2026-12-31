@@ -101,7 +101,8 @@ struct CookedNode
     u32 parent = 0; // these three: kNoIndex for none
     u32 mesh = 0;
     u32 light = 0;
-    std::array<u32, 3> reserved{};
+    f32 mass = 0.0f;
+    std::array<u32, 2> reserved{};
 };
 static_assert(sizeof(CookedNode) == 160);
 
@@ -123,8 +124,9 @@ struct CookedMaterial
     u32 emissiveTexture = 0;
     u32 alphaMode = 0; // AlphaMode
     u32 doubleSided = 0;
+    CookedText surface;
 };
-static_assert(sizeof(CookedMaterial) == 88);
+static_assert(sizeof(CookedMaterial) == 96);
 
 struct CookedLight
 {

@@ -42,7 +42,7 @@ const BodyPose pose = world.pose(crateBody);   // dove disegnarla
 
 if (const auto hit = world.castRay(eye, forward, 3.0f))
 {
-    // hit->body, hit->distance, hit->position, hit->normal, hit->userData
+    // hit->body, hit->distance, hit->position, hit->normal, hit->surface, hit->userData
 }
 ```
 
@@ -61,6 +61,14 @@ Una `CollisionShape` non cambia più dopo che è nata, e molti corpi possono usa
 - Di una mesh, i corpi toccano solo la faccia davanti; raggi e sweep vedono tutte e due.
 - `MeshShapes` tiene le due forme di una mesh disegnata, la superficie per chi sta fermo e il solido per chi si muove. Le calcola [`import::buildCollision`](import.md#le-forme-per-la-fisica).
 - `save` e `load` scrivono e leggono una forma in byte, molto più in fretta che ricostruirla: le 64 mesh della stanza si leggono in 0,1 ms. Il formato è di Jolt e cambia con la sua versione, `formatVersion()`.
+
+### Le superfici
+
+Una `SurfaceId` dice di che cosa è fatta una cosa, per chi ci cammina e per chi la urta. È un numero che sta per un nome scelto dai contenuti: `surfaceId("wood")` dà lo stesso in ogni programma e nei file cotti; `SurfaceId::None` è di ciò di cui nessuno ha detto niente.
+
+- `box`, `sphere`, `capsule` e `convexHull` ne prendono una; `mesh` una per triangolo, e costa un quarto di memoria in più.
+- La restituiscono `castRay` e `sweep` (`QueryHit::surface`), il terreno di un personaggio (`Ground::surface`) e gli urti (`Impact::surfaces`).
+- Nelle scene la dà il [`.meta`](cook.md#il-file-meta), con `surfaces`.
 
 ### I corpi
 
@@ -127,6 +135,7 @@ if (ground.state == Ground::State::Walkable)
 - Quando tutto è fermo un passo non chiede memoria. Finché qualcosa si muove, Jolt ne chiede un po' due volte per passo, per rifare l'albero dei corpi. Muovere un `Character` non ne chiede.
 - Dopo aver creato i corpi fermi di un livello si chiama `optimize()` una volta.
 - Ciò che in un passo fa più strada di quanto è grande, come una palla lanciata, vuole `BodyDesc::fast`: senza, può attraversare una parete sottile. Costa di più, e serve a pochi.
+- Un oggetto già appoggiato dov'è nasce con `BodyDesc::asleep`: non si muove e non costa niente finché qualcosa non lo tocca.
 - Massa, attrito e rimbalzo sono in `BodyDesc`; le unità sono metri, chilogrammi e secondi.
 
 ## Quanto costa
@@ -146,7 +155,6 @@ Della memoria, 4 MiB sono quella in cui lavora un passo (`PhysicsWorldDesc::step
 
 | Funzione | Quando |
 | --- | --- |
-| I materiali del pavimento, sotto i passi e negli urti | M10.5 |
 | Trigger e interazioni | M20.2 |
 | Ragdoll e oggetti da lanciare | M27.3 (v0.6) |
 | Giunti: cardini, molle, corde | Da pianificare |

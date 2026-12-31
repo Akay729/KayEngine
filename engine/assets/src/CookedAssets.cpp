@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <limits>
@@ -107,7 +108,8 @@ private:
         // Parents come before their children, and that also rules out a node inside itself.
         if (!strings.read(record.name, node.name) || !isIndexOrNone(record.parent, i) ||
             !isIndexOrNone(record.mesh, asset.meshes.size()) ||
-            !isIndexOrNone(record.light, asset.lights.size()))
+            !isIndexOrNone(record.light, asset.lights.size()) || !std::isfinite(record.mass) ||
+            record.mass < 0.0f)
         {
             return false;
         }
@@ -116,6 +118,7 @@ private:
         node.worldTransform = record.worldTransform;
         node.mesh = record.mesh;
         node.light = record.light;
+        node.mass = record.mass;
     }
     return true;
 }
@@ -130,7 +133,8 @@ private:
         const std::array<u32, 5> textures = {record.baseColorTexture, record.metallicRoughnessTexture,
                                              record.normalTexture, record.occlusionTexture,
                                              record.emissiveTexture};
-        if (!strings.read(record.name, material.name) || record.alphaMode > id(AlphaMode::Blend) ||
+        if (!strings.read(record.name, material.name) || !strings.read(record.surface, material.surface) ||
+            record.alphaMode > id(AlphaMode::Blend) ||
             !std::ranges::all_of(textures, [&asset](u32 texture)
                                  { return isIndexOrNone(texture, asset.images.size()); }))
         {

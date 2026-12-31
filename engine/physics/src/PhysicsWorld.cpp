@@ -155,8 +155,8 @@ BodyId PhysicsWorld::createBody(const BodyDesc& desc)
         settings.mMassPropertiesOverride.mMass = desc.mass;
     }
     const JPH::BodyID body = m_impl->bodies().CreateAndAddBody(
-        settings,
-        desc.motion == BodyMotion::Dynamic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        settings, desc.motion == BodyMotion::Dynamic && !desc.asleep ? JPH::EActivation::Activate
+                                                                     : JPH::EActivation::DontActivate);
     if (body.IsInvalid())
     {
         logError("The physics world is full: {} bodies", m_impl->system.GetMaxBodies());
@@ -279,6 +279,7 @@ std::optional<QueryHit> PhysicsWorld::castRay(const math::Vec3& origin, const ma
     hit.position = physics::fromJolt(point);
     hit.normal =
         facing(physics::fromJolt(body.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point)), direction);
+    hit.surface = surfaceOf(*body.GetShape(), result.mSubShapeID2);
     return hit;
 }
 
@@ -305,11 +306,13 @@ std::optional<QueryHit> PhysicsWorld::sweep(const CollisionShape& shape, const B
     const JPH::ShapeCastResult& result = collector.mHit;
     QueryHit hit;
     hit.body = physics::fromJolt(result.mBodyID2);
-    hit.userData = m_impl->body(hit.body).GetUserData();
+    const JPH::Body& body = m_impl->body(hit.body);
+    hit.userData = body.GetUserData();
     hit.distance = result.mFraction * maxDistance;
     hit.position = physics::fromJolt(base + result.mContactPointOn2);
     // The axis goes from the shape into the body.
     hit.normal = physics::fromJolt((-result.mPenetrationAxis).NormalizedOr(physics::toJolt(-direction)));
+    hit.surface = surfaceOf(*body.GetShape(), result.mSubShapeID2);
     return hit;
 }
 

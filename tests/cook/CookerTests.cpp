@@ -504,6 +504,73 @@ TEST_CASE("cook::cookContent: the materials that the .meta file makes transparen
     }
 }
 
+TEST_CASE("cook::cookContent: the .meta says what the physics can move, and what things are made of")
+{
+    const Content content;
+    REQUIRE(content.cook().failed == 0);
+    const auto load = [&content]
+    {
+        const CookedIndex cooked = content.index();
+        const CookedSource* const source = cooked.find("scenes/scene.gltf");
+        REQUIRE(source != nullptr);
+        std::optional<SceneAsset> scene =
+            kay::assets::loadCookedScene(content.files(), "content:/.cooked", source->guid);
+        REQUIRE(scene.has_value());
+        return std::move(*scene);
+    };
+    const auto findNode = [](const SceneAsset& scene, std::string_view name)
+    {
+        const auto node = std::ranges::find(scene.nodes, name, &kay::assets::Node::name);
+        REQUIRE(node != scene.nodes.end());
+        return static_cast<kay::u32>(node - scene.nodes.begin());
+    };
+    const SceneAsset before = load();
+    CHECK(before.nodes[findNode(before, "PanelNode")].mass == 0.0f);
+    CHECK(before.materials[1].surface.empty());
+
+    const std::string asWritten = content.read("scenes/scene.gltf.meta");
+    content.set("scenes/scene.gltf", "\"import\": {",
+                "\"import\": { \"movableObjects\": {\"PanelNode\": 12.5}, "
+                "\"attachedObjects\": {\"PanelNode\": \"WedgeNode\"}, \"surfaces\": {\"Plain\": \"wood\"},");
+    CHECK(content.cook().failed == 0);
+    const SceneAsset after = load();
+    CHECK(after.materials[1].surface == "wood");
+    CHECK(after.materials[0].surface.empty());
+    REQUIRE(after.nodes.size() == before.nodes.size());
+    // The node that came first is now a child of one that came after it, in the same place.
+    const kay::assets::Node& panel = after.nodes[findNode(after, "PanelNode")];
+    CHECK(panel.mass == 12.5f);
+    CHECK(panel.parent == findNode(after, "WedgeNode"));
+    CHECK((panel.worldTransform == before.nodes[findNode(before, "PanelNode")].worldTransform));
+    const kay::math::Mat4 place = kay::math::matrixFromColumns(after.nodes[panel.parent].worldTransform) *
+                                  kay::math::matrixFromColumns(panel.localTransform);
+    const kay::math::Mat4 world = kay::math::matrixFromColumns(panel.worldTransform);
+    for (int column = 0; column < 4; ++column)
+    {
+        CHECK(glm::length(place[column] - world[column]) < 1e-5f);
+    }
+    for (kay::usize i = 0; i < after.nodes.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK((after.nodes[i].parent == kay::assets::kNoIndex || after.nodes[i].parent < i));
+    }
+    CHECK(content.cook().upToDate == 2);
+
+    // Names that are not there, a node without a mesh, a node inside itself, and values that make no sense.
+    for (const std::string_view wrong :
+         {"\"movableObjects\": {\"Panel\": 1}", "\"movableObjects\": {\"Root\": 1}",
+          "\"movableObjects\": {\"PanelNode\": 0}", "\"movableObjects\": {\"PanelNode\": \"heavy\"}",
+          "\"movableObjects\": {}", "\"attachedObjects\": {\"Root\": \"PanelNode\"}",
+          "\"attachedObjects\": {\"PanelNode\": \"Nobody\"}", "\"attachedObjects\": {\"PanelNode\": 3}",
+          "\"surfaces\": {\"Plane\": \"wood\"}", "\"surfaces\": {\"Plain\": \"\"}"})
+    {
+        CAPTURE(wrong);
+        content.write("scenes/scene.gltf.meta", asWritten);
+        content.set("scenes/scene.gltf", "\"import\": {", "\"import\": { " + std::string(wrong) + ",");
+        CHECK(content.cook().failed == 1);
+    }
+}
+
 TEST_CASE("cook::cookContent: sources that move, go away, or come with the .meta of another")
 {
     const Content content;

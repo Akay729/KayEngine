@@ -7,6 +7,8 @@ add_executable(kay-cook
     src/Cooker.cpp
     src/Cooker.h
     src/FolderLock.cpp
-    src/FolderLock.h)
+    src/FolderLock.h
+    src/SceneSettings.cpp
+    src/SceneSettings.h)
 target_link_libraries(kay-cook
     PRIVATE kay::core kay::math kay::io kay::assets kay::physics kay::import kay-engine-options)

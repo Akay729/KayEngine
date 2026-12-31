@@ -102,6 +102,9 @@ struct Material
     AlphaMode alphaMode = AlphaMode::Opaque;
     f32 alphaCutoff = 0.5f; // for AlphaMode::Mask
     bool doubleSided = false;
+    // What it is made of, for the physics and the sounds: a name such as "wood" (physics::surfaceId). glTF
+    // has nothing for it: it comes from the .meta of the scene, and is empty when nobody has said.
+    std::string surface;
 
     [[nodiscard]] bool operator==(const Material& other) const = default;
 };
@@ -155,6 +158,9 @@ struct Node
     std::array<f32, 16> worldTransform{};
     u32 mesh = kNoIndex;  // into SceneAsset::meshes
     u32 light = kNoIndex; // into SceneAsset::lights
+    // Kilograms of what the physics can move, such as a chair; 0 for what never moves. From the .meta of the
+    // scene, as Material::surface.
+    f32 mass = 0.0f;
 
     [[nodiscard]] bool operator==(const Node& other) const = default;
 };

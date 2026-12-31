@@ -1643,7 +1643,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::scene::Scene scene;
     kay::scene::AssetPlacement placement;
     placement.firstMesh = *firstMesh;
-    static_cast<void>(scene.addAsset(setup->asset, placement));
+    const std::vector<kay::scene::Entity> nodeEntities = scene.addAsset(setup->asset, placement);
     Camera& camera = scene.camera(); // no other joins it in the world, so the reference lasts
     camera.position = setup->start.position;
     camera.lookAt(setup->start.target);
@@ -1692,6 +1692,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     }
     // After --spin, which decides what moves. The bodies keep the shapes they use.
     const kay::Stopwatch bodiesStopwatch;
+    const u32 movableBodies = kay::game::addMovableBodies(scene.world(), physicsWorld, setup->asset.nodes,
+                                                          nodeEntities, collisionShapes);
     const u32 meshBodies =
         kay::game::addMeshBodies(scene.world(), physicsWorld, collisionShapes, placement.firstMesh);
     // What moves in the scene of the physics.
@@ -1702,9 +1704,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
         playerInput.enablePlayground(true);
     }
     collisionShapes = {};
-    kay::logInfo("Physics: {} bodies in {:.1f} ms, their shapes in {:.1f} ms; {:.2f} MiB", meshBodies,
-                 bodiesStopwatch.elapsedMilliseconds(), shapesMilliseconds,
-                 static_cast<f64>(physicsLibrary.memoryBytes()) / kBytesPerMiB);
+    kay::logInfo(
+        "Physics: {} bodies, {} of which it can move, in {:.1f} ms, their shapes in {:.1f} ms; {:.2f} "
+        "MiB",
+        movableBodies + meshBodies, movableBodies, bodiesStopwatch.elapsedMilliseconds(), shapesMilliseconds,
+        static_cast<f64>(physicsLibrary.memoryBytes()) / kBytesPerMiB);
     // Who walks, in place of the free camera, when the key P or --player says so.
     Player player(scene, physicsWorld, playerInput, characterSettings, *playerMesh);
     game.setPlayer(&player);

@@ -33,6 +33,27 @@ struct TransparentMaterial
     f32 alpha = 1.0f; // of the base color factor; the alpha of its image is not read
 };
 
+// Something of a scene that the physics can move, such as a chair: every node with this name.
+struct MovableObject
+{
+    std::string node;
+    f32 mass = 0.0f; // kilograms
+};
+
+// A node that goes where another one goes, such as a plant and its pot. Only one node has either name.
+struct AttachedObject
+{
+    std::string node;
+    std::string to;
+};
+
+// What a material is made of, for the physics and the sounds: assets::Material::surface.
+struct MaterialSurface
+{
+    std::string material;
+    std::string surface;
+};
+
 struct AssetMeta
 {
     Guid guid;
@@ -45,6 +66,12 @@ struct AssetMeta
     // Of a scene: "transparentMaterials", an object with the name of each material and its alpha, from 0 to
     // 1, to correct a file that one cannot change. None, unless the file has them.
     std::vector<TransparentMaterial> transparentMaterials;
+    // The same, for what a glTF file cannot say: "movableObjects", an object with the name of each node and
+    // its mass; "attachedObjects", with the name of each node and that of the one it follows; "surfaces",
+    // with the name of each material and that of what it is made of, such as "wood".
+    std::vector<MovableObject> movableObjects;
+    std::vector<AttachedObject> attachedObjects;
+    std::vector<MaterialSurface> surfaces;
 };
 
 // The path of the .meta of `source`.

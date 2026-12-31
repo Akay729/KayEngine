@@ -214,6 +214,50 @@ TEST_CASE("import::buildCollision: the triangles made by hand take the place of 
     CHECK(shapes.solid.bounds().min.y == doctest::Approx(-1.0f));
 }
 
+TEST_CASE("import::buildCollision: the line between two materials stays, and a solid is of the larger one")
+{
+    // A floor whose first 2 rows of 8 are of stone, and the others of wood.
+    SceneMesh mesh = floorMesh(8.0f, 0.0f);
+    const u32 all = mesh.parts[0].indexCount;
+    mesh.parts[0].indexCount = all / 4;
+    mesh.parts[0].material = 1;
+    mesh.parts.push_back(mesh.parts[0]);
+    mesh.parts[1].firstIndex = all / 4;
+    mesh.parts[1].indexCount = all - all / 4;
+    mesh.parts[1].material = 0;
+    std::vector<assets::Material> materials(2);
+    materials[0].surface = "wood";
+    materials[1].surface = "stone";
+    const std::vector<physics::SurfaceId> surfaces = import::partSurfaces(mesh, materials);
+    REQUIRE(surfaces.size() == 2);
+    const physics::SurfaceId stone = physics::surfaceId("stone");
+    const physics::SurfaceId wood = physics::surfaceId("wood");
+    CHECK((surfaces[0] == stone));
+    CHECK((surfaces[1] == wood));
+
+    PhysicsFixture fixture;
+    const MeshShapes shapes = buildCollision(mesh, 1.0f, surfaces);
+    CHECK(shapes.surface.triangleCount() == 4);
+    CHECK(buildCollision(mesh).surface.triangleCount() == 2); // nobody has said what it is made of
+    BodyDesc desc;
+    desc.shape = shapes.surface;
+    REQUIRE(fixture.world.createBody(desc).isValid());
+    desc.shape = shapes.solid;
+    desc.pose.position = {20.0f, 0.0f, 0.0f};
+    REQUIRE(fixture.world.createBody(desc).isValid());
+    for (const auto& [place, surface] :
+         {std::pair{Vec3(1.0f, 1.0f, 0.5f), stone}, std::pair{Vec3(7.0f, 1.0f, 1.9f), stone},
+          std::pair{Vec3(1.0f, 1.0f, 2.1f), wood}, std::pair{Vec3(7.0f, 1.0f, 7.0f), wood},
+          std::pair{Vec3(21.0f, 1.0f, 0.5f), wood}})
+    {
+        CAPTURE(place.x);
+        CAPTURE(place.z);
+        const auto hit = fixture.world.castRay(place, {0.0f, -1.0f, 0.0f}, 2.0f);
+        REQUIRE(hit.has_value());
+        CHECK((hit->surface == surface));
+    }
+}
+
 TEST_CASE("import::buildCollision: a cooked shape answers the rays like the one made while the program runs")
 {
     PhysicsFixture fixture;

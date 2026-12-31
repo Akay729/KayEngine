@@ -18,6 +18,7 @@
 
 #include "AssetMeta.h"
 #include "FolderLock.h"
+#include "SceneSettings.h"
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Image.h"
@@ -44,6 +45,7 @@
 #include "kay/io/Package.h"
 #include "kay/io/PackageWriter.h"
 #include "kay/physics/CollisionShape.h"
+#include "kay/physics/Surface.h"
 
 namespace kay::cook
 {
@@ -60,7 +62,7 @@ using assets::CookedSource;
 // (assets::cookedVersion).
 constexpr u32 kCookerVersion = 4;
 // The same, for the shapes of the collisions alone (import::buildCollision).
-constexpr u32 kCollisionBuilderVersion = 1;
+constexpr u32 kCollisionBuilderVersion = 2;
 
 constexpr std::string_view kContent = "content:/";
 constexpr std::string_view kCooked = "cooked:/";
@@ -246,8 +248,9 @@ struct SourceFiles
     return hasher.finish();
 }
 
-// Of the shapes of a mesh as the source has it: they do not come from its materials, nor from the settings.
-[[nodiscard]] Hash128 collisionKey(const assets::SceneMesh& mesh, f32 scale)
+// Of the shapes of a mesh as the source has it. Its materials only say what its parts are made of.
+[[nodiscard]] Hash128 collisionKey(const assets::SceneMesh& mesh, f32 scale,
+                                   std::span<const physics::SurfaceId> surfaces)
 {
     Hasher hasher;
     hasher.add("collision");
@@ -258,33 +261,13 @@ struct SourceFiles
     hasher.addBytes(std::as_bytes(std::span(mesh.indices)));
     hasher.addBytes(std::as_bytes(std::span(mesh.collision.positions)));
     hasher.addBytes(std::as_bytes(std::span(mesh.collision.indices)));
-    return hasher.finish();
-}
-
-// The corrections of the .meta of `source`. False, logged, when the scene has no material with that name.
-[[nodiscard]] bool makeTransparent(std::vector<assets::Material>& materials,
-                                   std::span<const TransparentMaterial> corrections, std::string_view source)
-{
-    for (const TransparentMaterial& correction : corrections)
+    for (usize i = 0; i < mesh.parts.size(); ++i)
     {
-        bool found = false;
-        for (assets::Material& material : materials)
-        {
-            if (material.name == correction.name)
-            {
-                material.alphaMode = assets::AlphaMode::Blend;
-                material.baseColorFactor[3] = correction.alpha;
-                found = true;
-            }
-        }
-        if (!found)
-        {
-            logError("{}: \"transparentMaterials\" names '{}', and the scene has no such material",
-                     metaPath(source), correction.name);
-            return false;
-        }
+        hasher.add(mesh.parts[i].firstIndex);
+        hasher.add(mesh.parts[i].indexCount);
+        hasher.add(static_cast<u32>(surfaces[i]));
     }
-    return true;
+    return hasher.finish();
 }
 
 // Of an image as its file has it.
@@ -431,17 +414,19 @@ private:
 
     // Before cookMesh, which adds the levels of detail to the mesh.
     [[nodiscard]] std::optional<CookedFileEntry> cookCollision(const Guid& meshGuid,
-                                                               const assets::SceneMesh& mesh, f32 scale)
+                                                               const assets::SceneMesh& mesh, f32 scale,
+                                                               std::span<const assets::Material> materials)
     {
         const Guid guid = assets::cookedCollisionGuid(meshGuid);
-        const Hash128 key = collisionKey(mesh, scale);
+        const std::vector<physics::SurfaceId> surfaces = import::partSurfaces(mesh, materials);
+        const Hash128 key = collisionKey(mesh, scale, surfaces);
         if (std::optional<CookedFileEntry> file = reuse(guid, CookedKind::Collision, key))
         {
             return file;
         }
-        return write(
-            guid, CookedKind::Collision,
-            import::writeCookedCollision(import::saveCollision(import::buildCollision(mesh, scale)), key));
+        return write(guid, CookedKind::Collision,
+                     import::writeCookedCollision(
+                         import::saveCollision(import::buildCollision(mesh, scale, surfaces)), key));
     }
 
     [[nodiscard]] std::optional<CookedFileEntry> cookPixels(const Guid& guid,
@@ -516,7 +501,7 @@ private:
             return false;
         }
         cooked.key = *key;
-        if (!makeTransparent(gltf->asset.materials, meta.transparentMaterials, cooked.path))
+        if (!applySettings(gltf->asset, meta, cooked.path))
         {
             return false; // logged
         }
@@ -548,7 +533,8 @@ private:
                                {
                                    if (i < meshCount)
                                    {
-                                       collisions[i] = cookCollision(guids[i], meshes[i], scales[i]);
+                                       collisions[i] = cookCollision(guids[i], meshes[i], scales[i],
+                                                                     gltf->asset.materials);
                                        files[i] = cookMesh(guids[i], meshes[i], meta.meshes);
                                    }
                                    else

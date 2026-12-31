@@ -5,6 +5,19 @@
         "levelsOfDetail": true,
         "closedParts": true,
         "compressTextures": true,
-        "textureReduction": 0.0
+        "textureReduction": 0.0,
+        "movableObjects": {
+            "crate": 40
+        },
+        "surfaces": {
+            "deck": "metal",
+            "panel": "metal",
+            "dark": "metal",
+            "steel": "metal",
+            "accent": "metal",
+            "hazard": "metal",
+            "glass": "glass",
+            "screen": "glass"
+        }
     }
 }

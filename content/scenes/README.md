@@ -77,6 +77,8 @@ Cosa ne fa l'engine:
   | `Glass table`, il tavolo | 0,42 |
   | `Lamp glass`, i globi della lampada | 0,5 |
 
+- il `.meta` dice anche che cosa si può spostare, con il peso: le sette sedie (7 kg), il vaso grande con la pianta (15), il vaso di marmo (6), la lampada sul ripiano (4), i libri con i loro fermalibri (4), la candela e la lampada della scrivania (2). Tutto il resto sta fermo. E dice di che cosa sono fatti i materiali principali, per i passi e gli urti: il pavimento è `wood`, il tappeto `carpet`, il balcone `stone`;
+- le luci accanto alla scena non seguono le due lampade che si possono spostare;
 - `KHR_materials_clearcoat` e il secondo set di coordinate UV (`TEXCOORD_1`, in 17 primitive) si ignorano;
 - le luci, che il file non ha, vengono da `shapespark-example-room.lights.gltf` (qui sotto);
 - la camera parte dal centro della stanza, a circa 1,5 m da terra, e guarda verso −Z (`sandbox::startingView`).

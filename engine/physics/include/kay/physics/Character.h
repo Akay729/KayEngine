@@ -6,6 +6,7 @@
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 #include "kay/physics/PhysicsWorld.h"
+#include "kay/physics/Surface.h"
 
 namespace kay::physics
 {
@@ -39,9 +40,10 @@ struct Ground
     // Of a Walkable or a Steep one.
     math::Vec3 position{0.0f};
     math::Vec3 normal{0.0f, 1.0f, 0.0f};
-    math::Vec3 velocity{0.0f}; // of the body there, such as a platform, in m/s
-    BodyId body;               // it may have been destroyed since the last move
-    u64 userData = 0;          // BodyDesc::userData of that body
+    math::Vec3 velocity{0.0f};           // of the body there, such as a platform, in m/s
+    BodyId body;                         // it may have been destroyed since the last move
+    u64 userData = 0;                    // BodyDesc::userData of that body
+    SurfaceId surface = SurfaceId::None; // what it is made of there
 };
 
 // Somebody who walks in a PhysicsWorld. It is not moved by the steps of the world, as a body is: it goes

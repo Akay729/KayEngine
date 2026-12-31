@@ -158,7 +158,8 @@ target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src"
 # And everything of kay-cook but its command line (tests/cook/).
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/Cooker.cpp"
-                                 "${PROJECT_SOURCE_DIR}/tools/cook/src/FolderLock.cpp")
+                                 "${PROJECT_SOURCE_DIR}/tools/cook/src/FolderLock.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/cook/src/SceneSettings.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src")
 # The records of a package, which the tests change to make one that is wrong.
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/engine/io/src")

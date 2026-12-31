@@ -20,6 +20,9 @@ using io::Json;
 using io::JsonMember;
 
 constexpr i64 kMetaVersion = 1;
+// Of an object that moves, in kilograms: a cup and a lorry. Outside of them it is a mistake.
+constexpr f64 kMinMass = 0.01;
+constexpr f64 kMaxMass = 50'000.0;
 
 // The settings that a kind of source has, with their values in `meta`.
 [[nodiscard]] Json settingsToJson(const AssetMeta& meta, CookedKind kind)
@@ -45,18 +48,37 @@ constexpr i64 kMetaVersion = 1;
     return read.has_value();
 }
 
-[[nodiscard]] bool readTransparentMaterials(const Json& json, std::vector<TransparentMaterial>& materials)
+// Reads an object of names, each with a number from `min` to `max`, as a list of T; false for anything else,
+// and for an empty one.
+template <typename T>
+[[nodiscard]] bool readNumbers(const Json& json, f64 min, f64 max, std::vector<T>& list)
 {
     for (const JsonMember& member : json.members())
     {
-        const f64 alpha = member.value.toReal().value_or(-1.0);
-        if (alpha < 0.0 || alpha > 1.0)
+        const std::optional<f64> number = member.value.toReal();
+        if (!number || *number < min || *number > max)
         {
             return false;
         }
-        materials.push_back(TransparentMaterial{member.name, static_cast<f32>(alpha)});
+        list.push_back(T{member.name, static_cast<f32>(*number)});
     }
-    return !materials.empty();
+    return !list.empty();
+}
+
+// The same, where each name has a text, which is not empty.
+template <typename T>
+[[nodiscard]] bool readTexts(const Json& json, std::vector<T>& list)
+{
+    for (const JsonMember& member : json.members())
+    {
+        const std::string* const text = member.value.string();
+        if (text == nullptr || text->empty())
+        {
+            return false;
+        }
+        list.push_back(T{member.name, *text});
+    }
+    return !list.empty();
 }
 
 // Reads one setting into `meta`; false when it does not exist for this kind of source, or its value makes no
@@ -78,7 +100,11 @@ constexpr i64 kMetaVersion = 1;
         return (setting.name == "levelsOfDetail" && readBool(setting.value, meta.meshes.levelsOfDetail)) ||
                (setting.name == "closedParts" && readBool(setting.value, meta.meshes.closedParts)) ||
                (setting.name == "transparentMaterials" &&
-                readTransparentMaterials(setting.value, meta.transparentMaterials));
+                readNumbers(setting.value, 0.0, 1.0, meta.transparentMaterials)) ||
+               (setting.name == "movableObjects" &&
+                readNumbers(setting.value, kMinMass, kMaxMass, meta.movableObjects)) ||
+               (setting.name == "attachedObjects" && readTexts(setting.value, meta.attachedObjects)) ||
+               (setting.name == "surfaces" && readTexts(setting.value, meta.surfaces));
     }
     const std::string* const text = setting.value.string();
     const std::optional<import::TextureUse> use =
@@ -163,6 +189,24 @@ void addTo(Hasher& hasher, const AssetMeta& meta)
     {
         hasher.add(material.name);
         hasher.add(material.alpha);
+    }
+    hasher.add("movableObjects");
+    for (const MovableObject& object : meta.movableObjects)
+    {
+        hasher.add(object.node);
+        hasher.add(object.mass);
+    }
+    hasher.add("attachedObjects");
+    for (const AttachedObject& object : meta.attachedObjects)
+    {
+        hasher.add(object.node);
+        hasher.add(object.to);
+    }
+    hasher.add("surfaces");
+    for (const MaterialSurface& surface : meta.surfaces)
+    {
+        hasher.add(surface.material);
+        hasher.add(surface.surface);
     }
 }
 

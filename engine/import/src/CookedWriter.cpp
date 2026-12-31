@@ -175,6 +175,7 @@ std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::sp
         record.parent = node.parent;
         record.mesh = node.mesh;
         record.light = node.light;
+        record.mass = node.mass;
     }
     std::vector<assets::CookedMaterial> materials;
     for (const assets::Material& material : scene.materials)
@@ -196,6 +197,7 @@ std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::sp
         record.emissiveTexture = material.emissiveTexture;
         record.alphaMode = static_cast<u32>(material.alphaMode);
         record.doubleSided = material.doubleSided ? 1 : 0;
+        record.surface = strings.add(material.surface);
     }
     std::vector<assets::CookedLight> lights;
     for (const assets::Light& light : scene.lights)

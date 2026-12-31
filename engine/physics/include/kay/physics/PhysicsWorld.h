@@ -58,6 +58,9 @@ struct BodyDesc
     // For a dynamic body that goes its own size or more in a step, such as a ball that is thrown: the step
     // looks at all of its way, and it does not pass through a thin wall. It costs more.
     bool fast = false;
+    // For a dynamic body that is already at rest where it is put, such as a chair on the floor: nothing moves
+    // it, not even gravity, until something touches it, and until then a step costs nothing for it.
+    bool asleep = false;
     u64 userData = 0; // of the caller: the entity, for example. The queries give it back
 };
 
@@ -79,21 +82,23 @@ struct PhysicsWorldDesc
 struct QueryHit
 {
     BodyId body;
-    u64 userData = 0;          // BodyDesc::userData
-    f32 distance = 0.0f;       // meters gone before touching it
-    math::Vec3 position{0.0f}; // where it was touched
-    math::Vec3 normal{0.0f};   // of its surface there, unit, towards who came
+    u64 userData = 0;                    // BodyDesc::userData
+    f32 distance = 0.0f;                 // meters gone before touching it
+    math::Vec3 position{0.0f};           // where it was touched
+    math::Vec3 normal{0.0f};             // of its surface there, unit, towards who came
+    SurfaceId surface = SurfaceId::None; // what it is made of there
 };
 
 // Two bodies that have just come to touch, and how hard: for a sound, or for what breaks.
 struct Impact
 {
     std::array<BodyId, 2> bodies;
-    std::array<u64, 2> userData{}; // BodyDesc::userData of each
-    math::Vec3 position{0.0f};     // where, in the middle of what touches
-    math::Vec3 normal{0.0f};       // of the surfaces there, unit, from the first body to the second
-    f32 speed = 0.0f;              // at which they were closing in along it, in m/s
-    f32 impulse = 0.0f;            // what stops them, estimated, in N·s: the heavier and the faster, the more
+    std::array<u64, 2> userData{};       // BodyDesc::userData of each
+    std::array<SurfaceId, 2> surfaces{}; // what each is made of there
+    math::Vec3 position{0.0f};           // where, in the middle of what touches
+    math::Vec3 normal{0.0f};             // of the surfaces there, unit, from the first body to the second
+    f32 speed = 0.0f;                    // at which they were closing in along it, in m/s
+    f32 impulse = 0.0f; // what stops them, estimated, in N·s: the heavier and the faster, the more
 };
 
 // For the debug drawing.

@@ -47,7 +47,7 @@ u64 systemMemoryBytes(const SceneAsset& asset)
     }
     for (const Material& material : asset.materials)
     {
-        bytes += heapBytes(material.name);
+        bytes += heapBytes(material.name) + heapBytes(material.surface);
     }
     for (const SceneImage& image : asset.images)
     {

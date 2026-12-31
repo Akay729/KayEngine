@@ -180,15 +180,17 @@ I triangoli e i loro vertici restano gli stessi. Cambiano l'ordine degli indici 
 
 // Serve una physics::PhysicsLibrary. `scales` dice di quanto la scena ingrandisce ogni mesh.
 const std::vector<kay::f32> scales = kay::import::largestScales(asset);
-kay::physics::MeshShapes shapes = kay::import::buildCollision(asset.meshes[i], scales[i]);
+// Di che cosa è fatta ogni parte: Material::surface.
+const auto surfaces = kay::import::partSurfaces(asset.meshes[i], asset.materials);
+kay::physics::MeshShapes shapes = kay::import::buildCollision(asset.meshes[i], scales[i], surfaces);
 ```
 
 `buildCollision` ricava da una mesh due [forme](fisica.md#le-forme), e `kay-cook` la chiama per tutte:
 
-- **`surface`**, per ciò che sta fermo: i triangoli semplificati, con le parti di materiali diversi unite. L'errore medio è al massimo 1 cm nella scena, o il 2% del lato più lungo se è meno;
-- **`solid`**, per ciò che si muove: l'involucro convesso, o un box se ne riempie almeno il 95%. Una mesh piatta diventa una lastra di 5 mm.
+- **`surface`**, per ciò che sta fermo: i triangoli semplificati, con le parti di materiali diversi unite, salvo dove cambia la [superficie](fisica.md#le-superfici): lì il confine resta. L'errore medio è al massimo 1 cm nella scena, o il 2% del lato più lungo se è meno;
+- **`solid`**, per ciò che si muove: l'involucro convesso dei punti della mesh intera, con un errore di un quarto di quello della superficie, o un box se ne riempie almeno il 95%. Con meno precisione una sedia si inclina appena qualcuno la tocca. Una mesh piatta diventa una lastra di 5 mm. La sua superficie è quella che copre più area.
 
-Una mesh senza superficie, come una di sole linee, non ha forme. Con la stanza di prova (31 dicembre 2026) 1.153.667 triangoli diventano 38.892, in 626 KiB, più 94 KiB di solidi; si calcolano in 0,4 s con un thread. Pareti e mobili restano entro 3 cm dappertutto; più lontano arrivano solo foglie e cavi.
+Una mesh senza superficie, come una di sole linee, non ha forme. Con la stanza di prova (31 dicembre 2026) 1.153.667 triangoli diventano 38.892, in 626 KiB, più 233 KiB di solidi; si calcolano in 1,1 s con un thread. Pareti e mobili restano entro 3 cm dappertutto; più lontano arrivano solo foglie e cavi.
 
 `saveCollision` ne fa i byte da scrivere con `writeCookedCollision`.
 

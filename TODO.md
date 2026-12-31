@@ -5094,7 +5094,7 @@ Il lavoro è in quattro parti, ognuna con il suo commit: il personaggio e gli ur
 
 - [x] `physics`: il personaggio (`physics::Character`) e gli urti di un passo (`PhysicsWorld::impacts`).
 - [x] `game`: il personaggio, le camere in prima e in terza persona, il passaggio dall'una all'altra e alla camera libera.
-- [ ] Oggetti dinamici nella stanza e nel livello, con i pezzi riusabili del livello di M9.1.
+- [x] Oggetti dinamici nella stanza e nel livello, con i pezzi riusabili del livello di M9.1.
 - [ ] Gli eventi dei passi e degli urti.
 - [x] La scena `--scene physics` di M10.4 con ciò che serve al personaggio: gradini di altezze diverse, pendenze da 15° a 60°, un bordo da cui cadere, oggetti da spingere.
 
@@ -5140,6 +5140,12 @@ Il branch `m10` è pronto per l'unione, che va chiesta.
   - un soffitto o un muro toccato in volo contava come appoggio, e chi saltava sotto un soffitto tornava a terra in un passo. Ora regge solo ciò che tocca la metà bassa della capsula, e a terra lo riporta solo un passo che parte da terra;
   - il piede rotondo saliva gradini fino a 41 cm con un limite di 30. L'altezza del passo ora toglie quella che il piede guadagna da solo: 30 cm si sale, 35 no;
   - la spinta si ripeteva a ogni contatto risolto nello stesso passo, e 300 N muovevano una cassa da 200 kg. Ora è una per corpo e per passo: 50 kg si spostano, 75 no.
+- **Parte 3, gli oggetti che si muovono e di che cosa sono fatte le cose.**
+  - Tre impostazioni nuove nel `.meta` di una scena: `movableObjects`, `attachedObjects` e `surfaces` ([cook](Docs/Moduli/cook.md#il-file-meta)). Diventano `Node::mass`, un cambio di genitore e `Material::surface`; il formato delle scene cotte passa alla versione 4.
+  - `game::addMovableBodies` dà a quei nodi un corpo libero, che nasce addormentato: finché nessuno lo tocca l'immagine è la stessa e il passo non costa niente.
+  - `physics::SurfaceId` è il nome della superficie ridotto a un numero. Sta in ogni triangolo delle mesh di collisione e in ogni solido, dentro i dati di Jolt.
+  - La pianta segue il vaso e i libri i fermalibri: i loro involucri si compenetrerebbero, e la fisica li farebbe schizzare via.
+  - Prova di ogni oggetto svegliato e lasciato fermo per 5 s: 13 nella stanza e 50 casse nel livello. Le sedie si inclinavano di 2°, perché il solido nasceva dai triangoli semplificati e le zampe erano corte fino a un centimetro: ora nasce dalla mesh intera. Quattro casse si spostavano di 15 cm: il generatore le metteva dentro le console a parete. Lo script è corretto; un livello generato prima va rifatto. Dopo, tutto resta entro 5 mm, tranne la lampada del ripiano, che si alza di 1,8 cm.
 - **Un difetto di M10.4, corretto qui.** Ogni tanto un passo si fermava su un assert di Jolt. `JobSystem::submit` esegue il lavoro subito, dentro la chiamata, quando la coda del thread non ha posto; succede anche con la coda quasi vuota, se un altro thread sta ancora leggendo quel posto. Per Jolt era un lavoro dentro un altro, che non ammette. Ora `JoltJobs` lo riconosce e lascia quel lavoro a chi aspetta la fine del passo. Il test "a step from a thread whose queue fills up" riempie la coda in ogni punto del passo: con il codice di prima si ferma sempre.
 
 ---
