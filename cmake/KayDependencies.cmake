@@ -17,13 +17,15 @@
 #   yyjson          JSON reading and writing, behind kay::io::Json (engine/io)
 #   meshoptimizer   the order of vertices and indices, the levels of detail and the compression of the cooked
 #                   meshes (engine/import), which engine/assets decodes
+#   Jolt Physics    collision detection and rigid bodies, behind kay/physics/PhysicsWorld.h (engine/physics)
 #   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
-# kay-bc7enc only by kay-import (and the tests, for the decoders). Each library built into the programs copies its
-# license texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
+# kay-bc7enc only by kay-import (and the tests, for the decoders), Jolt only by kay-physics. Each library built into
+# the programs copies its license texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in
+# step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
 include(KayLicenses)
@@ -302,6 +304,47 @@ target_include_directories(kay-zstd SYSTEM PUBLIC "${zstd_SOURCE_DIR}/lib")
 target_compile_definitions(kay-zstd PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0)
 target_link_libraries(kay-zstd PRIVATE kay-sanitizers)
 kay_optimize_in_debug(kay-zstd)
+
+# Jolt Physics, behind kay/physics (engine/physics): no other module includes its headers. In a block, because the
+# names of its options are of everyone (ENABLE_INSTALL, USE_ASSERTS): they must not reach the other projects.
+# - The instructions of the engine: the baseline of x86-64 (SSE2), or those of KAY_X86_64_V3. Its headers choose their
+#   code from the macros of the compiler, so the library and kay-physics must be built for the same ones.
+# - Off, because the engine does not use them: the simulation of hair on the GPU, the reading of its own text and
+#   binary scenes (ObjectStream), its profiler and its debug renderer, whose macros change its classes in every file
+#   that includes them. The engine draws the shapes with its own lines (ARCHITECTURE.md §8).
+# - Its asserts are on in the Debug builds only (JPH_DEBUG), and end in the engine's (engine/physics/src/
+#   PhysicsLibrary.cpp).
+# Its definitions are PUBLIC on its target: kay-physics sees its headers as they were compiled.
+block(PROPAGATE jolt_SOURCE_DIR)
+    set(JPH_BUILD_SHARED_LIBS OFF)
+    set(ENABLE_ALL_WARNINGS OFF)
+    set(ENABLE_INSTALL OFF)
+    set(ENABLE_OBJECT_STREAM OFF)
+    set(GENERATE_DEBUG_SYMBOLS OFF)
+    set(OVERRIDE_CXX_FLAGS OFF)
+    set(INTERPROCEDURAL_OPTIMIZATION OFF)
+    set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF)
+    set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF)
+    set(PROFILER_IN_DEBUG_AND_RELEASE OFF)
+    set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
+    foreach(instructions SSE4_1 SSE4_2 AVX AVX2 LZCNT TZCNT F16C FMADD)
+        set(USE_${instructions} ${KAY_X86_64_V3})
+    endforeach()
+    foreach(compute DX12 VK MTL CPU_COMPUTE)
+        set(JPH_USE_${compute} OFF)
+    endforeach()
+    FetchContent_Declare(jolt
+        URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.tar.gz
+        URL_HASH SHA256=9a0a405f2375dc4bd9f72486c56e1cbc7794c6a62e42fc48fadea45dfc93dacc
+        SOURCE_SUBDIR Build
+        SYSTEM
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(jolt)
+endblock()
+kay_add_license(NAME JoltPhysics VERSION 5.7.0 TERMS "MIT" SOURCE_DIR "${jolt_SOURCE_DIR}" FILES LICENSE)
+# With the sanitizers too: ThreadSanitizer must see the atomics of its jobs.
+target_link_libraries(Jolt PRIVATE kay-sanitizers)
+kay_optimize_in_debug(Jolt)
 
 # Tracy, the profiler's client, only with KAY_TRACY (the profile preset). The client is one source file, built
 # into TracyClient, which kay-core links behind kay/core/Profile.h.

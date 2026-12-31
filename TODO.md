@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2 e M10.3 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. La prossima è M10.4, la fisica con Jolt, da approvare prima di cominciare).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2 e M10.3 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. È in corso M10.4, la fisica con Jolt, approvata il 31 dicembre 2026).
 
 ## Come si usa
 
@@ -87,7 +87,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | fatta |
 | | M10.2 Modulo game e passo fisso | fatta |
 | | M10.3 Gamepad e input ad azioni | fatta |
-| | M10.4 Fisica con Jolt | da fare |
+| | M10.4 Fisica con Jolt | in corso |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
 | | M11.2 Eventi, bus e voci | da fare |
@@ -266,8 +266,8 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M9 | Trasparenti nella v0.1.3 | *Decisa il 16 dicembre 2026:* sì, un pass forward con le luci clustered (M9.4) | — |
 | M10 | Prima o terza persona | *Decisa il 16 dicembre 2026:* entrambe, con un interruttore. Si costruisce un engine, non un gioco: controller e camera sono componenti riusabili, e il gioco sceglie. Anche il contenuto delle prove deve essere riusabile | D2 |
 | M10 | Modello delle entità | *Decisa il 16 dicembre 2026:* un ECS scritto da noi, da M10.1 (supera la decisione del 10 dicembre 2026). La scena diventa l'ECS: trasformazione, genitore, mesh, luce e camera sono componenti, e la gerarchia è un sistema. Il nucleo sta in `scene`, `game` aggiunge i suoi componenti e i sistemi nei lavori del job system. EnTT e flecs restano esclusi | D4 |
-| M10 | Jolt | *Decisa il 16 dicembre 2026:* si chiede al progetto quando si arriva a M10.4 | — |
-| M10 | Forme di collisione | Il cooker le ricava dalle mesh, semplificate; una mesh di Blender chiamata `<mesh>.collision` le sostituisce | — |
+| M10 | Jolt | *Decisa il 31 dicembre 2026:* approvata, versione 5.7.0 | — |
+| M10 | Forme di collisione | *Decisa il 31 dicembre 2026:* le calcola il cooker dalle mesh, e il gioco le legge già pronte. Mesh semplificate per ciò che non si muove, box o involucri convessi per ciò che si muove. Una mesh di Blender chiamata `<mesh>.collision` le sostituisce | — |
 | M11 | Audio | *Il 16 dicembre 2026 il progetto ha deciso di sceglierlo all'inizio di M11.* Raccomandazione: miniaudio, con l'audio delle stanze scritto da noi. Steam Audio dopo le misure. FMOD e Wwise solo se arriva un sound designer o se le console diventano un obiettivo | D9 |
 | M11 | Uscita audio | Con D9. Raccomandazione: miniaudio parla direttamente con il sistema: PipeWire, PulseAudio o ALSA, e WASAPI su Windows | D10 |
 | M11 | Formati audio | Con D9. Raccomandazione: effetti in WAV (PCM o ADPCM), musica e voci in Vorbis | D11 |
@@ -330,7 +330,7 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | M8 | meshoptimizer 1.0 | MIT | Ordine di vertici e indici, codec, semplificazione (anche per le collisioni di M10) | **Approvata.** Nel cooker; a runtime solo i decodificatori |
 | M8 | bc7enc_rdo | MIT o pubblico dominio | Encoder BC1–BC7 nel cooker | **Approvata.** Alternative: Compressonator, ISPC Texture Compressor |
 | M8 | stb_image_resize2 | MIT o pubblico dominio | Mipmap di qualità nel cooker | **Approvata.** Dallo stesso repository di stb_image |
-| M10 | Jolt Physics 5.7 o successiva | MIT | Fisica e controller del personaggio | Si chiede quando si arriva a M10.4. Ha uno stato globale (factory, allocatore): eccezione da scrivere in §8, come volk |
+| M10 | Jolt Physics 5.7 o successiva | MIT | Fisica e controller del personaggio | Approvata il 31 dicembre 2026. Ha uno stato globale (factory, allocatore), chiuso in `physics::PhysicsLibrary`: è un'eccezione, scritta in ARCHITECTURE.md §8 |
 | M11 | miniaudio | Pubblico dominio o MIT-0 | Dispositivo, mixer, decodifica, suono 3D | Si decide all'inizio di M11 |
 | M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | Si decide all'inizio di M11 |
 | M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
@@ -4760,12 +4760,11 @@ Decisioni prese il 16 dicembre 2026 (tabella delle decisioni in cima al piano):
 
 - **Modello delle entità (D4):** un ECS scritto da noi, da subito (M10.1). La scena diventa l'ECS.
 - **Prima o terza persona (D2):** entrambe, con un interruttore. Si costruisce un engine, non un gioco: controller e camera sono riusabili, e anche il contenuto delle prove deve esserlo.
-- **Jolt:** si chiede al progetto quando si arriva a M10.4, prima di cominciarla.
-- Da decidere ancora: le forme di collisione, prima di M10.4.
+- **Jolt** e le **forme di collisione:** decise il 31 dicembre 2026, all'inizio di M10.4.
 
 Moduli nuovi, come propone il documento sui sottosistemi:
 
-- **`physics`:** Jolt dietro un'API nostra; usa `core`, `math` e `assets`.
+- **`physics`:** Jolt dietro un'API nostra; usa `core` e `math`.
 - **`game`:** ciclo a passo fisso, azioni e personaggio, i componenti di gioco e i loro sistemi; copia i dati tra l'ECS, la fisica, l'audio e la `RenderView`; usa tutti i moduli. Prende il posto di ciò che oggi fa la sandbox, come la copia della scena.
 
 ### M10.1 · ECS: la scena diventa un mondo di entità
@@ -4965,9 +4964,9 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.4 · Fisica con Jolt
 
-**Stato:** da fare
+**Stato:** in corso
 
-**Prima di cominciare** si avvisa il progetto e si chiede l'approvazione di Jolt (richiesta del 16 dicembre 2026).
+**Prima di cominciare** si avvisa il progetto e si chiede l'approvazione di Jolt (richiesta del 16 dicembre 2026): approvata il 31 dicembre 2026, con le forme di collisione qui sotto.
 
 **Obiettivo.** Nasce `physics`, sopra Jolt: un mondo con i corpi statici della stanza e del livello, cotti dal cooker, e le query del gameplay (raggio, sweep, sovrapposizione). Il disegno di debug mostra le forme.
 
@@ -4993,8 +4992,8 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Lavoro**
 
-- [ ] Jolt in `KayDependencies.cmake`.
-- [ ] Il modulo `physics`.
+- [x] Jolt in `KayDependencies.cmake`.
+- [x] Il modulo `physics`.
 - [ ] Cooker: le forme di collisione.
 - [ ] `game`: il componente del corpo fisico e il sistema che copia tra Jolt e l'ECS.
 
@@ -5018,7 +5017,13 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Note di lavoro**
 
-—
+- Parte 1, Jolt e il modulo `physics`:
+  - Jolt 5.7.0 si compila con le istruzioni dell'engine (SSE2, o quelle di `KAY_X86_64_V3`), perché i suoi header scelgono il codice dalle macro del compilatore. Restano fuori profiler, renderer di debug, `ObjectStream` e i calcoli su GPU.
+  - `PhysicsLibrary` tiene lo stato globale di Jolt, manda i suoi messaggi al log e i suoi assert ai nostri, e conta i byte che chiede.
+  - `JoltJobs` dà i lavori di Jolt al `JobSystem`. Chi aspetta una barriera esegue i lavori che nessuno ha preso: per questo non serve una coda nostra, e con un thread solo funziona uguale.
+  - `physics` non dipende da `assets`, come diceva il piano: una forma si legge da byte (`CollisionShape::load`), e non le importa da dove vengano.
+  - Raggi e sweep vedono le due facce di una mesh; i corpi che si muovono ne toccano solo quella esterna, come fa Jolt.
+  - Test in `tests/physics/`: quelli del piano, più lo stesso risultato con 1 e 4 thread, e un passo che a regime non chiede memoria.
 
 ### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 

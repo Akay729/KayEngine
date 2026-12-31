@@ -43,7 +43,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 | `cmake/` | opzioni del compilatore, dipendenze, compilazione shader |
 
 - Un modulo dipende solo da quelli precedenti nella tabella dei moduli di ARCHITECTURE.md.
-- SDL si usa solo in `platform`, Vulkan solo in `rhi`, yyjson solo in `io` (`kay/io/Json.h`). Gli header pubblici di `platform` non includono SDL.
+- SDL si usa solo in `platform`, Vulkan solo in `rhi`, yyjson solo in `io` (`kay/io/Json.h`), Jolt solo in `physics`. Gli header pubblici di `platform` non includono SDL.
 - GLM si usa attraverso `kay::math` (`#include "kay/math/Math.h"`): le sue macro di configurazione stanno sul target `kay-glm`, quindi ogni file le vede uguali.
 - `render` non conosce `scene`; `assets` non conosce la GPU. `scene` si costruisce da `assets::SceneAsset`; la copia dalla scena alla `render::RenderView` sta in `game` (`kay/game/SceneView.h`). I test compilano i file della sandbox e di `kay-cook`, tranne i `main.cpp` (`tests/sandbox/`, `tests/cook/`).
 - Un solo `rhi::Device` alla volta per processo, anche nei test: volk tiene i puntatori alle funzioni Vulkan in variabili globali.
@@ -56,7 +56,7 @@ clang-format -i <file>                   # formattazione (.clang-format nella ra
 - Namespace: `kay` per core, `kay::<modulo>` per gli altri.
 - Tipi a larghezza fissa da `kay/core/Types.h` (`u32`, `f32`, ...).
 - Errori: `KAY_ASSERT` per gli errori di programmazione; `std::optional` o `bool` e un log di errore per i fallimenti recuperabili; `kay::panic` per quelli irrecuperabili.
-- Niente stato globale modificabile. Due eccezioni: la configurazione del log in `Log.cpp` e il puntatore che legge il gestore dei segnali in `CrashHandler.cpp`.
+- Niente stato globale modificabile. Tre eccezioni: la configurazione del log in `Log.cpp`, il puntatore che legge il gestore dei segnali in `CrashHandler.cpp` e lo stato di Jolt, creato e distrutto da `physics::PhysicsLibrary`.
 - Identificatori, commenti e messaggi in inglese; documentazione in italiano.
 - Ogni file sorgente inizia con `// SPDX-License-Identifier: MIT` (`#` nei file CMake).
 - Shader: matrici per colonne in memoria, si scrive `mul(M, v)`; i nomi degli entry point restano nello SPIR-V.

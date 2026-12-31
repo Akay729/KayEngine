@@ -56,8 +56,8 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | `assets` | modelli, materiali e immagini in memoria; lettura dei formati cotti | `core`, `math`, `io` |
 | `scene` | trasformazioni, istanze, luci, camera, celle e portali | `core`, `math`, `assets` |
 | `render` | render graph, pass, materiali, interfaccia ImGui, impostazioni, pannello di debug e console | `core`, `math`, `platform`, `rhi`, `assets` |
+| `physics` | corpi, passo e query, con Jolt; il controller del personaggio arriva con M10.5 | `core`, `math` |
 | `import` | lettura di glTF, PNG e JPEG e scrittura dei formati cotti; per gli strumenti, fuori dal gioco | `core`, `math`, `io`, `assets` |
-| `physics` (M10) | corpi, query e controller del personaggio, con Jolt | `core`, `math`, `assets` |
 | `audio` (M11) | mixer, eventi e suono 3D, con miniaudio | `core`, `math`, `io`, `assets` |
 | `anim` (M26) | scheletri, clip, fusione e IK, con ozz-animation | `core`, `math`, `assets` |
 | `nav` (M30) | navmesh e percorsi, con Recast e Detour | `core`, `math`, `assets` |
