@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+add_library(kay-game STATIC)
+add_library(kay::game ALIAS kay-game)
+
+target_sources(kay-game
+    PRIVATE
+        src/FixedStepClock.cpp
+        src/FlyCamera.cpp
+        src/Motion.cpp
+        src/SceneView.cpp
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS include
+        FILES
+            include/kay/game/FixedStepClock.h
+            include/kay/game/FlyCamera.h
+            include/kay/game/Motion.h
+            include/kay/game/SceneView.h)
+
+# game is where the modules that do not know each other meet (ARCHITECTURE.md §3): it moves the entities of
+# scene and copies them into the RenderView of render. It is the last module, and may use all the others.
+target_link_libraries(kay-game
+    PUBLIC kay::core kay::math kay::assets kay::scene kay::render
+    PRIVATE kay-engine-options)

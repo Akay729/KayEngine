@@ -3,23 +3,23 @@
 // materials (--scene spheres) or a textured cube, over a background that slowly changes color. All three are
 // scene assets (SceneSetup.h): the meshes, materials and images go to the GPU (render::GpuAssets), and a
 // scene::Scene places them and holds the lights and the camera. Every frame what render draws is copied out
-// of the scene into a render::RenderView (SceneView.h), and render::Renderer adds the standard frame to the
-// render graph, ending in the backbuffer: the pass "GBuffer" draws the RenderView into the G-buffer, at the
-// resolution of the settings; the passes "AmbientOcclusion" and "AmbientOcclusionFilter", at half resolution
-// between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute from it how much of the ambient
-// light reaches each pixel; the pass "Lighting" adds to its hdr target the light of the scene's lights and of
-// a uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass "Tonemap" brings it
-// onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView". The sandbox adds the
-// pass "ImGui", which draws two windows over it. The debug panel shows the frame rate and the CPU and GPU
-// times of the frame and of each pass, the parts of the meshes drawn and culled, the lights, and changes the
-// settings (vsync, anisotropy, resolution, the view of the G-buffer, the frustum culling, the exposure and
-// the tonemapping, the emitted and the ambient light with its occlusion, the passes "GBuffer",
-// "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the scene and
-// saves them into a file beside it (SceneLights.h); a scene without lights gets a directional light from
-// above (SceneView.h). The console (F2) shows the log and changes the same settings by name, as --set does. A
-// free camera explores the scene with mouse and keyboard, when ImGui does not want them. The title shows the
-// frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without
-// restarting.
+// of the scene into a render::RenderView (kay/game/SceneView.h), and render::Renderer adds the standard frame
+// to the render graph, ending in the backbuffer: the pass "GBuffer" draws the RenderView into the G-buffer,
+// at the resolution of the settings; the passes "AmbientOcclusion" and "AmbientOcclusionFilter", at half
+// resolution between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute from it how much of the
+// ambient light reaches each pixel; the pass "Lighting" adds to its hdr target the light of the scene's
+// lights and of a uniform ambient light; the pass "Exposure" measures how bright hdr is, and the pass
+// "Tonemap" brings it onto the backbuffer, or, to inspect the G-buffer, the image of the pass "GBufferView".
+// The sandbox adds the pass "ImGui", which draws two windows over it. The debug panel shows the frame rate
+// and the CPU and GPU times of the frame and of each pass, the parts of the meshes drawn and culled, the
+// lights, and changes the settings (vsync, anisotropy, resolution, the view of the G-buffer, the frustum
+// culling, the exposure and the tonemapping, the emitted and the ambient light with its occlusion, the passes
+// "GBuffer", "AmbientOcclusion" and "Lighting"). The window "Scene" (SceneWindow.h) changes the lights of the
+// scene and saves them into a file beside it; a scene without lights gets a directional light from above
+// (SceneLights.h). The console (F2) shows the log and changes the same settings by name, as
+// --set does. A free camera explores the scene with mouse and keyboard, when ImGui does not want them. The
+// title shows the frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines
+// without restarting.
 
 #include <algorithm>
 #include <array>
@@ -49,7 +49,6 @@
 #include "SceneLights.h"
 #include "SceneLoader.h"
 #include "SceneSetup.h"
-#include "SceneView.h"
 #include "SceneWindow.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/core/CVar.h"
@@ -64,6 +63,8 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
+#include "kay/game/FlyCamera.h"
+#include "kay/game/SceneView.h"
 #include "kay/import/LightsFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/SettingsFile.h"
@@ -110,6 +111,7 @@ using kay::f64;
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::game::FlyCameraInput;
 using kay::io::FileSystem;
 using kay::io::MountAccess;
 using kay::io::SettingsFile;
@@ -157,7 +159,6 @@ using kay::sandbox::SceneLoader;
 using kay::sandbox::SceneSetup;
 using kay::sandbox::SceneWindow;
 using kay::scene::Camera;
-using kay::scene::FlyCameraInput;
 
 constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
 // Of user:/settings.json: raised when a variable changes name or meaning (SettingsFileDesc::version).
@@ -316,8 +317,6 @@ constexpr usize kMaxFrameTimes = 1'000'000;
 constexpr f32 kLookRadiansPerPixel = 0.0025f; // about 0.14 degrees per pixel of mouse motion
 constexpr f32 kMoveSpeed = 3.0f;              // meters per second
 constexpr f32 kFastMoveSpeed = 12.0f;         // with Shift
-// Longest time step the camera moves by: after a stall (a window drag, a breakpoint) it does not jump away.
-constexpr f32 kMaxCameraStep = 0.1f;
 
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
@@ -1565,7 +1564,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     ShaderReloader shaderReloader;
 
     // The scene: an entity for each node of the asset, one for each light, and the camera. Every frame, what
-    // render draws is copied out of the scene into renderView (SceneView.h), whose lists keep
+    // render draws is copied out of the scene into renderView (kay/game/SceneView.h), whose lists keep
     // their memory.
     kay::scene::Scene scene;
     kay::scene::AssetPlacement placement;
@@ -1631,10 +1630,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // The cells of the level that the camera sees, and what they leave out of the view.
     kay::scene::VisibleCells visibleCells;
     Mat4 visibleClipFromWorld(1.0f); // the view and projection they were found with
-    kay::sandbox::HiddenFromView hidden;
+    kay::game::HiddenFromView hidden;
     // The shapes drawn over the image, chosen in the section "Debug" of the panel.
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
+    kay::game::FlyCamera flyCamera;
     bool looking = false; // right mouse button held: relative mouse mode, the mouse turns the camera
 
     Input input;
@@ -1644,7 +1644,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::Stopwatch frameStopwatch;
     // frameStopwatch measures the interval since the previous drawn frame, with no skipped frame in between.
     bool frameIntervalValid = false;
-    kay::Stopwatch stepStopwatch;
+    kay::Stopwatch timeStopwatch; // time since the previous iteration, for the camera
     u64 frameCount = 0;
     u64 drawnFrames = 0;
     u64 lastTimedFrame = 0; // FrameTimings::frameNumber of the last times taken into the statistics
@@ -1700,9 +1700,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
             kay::logDebug("Window resized to {}x{} pixels", size.width, size.height);
         }
 
-        // The camera moves by the real time since the previous iteration, drawn or not.
-        const f32 step = std::min(static_cast<f32>(stepStopwatch.elapsedSeconds()), kMaxCameraStep);
-        stepStopwatch.reset();
+        // The real time since the previous iteration, drawn or not.
+        const u64 frameNanoseconds = timeStopwatch.elapsedNanoseconds();
+        timeStopwatch.reset();
         // Looking around starts with a press of the right button outside ImGui's windows and lasts while the
         // button is held.
         const bool startLooking = !looking && input.wasMouseButtonPressed(MouseButton::Right) &&
@@ -1714,7 +1714,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             looking = startLooking;
             window->setRelativeMouseMode(looking); // logs on failure; the mouse then still turns the camera
         }
-        kay::scene::applyFlyInput(camera, flyInputFrom(input, looking, keyboardFree), step);
+        flyCamera.update(camera, flyInputFrom(input, looking, keyboardFree), frameNanoseconds);
         // --camera-move: the same step at every frame, drawn or not, as --frames counts them: a run with
         // --frames ends at the same place every time.
         if (options.cameraMove)
@@ -1831,7 +1831,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 visibleClipFromWorld = camera.projectionMatrix(aspect) * camera.viewMatrix();
                 visibleCells.update(scene.cells(), camera.position, visibleClipFromWorld);
             }
-            hidden = kay::sandbox::fillRenderView(scene, aspect, renderView, &visibleCells);
+            hidden = kay::game::fillRenderView(scene, aspect, renderView, &visibleCells);
             const f64 viewMilliseconds = viewStopwatch.elapsedMilliseconds();
             renderView.camera.previousClipFromWorld = previousClipFromWorld;
             previousClipFromWorld = renderView.camera.projection * renderView.camera.view;

@@ -8,9 +8,9 @@
 
 #include <imgui.h>
 
-#include "SceneView.h"
 #include "kay/assets/Image.h"
 #include "kay/core/Profile.h"
+#include "kay/game/SceneView.h"
 #include "kay/math/Bounds.h"
 
 namespace kay::sandbox
@@ -102,7 +102,7 @@ void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
     scene.world().each<const scene::LightSource, const scene::WorldTransform>(
         [&draw](const scene::LightSource& source, const scene::WorldTransform& place)
         {
-            const render::RenderLight light = renderLight(source.light, place.matrix());
+            const render::RenderLight light = game::renderLight(source.light, place.matrix());
             const render::DebugColor color = lightColor(light.color);
             const f32 length = light.range > 0.0f ? light.range : kLightShapeLength;
             switch (light.type)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The free-flying camera: directions from yaw and pitch, movement and the pitch limit; its exposure value.
+// The camera: directions from yaw and pitch, its view matrix and its exposure value.
 #include <cmath>
 
 #include <doctest/doctest.h>
@@ -15,7 +15,6 @@ using kay::f32;
 using kay::math::Vec3;
 using kay::math::Vec4;
 using kay::scene::Camera;
-using kay::scene::FlyCameraInput;
 
 void checkNear(const Vec3& actual, const Vec3& expected)
 {
@@ -94,58 +93,4 @@ TEST_CASE("scene::Camera: aperture, shutter time and ISO give the exposure value
 
     // The defaults are for a room lit by its lamps.
     CHECK(Camera{}.ev100() == doctest::Approx(5.878f).epsilon(0.001));
-}
-
-TEST_CASE("scene::applyFlyInput: moving forward follows the view direction")
-{
-    Camera camera;
-    camera.yaw = kay::math::radians(-90.0f); // looking along +X
-    camera.pitch = kay::math::radians(30.0f);
-    FlyCameraInput input;
-    input.move = Vec3(0.0f, 0.0f, 1.0f);
-    input.speed = 2.0f;
-    kay::scene::applyFlyInput(camera, input, 0.5f);
-    // One meter along the view direction, upwards too.
-    checkNear(camera.position, Vec3(std::sqrt(3.0f) * 0.5f, 0.5f, 0.0f));
-
-    SUBCASE("sideways and up stay horizontal and vertical")
-    {
-        const Vec3 start = camera.position;
-        input.move = Vec3(1.0f, 0.0f, 0.0f);
-        kay::scene::applyFlyInput(camera, input, 0.5f);
-        checkNear(camera.position - start, Vec3(0.0f, 0.0f, 1.0f)); // the right of +X is +Z
-        input.move = Vec3(0.0f, -1.0f, 0.0f);
-        kay::scene::applyFlyInput(camera, input, 0.5f);
-        checkNear(camera.position - start, Vec3(0.0f, -1.0f, 1.0f));
-    }
-    SUBCASE("diagonals are not faster")
-    {
-        const Vec3 start = camera.position;
-        input.move = Vec3(1.0f, 0.0f, 1.0f);
-        kay::scene::applyFlyInput(camera, input, 0.5f);
-        CHECK(glm::length(camera.position - start) == doctest::Approx(1.0f));
-    }
-}
-
-TEST_CASE("scene::applyFlyInput: the pitch stops at 89 degrees and the yaw wraps around")
-{
-    Camera camera;
-    FlyCameraInput input;
-    input.pitchDelta = 3.0f;
-    kay::scene::applyFlyInput(camera, input, 0.016f);
-    CHECK(camera.pitch == doctest::Approx(kay::scene::kMaxPitch));
-    CHECK(kay::math::degrees(camera.pitch) == doctest::Approx(89.0f));
-    input.pitchDelta = -10.0f;
-    kay::scene::applyFlyInput(camera, input, 0.016f);
-    CHECK(camera.pitch == doctest::Approx(-kay::scene::kMaxPitch));
-
-    input.pitchDelta = 0.0f;
-    input.yawDelta = 1.0f;
-    for (int turn = 0; turn < 100; ++turn)
-    {
-        kay::scene::applyFlyInput(camera, input, 0.016f);
-        CHECK(std::abs(camera.yaw) <= kay::math::kPi);
-    }
-    // 100 radians are 15 full turns plus 5.75 radians, that is -0.53 radians.
-    CHECK(camera.yaw == doctest::Approx(std::remainder(100.0f, 2.0f * kay::math::kPi)).epsilon(1e-4));
 }

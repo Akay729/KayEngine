@@ -27,6 +27,10 @@ add_executable(kay-tests
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
+    game/FixedStepClockTests.cpp
+    game/FlyCameraTests.cpp
+    game/MotionTests.cpp
+    game/SceneViewTests.cpp
     import/CellsTests.cpp
     import/CookedWriterTests.cpp
     import/GltfTests.cpp
@@ -42,6 +46,7 @@ add_executable(kay-tests
     io/SettingsFileTests.cpp
     math/BoundsTests.cpp
     math/MathTests.cpp
+    math/PoseTests.cpp
     platform/FileWatcherTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
@@ -93,7 +98,6 @@ add_executable(kay-tests
     sandbox/SceneLightsTests.cpp
     sandbox/SceneLoaderTests.cpp
     sandbox/SceneSetupTests.cpp
-    sandbox/SceneViewTests.cpp
     sandbox/SceneWindowTests.cpp
     scene/CameraTests.cpp
     scene/CellGraphTests.cpp
@@ -108,19 +112,17 @@ add_executable(kay-tests
 # exceptions and RTTI, which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not
 # reach this target.
 target_link_libraries(kay-tests
-    PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render kay::import
-            doctest::doctest kay-bc7enc meshoptimizer kay-warnings kay-sanitizers kay-architecture)
+    PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render kay::game
+            kay::import doctest::doctest kay-bc7enc meshoptimizer kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
-# the setup of the scenes, their lights, the bridge between scene and render, the window "Scene" and the
-# shapes of the debug drawing.
+# the setup of the scenes, their lights, the window "Scene" and the shapes of the debug drawing.
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLoader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
-                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # And everything of kay-cook but its command line (tests/cook/).

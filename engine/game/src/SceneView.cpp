@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: MIT
-#include "SceneView.h"
+#include "kay/game/SceneView.h"
 
 #include <algorithm>
-#include <cmath>
 #include <optional>
 #include <span>
-#include <utility>
 
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Profile.h"
-#include "kay/math/Math.h"
 
-namespace kay::sandbox
+namespace kay::game
 {
 namespace
 {
@@ -23,49 +20,6 @@ namespace
 }
 
 } // namespace
-
-math::Vec3 fallbackLightDirection()
-{
-    return glm::normalize(math::Vec3(-0.3f, -1.0f, -0.5f));
-}
-
-bool addFallbackLight(scene::Scene& scene)
-{
-    if (scene.world().store<scene::LightSource>().size() > 0)
-    {
-        return false;
-    }
-    // A light shines along its entity's -Z axis: the inverse of a view matrix turns a camera's -Z, the
-    // direction it looks along, into the world direction it was built with.
-    scene::EntityDesc desc;
-    desc.name = "Fallback light";
-    desc.transform =
-        glm::inverse(glm::lookAt(math::Vec3(0.0f), fallbackLightDirection(), math::Vec3(0.0f, 1.0f, 0.0f)));
-    assets::Light light;
-    light.name = desc.name;
-    light.type = assets::LightType::Directional;
-    light.intensity = kFallbackLightIlluminance;
-    scene.world().add(scene.createEntity(desc), scene::LightSource(std::move(light)));
-    return true;
-}
-
-void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count)
-{
-    for (u32 i = 0; i < count; ++i)
-    {
-        const f32 angle = 2.0f * math::kPi * static_cast<f32>(i) / static_cast<f32>(count);
-        scene::EntityDesc desc;
-        desc.name = "Circle light";
-        desc.transform =
-            glm::translate(math::Mat4(1.0f),
-                           center + kLightCircleRadius * math::Vec3(std::cos(angle), 0.0f, std::sin(angle)));
-        assets::Light light;
-        light.name = desc.name;
-        light.type = assets::LightType::Point;
-        light.intensity = kLightCircleIntensity / static_cast<f32>(count);
-        scene.world().add(scene.createEntity(desc), scene::LightSource(std::move(light)));
-    }
-}
 
 HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view,
                               const scene::VisibleCells* visible)
@@ -144,4 +98,4 @@ render::RenderLight renderLight(const assets::Light& light, const math::Mat4& wo
     return out;
 }
 
-} // namespace kay::sandbox
+} // namespace kay::game

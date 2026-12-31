@@ -75,20 +75,21 @@ sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel spirv-tools vulkan-loa
 | Modulo | Responsabilità | Dipende da |
 | --- | --- | --- |
 | `core` | log, assert, stack e crash, handle, file, tempo, job system, variabili e comandi | — |
-| `math` | vettori, matrici, quaternioni: GLM con le convenzioni della sezione 4; volumi (box, sfere, frustum) | `core` |
+| `math` | vettori, matrici, quaternioni: GLM con le convenzioni della sezione 4; pose e la loro interpolazione; volumi (box, sfere, frustum) | `core` |
 | `platform` | finestra, input (anche di testo), cartella dei dati utente, processi, avviso quando un file cambia (unico a usare SDL) | `core` |
 | `io` | file con percorsi logici, pacchetti, lettura asincrona, compressione, JSON, impostazioni salvate (unico a usare yyjson e zstd) | `core` |
 | `rhi` | device, swapchain, risorse, comandi (unico a usare Vulkan) | `core`, `platform` |
 | `assets` | scene, mesh, materiali e immagini in memoria della CPU; lettura dei formati cotti | `core`, `math`, `io` |
 | `scene` | il mondo di entità e componenti (ECS): trasformazioni in gerarchia, istanze, luci, camera; celle e portali | `core`, `math`, `assets` |
 | `render` | render graph, pass, materiali, upload su GPU, interfaccia ImGui | `core`, `math`, `platform`, `rhi`, `assets` |
+| `game` | il ciclo a passo fisso, ciò che si muove tra un passo e l'altro, la camera libera, la copia della scena nella `RenderView` | tutti i precedenti |
 | `import` | lettura dei formati sorgente (glTF, PNG, JPEG) e scrittura di quelli cotti. Nessun modulo lo usa: lo collegano gli strumenti e i programmi che lo vogliono | `core`, `math`, `io`, `assets` |
-| `sandbox` | eseguibile: ciclo principale, collega `scene` a `render` | tutti |
+| `sandbox` | eseguibile: ciclo principale, scene di prova, pannelli | tutti |
 
-- **`render` non conosce `scene`.** Ogni frame `sandbox` copia ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci). Così il renderer si prova da solo e in futuro può girare su un altro thread.
+- **`render` non conosce `scene`.** Ogni frame `game` copia ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci): è il modulo in cui si incontrano quelli che non si conoscono. Così il renderer si prova da solo e in futuro può girare su un altro thread.
 - **`assets` non conosce la GPU.** È una modifica rispetto al documento di ricerca: permette al cooker di girare senza device.
 - **`import` sta fuori dal gioco** (da M8.2): un gioco che legge solo dati cotti non lo collega, e con lui restano fuori cgltf, stb_image e gli encoder.
-- I moduli delle tappe successive entrano nella tabella quando nascono: `physics` e `game` in M10, `audio` in M11, gli strumenti `editor` e `bake` in M13 e M14 (v0.3), `ui` in M22 (v0.5), `anim` in M26 (v0.6), `nav` in M30 (v0.7). Il loro posto previsto è nel piano, in [TODO.md](TODO.md).
+- I moduli delle tappe successive entrano nella tabella quando nascono: `physics` in M10, `audio` in M11, gli strumenti `editor` e `bake` in M13 e M14 (v0.3), `ui` in M22 (v0.5), `anim` in M26 (v0.6), `nav` in M30 (v0.7). Il loro posto previsto è nel piano, in [TODO.md](TODO.md).
 
 ```text
 engine/<modulo>/include/kay/<modulo>/   header pubblici, un target CMake per modulo

@@ -45,21 +45,4 @@ struct Camera
     [[nodiscard]] f32 ev100() const;
 };
 
-// What the player asks of a flying camera in one frame, already translated from keys and mouse by the
-// program: scene does not know platform.
-struct FlyCameraInput
-{
-    // Movement: x to the right, y up along the world's Y, z forward along the view direction (up or down too,
-    // when the camera looks up or down). Each component from -1 to 1; a longer vector is shortened to length
-    // 1, so moving diagonally is not faster.
-    math::Vec3 move{0.0f};
-    f32 yawDelta = 0.0f;   // radians; positive turns left
-    f32 pitchDelta = 0.0f; // radians; positive looks up
-    f32 speed = 3.0f;      // meters per second at full movement
-};
-
-// Turns the camera, then moves it for `deltaSeconds`. The pitch stops at ±kMaxPitch, so the view never turns
-// upside down; the yaw stays within [-pi, pi].
-void applyFlyInput(Camera& camera, const FlyCameraInput& input, f32 deltaSeconds);
-
 } // namespace kay::scene

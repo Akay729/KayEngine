@@ -5,6 +5,7 @@
 #include <cmath>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace kay::sandbox
@@ -159,6 +160,49 @@ bool saveSceneLights(const scene::Scene& scene, std::span<const std::filesystem:
     const std::vector<import::PlacedLight> lights = placedLights(scene);
     return std::all_of(paths.begin(), paths.end(), [&lights](const std::filesystem::path& path)
                        { return import::saveLights(lights, path); });
+}
+
+math::Vec3 fallbackLightDirection()
+{
+    return glm::normalize(math::Vec3(-0.3f, -1.0f, -0.5f));
+}
+
+bool addFallbackLight(scene::Scene& scene)
+{
+    if (scene.world().store<scene::LightSource>().size() > 0)
+    {
+        return false;
+    }
+    // A light shines along its entity's -Z axis: the inverse of a view matrix turns a camera's -Z, the
+    // direction it looks along, into the world direction it was built with.
+    scene::EntityDesc desc;
+    desc.name = "Fallback light";
+    desc.transform =
+        glm::inverse(glm::lookAt(math::Vec3(0.0f), fallbackLightDirection(), math::Vec3(0.0f, 1.0f, 0.0f)));
+    assets::Light light;
+    light.name = desc.name;
+    light.type = assets::LightType::Directional;
+    light.intensity = kFallbackLightIlluminance;
+    scene.world().add(scene.createEntity(desc), scene::LightSource(std::move(light)));
+    return true;
+}
+
+void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count)
+{
+    for (u32 i = 0; i < count; ++i)
+    {
+        const f32 angle = 2.0f * math::kPi * static_cast<f32>(i) / static_cast<f32>(count);
+        scene::EntityDesc desc;
+        desc.name = "Circle light";
+        desc.transform =
+            glm::translate(math::Mat4(1.0f),
+                           center + kLightCircleRadius * math::Vec3(std::cos(angle), 0.0f, std::sin(angle)));
+        assets::Light light;
+        light.name = desc.name;
+        light.type = assets::LightType::Point;
+        light.intensity = kLightCircleIntensity / static_cast<f32>(count);
+        scene.world().add(scene.createEntity(desc), scene::LightSource(std::move(light)));
+    }
 }
 
 } // namespace kay::sandbox

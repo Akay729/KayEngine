@@ -24,9 +24,8 @@ target_sources(kay-scene
             include/kay/scene/VisibleCells.h
             include/kay/scene/World.h)
 
-# scene knows neither platform nor the GPU (ARCHITECTURE.md §3): the program translates keys and mouse into
-# FlyCameraInput, and copies what render needs out of the scene every frame. It builds itself from assets'
-# SceneAsset, and keeps assets' light description.
+# scene knows neither platform nor the GPU (ARCHITECTURE.md §3): game moves its entities, and copies what render
+# needs out of it every frame. It builds itself from assets' SceneAsset, and keeps assets' light description.
 target_link_libraries(kay-scene
     PUBLIC kay::core kay::math kay::assets
     PRIVATE kay-engine-options)

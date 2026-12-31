@@ -85,7 +85,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M9.3 Luci clustered | fatta |
 | | M9.4 Pass dei trasparenti | fatta |
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | fatta |
-| | M10.2 Modulo game e passo fisso | da fare |
+| | M10.2 Modulo game e passo fisso | in corso |
 | | M10.3 Gamepad e input ad azioni | da fare |
 | | M10.4 Fisica con Jolt | da fare |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
@@ -4836,7 +4836,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.2 · Modulo game e passo fisso
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Nasce `game`. La logica, e da M10.4 la fisica, avanzano a passo fisso. Ciò che si muove viene disegnato con una trasformazione interpolata tra gli ultimi due passi, così il movimento resta fluido a ogni frame rate.
 
@@ -4879,7 +4879,12 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Note di lavoro**
 
-—
+- **Parte 1, 31 dicembre 2026: il modulo.**
+  - `math/Pose.h`: posizione, rotazione e scala, da e verso una matrice, e `interpolate` tra due pose. Serve anche alla fisica (M10.4), che dà posizione e rotazione. Una posa non può contenere un taglio (*shear*), che viene da una rotazione dentro un genitore con scala non uniforme: si perde.
+  - `game::FixedStepClock` conta in nanosecondi interi: con i numeri in virgola mobile, frame lunghi quanto un passo ne farebbero ogni tanto due e ogni tanto nessuno. Il tempo oltre i 4 passi si perde e si conta (`lostNanoseconds`). `TimeControl` (pausa, velocità, passi singoli) è del programma, che lo cambia dal pannello o dalle variabili.
+  - `game::Motion` è il componente di ciò che si muove. `beginStep` apre un passo, i sistemi chiamano `move`, `interpolateMotion` scrive il `Transform` del frame. Chi sta fermo non viene toccato, quindi la scena non lo ricalcola. La velocity non ha bisogno di altro: `WorldTransform::previous` è la trasformazione disegnata nel frame prima.
+  - `game::FlyCamera` prende il posto di `scene::applyFlyInput`. Ha un orologio suo, che la pausa del gioco non tocca (scelta del 31 dicembre 2026), e fino a 6 passi per frame, cioè il limite di 0,1 s che la sandbox aveva già. Il mouse gira la camera subito, senza aspettare il passo.
+  - `game/SceneView.h` è la copia nella `RenderView`, che stava nella sandbox; la luce di riserva e il cerchio di luci sono passati in `sandbox/src/SceneLights.h`.
 
 ### M10.3 · Gamepad e input ad azioni
 

@@ -60,19 +60,4 @@ f32 Camera::ev100() const
     return std::log2(aperture * aperture / shutterTime * (100.0f / iso));
 }
 
-void applyFlyInput(Camera& camera, const FlyCameraInput& input, f32 deltaSeconds)
-{
-    camera.yaw = std::remainder(camera.yaw + input.yawDelta, 2.0f * math::kPi);
-    camera.pitch = std::clamp(camera.pitch + input.pitchDelta, -kMaxPitch, kMaxPitch);
-
-    math::Vec3 move = input.move;
-    const f32 length = glm::length(move);
-    if (length > 1.0f)
-    {
-        move /= length;
-    }
-    const math::Vec3 velocity = camera.right() * move.x + kWorldUp * move.y + camera.forward() * move.z;
-    camera.position += velocity * (input.speed * deltaSeconds);
-}
-
 } // namespace kay::scene

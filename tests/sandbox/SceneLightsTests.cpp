@@ -22,8 +22,10 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
+#include "kay/game/SceneView.h"
 #include "kay/import/LightsFile.h"
 #include "kay/math/Math.h"
+#include "kay/render/RenderView.h"
 #include "kay/scene/Camera.h"
 #include "kay/scene/Scene.h"
 
@@ -295,4 +297,56 @@ TEST_CASE("sandbox::setUpScene: the lights saved beside a scene replace its own 
     writeText(content / "scenes" / "room.lights.gltf", "{ this is not JSON");
     const ExpectedErrors expectedErrors;
     CHECK_FALSE(kay::sandbox::setUpScene("room.gltf", {content, source}).has_value());
+}
+
+TEST_CASE("sandbox::addFallbackLight: a scene without lights gets a directional light from above")
+{
+    Scene scene;
+    CHECK(kay::sandbox::addFallbackLight(scene));
+    CHECK(scene.world().store<kay::scene::LightSource>().size() == 1);
+    scene.updateTransforms();
+    kay::render::RenderView view;
+    kay::game::fillRenderView(scene, 1.0f, view);
+    REQUIRE(view.lights.size() == 1);
+    const kay::render::RenderLight& light = view.lights[0];
+    CHECK(light.type == LightType::Directional);
+    CHECK(light.intensity == kay::sandbox::kFallbackLightIlluminance);
+    checkNear(light.color, {1.0f, 1.0f, 1.0f});
+    // It shines along fallbackLightDirection: down, toward the faces the sandbox's cube shows first.
+    const Vec3 direction = kay::sandbox::fallbackLightDirection();
+    CHECK(glm::length(direction) == doctest::Approx(1.0f));
+    checkNear(light.direction, direction);
+    CHECK(direction.y < -0.5f);
+    for (const Vec3& face : {Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), Vec3(0.0f, 0.0f, 1.0f)})
+    {
+        CHECK(glm::dot(face, -direction) > 0.0f);
+    }
+
+    // A scene that has lights, its own or the fallback one, gets no other.
+    CHECK_FALSE(kay::sandbox::addFallbackLight(scene));
+    CHECK(scene.world().store<kay::scene::LightSource>().size() == 1);
+}
+
+TEST_CASE("sandbox::addLightCircle: point lights on a circle around a point, with the intensity shared")
+{
+    Scene scene;
+    const Vec3 center(1.0f, 1.6f, -2.0f);
+    kay::sandbox::addLightCircle(scene, center, 8);
+    CHECK(scene.world().store<kay::scene::LightSource>().size() == 8);
+    scene.updateTransforms();
+    kay::render::RenderView view;
+    kay::game::fillRenderView(scene, 1.0f, view);
+    REQUIRE(view.lights.size() == 8);
+    f32 total = 0.0f;
+    for (const kay::render::RenderLight& light : view.lights)
+    {
+        CHECK(light.type == LightType::Point);
+        CHECK(light.range == 0.0f);
+        CHECK(light.position.y == doctest::Approx(center.y));
+        CHECK(glm::length(light.position - center) == doctest::Approx(kay::sandbox::kLightCircleRadius));
+        total += light.intensity;
+    }
+    CHECK(total == doctest::Approx(kay::sandbox::kLightCircleIntensity));
+    // A scene with these lights gets no fallback light.
+    CHECK_FALSE(kay::sandbox::addFallbackLight(scene));
 }

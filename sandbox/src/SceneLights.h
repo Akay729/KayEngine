@@ -63,4 +63,26 @@ void chooseShadowLight(scene::Scene& scene, scene::Entity light);
 // Saves the lights of `scene` into each of `paths`, in their order. False (logged) as soon as one fails.
 [[nodiscard]] bool saveSceneLights(const scene::Scene& scene, std::span<const std::filesystem::path> paths);
 
+// The light the sandbox gives a scene that has none, so that it is not lit by the ambient light alone: a
+// white directional light from above, with the illuminance of a room with its lamps on, in lux.
+inline constexpr f32 kFallbackLightIlluminance = 200.0f;
+// The unit vector it shines along: down, slanted toward -X and -Z, so that it lights the faces of the cube
+// the sandbox starts looking at (+X, +Y, +Z) by different amounts.
+[[nodiscard]] math::Vec3 fallbackLightDirection();
+
+// Adds the fallback light to `scene` when it has no lights: a directional light on a new entity, named
+// "Fallback light", turned so that its -Z axis points along fallbackLightDirection. Returns whether it added
+// it; the scene's own lights replace it.
+bool addFallbackLight(scene::Scene& scene);
+
+// The lights of the sandbox's --lights, to measure the pass "Lighting" with a given number of lights: white
+// point lights without a range, on a horizontal circle of kLightCircleRadius meters, kLightCircleIntensity
+// candela in all, whatever their number: about 24 bulbs of 800 lumen.
+inline constexpr f32 kLightCircleRadius = 0.5f;
+inline constexpr f32 kLightCircleIntensity = 1500.0f;
+
+// Adds `count` lights of the circle around `center`, each on an entity of its own: with the center where
+// the camera starts, they light everything the camera sees there, the most work for the pass "Lighting".
+void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count);
+
 } // namespace kay::sandbox
