@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M9.1 è chiusa, sul branch `m9`: il livello di prova di più stanze, con celle e portali. La prossima è M9.2, il culling attraverso i portali. M7 e M8 sono unite a `main`; i tag `v0.1.1` e `v0.1.2` vanno chiesti).
+Ultimo aggiornamento: 31 dicembre 2026 (M9.2 è chiusa, sul branch `m9`: si disegna solo ciò che le porte mostrano. La prossima è M9.3, le luci clustered. M7 e M8 sono unite a `main`; i tag `v0.1.1` e `v0.1.2` vanno chiesti).
 
 ## Come si usa
 
@@ -81,7 +81,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M8.5 Caricamento asincrono sulla GPU | fatta |
 | | M8.6 Ricarica a caldo dei contenuti | fatto |
 | M9 | M9.1 Livello di più stanze, celle e portali | fatta |
-| | M9.2 Culling attraverso i portali | da fare |
+| | M9.2 Culling attraverso i portali | fatta |
 | | M9.3 Luci clustered | da fare |
 | | M9.4 Pass dei trasparenti | da fare |
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | da fare |
@@ -4552,13 +4552,13 @@ Criterio della tappa:
 - **L'emissivo.** Le luci colorate del livello uscivano bianche: la sandbox moltiplica per 100 l'emissivo dei file di `--scene`, scritto di solito senza unità. Ora non lo fa se il file usa `KHR_materials_emissive_strength`.
 - **I bordi delle celle** si disegnano 35 cm dentro il volume: sul confine, e anche a 5 cm, li coprivano i pannelli delle pareti.
 - **Costi** (Ryzen 3 5300U, `release`): le celle di tutto il livello in 0,1 ms, `cellAt` in 0,03 µs. La prima versione ripassava tutte le istanze a ogni frame anche a scena ferma: 1,2 ms con 30.000 oggetti. Ora solo se qualcosa si è mosso. Il confronto con tutte le celle resta lento nei livelli enormi: [ottimizzazioni](Docs/ottimizzazioni.md#le-celle-degli-oggetti-che-si-muovono).
-- **Punto di partenza per M9.2 e M9.3:** dalla prima stanza, a 1280×720 con la TAA, il frame dura 15,2 ms, di cui 6,6 di "Lighting" e 3,6 di "GBuffer" (Radeon "Lucienne"). "Lighting" usa le prime 32 luci su 48, con un avviso.
+- **Punto di partenza per M9.2 e M9.3:** dalla prima stanza, a 1280×720 con la TAA, il frame dura 7,0 ms, di cui 2,7 di "Lighting" e 1,9 di "GBuffer" (Radeon "Lucienne", rimisurato in M9.2). La prima misura, 15,2 ms, era presa con la GPU ancora a frequenza bassa: la prima prova dopo una pausa dà il doppio, e va scartata. "Lighting" usa le prime 32 luci su 48, con un avviso.
 - **Controlli:** 502 casi su 502 in `debug`, `release` e `profile`, con ASan e UBSan e con ThreadSanitizer, ogni volta sulla Radeon "Lucienne" e su llvmpipe, più le altre 13 voci di ctest. Nessun warning, nemmeno in `debug` con Tracy. La cattura di riferimento della stanza è identica al byte a quella di prima: chi non ha celle non cambia. Il livello si carica dal pacchetto, dai file cotti e dal sorgente, e le prime due catture sono identiche.
 - **Da provare:** la RTX 4060; il livello esplorato con mouse e tastiera su una finestra vera, con i nomi delle celle, che nelle catture non ci sono perché li disegna ImGui.
 
 ### M9.2 · Culling attraverso i portali
 
-**Stato:** da fare
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** La visibilità parte dalla cella della camera e attraversa solo i portali che si vedono, restringendo ogni volta l'area di schermo. Si disegnano solo le istanze e le luci delle celle raggiunte.
 
@@ -4580,8 +4580,9 @@ Criterio della tappa:
 
 **Lavoro**
 
-- [ ] `scene`: `findVisibleCells`.
-- [ ] Sandbox: la copia filtrata, l'interruttore e il debug.
+- [x] `scene`: `VisibleCells`, al posto di `findVisibleCells`.
+- [x] Sandbox: la copia filtrata, l'interruttore e il debug.
+- [x] `render`: le istanze che servono solo alla shadow map (fuori dal piano).
 
 **Test**, sul livello generato:
 
@@ -4606,7 +4607,17 @@ Criterio della tappa:
 
 **Note di lavoro**
 
-—
+- **La classe.** `scene::VisibleCells` e non un metodo di `CellGraph`: tiene i suoi elenchi da un frame all'altro, e la seconda volta non alloca.
+- **La visita** usa una coda, non la profondità. Il rettangolo di una cella può solo crescere, e una cella torna in coda quando il suo cresce: con gli anelli finisce da sola, senza un limite al numero di visite.
+- **Le soglie.** Con l'occhio nel vano di una porta il portale è di taglio, e la stanza dopo sparirebbe: si parte da tutte le celle entro 5 cm.
+- **I portali dietro l'occhio.** Un portale tagliato dal piano della camera va ritagliato prima di proiettarlo: togliere solo gli angoli dietro nasconde stanze visibili (provato).
+- **Le ombre**, che il piano non diceva: un oggetto in una stanza nascosta può fare ombra in una che si vede. Resta nella vista con `shadowOnly`, e solo la shadow map lo disegna.
+- **Le luci** arrivano già filtrate: dalla prima stanza 7 su 48, sotto il limite di 32 di "Lighting".
+- **Le misure** sono nella [scheda di scene](Docs/Moduli/scene.md#cosa-si-vede-da-qui). In breve: frame da 6,9 a 5,2 ms nel livello di prova, da 6,6 a 4,0 in quello da 938 celle; la visita costa da 0,3 a 5 µs.
+- **Le immagini non cambiano.** 86 viste confrontate con e senza portali in un livello di 15 celle e 30 luci, sotto il limite: 30 ferme, due per cella, 48 con una luce che fa ombra, 8 con la camera in movimento. Tutte identiche al byte.
+- **I test provano a sbagliare.** 30.000 linee di vista a caso per livello, su tre livelli, e nessuna finisce in una cella nascosta. Ho rotto l'algoritmo in tre modi: due li scoprivano già, per il terzo (due porte tra le stesse stanze) ho aggiunto un caso.
+- **Controlli:** 512 casi su 512 in `debug`, `release` e `profile`, con ASan e UBSan e con ThreadSanitizer, ogni volta sulla Radeon "Lucienne" e su llvmpipe, più le altre 13 voci di ctest. Nessun warning, nemmeno in `debug` con Tracy. La cattura di riferimento della stanza, che non ha celle, è identica al byte.
+- **Da provare:** la RTX 4060; la casella e i contatori nel pannello su una finestra vera, perché le catture non hanno l'interfaccia.
 
 ### M9.3 · Luci clustered
 

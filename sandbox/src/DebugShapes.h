@@ -13,6 +13,7 @@
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderView.h"
 #include "kay/scene/Scene.h"
+#include "kay/scene/VisibleCells.h"
 
 namespace kay::sandbox
 {
@@ -27,8 +28,9 @@ struct DebugShapes
     // The lights: a small sphere where they are, the sphere of their range, the cone of a spot, an arrow
     // along a directional light, and their names.
     bool lights = false;
-    // The cells of the level (scene::CellGraph) with their names, the one where the camera is in white, and
-    // the portals between them.
+    // The cells of the level (scene::CellGraph) with their names, the one where the camera is in white and
+    // those that it does not see in red, and the portals between them; around those that it looks through,
+    // the rectangle of the image that they show (scene::VisibleCells).
     bool cells = false;
 
     friend bool operator==(const DebugShapes&, const DebugShapes&) = default;
@@ -43,6 +45,9 @@ inline constexpr f32 kShadowFrustumLength = 3.0f;
 
 // How far inside a cell its corners are drawn, in meters: on its border the walls would hide the edges.
 inline constexpr f32 kCellInset = 0.35f;
+// How far from the eye the rectangles of the portals are drawn, in meters: before the walls, and beyond the
+// near plane.
+inline constexpr f32 kPortalRectDistance = 0.3f;
 
 // The value of --debug-draw: names separated by commas, among boxes, culling, lights and cells, or all.
 // nullopt for anything else.
@@ -61,6 +66,10 @@ struct DebugShapesFrame
     bool frozen = false;
     // render::Renderer::shadowClipFromWorld: with the lights, the frustum of the shadow map, in yellow.
     std::optional<math::Mat4> shadowClipFromWorld;
+    // The cells that are seen, and the view and projection they were found with; nullptr when nothing looks
+    // for them.
+    const scene::VisibleCells* visibleCells = nullptr;
+    math::Mat4 visibleClipFromWorld{1.0f};
 };
 
 // Adds to `draw`, for one frame, the shapes that `shapes` asks for.
@@ -71,7 +80,10 @@ void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const De
 void addPartBoxes(render::DebugDraw& draw, const render::RenderView& view, const render::GpuAssets& assets,
                   const std::optional<math::Mat4>& cullingClipFromWorld);
 void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene);
-void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene);
+void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene,
+                   const scene::VisibleCells* visible = nullptr);
+void addPortalRects(render::DebugDraw& draw, const scene::VisibleCells& visible,
+                    const math::Mat4& clipFromWorld, f32 nearPlane);
 
 // The section "Debug" of the debug panel, within its window: a box for each shape.
 void drawDebugShapesSection(DebugShapes& shapes);

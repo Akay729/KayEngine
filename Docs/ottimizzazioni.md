@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 31 dicembre 2026, con M9.1 (le celle degli oggetti che si muovono).
+Ultimo aggiornamento: 31 dicembre 2026, con M9.2 (il culling attraverso i portali).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -84,8 +84,9 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Immagini più veloci da preparare](#immagini-più-veloci-da-preparare) | Caricamento della stanza | Da 2,5 s a meno di 1 | Piccolo il primo passo, poi M7.2 | Quando si vuole |
 | [Copia nello staging](#la-copia-nello-staging-durante-un-caricamento) e [lavori lunghi in un frame](#i-lavori-lunghi-che-capitano-dentro-un-frame) | I frame durante un caricamento | Da 1 a 6 ms nei frame che caricano | Medio | M15.3, M9 |
 | [Memoria di sistema dopo il caricamento](#memoria-di-sistema-dopo-il-caricamento) | RAM del processo | Nella stanza 180 MiB sul picco e 100–125 dopo | Piccolo | Quando si vuole |
-| [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
+| [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Le stanze nascoste non si disegnano più (M9.2); il resto è da misurare | Grande, già pianificato | M24 |
 | [Dati delle istanze](#dati-delle-istanze-a-ogni-frame) e [disegni uno per uno](#disegni-registrati-uno-per-uno) | CPU del frame | Niente oggi; conta da qualche migliaio di parti | Medio | M7, M24 |
+| [Copia della scena](#la-copia-della-scena) | CPU del frame, nei livelli con decine di migliaia di oggetti | 0,05 ms con 900 oggetti, 0,7 con 30.000 | Piccolo | Con l'ECS (M10.1) |
 | [Celle degli oggetti che si muovono](#le-celle-degli-oggetti-che-si-muovono) | CPU del frame, nei livelli con centinaia di stanze | Niente con una ventina di celle; 2 ms ogni mille oggetti in movimento con 900 | Piccolo | Con gli oggetti dinamici (M10.5), se servono livelli così grandi |
 | [Durata dei test](#durata-dei-test) | Il lavoro di ogni giorno | Da un minuto a una ventina di secondi | Piccolo | Quando si vuole |
 | [Sovrapposizione del disegno di debug](#la-sovrapposizione-del-disegno-di-debug) | "Tonemap" con le linee, sulla 610M | 0,16–0,22 ms, solo nel debug | Piccolo | Se dà fastidio |
@@ -185,15 +186,16 @@ L'angolo più lontano rende solo dall'angolo (−0,8 ms) e costa 1,4 ms quando l
 
 ### Ciò che è nascosto
 
-**Oggi.** Il frustum culling (M6.1) scarta ciò che è fuori dall'inquadratura, non ciò che è dietro un muro o un mobile. In media, su 300 camere a caso nella stanza, restano 42 parti su 140 e il 29% dei triangoli.
+**Oggi.** Il frustum culling (M6.1) scarta ciò che è fuori dall'inquadratura, e i portali (M9.2) le stanze che non si vedono; ciò che sta dietro un mobile, o in una stanza che si vede ma fuori dalla sua porta, si disegna ancora. In media, su 300 camere a caso nella stanza, restano 42 parti su 140 e il 29% dei triangoli.
 
 **Soluzioni.**
 
-1. **Celle e portali** (M9.2): le altre stanze si disegnano solo attraverso le porte aperte. È la tecnica giusta per un gioco al chiuso, e costa poco alla CPU.
-2. **Meshlet** (M24.1): ogni mesh divisa in gruppi di circa 100 triangoli, ognuno con il suo box e il cono delle sue normali, scartati uno per uno da un compute shader.
-3. **Occlusione dalla profondità del frame precedente** (M24.2): una piramide della profondità dice quali box sono coperti; ciò che compare si disegna in un secondo passaggio.
+1. **Celle e portali: fatto in M9.2** ([Già fatte](#già-fatte)). Le altre stanze si disegnano solo attraverso le porte.
+2. **Il rettangolo del portale:** oggi una cella visibile si disegna tutta, anche ciò che sta fuori dal rettangolo in cui la porta la mostra. Basta confrontare il box di ogni istanza con `VisibleCells::rectOf` della sua cella. Il guadagno è da misurare: "GBuffer" con 80 parti costa quanto con 269, quindi sulla GPU sarà piccolo.
+3. **Meshlet** (M24.1): ogni mesh divisa in gruppi di circa 100 triangoli, ognuno con il suo box e il cono delle sue normali, scartati uno per uno da un compute shader.
+4. **Occlusione dalla profondità del frame precedente** (M24.2): una piramide della profondità dice quali box sono coperti; ciò che compare si disegna in un secondo passaggio.
 
-**Guadagno.** Da misurare: nella stanza, che è un ambiente solo, sarà piccolo; in un livello di molte stanze è la voce più importante.
+**Guadagno.** Dei portali, misurato in M9.2: da 1,7 a 2,6 ms di GPU. Del resto è da misurare, e con le stanze già divise sarà più piccolo.
 
 ### Materiali con la maschera
 
@@ -506,6 +508,12 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 1. **Partire dalle celle di prima:** un oggetto che si muove resta nella sua cella o passa in una vicina. Si provano le celle dell'ultimo frame e quelle oltre i loro portali, e tutto il livello solo se non basta.
 2. **Una griglia sul piano**, con in ogni quadrato le celle che lo toccano: serve anche al caricamento.
 
+### La copia della scena
+
+**Oggi.** `fillRenderView` passa tutte le istanze a ogni frame, anche quelle delle celle che non si vedono: 0,05 ms con 891 istanze, 0,7 ms con 30.000 (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026). La visita dei portali ne costa meno di 0,005.
+
+**Soluzione.** Tenere per ogni cella l'elenco delle sue istanze, aggiornato con `Scene::cellsOf`, e passare solo quelli delle celle visibili. **Guadagno:** quasi tutti i 0,7 ms nei livelli enormi, nulla in quelli di oggi. Conviene deciderlo con l'ECS (M10.1), che cambia comunque il modo di scorrere la scena.
+
 ### Ricostruzione della swapchain
 
 **Oggi.** Quando la finestra cambia dimensione o cambia il vsync, `rhi` aspetta che la GPU sia ferma (`vkDeviceWaitIdle`): uno scatto di uno o due frame.
@@ -651,6 +659,7 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 
 | Cosa | Dove | Guadagno misurato |
 | --- | --- | --- |
+| Celle e portali: non si disegna ciò che sta nelle stanze che non si vedono, e "Lighting" non ne riceve le luci | `scene::VisibleCells`, `sandbox/src/SceneView.cpp`, M9.2 | Frame della GPU da 6,9 a 5,2 ms nel livello da 25 celle, da 6,6 a 4,0 in quello da 938, dove la CPU passa da 7,1 a 2,3 (Radeon "Lucienne" a 1280×720) |
 | Frustum culling: non si disegnano le parti fuori dall'inquadratura | `FrameGeometry`, `GBufferPass`, M6.1 | "GBuffer" a 1280×720: −47% dal divano, −64% dalla parete, −4% dall'angolo; a 2560×1440 −22, −27 e −2% (RTX 4060) |
 | Ciò che della BRDF non dipende dalla luce, calcolato una volta per pixel | `common/brdf.slang`, M5.2 | −4% di "Lighting" con 32 luci (RTX 4060) |
 | I conti del GTAO in due dimensioni | `ambient_occlusion.slang`, M5.3 | Da 3,8 a 3,3 ms a qualità Media, da 21,0 a 13,6 a Ultra (610M) |

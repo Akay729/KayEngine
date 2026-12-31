@@ -141,7 +141,7 @@ GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geomet
         detail = DetailView::of(position, camera.projection, side, *maxDetailError);
     }
     geometry.partsInside(assets, math::Frustum::fromViewProjection(camera.clipFromWorld), detail,
-                         impl.visible);
+                         impl.visible, SeenBy::ShadowLight);
 
     // Cleared to the far plane: where nothing is drawn, nothing casts a shadow.
     PassBuilder pass = graph.addPass(kName);

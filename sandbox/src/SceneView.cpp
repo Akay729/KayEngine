@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "SceneView.h"
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <span>
 
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Profile.h"
@@ -9,6 +12,16 @@
 
 namespace kay::sandbox
 {
+namespace
+{
+
+// True when one cell is in both lists.
+[[nodiscard]] bool shareCell(std::span<const u32> a, std::span<const u32> b)
+{
+    return std::ranges::any_of(a, [b](u32 cell) { return std::ranges::find(b, cell) != b.end(); });
+}
+
+} // namespace
 
 math::Vec3 fallbackLightDirection()
 {
@@ -55,7 +68,8 @@ void addLightCircle(scene::Scene& scene, const math::Vec3& center, u32 count)
     }
 }
 
-void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view)
+HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& view,
+                              const scene::VisibleCells* visible)
 {
     KAY_PROFILE_ZONE("Fill render view");
     view.clear();
@@ -66,16 +80,50 @@ void fillRenderView(const scene::Scene& scene, f32 aspect, render::RenderView& v
     view.camera.nearPlane = camera.nearPlane;
     view.camera.ev100 = camera.ev100();
 
-    // With where each instance was in the frame before, for the velocity.
-    scene.forEachMeshInstance(
-        [&scene, &view](scene::MeshInstanceHandle handle, u32 mesh, const math::Mat4& world)
+    HiddenFromView hidden;
+    // The cells of the light that casts the shadow, none when it reaches everywhere. Only the first spot that
+    // asks for it does (render::Renderer).
+    std::optional<std::span<const u32>> shadowCells;
+    scene.forEachLight(
+        [&](scene::LightHandle handle, const assets::Light& light, const math::Mat4& world)
         {
-            view.instances.push_back(
-                render::RenderInstance{mesh, world, scene.previousWorldTransform(scene.node(handle))});
+            const std::span<const u32> cells = scene.cellsOf(handle);
+            if (visible != nullptr && !visible->isVisible(cells))
+            {
+                ++hidden.lights;
+                return;
+            }
+            view.lights.push_back(renderLight(light, world));
+            if (light.castsShadow && light.type == assets::LightType::Spot && !shadowCells)
+            {
+                shadowCells = cells;
+            }
         });
 
-    scene.forEachLight([&view](scene::LightHandle, const assets::Light& light, const math::Mat4& world)
-                       { view.lights.push_back(renderLight(light, world)); });
+    // With where each instance was in the frame before, for the velocity.
+    scene.forEachMeshInstance(
+        [&](scene::MeshInstanceHandle handle, u32 mesh, const math::Mat4& world)
+        {
+            bool shadowOnly = false;
+            if (visible != nullptr)
+            {
+                const std::span<const u32> cells = scene.cellsOf(handle);
+                if (!visible->isVisible(cells))
+                {
+                    if (!shadowCells || !(shadowCells->empty() || shareCell(cells, *shadowCells)))
+                    {
+                        ++hidden.instances;
+                        return;
+                    }
+                    shadowOnly = true;
+                    ++hidden.shadowOnly;
+                }
+            }
+            render::RenderInstance& instance =
+                view.instances.emplace_back(mesh, world, scene.previousWorldTransform(scene.node(handle)));
+            instance.shadowOnly = shadowOnly;
+        });
+    return hidden;
 }
 
 render::RenderLight renderLight(const assets::Light& light, const math::Mat4& world)

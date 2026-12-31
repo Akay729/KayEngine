@@ -2,6 +2,7 @@
 #include "DebugShapes.h"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <string_view>
 
@@ -90,7 +91,7 @@ void addPartBoxes(render::DebugDraw& draw, const render::RenderView& view, const
         for (const render::GpuMeshPart& part : assets.mesh(instance.mesh).parts)
         {
             const math::Aabb bounds = math::transform(instance.world, part.bounds);
-            const bool drawn = !frustum || frustum->intersects(bounds);
+            const bool drawn = !instance.shadowOnly && (!frustum || frustum->intersects(bounds));
             draw.box(bounds, drawn ? render::kDebugGreen : render::kDebugRed); // nothing for an empty box
         }
     }
@@ -125,14 +126,17 @@ void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
         });
 }
 
-void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene)
+void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene, const scene::VisibleCells* visible)
 {
     const scene::CellGraph& graph = scene.cells();
     const u32 cameraCell = graph.cellAt(scene.camera().position);
     for (u32 i = 0; i < graph.cells().size(); ++i)
     {
         const assets::Cell& cell = graph.cells()[i];
-        const render::DebugColor color = i == cameraCell ? render::kDebugWhite : render::kDebugBlue;
+        const bool seen = visible == nullptr || visible->isVisible(i);
+        const render::DebugColor color = i == cameraCell ? render::kDebugWhite
+                                         : seen          ? render::kDebugBlue
+                                                         : render::kDebugRed;
         const math::Vec3 center = cell.bounds.center();
         const auto inside = [&center](const math::Vec3& corner)
         {
@@ -159,6 +163,29 @@ void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene)
     }
 }
 
+void addPortalRects(render::DebugDraw& draw, const scene::VisibleCells& visible,
+                    const math::Mat4& clipFromWorld, f32 nearPlane)
+{
+    const math::Mat4 worldFromClip = glm::inverse(clipFromWorld);
+    const f32 depth = nearPlane / kPortalRectDistance; // of the reversed Z
+    for (const scene::VisibleCells::SeenPortal& portal : visible.portals())
+    {
+        const math::Vec2& min = portal.rect.min;
+        const math::Vec2& max = portal.rect.max;
+        std::array<math::Vec3, 4> corners{math::Vec3(min.x, min.y, depth), math::Vec3(max.x, min.y, depth),
+                                          math::Vec3(max.x, max.y, depth), math::Vec3(min.x, max.y, depth)};
+        for (math::Vec3& corner : corners)
+        {
+            const math::Vec4 world = worldFromClip * math::Vec4(corner, 1.0f);
+            corner = math::Vec3(world) / world.w;
+        }
+        for (usize i = 0; i < corners.size(); ++i)
+        {
+            draw.line(corners[i], corners[(i + 1) % corners.size()], render::kDebugCyan);
+        }
+    }
+}
+
 void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const DebugShapesFrame& frame)
 {
     KAY_PROFILE_ZONE("Debug shapes");
@@ -181,7 +208,12 @@ void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const De
     }
     if (shapes.cells && frame.scene != nullptr)
     {
-        addCellShapes(draw, *frame.scene);
+        addCellShapes(draw, *frame.scene, frame.visibleCells);
+        if (frame.visibleCells != nullptr)
+        {
+            addPortalRects(draw, *frame.visibleCells, frame.visibleClipFromWorld,
+                           frame.scene->camera().nearPlane);
+        }
     }
 }
 
@@ -192,12 +224,13 @@ void drawDebugShapesSection(DebugShapes& shapes)
         return;
     }
     ImGui::Checkbox("Boxes of the parts", &shapes.boxes);
-    ImGui::SetItemTooltip("Green: drawn. Red: left out by the frustum culling.");
+    ImGui::SetItemTooltip("Green: drawn. Red: left out by the culling.");
     ImGui::Checkbox("Frustum of the culling", &shapes.culling);
     ImGui::SetItemTooltip("Drawn while \"Freeze its view\" holds it: move the camera away to see it.");
     ImGui::Checkbox("Lights", &shapes.lights);
     ImGui::Checkbox("Cells and portals", &shapes.cells);
-    ImGui::SetItemTooltip("Of a level that has them. White: the cell of the camera. Yellow: the portals.");
+    ImGui::SetItemTooltip("Of a level that has them. White: the cell of the camera. Red: those it does not "
+                          "see. Yellow: the portals. Cyan: where the image shows them.");
 }
 
 } // namespace kay::sandbox

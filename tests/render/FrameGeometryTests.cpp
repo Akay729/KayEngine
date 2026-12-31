@@ -40,6 +40,7 @@ using kay::render::GpuAssets;
 using kay::render::PartVariant;
 using kay::render::RenderInstance;
 using kay::render::RenderView;
+using kay::render::SeenBy;
 using kay::render::VisibleParts;
 using kay::rhi::CullMode;
 using kay::rhi::Device;
@@ -262,6 +263,36 @@ TEST_CASE("render::FrameGeometry: partsInside leaves out what the frustum does n
                                   std::nullopt, visible);
     CHECK(visible.parts.size() == 1);
     CHECK(visible.culledCount == 3);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::FrameGeometry: only the light that casts the shadow sees the instances that are for it")
+{
+    GeometryFixture fixture;
+    RenderView view;
+    view.instances.push_back(RenderInstance{1, Mat4(1.0f)});
+    view.instances.push_back(RenderInstance{0, Mat4(1.0f)});
+    view.instances[1].shadowOnly = true;
+    REQUIRE(fixture.geometry->update(view, *fixture.assets));
+    REQUIRE(fixture.geometry->parts().size() == 4);
+
+    VisibleParts visible;
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible);
+    REQUIRE(visible.parts.size() == 1);
+    CHECK(fixture.geometry->parts()[visible.parts[0].part].instance == 0);
+    CHECK(visible.culledCount == 3);
+    CHECK(visible.triangleCount == 1);
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible, SeenBy::ShadowLight);
+    CHECK(visible.parts.size() == 4);
+    CHECK(visible.culledCount == 0);
+    // The frustum of the light leaves them out as the others.
+    const Mat4 projection = kay::math::perspectiveReverseZ(kay::math::radians(60.0f), 1.0f, 0.1f);
+    const Mat4 away =
+        kay::math::lookAt(Vec3(0.5f, 0.5f, 5.0f), Vec3(0.5f, 0.5f, 10.0f), Vec3(0.0f, 1.0f, 0.0f));
+    fixture.geometry->partsInside(*fixture.assets, Frustum::fromViewProjection(projection * away),
+                                  std::nullopt, visible, SeenBy::ShadowLight);
+    CHECK(visible.parts.empty());
+    CHECK(visible.culledCount == 4);
     checkNoMessages(*fixture.device);
 }
 

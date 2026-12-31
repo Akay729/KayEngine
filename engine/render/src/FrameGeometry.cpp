@@ -154,6 +154,7 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
         part.mesh = instance.mesh;
         part.mirrored = glm::determinant(math::Mat3(instance.world)) < 0.0f;
         part.moving = instance.previousWorld.has_value() && *instance.previousWorld != instance.world;
+        part.shadowOnly = instance.shadowOnly;
         part.scale = largestScale(instance.world);
         for (usize index = 0; index < mesh.parts.size(); ++index)
         {
@@ -206,7 +207,8 @@ u64 FrameGeometry::systemMemoryBytes() const
 }
 
 void FrameGeometry::partsInside(const GpuAssets& assets, const std::optional<math::Frustum>& frustum,
-                                const std::optional<DetailView>& detail, VisibleParts& visible) const
+                                const std::optional<DetailView>& detail, VisibleParts& visible,
+                                SeenBy viewer) const
 {
     KAY_PROFILE_ZONE("Frustum culling");
     KAY_ASSERT(m_impl != nullptr);
@@ -216,7 +218,8 @@ void FrameGeometry::partsInside(const GpuAssets& assets, const std::optional<mat
     for (usize i = 0; i < m_impl->parts.size(); ++i)
     {
         const FramePart& part = m_impl->parts[i];
-        if (frustum && !part.bounds.isEmpty() && !frustum->intersects(part.bounds))
+        const bool outside = frustum && !part.bounds.isEmpty() && !frustum->intersects(part.bounds);
+        if (outside || (part.shadowOnly && viewer == SeenBy::Camera))
         {
             ++visible.culledCount;
             continue;

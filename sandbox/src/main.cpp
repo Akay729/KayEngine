@@ -90,6 +90,7 @@
 #include "kay/rhi/Device.h"
 #include "kay/scene/Camera.h"
 #include "kay/scene/Scene.h"
+#include "kay/scene/VisibleCells.h"
 
 #ifndef KAY_CMAKE_COMMAND
 #    error "KAY_CMAKE_COMMAND must name the cmake program (defined in sandbox/CMakeLists.txt)"
@@ -243,8 +244,9 @@ constexpr const char* kUsage =
     "                  the ones before; msaa, with 4 samples per pixel, or msaa2, msaa4, msaa8 (the\n"
     "                  nearest count the GPU supports); or none, for the raw image; the debug panel\n"
     "                  changes it too\n"
-    "  --no-culling    draw what is outside the view of the camera too, to measure what leaving it out\n"
-    "                  saves: the image is the same; the debug panel changes it too\n"
+    "  --no-culling    draw what is outside the view of the camera, and in the rooms it does not see, too,\n"
+    "                  to measure what leaving it out saves: the image is the same; the debug panel\n"
+    "                  changes it too\n"
     "  --camera X,Y,Z[,YAW,PITCH]\n"
     "                  start from this point, in meters, looking where the angles say, in degrees: with "
     "0,0,\n"
@@ -1186,6 +1188,7 @@ struct FrameStatistics
     std::vector<f64> cpuTimes;        // FrameTimings::cpuMilliseconds
     std::vector<f64> gpuTimes;        // FrameTimings::gpuMilliseconds, when the GPU can time its work
     std::vector<f64> cullingTimes;    // Renderer::cullingMilliseconds
+    std::vector<f64> viewTimes;       // the visible cells and the copy of the scene, on the CPU
     std::vector<PassTimes> passTimes; // the passes, in order of appearance
 
     [[nodiscard]] PassTimes& pass(std::string_view name)
@@ -1210,6 +1213,8 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes), pacing);
     const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
+    logTimeStatistics("CPU time of the visible cells and the copy of the scene",
+                      std::move(statistics.viewTimes));
     logTimeStatistics("CPU time of the culling", std::move(statistics.cullingTimes));
     for (PassTimes& pass : statistics.passTimes)
     {
@@ -1335,6 +1340,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
     variables.addBool({"rhi.gpuMarkers", "Notes which pass the GPU is in, for the log of a lost device; read "
                                          "at the start only"},
                       gpuMarkers);
+    bool portalCulling = true;
+    variables.addBool({"scene.portalCulling", "Leaves out the cells of a level that no portal shows",
+                       kay::CVarFlags::Development},
+                      portalCulling);
     // The files of the sandbox under logical paths: user:/ here, content:/ once SDL says where it is.
     FileSystem files;
     const bool userMounted = userData && files.mount("user", *userData, MountAccess::ReadWrite);
@@ -1347,6 +1356,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         settingsFile.load();
     }
     applyOptions(options, settings);
+    portalCulling = options.frustumCulling.value_or(portalCulling);
     jobSystemDesc.threadCount = options.threads;
     for (const auto& [name, value] : options.variables)
     {
@@ -1615,6 +1625,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::render::RenderView renderView;
     // projection * view of the frame before, for the velocity: none before the first frame.
     std::optional<Mat4> previousClipFromWorld;
+    // The cells of the level that the camera sees, and what they leave out of the view.
+    kay::scene::VisibleCells visibleCells;
+    Mat4 visibleClipFromWorld(1.0f); // the view and projection they were found with
+    kay::sandbox::HiddenFromView hidden;
     // The shapes drawn over the image, chosen in the section "Debug" of the panel.
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
@@ -1643,6 +1657,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         statistics.cpuTimes.reserve(capacity);
         statistics.gpuTimes.reserve(capacity);
         statistics.cullingTimes.reserve(capacity);
+        statistics.viewTimes.reserve(capacity);
     }
 
     while (!window->shouldClose() && frameCount < options.frameLimit)
@@ -1747,6 +1762,20 @@ void applyOptions(const Options& options, RenderSettings& settings)
                         ImGui::Text("Cell %s of %zu",
                                     cell != kay::scene::kNoCell ? level.cells()[cell].name.c_str() : "none",
                                     level.cells().size());
+                        ImGui::Checkbox("Culling through the portals", &portalCulling);
+                        ImGui::SetItemTooltip("Leaves out the objects and the lights of the rooms that no "
+                                              "door shows. \"Freeze its view\" holds it too.");
+                        // Of the previous frame, as the lines below.
+                        if (visibleCells.showsEverything())
+                        {
+                            ImGui::TextUnformatted("Every cell is visible");
+                        }
+                        else
+                        {
+                            ImGui::Text("Cells visible %u; hidden: %u instances, %u lights",
+                                        visibleCells.count(), hidden.instances + hidden.shadowOnly,
+                                        hidden.lights);
+                        }
                     }
                     // Of the previous frame: the parts of the meshes drawn and those out of view, and the
                     // time to tell them apart; the triangles; the lights of the scene, and those the pass
@@ -1778,7 +1807,19 @@ void applyOptions(const Options& options, RenderSettings& settings)
             const Extent2D outputSize = device->backbufferSize();
             const f32 aspect = static_cast<f32>(outputSize.width) / static_cast<f32>(outputSize.height);
             scene.updateTransforms();
-            kay::sandbox::fillRenderView(scene, aspect, renderView);
+            const kay::Stopwatch viewStopwatch;
+            if (!portalCulling)
+            {
+                visibleCells.showEverything();
+            }
+            // The culling's "Freeze its view" holds them too, but not from a level to another.
+            else if (!settings.freezeCulling || visibleCells.cellCount() != scene.cells().cells().size())
+            {
+                visibleClipFromWorld = camera.projectionMatrix(aspect) * camera.viewMatrix();
+                visibleCells.update(scene.cells(), camera.position, visibleClipFromWorld);
+            }
+            hidden = kay::sandbox::fillRenderView(scene, aspect, renderView, &visibleCells);
+            const f64 viewMilliseconds = viewStopwatch.elapsedMilliseconds();
             renderView.camera.previousClipFromWorld = previousClipFromWorld;
             previousClipFromWorld = renderView.camera.projection * renderView.camera.view;
             renderView.deltaSeconds = static_cast<f32>(exposureStopwatch.elapsedSeconds());
@@ -1812,6 +1853,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
             }
             // The shadow map of the last frame: the same light, unless it has just changed.
             debugFrame.shadowClipFromWorld = renderer->shadowClipFromWorld();
+            debugFrame.visibleCells = &visibleCells;
+            debugFrame.visibleClipFromWorld = visibleClipFromWorld;
             kay::sandbox::addDebugShapes(debugDraw, debugShapes, debugFrame);
             const std::optional<kay::render::FrameResult> frame = renderer->addFrame(
                 graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw);
@@ -1856,6 +1899,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             {
                 statistics.frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
                 statistics.cullingTimes.push_back(renderer->cullingMilliseconds());
+                statistics.viewTimes.push_back(viewMilliseconds);
                 for (u32 pass = 0; pass < graph.passCount(); ++pass)
                 {
                     PassTimes& times = statistics.pass(graph.passName(pass));
@@ -1918,6 +1962,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
         "triangles; from --camera {}",
         renderer->drawCount(), renderer->triangleCount(), renderer->culledCount(),
         renderer->shadowDrawCount(), renderer->shadowTriangleCount(), cameraArgument(camera));
+    if (!visibleCells.showsEverything())
+    {
+        kay::logInfo("Cells: {} visible of {}; hidden {} instances and {} lights, {} instances for the "
+                     "shadow alone",
+                     visibleCells.count(), visibleCells.cellCount(), hidden.instances, hidden.lights,
+                     hidden.shadowOnly);
+    }
     if (const std::optional<ExposureReading> exposure = renderer->exposure())
     {
         kay::logInfo("Exposure: {}, EV100 {:.2f} at exit", kay::render::toString(settings.exposure.mode),

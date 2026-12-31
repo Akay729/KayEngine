@@ -43,8 +43,9 @@ struct FramePart
     // The instance was elsewhere in the frame before (RenderInstance::previousWorld): only such a part needs
     // its own velocity, for the others the camera's movement is enough.
     bool moving = false;
-    f32 scale = 1.0f;  // the most that the instance's transform stretches the mesh, in any direction
-    math::Aabb bounds; // in world space; empty when the part has no box
+    bool shadowOnly = false; // RenderInstance::shadowOnly
+    f32 scale = 1.0f;        // the most that the instance's transform stretches the mesh, in any direction
+    math::Aabb bounds;       // in world space; empty when the part has no box
 };
 
 // Where the parts are seen from, to choose their levels of detail: a camera, or a light that casts a shadow.
@@ -60,6 +61,14 @@ struct DetailView
     // The view of a camera with this projection and an image of this height.
     [[nodiscard]] static DetailView of(const math::Vec3& position, const math::Mat4& projection,
                                        u32 imageHeight, f32 maxError);
+};
+
+// Who sees the parts that a pass draws: the light that casts the shadow sees those of the instances with
+// RenderInstance::shadowOnly too.
+enum class SeenBy : u8
+{
+    Camera,
+    ShadowLight,
 };
 
 // A part that a pass draws, with the indices of the level of detail chosen for it.
@@ -112,14 +121,15 @@ public:
     // The bytes of system memory that the lists of the parts hold.
     [[nodiscard]] u64 systemMemoryBytes() const;
 
-    // Fills `visible` with the parts that can be seen through `frustum`. It leaves out those whose box is all
-    // behind one of the planes; a part without a box is always in. Without a frustum, all of them.
+    // Fills `visible` with the parts that `viewer` can see through `frustum`. It leaves out those whose box
+    // is all behind one of the planes; a part without a box is always in. Without a frustum, all of them.
     // With `detail`, each part has the simplest of its levels of detail whose error, at the distance of the
     // nearest point of its box, stays within DetailView::maxError; without, all of its triangles. The
     // distance does not depend on where the camera looks, so turning it changes no level. `assets` are those
     // of the last update.
     void partsInside(const GpuAssets& assets, const std::optional<math::Frustum>& frustum,
-                     const std::optional<DetailView>& detail, VisibleParts& visible) const;
+                     const std::optional<DetailView>& detail, VisibleParts& visible,
+                     SeenBy viewer = SeenBy::Camera) const;
 
 private:
     struct Impl;

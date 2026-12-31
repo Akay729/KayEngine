@@ -1,6 +1,6 @@
 # scene
 
-> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2; da M5.4 la camera ha apertura, tempo e ISO, da cui viene la sua esposizione. Da M9.1 un livello ha celle e portali, e la scena sa in quali celle sta ogni oggetto; scegliere cosa disegnare in base a loro è di M9.2.
+> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2; da M5.4 la camera ha apertura, tempo e ISO, da cui viene la sua esposizione. Da M9.1 un livello ha celle e portali, e la scena sa in quali celle sta ogni oggetto; da M9.2 `VisibleCells` dice quali celle si vedono da un punto.
 
 | | |
 | --- | --- |
@@ -28,6 +28,7 @@ A ogni frame il programma copia da `scene` ciò che serve in una struttura sempl
 - **`Scene`:** nodi con la trasformazione locale e quella nel mondo, aggiornata solo dove qualcosa è cambiato; istanze di mesh e luci collocate dai nodi; la camera della scena. Distruggere un nodo distrugge tutto ciò che ne dipende. `addAsset` aggiunge i nodi, le istanze e le luci di una `SceneAsset`: dalla stanza di prova di M4.4, 65 nodi e 64 istanze, che la sandbox carica con `--scene` ([sandbox](sandbox.md#la-stanza-di-prova)).
 - **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita. Da apertura, tempo e ISO dà l'esposizione in EV100.
 - **`CellGraph`** (M9.1): le celle e i portali di un livello; in quale cella sta un punto, e quali celle toccano un box o una sfera. La `Scene` ne ha uno, che `addAsset` riempie.
+- **`VisibleCells`** (M9.2): le celle che si vedono da un punto attraverso i portali, e la parte dell'immagine in cui si vedono. Chi disegna lascia fuori il resto.
 - **Movimento libero:** `applyFlyInput` gira e sposta la camera a partire da un `FlyCameraInput`, cioè da ciò che il giocatore chiede in un frame.
 
 ## Come si usa
@@ -107,6 +108,41 @@ for (const kay::u32 cell : scene.cellsOf(istanza)) { /* le celle in cui sta un o
 - **Un elenco vuoto vuol dire "dappertutto"**, non "da nessuna parte": un oggetto fuori da ogni cella, come i muri esterni, una luce senza portata o una direzionale. Va sempre disegnato.
 
 Gli elenchi li aggiorna `updateTransforms()`, solo per ciò che si è mosso, per gli oggetti nuovi e per le luci la cui portata è cambiata: a scena ferma non costano nulla. Nel livello di prova (891 istanze, 25 celle) trovarli tutti richiede 0,1 ms, e `cellAt` 0,03 µs (Ryzen 3 5300U, `release`, 31 dicembre 2026).
+
+### Cosa si vede da qui
+
+Da una stanza chiusa si vede solo ciò che le sue porte mostrano. `VisibleCells` parte dalla cella in cui sta l'occhio e attraversa i portali che cadono nell'immagine; attraverso ognuno vede solo il rettangolo che lo contiene, e da lì cerca i portali della cella dopo (Luebke e Georges, 1995).
+
+```cpp
+#include "kay/scene/VisibleCells.h"
+
+kay::scene::VisibleCells visible; // tiene la memoria da un frame all'altro
+
+// A ogni frame, dopo updateTransforms.
+const kay::scene::Camera& camera = scene.camera();
+visible.update(scene.cells(), camera.position, camera.projectionMatrix(aspect) * camera.viewMatrix());
+if (visible.isVisible(scene.cellsOf(istanza))) { /* da disegnare */ }
+```
+
+- **Non lascia mai fuori qualcosa che si vede.** Può tenere qualcosa in più, perché lavora con rettangoli attorno ai portali, allargati di circa due pixel per il jitter della TAA.
+- **`isVisible(celle)`** accetta ciò che danno `cellsOf(istanza)` e `cellsOf(luce)`: basta che una cella sia visibile, e un elenco vuoto, "dappertutto", lo è sempre.
+- **Fuori da ogni cella**, e in una scena che non ne ha, si vede tutto: `showsEverything()` lo dice. `showEverything()` lo impone, per spegnere questo culling e misurarlo.
+- **Su una soglia** l'occhio sta in entrambe le stanze: vale per 5 cm attorno a ogni cella (`kEyeMargin`). Senza, il portale visto di taglio nasconderebbe la stanza dopo.
+- **`rectOf(cella)`** è la parte dell'immagine in cui la cella si vede, da -1 a 1; `portals()` sono i portali attraversati, ognuno con il suo rettangolo, per il disegno di debug. `count()` è il numero di celle visibili.
+- Le stanze disposte ad anello non sono un problema: il rettangolo di una cella può solo crescere, e la visita finisce.
+- I portali sono tutti aperti: una porta che si chiude arriverà con il gioco.
+
+**Quanto costa e quanto rende** (Ryzen 3 5300U con la Radeon "Lucienne", `release`, 1280×720, 31 dicembre 2026). La visita richiede 0,3 µs nel livello di prova da 25 celle e 3 µs in uno da 938, dove il caso peggiore è 5. Il frame:
+
+| Livello e vista | Celle visibili | Parti disegnate | "GBuffer" | Frame della GPU | Frame della CPU |
+| --- | --- | --- | --- | --- | --- |
+| 25 celle, dalla prima stanza | 2 | 269 → 80 | 1,9 → 1,9 ms | 6,9 → 5,2 ms | 0,8 → 0,6 ms |
+| 15 celle, attraverso più porte | 4 | 1.042 → 259 | 2,8 → 2,2 ms | 7,8 → 6,1 ms | 0,9 → 0,6 ms |
+| 938 celle, dalla prima stanza | 2 | 26.448 → 26 | 1,5 → 0,6 ms | 6,6 → 4,0 ms | 7,1 → 2,3 ms |
+
+Una parte del guadagno della GPU viene da "Lighting", che riceve solo le luci che raggiungono le celle visibili.
+
+**Le ombre.** Un oggetto in una stanza che non si vede può fare ombra in una che si vede. Chi disegna deve quindi tenerlo per la shadow map, se la luce che fa ombra raggiunge la sua cella: la sandbox lo fa in [`fillRenderView`](sandbox.md#aggiungere-un-programma-tuo).
 
 ### La camera
 

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <span>
-#include <string>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -14,14 +13,12 @@
 #include "kay/math/Math.h"
 #include "kay/scene/CellGraph.h"
 #include "kay/scene/Scene.h"
+#include "scene/TestCells.h"
 
 using kay::f32;
 using kay::u32;
-using kay::usize;
-using kay::assets::Cell;
 using kay::assets::Light;
 using kay::assets::LightType;
-using kay::assets::Portal;
 using kay::assets::SceneAsset;
 using kay::math::Aabb;
 using kay::math::Mat4;
@@ -34,47 +31,13 @@ using kay::scene::MeshInstanceHandle;
 using kay::scene::NodeDesc;
 using kay::scene::NodeHandle;
 using kay::scene::Scene;
+using kay::tests::boxCell;
+using kay::tests::threeRooms;
 
 namespace
 {
 
 using Numbers = std::vector<u32>;
-
-// A cell with the shape of a box.
-[[nodiscard]] Cell boxCell(std::string name, const Vec3& min, const Vec3& max)
-{
-    Cell cell;
-    cell.name = std::move(name);
-    cell.bounds = Aabb{min, max};
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        Vec3 normal(0.0f);
-        normal[axis] = 1.0f;
-        cell.planes.push_back({normal, -min[axis]});
-        cell.planes.push_back({-normal, max[axis]});
-    }
-    return cell;
-}
-
-// Three rooms of 4 x 3 x 4 meters in a row along X, the last one half a meter past the wall of the second,
-// with a door between each and the next.
-[[nodiscard]] SceneAsset threeRooms()
-{
-    SceneAsset asset;
-    asset.cells = {boxCell("a", Vec3(0.0f), Vec3(4.0f, 3.0f, 4.0f)),
-                   boxCell("b", Vec3(4.0f, 0.0f, 0.0f), Vec3(8.0f, 3.0f, 4.0f)),
-                   boxCell("c", Vec3(8.5f, 0.0f, 0.0f), Vec3(12.5f, 3.0f, 4.0f))};
-    const auto door = [&asset](std::string name, u32 from, u32 to, f32 x)
-    {
-        Portal& portal = asset.portals.emplace_back();
-        portal.name = std::move(name);
-        portal.cells = {from, to};
-        portal.corners = {{x, 0.0f, 1.0f}, {x, 0.0f, 2.0f}, {x, 2.0f, 2.0f}, {x, 2.0f, 1.0f}};
-    };
-    door("a.b", 0, 1, 4.0f);
-    door("b.c", 1, 2, 8.0f);
-    return asset;
-}
 
 [[nodiscard]] Numbers cellsWith(const CellGraph& graph, const auto& volume)
 {

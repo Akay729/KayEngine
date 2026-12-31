@@ -46,6 +46,9 @@ struct RenderInstance
     // `world` in the frame before, for the velocity. nullopt when the instance did not exist then: as
     // `world`.
     std::optional<math::Mat4> previousWorld;
+    // The camera cannot see it, as an object in a room behind a wall, but the light that casts the shadow
+    // can: only the shadow map has it (ShadowPass).
+    bool shadowOnly = false;
 };
 
 // A light in world space (KHR_lights_punctual, as assets::Light).

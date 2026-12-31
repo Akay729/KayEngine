@@ -2,6 +2,7 @@
 // The sandbox's bridge between scene and render (sandbox/src/SceneView.h, compiled into the tests): what a
 // RenderView holds after fillRenderView.
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -12,6 +13,8 @@
 #include "kay/math/Math.h"
 #include "kay/render/RenderView.h"
 #include "kay/scene/Scene.h"
+#include "kay/scene/VisibleCells.h"
+#include "scene/TestCells.h"
 
 namespace
 {
@@ -145,6 +148,91 @@ TEST_CASE("sandbox::fillRenderView: each instance carries where its node was in 
     REQUIRE(view.instances[0].previousWorld.has_value());
     checkNear(Vec3((*view.instances[0].previousWorld)[3]), {1.0f, 1.0f, 0.0f});
 }
+
+TEST_CASE("sandbox::fillRenderView: only what is in the cells that the camera sees")
+{
+    // An object and a lamp that reaches 1 m in the middle of each of the three rooms, the number of the mesh
+    // being that of the room, and an object outside of them.
+    kay::assets::SceneAsset level = kay::tests::threeRooms();
+    Scene scene;
+    static_cast<void>(scene.addAsset(level));
+    const kay::math::Aabb box{Vec3(-0.5f), Vec3(0.5f)};
+    std::vector<kay::scene::LightHandle> lamps;
+    for (kay::u32 room = 0; room < 3; ++room)
+    {
+        const NodeHandle node =
+            createNode(scene, {}, glm::translate(Mat4(1.0f), scene.cells().cells()[room].bounds.center()));
+        static_cast<void>(scene.createMeshInstance(node, room, box));
+        kay::assets::Light lamp;
+        lamp.type = LightType::Spot;
+        lamp.range = 1.0f;
+        lamp.intensity = static_cast<f32>(room + 1);
+        lamps.push_back(scene.createLight(node, lamp));
+    }
+    static_cast<void>(scene.createMeshInstance(
+        createNode(scene, {}, glm::translate(Mat4(1.0f), Vec3(50.0f, 0.0f, 0.0f))), 3, box));
+    scene.updateTransforms();
+
+    RenderView view;
+    kay::scene::VisibleCells visible;
+    kay::sandbox::HiddenFromView hidden;
+    // The meshes in the view, "s" after those for the shadow alone, and then the lights.
+    const auto seen = [&](const Vec3& target)
+    {
+        scene.camera().position = Vec3(2.0f, 1.0f, 1.5f); // in a, in front of the doors
+        scene.camera().lookAt(target);
+        visible.update(scene.cells(), scene.camera().position,
+                       scene.camera().projectionMatrix(1.0f) * scene.camera().viewMatrix());
+        hidden = kay::sandbox::fillRenderView(scene, 1.0f, view, &visible);
+        std::vector<std::string> names;
+        for (const RenderInstance& instance : view.instances)
+        {
+            names.push_back(std::to_string(instance.mesh) + (instance.shadowOnly ? "s" : ""));
+        }
+        std::ranges::sort(names);
+        std::string text;
+        for (const std::string& name : names)
+        {
+            text += name;
+        }
+        text += " ";
+        for (const kay::render::RenderLight& light : view.lights)
+        {
+            text += std::to_string(static_cast<int>(light.intensity) - 1);
+        }
+        return text;
+    };
+    const Vec3 throughTheDoors(10.0f, 1.0f, 1.5f);
+    const Vec3 toTheWall(-2.0f, 1.0f, 1.5f);
+    CHECK(seen(throughTheDoors) == "0123 012");
+    CHECK(hidden.instances + hidden.lights + hidden.shadowOnly == 0);
+    CHECK(seen(toTheWall) == "03 0");
+    CHECK(hidden.instances == 2);
+    CHECK(hidden.lights == 2);
+    CHECK(hidden.shadowOnly == 0);
+    // Without the cells, or before their first update, everything is there.
+    kay::sandbox::fillRenderView(scene, 1.0f, view);
+    CHECK(view.instances.size() == 4);
+    CHECK(view.lights.size() == 3);
+    visible.showEverything();
+    hidden = kay::sandbox::fillRenderView(scene, 1.0f, view, &visible);
+    CHECK(view.instances.size() == 4);
+    CHECK(hidden.instances == 0);
+
+    // The lamp of the first room casts a shadow and reaches into the second: what is there can stop its
+    // light on the way back, and stays for the shadow map. What is in the third cannot.
+    scene.light(lamps[0]).castsShadow = true;
+    scene.light(lamps[0]).range = 3.0f;
+    scene.updateTransforms();
+    CHECK(seen(toTheWall) == "01s3 0");
+    CHECK(hidden.instances == 1);
+    CHECK(hidden.shadowOnly == 1);
+    // One without a range reaches everywhere.
+    scene.light(lamps[0]).range = 0.0f;
+    scene.updateTransforms();
+    CHECK(seen(toTheWall) == "01s2s3 0");
+}
+
 TEST_CASE("sandbox::addFallbackLight: a scene without lights gets a directional light from above")
 {
     Scene scene;

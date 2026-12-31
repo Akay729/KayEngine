@@ -3,6 +3,7 @@
 // --debug-draw, the lights and the cells of a scene, and the boxes of the parts colored by the frustum of the
 // culling.
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "kay/render/RenderView.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Scene.h"
+#include "kay/scene/VisibleCells.h"
 
 namespace
 {
@@ -130,6 +132,38 @@ TEST_CASE("sandbox::addCellShapes draws the cells, the one of the camera in whit
     CHECK(draw.labels()[0].text == "a");
     CHECK(draw.labels()[1].text == "b");
     CHECK(draw.labels()[1].position == Vec3(6.0f, 1.5f, 1.5f));
+
+    // With the cells that the camera sees: looking away from the door, a is not among them.
+    kay::scene::VisibleCells visible;
+    kay::scene::Camera& camera = scene.camera();
+    const auto update = [&](const Vec3& target)
+    {
+        camera.lookAt(target);
+        frame.visibleClipFromWorld = camera.projectionMatrix(1.0f) * camera.viewMatrix();
+        visible.update(scene.cells(), camera.position, frame.visibleClipFromWorld);
+        frame.visibleCells = &visible;
+        kay::sandbox::addDebugShapes(draw, DebugShapes{false, false, false, true}, frame);
+        draw.beginFrame(0.0f);
+    };
+    update(Vec3(8.0f, 1.0f, 1.0f));
+    REQUIRE(draw.lines().size() == 30u);
+    CHECK(draw.lines()[0].color == kay::render::kDebugRed);
+    CHECK(draw.lines()[12].color == kay::render::kDebugWhite);
+    // Toward the door it is, and the door has its rectangle: just before the eye, around the portal.
+    update(Vec3(4.0f, 1.0f, 1.5f));
+    REQUIRE(draw.lines().size() == 30u + 4u);
+    CHECK(draw.lines()[0].color == kay::render::kDebugBlue);
+    REQUIRE(visible.portals().size() == 1);
+    for (const DebugLine& line : draw.lines().subspan(30))
+    {
+        CHECK(line.color == kay::render::kDebugCyan);
+        const Vec3 forward = glm::normalize(Vec3(4.0f, 1.0f, 1.5f) - camera.position);
+        CHECK(glm::dot(line.from - camera.position, forward) ==
+              doctest::Approx(kay::sandbox::kPortalRectDistance).epsilon(0.001));
+        const kay::math::Vec4 clip = frame.visibleClipFromWorld * kay::math::Vec4(line.from, 1.0f);
+        CHECK(std::abs(clip.x / clip.w) < 1.0f);
+        CHECK(std::abs(clip.x / clip.w) > 0.1f);
+    }
 }
 
 TEST_CASE("sandbox::addDebugShapes draws the frustum of the shadow map with the lights")
