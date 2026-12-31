@@ -220,9 +220,20 @@ namespace
 
 } // namespace
 
-// The replaced functions. The library's other forms of new and delete, for arrays, without exceptions and
-// with a size, call these.
+// Every form of new and delete is replaced, although the C++ library's own other forms would call the plain
+// ones: AddressSanitizer brings its own copy of each form that is missing here, and what that allocates
+// cannot be freed by the functions below. The libraries that the program loads, such as LLVM, use these too.
 void* operator new(std::size_t bytes)
+{
+    kay::tests::countAllocation(bytes, __builtin_return_address(0));
+    if (void* const memory = allocate(bytes, 1))
+    {
+        return memory;
+    }
+    throw std::bad_alloc();
+}
+
+void* operator new[](std::size_t bytes)
 {
     kay::tests::countAllocation(bytes, __builtin_return_address(0));
     if (void* const memory = allocate(bytes, 1))
@@ -242,6 +253,40 @@ void* operator new(std::size_t bytes, std::align_val_t alignment)
     throw std::bad_alloc();
 }
 
+void* operator new[](std::size_t bytes, std::align_val_t alignment)
+{
+    kay::tests::countAllocation(bytes, __builtin_return_address(0));
+    if (void* const memory = allocate(bytes, static_cast<std::size_t>(alignment)))
+    {
+        return memory;
+    }
+    throw std::bad_alloc();
+}
+
+void* operator new(std::size_t bytes, const std::nothrow_t&) noexcept
+{
+    kay::tests::countAllocation(bytes, __builtin_return_address(0));
+    return allocate(bytes, 1);
+}
+
+void* operator new[](std::size_t bytes, const std::nothrow_t&) noexcept
+{
+    kay::tests::countAllocation(bytes, __builtin_return_address(0));
+    return allocate(bytes, 1);
+}
+
+void* operator new(std::size_t bytes, std::align_val_t alignment, const std::nothrow_t&) noexcept
+{
+    kay::tests::countAllocation(bytes, __builtin_return_address(0));
+    return allocate(bytes, static_cast<std::size_t>(alignment));
+}
+
+void* operator new[](std::size_t bytes, std::align_val_t alignment, const std::nothrow_t&) noexcept
+{
+    kay::tests::countAllocation(bytes, __builtin_return_address(0));
+    return allocate(bytes, static_cast<std::size_t>(alignment));
+}
+
 void operator delete(void* memory) noexcept
 {
     std::free(memory);
@@ -258,6 +303,46 @@ void operator delete(void* memory, std::align_val_t) noexcept
 }
 
 void operator delete(void* memory, std::size_t, std::align_val_t) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete(void* memory, const std::nothrow_t&) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::align_val_t, const std::nothrow_t&) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void* memory) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void* memory, std::size_t) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void* memory, std::align_val_t) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void* memory, std::size_t, std::align_val_t) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void* memory, const std::nothrow_t&) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void* memory, std::align_val_t, const std::nothrow_t&) noexcept
 {
     std::free(memory);
 }

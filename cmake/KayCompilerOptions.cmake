@@ -39,7 +39,9 @@ if(KAY_SANITIZERS)
         if(_kaySanitizers STREQUAL "thread")
             set(_kaySanitizerFlags -fsanitize=thread -fno-omit-frame-pointer)
         else()
-            set(_kaySanitizerFlags -fsanitize=address,undefined -fno-omit-frame-pointer)
+            # Not UBSan's "vptr" check: it reads the RTTI of the objects, which the engine does not have, and
+            # would report every object with virtual functions that enkiTS or the C++ library receives from it.
+            set(_kaySanitizerFlags -fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer)
         endif()
         unset(_kaySanitizers)
         target_compile_options(kay-sanitizers INTERFACE ${_kaySanitizerFlags})

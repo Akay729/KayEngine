@@ -160,6 +160,12 @@ if(NOT MSVC)
     target_compile_options(kay-bc7enc PUBLIC "SHELL:-include cstdint" PRIVATE -fno-strict-aliasing)
 endif()
 target_link_libraries(kay-bc7enc PRIVATE kay-sanitizers)
+if(NOT MSVC)
+    # Its hash of a block reads 16 bits at a time from any address, which x86-64 allows and UBSan reports. On the
+    # source file, because the options of a file come after those of kay-sanitizers.
+    set_source_files_properties("${bc7enc_SOURCE_DIR}/ert.cpp" PROPERTIES
+        COMPILE_OPTIONS -fno-sanitize=alignment)
+endif()
 kay_optimize_in_debug(kay-bc7enc)
 
 # cgltf, header only and without a CMake project: kay-cgltf only adds its directory as a system include, like

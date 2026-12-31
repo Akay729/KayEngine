@@ -4176,7 +4176,7 @@ Struttura:
 
   La cottura completa dura 2,4 s con 8 thread e 5,5 con uno; senza cambiamenti 0,06 s.
 - **Verifiche:** quattro preset senza warning e con tutti i test; ThreadSanitizer sull'intera suite e su `kay-cook`; cubo, sfere e stanza dal sorgente identici byte per byte a M7.7; la stanza cotta in `debug` senza messaggi della validation. ThreadSanitizer ha segnalato una volta un mutex dentro llvmpipe: è in `tests/tsan.supp`.
-- **Da verificare:** ASan sui file cotti rovinati (manca `libasan` su questa macchina), tutto M8 sulla RTX 4060, le caselle nuove del pannello con il mouse.
+- **Da verificare:** ASan sui file cotti rovinati (fatto in M9.1), tutto M8 sulla RTX 4060, le caselle nuove del pannello con il mouse.
 
 ### M8.3 · Texture compresse BC in KTX2
 
@@ -4250,7 +4250,7 @@ Struttura:
 - **Le GPU non decodificano BC4 e BC5 tutte uguali:** arrotondano i pesi a modo loro, fino a 1,7/255 dal valore esatto sulla Radeon e 1,4 su llvmpipe. Il test tollera 2/255. BC7 è esatto.
 - **`ktx validate`** accetta tutti i 32 file della stanza; con `-e` i due avvisi per le voci nostre diventano errori.
 - **Misure** (Ryzen 3 5300U, Radeon "Lucienne", `release`): lettura da 94 a 57 ms, texture da 144 a 88 MiB (38 con `r.textureMaxSize=1024`), disco 67 MiB (erano 140 in M8.2, senza zstd), cottura da 2,4 a 9,3 s, frame della GPU uguale. PSNR della cattura: 49 dB rispetto ai sorgenti. La stanza letta dai sorgenti è identica byte per byte a quella di M7.7.
-- **Prove:** quattro preset, 452 casi su GPU e su llvmpipe; ThreadSanitizer sull'intera suite. Non provate: la RTX 4060; ASan, che qui non c'è, sui file rovinati. Il test che li altera a caso, 3000 volte per tipo di file, passa.
+- **Prove:** quattro preset, 452 casi su GPU e su llvmpipe; ThreadSanitizer sull'intera suite. Non provate: la RTX 4060; ASan sui file rovinati (fatto in M9.1). Il test che li altera a caso, 3000 volte per tipo di file, passa.
 
 ### M8.4 · Pacchetti e thread di I/O
 
@@ -4390,7 +4390,7 @@ Misure sulla stanza, 95 file, `release`, 1280×720, senza vsync, Ryzen 3 5300U c
 - **Che cosa allungava i frame.** Tre cose, trovate una alla volta: i blocchi di memoria video da 64 MiB (11–12 ms per averne uno; ora sono da 8); i file letti, liberati sul thread principale (5,5 ms; ora li libera il lavoro che li ha decodificati); troppi file decodificati insieme, che rallentavano la copia nello staging (ora al massimo 16 MiB in volo e 16 in attesa).
 - **Una texture restava col colore di riserva** (il tappeto e un quadro): contava come pronta prima che la tabella dei materiali che la nomina fosse in uso, e il caricamento si dichiarava finito. Il test non lo vedeva perché chiamava `waitForUploads`; ora non lo fa, e prima della correzione falliva.
 - **L'immagine** a caricamento finito è uguale byte per byte a quella di `--loading wait`, senza antialiasing, in 5 prove su 5. Con la TAA cambia fino a 38 livelli su 255, perché la sua storia dipende dai frame visti prima: anche due prove `wait` a 8 frame di distanza differiscono, fino a 29.
-- **Da provare:** la coda di solo trasferimento e i blocchi da 8 MiB sulla RTX 4060; ASan, che qui non è installato; la barra del caricamento su una finestra vera.
+- **Da provare:** la coda di solo trasferimento e i blocchi da 8 MiB sulla RTX 4060; ASan (fatto in M9.1); la barra del caricamento su una finestra vera.
 
 ### M8.6 · Ricarica a caldo dei contenuti (chiude M8 e la v0.1.2)
 
@@ -4462,7 +4462,7 @@ Misure sulla stanza, cambiando il pavimento (2048×2048) dentro il `.glb`, 1280�
 - Il frame più lungo durante la ricarica dura 22,5 ms, contro i 17,3 di una prova senza; la mediana resta 16,7.
 - L'immagine dopo la ricarica è uguale byte per byte a quella di un avvio da capo con lo stesso file (`release`).
 - Le tabelle prima e dopo M8 sono in [ARCHITECTURE.md §9](ARCHITECTURE.md#9-stato).
-- **Da provare:** un editor di immagini vero (qui i salvataggi li fa uno script, scrivendo o con copia e rinomina); la sezione "Content" su una finestra vera; tutta M8 sulla RTX 4060; ASan, che qui non è installato.
+- **Da provare:** un editor di immagini vero (qui i salvataggi li fa uno script, scrivendo o con copia e rinomina); la sezione "Content" su una finestra vera; tutta M8 sulla RTX 4060; ASan (fatto in M9.1).
 
 ---
 
@@ -4544,7 +4544,7 @@ Criterio della tappa:
 
 **Note di lavoro**
 
-—
+- **ASan e UBSan, prima di cominciare.** `libasan` e `libubsan` ora ci sono su workstation1. La suite intera, 489 casi, gira pulita sul codice di M8 con la Radeon e con llvmpipe. Le segnalazioni venivano dal contatore di allocazioni dei test e da due controlli di UBSan che qui non valgono, non dall'engine: ARCHITECTURE.md §9, "Note tecniche".
 
 ### M9.2 · Culling attraverso i portali
 
