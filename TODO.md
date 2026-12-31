@@ -78,7 +78,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M8.2 Cooker, database degli asset e mesh | fatta |
 | | M8.3 Texture compresse BC in KTX2 | fatta |
 | | M8.4 Pacchetti e thread di I/O | fatta |
-| | M8.5 Caricamento asincrono sulla GPU | da fare |
+| | M8.5 Caricamento asincrono sulla GPU | in corso |
 | | M8.6 Ricarica a caldo dei contenuti | da fare |
 | M9 | M9.1 Livello di più stanze, celle e portali | da fare |
 | | M9.2 Culling attraverso i portali | da fare |
@@ -4319,7 +4319,7 @@ Parte 2, il thread di I/O (31 dicembre 2026):
 
 ### M8.5 · Caricamento asincrono sulla GPU
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Mesh e texture salgono sulla GPU mentre i frame continuano: con una coda di trasferimento dedicata dove esiste, con la coda grafica dove manca, e con un limite di MB per frame. La stanza si carica senza scatti, e ogni oggetto compare quando i suoi dati sono pronti.
 
@@ -4345,7 +4345,7 @@ Parte 2, il thread di I/O (31 dicembre 2026):
 
 **Lavoro**
 
-- [ ] `rhi`: la coda di trasferimento e i caricamenti asincroni.
+- [x] `rhi`: la coda di trasferimento e i caricamenti asincroni.
 - [ ] `render`: `GpuAssets` asincrono.
 - [ ] Sandbox: il progresso del caricamento nel pannello.
 
@@ -4371,7 +4371,11 @@ Parte 2, il thread di I/O (31 dicembre 2026):
 
 **Note di lavoro**
 
-—
+**`rhi` (fatto).** I caricamenti che non aspettano sono in `DeviceUpload.cpp`: una coda di richieste, un anello di staging da 32 MiB, al massimo quattro gruppi di copie sulla GPU e una timeline semaphore che dice quali hanno finito. `beginFrame` riprende i gruppi finiti e ne avvia uno nuovo.
+
+- **Quale coda.** La Radeon "Lucienne" con RADV non ha una famiglia solo per i trasferimenti: ha quella grafica e una di calcolo con quattro code. `rhi` sceglie quindi tra tre strade, nell'ordine: trasferimento, calcolo, grafica. La prima resta da provare sulla RTX 4060.
+- **Una corsa trovata dalla suite sotto carico.** `finishUploadsNow` leggeva la timeline due volte, e un gruppo poteva finire tra le due letture, quando nessuno aveva aperto il command buffer per l'acquisizione. Ora la legge una volta sola.
+- **Con la finestra nascosta** il caricamento continua: anche un `beginFrame` che salta il frame lo porta avanti.
 
 ### M8.6 · Ricarica a caldo dei contenuti (chiude M8 e la v0.1.2)
 

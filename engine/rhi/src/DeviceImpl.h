@@ -3,6 +3,7 @@
 //   Device.cpp          instance, GPU selection, device, swapchain, frame loop and frame timing
 //   DeviceMarkers.cpp   GPU markers, the report of a lost device
 //   DeviceMemory.cpp    VMA, buffers, uploads and readback, deferred destruction, memory budget
+//   DeviceUpload.cpp    uploads that do not wait, on the transfer queue where there is one
 //   DeviceTexture.cpp   textures, the bindless descriptor set, samplers, the pipeline layout
 //   DevicePipeline.cpp  graphics and compute pipelines, the pipeline cache
 //   CommandList.cpp     command recording, GPU timers, submitImmediate
@@ -12,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -54,6 +56,11 @@ inline constexpr u32 kTimestampQueryCount = 2 + 2 * kMaxGpuTimers;
 
 // Size of the staging buffer that uploads go through. Bigger uploads are split; a full buffer is flushed.
 inline constexpr u64 kStagingBufferSize = 32ull * 1024 * 1024;
+
+// Size of the ring that the uploads that do not wait go through, and how many batches of them can be on the
+// GPU at once (DeviceUpload.cpp).
+inline constexpr u64 kUploadRingSize = 32ull * 1024 * 1024;
+inline constexpr u32 kUploadBatches = 4;
 
 // Uploads start at offsets aligned to this many bytes in the staging buffer: enough for any copy, including
 // the texel size of every format and the 4 bytes that copies into images need.
@@ -129,6 +136,8 @@ struct BufferRecord
     std::byte* mapped = nullptr; // CPU address for Upload and Readback memory, null for GpuOnly
     MemoryType memory = MemoryType::GpuOnly;
     bool indexData = false; // can be bound as an index buffer
+    // The last batch of uploads that copies into it (UploadBatch::value); 0: none.
+    u64 uploadValue = 0;
 };
 
 struct TextureRecord
@@ -152,6 +161,55 @@ struct TextureRecord
     // A swapchain image: the swapchain owns the image, and the view is destroyed with the swapchain. It has
     // no bindless slot and cannot be destroyed through the texture API.
     bool swapchainImage = false;
+    // The last batch of uploads that copies into it (UploadBatch::value); 0: none.
+    u64 uploadValue = 0;
+};
+
+// A mip level as it is uploaded: rows of pixels, or of blocks for the compressed formats, without padding.
+struct LevelLayout
+{
+    u32 width = 0; // in pixels
+    u32 height = 0;
+    u32 rowCount = 0; // of blocks, where a block is one pixel for the formats that are not compressed
+    u64 rowBytes = 0;
+
+    [[nodiscard]] u64 bytes() const { return rowBytes * rowCount; }
+};
+[[nodiscard]] LevelLayout levelLayout(const TextureRecord& texture, u32 level); // DeviceTexture.cpp
+// The copy of `rows` rows of a level, from `firstRow`, that lie in a buffer at `bufferOffset`.
+[[nodiscard]] VkBufferImageCopy rowCopy(const TextureRecord& texture, u32 level, u32 firstRow, u32 rows,
+                                        u64 bufferOffset);
+
+// An upload that does not wait, until all its bytes are in the ring: into a buffer or into a texture.
+struct UploadRequest
+{
+    u64 id = 0;
+    BufferHandle buffer;
+    TextureHandle texture;
+    std::shared_ptr<const void> owner; // of the bytes below
+    // For a buffer.
+    u64 offset = 0;
+    std::span<const std::byte> data;
+    u64 copied = 0;
+    // For a texture: the level and the row (LevelLayout) that come next.
+    std::vector<std::span<const std::byte>> levels;
+    u32 level = 0;
+    u32 row = 0;
+    u64 bytesLeft = 0; // not in the ring yet
+};
+
+// A command buffer of copies, submitted at once.
+struct UploadBatch
+{
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer commands = VK_NULL_HANDLE;
+    u64 value = 0;            // what it signals on uploadTimeline
+    u64 ringEnd = 0;          // the ring is free up to here once it has finished
+    u32 finishedRequests = 0; // those whose last bytes it copies
+    u64 lastRequest = 0;      // the last of them
+    // The other half of the changes of owner that the batch has begun.
+    std::vector<VkBufferMemoryBarrier2> bufferAcquires;
+    std::vector<VkImageMemoryBarrier2> imageAcquires;
 };
 
 // What Device::reloadShaders needs to build a pipeline again: the desc it was created with, whose shader span
@@ -245,8 +303,9 @@ struct RenderingParts
 // Vulkan objects released by the engine but possibly still in use by frames in flight.
 struct PendingDestruction
 {
-    // Destroyed once the frame timeline reaches this value.
+    // Destroyed once the frame timeline reaches this value, and that of the uploads the other.
     u64 frameValue = 0;
+    u64 uploadValue = 0;
     VkBuffer buffer = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
@@ -308,6 +367,8 @@ struct Device::Impl
     // minimized.
     [[nodiscard]] bool createSurface(const platform::Window& target);
     [[nodiscard]] bool createDevice();
+    // Picks the family of queues for the uploads that do not wait: uploadQueueFamily and what goes with it.
+    void chooseUploadFamily(const std::vector<VkQueueFamilyProperties>& families, u32 graphicsFamily);
     [[nodiscard]] bool createFrameResources();
     // Picks the swapchain format, B8G8R8A8_SRGB or else R8G8B8A8_SRGB, so that pipelines can be created
     // before the first frame. False (logged) when the surface offers neither.
@@ -371,12 +432,48 @@ struct Device::Impl
     // `last` is the command buffer they end in, when renderings recorded in parts have moved them out of
     // immediateCommands.
     void submitImmediateCommandsAndWait(VkCommandBuffer last = VK_NULL_HANDLE);
-    // Creates the staging buffer, on the first upload.
-    [[nodiscard]] bool createStagingBuffer();
+    // Creates a buffer that the CPU writes and the GPU copies from, such as the staging buffer.
+    [[nodiscard]] bool createMappedBuffer(u64 size, const char* name, BufferRecord& record);
     // Sums the VMA statistics of the device-local heaps.
     void videoMemoryTotals(u64& reserved, u64& used, u64& driverBudget) const;
     // Called after each allocation: logs and counts when the engine goes over budget.
     void checkMemoryBudget();
+
+    // DeviceUpload.cpp
+    // The ring, the batches and the timeline, on the first upload that does not wait. False (logged) on
+    // failure.
+    [[nodiscard]] bool createUploadResources();
+    void destroyUploadResources();
+    [[nodiscard]] UploadTicket queueUpload(UploadRequest request);
+    // True while commands cannot use the bytes from `offset` to `offset + size` of a buffer, or a texture,
+    // because an upload that does not wait writes them.
+    [[nodiscard]] bool isUploading(BufferHandle buffer, u64 offset, u64 size) const;
+    [[nodiscard]] bool isUploading(TextureHandle texture) const;
+    // Forgets the uploads of a buffer or of a texture that is about to be destroyed.
+    void cancelUploads(BufferHandle buffer, TextureHandle texture);
+    // Copies up to `budget` bytes of the queue into the ring, and submits their copies.
+    void startUploads(u64 budget);
+    // Counts `bytes` of a request as copied into the ring, at uploadHead.
+    void advanceUpload(UploadRequest& request, u64 bytes, u64& budget);
+    // Copy a request into the ring as long as there is room and budget, which they lower. True when it is all
+    // there.
+    [[nodiscard]] bool stageBuffer(UploadRequest& request, UploadBatch& batch, u64& budget);
+    [[nodiscard]] bool stageTexture(UploadRequest& request, UploadBatch& batch, u64& budget);
+    // The free bytes of the ring that follow one another from uploadHead, which it may move to the start of
+    // the ring; 0 when they are less than `minimum`.
+    [[nodiscard]] u64 uploadSpace(u64 minimum);
+    // Takes back the batches that the GPU has finished, those up to `completed`, and records in `commands`
+    // the barriers that give their resources to the graphics queue: from then on they can be used. Returns
+    // the value of uploadTimeline that the submission of `commands` must wait for; 0 for none.
+    [[nodiscard]] u64 finishUploads(VkCommandBuffer commands, u64 completed);
+    // The same, outside a frame.
+    void finishUploadsNow();
+    // Takes back what is finished and starts what comes next, outside a frame.
+    void continueUploads();
+    // Batches that the GPU has finished.
+    [[nodiscard]] u64 completedUploadValue() const;
+    // The copies run on another family of queues than the frames.
+    [[nodiscard]] bool uploadChangesOwner() const { return uploadQueueFamily != graphicsQueueFamily; }
 
     // DeviceTexture.cpp
     // Descriptor set layout, pool and set, fixed samplers and the pipeline layout, created with the device.
@@ -434,6 +531,11 @@ struct Device::Impl
     vkb::Device device;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
     u32 graphicsQueueFamily = 0;
+    // For the uploads that do not wait: the same queue, on a GPU without a better one.
+    VkQueue uploadQueue = VK_NULL_HANDLE;
+    u32 uploadQueueFamily = 0;
+    UploadQueue uploadQueueKind = UploadQueue::Graphics;
+    u32 uploadRowGranularity = 1; // rows (LevelLayout) that it can copy at a time
     GpuInfo gpuInfo;
     bool validationEnabled = false;
     // VK_EXT_debug_utils is enabled: objects get debug names.
@@ -513,6 +615,27 @@ struct Device::Impl
     // Host-visible buffer that uploads are copied into, created on the first upload.
     BufferRecord staging;
     u64 stagingOffset = 0; // first free byte of the staging buffer
+
+    // Uploads that do not wait (DeviceUpload.cpp).
+    u64 uploadBytesPerFrame = 0; // DeviceDesc::uploadBytesPerFrame
+    std::deque<UploadRequest> uploadRequests;
+    u64 pendingUploadBytes = 0;
+    u64 nextUploadRequest = 1;
+    u64 stagedRequest = 0; // the last one whose bytes are all in the ring
+    u64 usableRequest = 0; // the last one that is complete
+    BufferRecord uploadRing;
+    // Counted from the beginning, without going back to zero: the place in the ring is the remainder.
+    u64 uploadHead = 0; // where the next bytes go
+    u64 uploadTail = 0; // the GPU may still read from here to uploadHead
+    std::array<UploadBatch, kUploadBatches> uploadBatches;
+    u32 firstUploadBatch = 0; // the oldest of the uploadBatchCount on the GPU
+    u32 uploadBatchCount = 0;
+    // Timeline semaphore that counts the finished batches.
+    VkSemaphore uploadTimeline = VK_NULL_HANDLE;
+    u64 submittedUploads = 0;
+    // What the next submission of the frame, and of the immediate commands, waits for on uploadTimeline.
+    u64 frameUploadWait = 0;
+    u64 immediateUploadWait = 0;
 
     // Textures and the bindless descriptor set (DeviceTexture.cpp).
     HandlePool<TextureRecord, TextureTag> textures;

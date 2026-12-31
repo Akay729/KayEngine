@@ -21,6 +21,7 @@
 - **Frame in volo:** due (`kFramesInFlight`). La CPU prepara un frame mentre la GPU disegna il precedente; una timeline semaphore li tiene in ordine.
 - **Memoria e buffer:** la memoria si alloca con Vulkan Memory Allocator 3.5.0. I buffer si usano tramite handle e gli shader li leggono tramite il loro indirizzo GPU, senza descriptor.
 - **Caricamento:** i dati passano da un buffer di staging da 32 MiB; quelli più grandi vengono divisi in pezzi da soli.
+- **Caricamenti che non aspettano:** `uploadBufferAsync` e `uploadTextureAsync` (M8.5) copiano un po' alla volta mentre i frame continuano, su una coda della GPU che lavora accanto a quella dei frame, dove esiste.
 - **Distruzione differita:** un buffer, una texture o una pipeline distrutti restano in memoria finché la GPU non ha finito i frame che possono usarli, e i comandi di `submitImmediate` se la distruzione arriva lì dentro.
 - **Memoria video:** `memoryStats()` dice quanta ne usa l'engine e qual è il budget, quello del driver o uno simulato con `KAY_VRAM_BUDGET_MB` per provare i limiti della GPU minima.
 - **Texture:** 2D, con mipmap, nei formati della v0.1; si caricano un livello alla volta, sempre attraverso il buffer di staging, e si rileggono. Da M6.6 anche con 2, 4 o 8 campioni per pixel, come target dell'MSAA.
@@ -61,6 +62,7 @@ kay::logInfo("GPU: {}", device->gpuInfo().name);
 | `vsync` | `true` | Acceso: un frame per ogni refresh dello schermo (FIFO). Spento: il modo con meno latenza offerto dal sistema (mailbox, altrimenti immediate). Si cambia poi con `setVsync` |
 | `anisotropy` | `8` | Anisotropia del sampler `kSamplerLinearRepeat`, quello delle superfici: 1 la spegne, il limite della GPU (16 su tutte quelle supportate) la ferma. Si cambia poi con `setAnisotropy` |
 | `frameRateLimit` | `0` | Fps al massimo: i frame cominciano al più così spesso. 0 è nessun limite. Si cambia poi con `setFrameRateLimit` (vedi [Limite agli fps](#limite-agli-fps)) |
+| `uploadBytesPerFrame` | 8 MiB | Quanto copiano al massimo, a ogni frame, i [caricamenti che non aspettano](#caricamenti-che-non-aspettano). Si cambia poi con `setUploadBytesPerFrame` |
 | `enableValidation` | `true` nel preset `debug`, `false` in `profile` e `release` | Validation layer. Se non è installato, `create` fallisce; con la variabile d'ambiente `KAY_ALLOW_NO_VALIDATION=1` il device parte senza, dopo un avviso |
 | `pipelineCachePath` | vuoto | File della [cache delle pipeline](#cache-delle-pipeline); vuoto vuol dire nessuna cache |
 
@@ -240,6 +242,46 @@ Gli usi si combinano con `|`. Chiedi solo quelli che servono: su alcune GPU un u
 - `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures`, `gStorageTexturesRgba16f` e, per quelle a più campioni, `gTexturesMultisampled`, in [shader](shader.md#texture-bindless)).
 - `destroyTexture(texture)` funziona come `destroyBuffer`. In più, l'indice bindless torna libero solo quando la GPU ha finito con la texture: un frame in volo non legge mai un descriptor riscritto.
 - Una texture appena creata ha un contenuto indefinito finché qualcosa non la scrive.
+
+### Caricamenti che non aspettano
+
+```cpp
+#include "kay/rhi/Device.h"
+
+// `mesh` è uno shared_ptr<const Mesh>: il device lo tiene finché non ha copiato i byte.
+const kay::rhi::UploadTicket ticket =
+    device->uploadBufferAsync(vertices, 0, std::as_bytes(std::span(mesh->vertices)), mesh);
+if (!ticket.isValid())
+{
+    return false; // il motivo è nel log
+}
+
+// A ogni frame, dopo beginFrame:
+if (device->isUploadComplete(ticket))
+{
+    // da qui in poi i comandi possono leggere il buffer
+}
+```
+
+`uploadBuffer` e `uploadTexture` fermano la CPU finché la GPU non ha finito: vanno bene per test, strumenti e schermate ferme. Per caricare mentre si gioca ci sono `uploadBufferAsync` e `uploadTextureAsync`, che mettono la richiesta in coda e tornano subito.
+
+- **Chi tiene i dati:** il device non li copia al momento della chiamata, li legge nei frame successivi. `owner`, uno `shared_ptr` qualsiasi, li tiene in vita, e il device lo lascia appena ha copiato l'ultimo byte.
+- **Quando si può usare:** `isUploadComplete(ticket)` diventa vero in `beginFrame`. Fino ad allora nessun comando può usare il buffer (nei byte caricati) o la texture. I caricamenti si completano nell'ordine in cui sono stati chiesti.
+- **`uploadTextureAsync`** vuole tutti i livelli insieme, dal più grande, e una texture mai scritta. `uploadBufferAsync` vuole un pezzo di buffer che nessun frame sta usando.
+- **Quanto per frame:** `beginFrame` copia al massimo `uploadBytesPerFrame` byte, dividendo i dati grandi in pezzi. Un valore più alto accorcia il caricamento e allunga i frame, perché è la CPU a copiare i dati nella memoria di staging.
+- **Distruggere durante un caricamento** si può sempre: ciò che è ancora in coda si dimentica, ciò che la GPU sta copiando si libera quando ha finito. Il biglietto risulta completo anche in quel caso.
+- **Con la finestra nascosta** il caricamento continua, perché anche un `beginFrame` che salta il frame lo porta avanti. Un device senza finestra chiama `updateUploads()`.
+- `waitForUploads()` aspetta che siano finiti tutti; `uploadStats()` dice quanti ne mancano e quanti byte restano da copiare.
+
+`uploadQueue()` dice quale coda della GPU fa le copie:
+
+| `UploadQueue` | Quando | Effetto |
+| --- | --- | --- |
+| `Transfer` | La GPU ha una famiglia di code che sa solo copiare, come le GPU NVIDIA | Le copie corrono accanto ai frame |
+| `Compute` | Non c'è, ma c'è una famiglia per il calcolo, come sulle Radeon integrate provate | Anche queste corrono accanto ai frame |
+| `Graphics` | La GPU ha una sola famiglia, come llvmpipe, oppure `KAY_TRANSFER_QUEUE=0` | Le copie vengono prima del frame, e ne allungano il tempo della GPU |
+
+Con le prime due ogni risorsa cambia proprietario: la coda delle copie la rilascia, e il primo frame che comincia dopo la acquisisce. Lo fa `rhi` da solo.
 
 ### Il descriptor set globale
 
@@ -602,12 +644,13 @@ Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per e
 
 ### Variabili d'ambiente
 
-`Device::create` legge tre variabili d'ambiente:
+`Device::create` legge quattro variabili d'ambiente:
 
 | Variabile | Effetto |
 | --- | --- |
 | `KAY_GPU=<testo>` | Usa la prima GPU adatta il cui nome contiene il testo, senza distinguere maiuscole e minuscole: `KAY_GPU=llvmpipe`, `KAY_GPU=4060`. Se nessuna corrisponde, `create` fallisce ed elenca le GPU adatte |
 | `KAY_VRAM_BUDGET_MB=<n>` | Simula un budget di n MiB di memoria video (vedi sopra). Un valore che non è un numero intero positivo fa fallire `create` |
+| `KAY_TRANSFER_QUEUE=0` | Fa i [caricamenti che non aspettano](#caricamenti-che-non-aspettano) sulla coda dei frame, come su una GPU che non ne ha altre |
 | `KAY_ALLOW_NO_VALIDATION=1` | Parte senza validation se il layer non è installato (vedi sotto) |
 
 ### Validation
@@ -626,8 +669,9 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - Si usa dal thread principale. L'eccezione sono le parti di un rendering ([sopra](#disegni-registrati-da-più-thread)): `beginPart`, i disegni ed `endPart` si chiamano da qualsiasi thread. Creare e distruggere risorse, caricare dati e inviare il frame restano sul thread principale, e non mentre altri thread registrano.
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
 - Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, una barriera verso uno stato senza l'uso corrispondente.
+- Un buffer o una texture non si usa, non si rilegge e non si carica con le funzioni che aspettano finché il suo caricamento asincrono non è completo: lo controllano `uploadBuffer`, `uploadTexture`, `readBuffer` e `readTexture`, e i validation layer per i comandi.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer, un marcatore o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` o `reloadShaders` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForFrameRateLimit` dentro un frame.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate`, `updateUploads` o `waitForUploads` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer, un marcatore o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` o `reloadShaders` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForFrameRateLimit` dentro un frame.
 - Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per i marcatori, che inoltre non si annidano, e per `endDebugLabel` senza un'etichetta aperta.
 - Anche gli errori nei comandi sono assert: disegnare o chiamare `setScissor` fuori da un rendering, disegnare senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.
@@ -642,7 +686,6 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | Altri modi di fusione | M9.4 (alpha premoltiplicata) | Oggi ci sono `Opaque`, `Alpha` e `Additive` (M5.2); mancano l'alpha premoltiplicata, per i trasparenti e le particelle, e un modo diverso per ogni target |
 | Alpha to coverage nella pipeline | Se un pass lo chiede | Con l'MSAA (M6.6) la copertura la scrive lo shader (`SV_Coverage`), perché l'alpha del G-buffer porta l'occlusione; per un pass forward con l'alpha nel colore basterebbe lo stato della pipeline |
 | Stencil | Se un pass lo chiede | Oggi la profondità è solo `D32Float`; la maschera dei bordi dell'MSAA usa la profondità al posto dello stencil |
-| Caricamento asincrono | M8.5 | Oggi `flushUploads` blocca la CPU e aspetta i frame in volo; servirà una coda di trasferimento |
 | Stati più fini | Quando un pass li chiede | Oggi `ShaderRead` e `Storage` valgono per tutti gli stadi degli shader, e la profondità si può solo testare e scrivere; mancano per esempio la lettura solo nel fragment shader e la profondità in sola lettura |
 | Una barriera in meno per la swapchain | Se le misure la chiedono | `beginFrame` porta l'immagine in `ColorAttachment`, e il primo pass che la pulisce ne registra un'altra: si potrebbe rimandare la prima al primo uso |
 | Disegni indiretti | Quando un pass li chiede | I buffer hanno già l'uso `indirectArgs` |

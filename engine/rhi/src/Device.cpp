@@ -53,6 +53,11 @@ constexpr std::string_view kIncompatibleDriverEnd = ". Skipping this driver.";
 constexpr const char* kAllowNoValidationVariable = "KAY_ALLOW_NO_VALIDATION";
 // Picks the GPU whose name contains this text, among those that meet the requirements.
 constexpr const char* kGpuVariable = "KAY_GPU";
+// Set to 0 to copy the uploads that do not wait on the graphics queue.
+constexpr const char* kTransferQueueVariable = "KAY_TRANSFER_QUEUE";
+// The most rows that a queue may ask to copy together: with more, a piece of a large texture would take too
+// much of the ring.
+constexpr u32 kMaxUploadRowGranularity = 64;
 
 // Value of the boolean layer settings below. vk-bootstrap copies the setting but not the value it points to,
 // so the value must outlive the builder: a constant does.
@@ -650,10 +655,17 @@ bool Device::Impl::createDevice()
         selected.enable_extension_if_present(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
 #endif
 
-    // One queue, from the chosen family. vk-bootstrap would otherwise create a queue in every family.
+    // One queue from the chosen family, and one for the uploads where it has a family of its own.
+    // vk-bootstrap would otherwise create a queue in every family.
+    chooseUploadFamily(selected.get_queue_families(), chosenFamily);
+    std::vector<vkb::CustomQueueDescription> queues;
+    queues.emplace_back(chosenFamily, std::vector<float>{1.0f});
+    if (uploadQueueFamily != chosenFamily)
+    {
+        queues.emplace_back(uploadQueueFamily, std::vector<float>{1.0f});
+    }
     vkb::DeviceBuilder builder(selected);
-    builder.custom_queue_setup(std::vector<vkb::CustomQueueDescription>{
-        vkb::CustomQueueDescription(chosenFamily, std::vector<float>{1.0f})});
+    builder.custom_queue_setup(queues);
     vkb::Result<vkb::Device> built = builder.build();
     if (!built)
     {
@@ -667,6 +679,7 @@ bool Device::Impl::createDevice()
 
     graphicsQueueFamily = chosenFamily;
     vkGetDeviceQueue(device.device, graphicsQueueFamily, 0, &graphicsQueue);
+    vkGetDeviceQueue(device.device, uploadQueueFamily, 0, &uploadQueue);
     gpuInfo = describeGpu(selected);
 
     // GPU timers need timestamps on the graphics queue. Checked on the family rather than through
@@ -688,6 +701,42 @@ bool Device::Impl::createDevice()
     }
 #endif
     return true;
+}
+
+void Device::Impl::chooseUploadFamily(const std::vector<VkQueueFamilyProperties>& families,
+                                      u32 graphicsFamily)
+{
+    uploadQueueFamily = graphicsFamily;
+    uploadQueueKind = UploadQueue::Graphics;
+    if (environmentVariable(kTransferQueueVariable) == "0")
+    {
+        logInfo("Uploads on the graphics queue, as {}=0 asks", kTransferQueueVariable);
+        return;
+    }
+    for (const UploadQueue wanted : {UploadQueue::Transfer, UploadQueue::Compute})
+    {
+        for (u32 index = 0; index < families.size(); ++index)
+        {
+            const VkQueueFamilyProperties& family = families[index];
+            // Vulkan lets a family leave TRANSFER out when it has COMPUTE, which includes it.
+            const VkQueueFlags kind =
+                family.queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT);
+            const bool matches =
+                wanted == UploadQueue::Transfer
+                    ? kind == VK_QUEUE_TRANSFER_BIT
+                    : (kind & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == VK_QUEUE_COMPUTE_BIT;
+            // Rows that the queue can copy at a time; 0 when it copies only whole levels, which may not fit
+            // the ring.
+            const u32 rows = family.minImageTransferGranularity.height;
+            if (matches && family.queueCount > 0 && rows > 0 && rows <= kMaxUploadRowGranularity)
+            {
+                uploadQueueFamily = index;
+                uploadQueueKind = wanted;
+                uploadRowGranularity = rows;
+                return;
+            }
+        }
+    }
 }
 
 bool Device::Impl::createFrameResources()
@@ -968,6 +1017,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     impl->vsync = desc.vsync;
     impl->anisotropy = desc.anisotropy; // clamped by createBindlessResources
     impl->gpuMarkersWanted = desc.gpuMarkers;
+    impl->uploadBytesPerFrame = std::max<u64>(desc.uploadBytesPerFrame, 1);
     impl->frameRateLimit = validFrameRateLimit(desc.frameRateLimit);
     impl->frameIntervalNs = frameIntervalNanoseconds(impl->frameRateLimit);
     // Each step logs why it failed; ~Impl releases whatever the earlier steps created.
@@ -1007,6 +1057,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     logInfo("GPU: {} ({}, Vulkan {}.{}.{}, {}, {:.0f} MiB of video memory)", gpu.name, toString(gpu.type),
             gpu.apiVersionMajor, gpu.apiVersionMinor, gpu.apiVersionPatch, gpu.driver,
             static_cast<f64>(gpu.deviceLocalMemory) / kBytesPerMiB);
+    logDebug("Uploads beside the frames: on the {} queue", toString(impl->uploadQueueKind));
     logInfo("Vulkan validation: {}", impl->validationEnabled ? "on, with synchronization validation" : "off");
     if (impl->simulatedBudget > 0)
     {
@@ -1080,6 +1131,8 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     const auto skipFrame = [&impl]
     {
         impl.cpuFrameStarted = false;
+        // Loading goes on while the window is hidden.
+        impl.continueUploads();
         return false;
     };
 
@@ -1172,6 +1225,9 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     slot.openTimerCount = 0;
     slot.markerCount = 0;
     slot.markerOpen = false;
+    // What the uploads have finished copying belongs to this frame, and the next copies start beside it.
+    impl.frameUploadWait = impl.finishUploads(slot.commandBuffer, impl.completedUploadValue());
+    impl.startUploads(impl.uploadBytesPerFrame);
     impl.gpuProfiler.beginFrame(slot.commandBuffer);
     if (impl.gpuTimers)
     {
@@ -1260,12 +1316,19 @@ void Device::endFrame()
     impl.completeCommands(slot.renderingParts, commands);
 
     const u64 frameValue = impl.submittedFrames + 1;
-    VkSemaphoreSubmitInfo waitInfo{};
-    waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    waitInfo.semaphore = slot.imageAcquired;
+    std::array<VkSemaphoreSubmitInfo, 2> waitInfos{};
+    waitInfos[0].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    waitInfos[0].semaphore = slot.imageAcquired;
     // Every command of the frame waits for the image, not only the color output that writes it: the frame's
     // first timestamp then comes after the wait, which never counts as GPU time (ARCHITECTURE.md §8).
-    waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    waitInfos[0].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    // The uploads that the frame has acquired. The GPU finished them before beginFrame looked, so nothing
+    // waits: the semaphore is what makes the change of owner right for Vulkan.
+    const u64 uploadWait = std::exchange(impl.frameUploadWait, 0);
+    waitInfos[1].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    waitInfos[1].semaphore = impl.uploadTimeline;
+    waitInfos[1].value = uploadWait;
+    waitInfos[1].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
     std::array<VkSemaphoreSubmitInfo, 2> signalInfos{};
     signalInfos[0].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -1278,8 +1341,8 @@ void Device::endFrame()
 
     VkSubmitInfo2 submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submit.waitSemaphoreInfoCount = 1;
-    submit.pWaitSemaphoreInfos = &waitInfo;
+    submit.waitSemaphoreInfoCount = uploadWait > 0 ? 2 : 1;
+    submit.pWaitSemaphoreInfos = waitInfos.data();
     // In one submission, as Vulkan asks of a rendering that goes on from a command buffer to the next.
     submit.commandBufferInfoCount = static_cast<u32>(slot.renderingParts.complete.size());
     submit.pCommandBufferInfos = slot.renderingParts.complete.data();

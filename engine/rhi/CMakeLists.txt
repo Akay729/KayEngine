@@ -11,6 +11,7 @@ target_sources(kay-rhi
         src/DeviceMemory.cpp
         src/DevicePipeline.cpp
         src/DeviceTexture.cpp
+        src/DeviceUpload.cpp
         src/GpuProfiler.h
         src/Vma.h
         src/VmaUsage.cpp

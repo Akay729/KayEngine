@@ -109,6 +109,31 @@ inline constexpr u32 kMaxGpuTimers = 64;
 // GPU markers a frame can hold, at most (CommandList::beginMarker).
 inline constexpr u32 kMaxGpuMarkers = 64;
 
+// The queue of the GPU that copies the data of the uploads that do not wait (Device::uploadQueue).
+enum class UploadQueue : u8
+{
+    Transfer, // one that only copies: the copies run beside the frames
+    Compute,  // one for compute shaders, on the GPUs without the other: beside the frames too
+    Graphics, // the one of the frames: the copies run before the frame, and take GPU time from it
+};
+
+// Lower-case name for logs, e.g. "transfer".
+[[nodiscard]] std::string_view toString(UploadQueue queue);
+
+// Names an upload that does not wait, for Device::isUploadComplete.
+struct UploadTicket
+{
+    u64 id = 0; // 0: the upload was refused, and the log says why
+
+    [[nodiscard]] bool isValid() const { return id != 0; }
+};
+
+struct UploadStats
+{
+    u32 pendingUploads = 0; // those that are not complete
+    u64 pendingBytes = 0;   // still to be copied out of the memory of the program
+};
+
 // How far the GPU has got with the work between beginMarker and endMarker.
 enum class GpuMarkerState : u8
 {
@@ -211,6 +236,10 @@ struct DeviceDesc
     // GPU markers (CommandList::beginMarker), where the driver has them: after a lost device the log says
     // which part of the frame the GPU was in. Cheap enough to stay on in a shipped game.
     bool gpuMarkers = true;
+    // The most bytes that the uploads that do not wait copy at each frame (Device::uploadBufferAsync). More
+    // makes the loading shorter and its frames longer: the CPU copies them into memory that the GPU reads.
+    // Changed later with Device::setUploadBytesPerFrame.
+    u64 uploadBytesPerFrame = 8ull * 1024 * 1024;
     // File that keeps the compiled pipelines between runs (a Vulkan pipeline cache), so that later starts
     // create them faster. Read by create when the same GPU and driver wrote it, otherwise ignored with a
     // message; written by the destructor. Empty: the cache lives only as long as the device.
@@ -228,6 +257,9 @@ struct DeviceDesc
 //   KAY_GPU=<text>            use the first suitable GPU whose name contains <text> (any case), e.g. llvmpipe
 //   KAY_VRAM_BUDGET_MB=<n>    simulate a video memory budget of <n> MiB (see memoryBudgetOverruns)
 //   KAY_ALLOW_NO_VALIDATION=1 start without validation when it is requested but not installed
+//   KAY_TRANSFER_QUEUE=0      copy the uploads that do not wait on the queue of the frames (UploadQueue), as
+//   on
+//                             a GPU that has no other
 class Device
 {
 public:
@@ -281,6 +313,36 @@ public:
     // the CPU: meant for loading, not for every frame (data rewritten every frame belongs in an Upload
     // buffer).
     void flushUploads();
+
+    // Uploads that do not wait, for loading while frames go on. Each beginFrame copies a part of what is
+    // queued, in order, at most DeviceDesc::uploadBytesPerFrame; nothing blocks. A buffer or a texture must
+    // not be used by any command until its upload is complete. `data` stays where it is until it is copied:
+    // `owner` keeps it alive, and is released as soon as it is no longer needed.
+    //
+    // uploadBufferAsync writes `data` into a part of the buffer that no frame uses, now or in flight. An
+    // invalid ticket (logged) when the range does not fit, or there is no memory for the copies.
+    [[nodiscard]] UploadTicket uploadBufferAsync(BufferHandle buffer, u64 offset,
+                                                 std::span<const std::byte> data,
+                                                 std::shared_ptr<const void> owner);
+    // Writes every mip level of a Sampled texture that has never been written: `levels` from the largest,
+    // each as uploadTexture takes it.
+    [[nodiscard]] UploadTicket uploadTextureAsync(TextureHandle texture,
+                                                  std::span<const std::span<const std::byte>> levels,
+                                                  std::shared_ptr<const void> owner);
+    // True once the commands recorded from now on can use what was uploaded. It changes in beginFrame,
+    // updateUploads and waitForUploads. An upload whose buffer or texture was destroyed becomes complete too.
+    [[nodiscard]] bool isUploadComplete(UploadTicket ticket) const;
+    // What beginFrame does for the uploads, for a program without frames. Not between beginFrame and
+    // endFrame.
+    void updateUploads();
+    // Returns when every upload is complete: for tests, tools and captures. Not between beginFrame and
+    // endFrame.
+    void waitForUploads();
+    [[nodiscard]] UploadStats uploadStats() const;
+    [[nodiscard]] UploadQueue uploadQueue() const;
+    // DeviceDesc::uploadBytesPerFrame, from the next frame on; at least 1.
+    void setUploadBytesPerFrame(u64 bytes);
+
     // Copies `out.size()` bytes of the buffer, from `offset`, into `out`. Waits for the GPU to finish all
     // submitted work first: slow, for tests and tools. Returns false (logged) when the range does not fit.
     [[nodiscard]] bool readBuffer(BufferHandle buffer, u64 offset, std::span<std::byte> out);

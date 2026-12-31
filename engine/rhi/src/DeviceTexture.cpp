@@ -345,6 +345,32 @@ struct SamplerSettings
 
 } // namespace
 
+LevelLayout levelLayout(const TextureRecord& texture, u32 level)
+{
+    LevelLayout layout;
+    layout.width = levelExtent(texture.width, level);
+    layout.height = levelExtent(texture.height, level);
+    layout.rowCount = blockCount(layout.height, texture.block);
+    layout.rowBytes = u64{blockCount(layout.width, texture.block)} * texture.block.bytes;
+    return layout;
+}
+
+VkBufferImageCopy rowCopy(const TextureRecord& texture, u32 level, u32 firstRow, u32 rows, u64 bufferOffset)
+{
+    const LevelLayout layout = levelLayout(texture, level);
+    VkBufferImageCopy region{};
+    region.bufferOffset = bufferOffset;
+    region.bufferRowLength = 0; // rows are tightly packed
+    region.bufferImageHeight = 0;
+    region.imageSubresource = {texture.aspect, level, 0, 1};
+    // In pixels: the last row of blocks may go past the end of the level, the copy must not.
+    const u32 firstPixelRow = firstRow * texture.block.size;
+    region.imageOffset = {0, static_cast<i32>(firstPixelRow), 0};
+    region.imageExtent = {layout.width, std::min(rows * texture.block.size, layout.height - firstPixelRow),
+                          1};
+    return region;
+}
+
 bool Device::Impl::createBindlessResources()
 {
     // Array lengths: the engine's maximum, lowered to the device's limits. Every GPU with descriptor indexing
@@ -776,8 +802,10 @@ void Device::destroyTexture(TextureHandle texture)
     {
         impl.submitImmediateCommandsAndWait();
     }
+    impl.cancelUploads({}, texture);
     record->destroyed = true;
     PendingDestruction objects;
+    objects.uploadValue = record->uploadValue;
     objects.image = record->image;
     objects.view = record->view;
     objects.allocation = record->allocation;
@@ -797,6 +825,7 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
     Impl& impl = *m_impl;
     TextureRecord* record = impl.liveTexture(texture);
     KAY_ASSERT_MSG(record != nullptr, "uploadTexture: invalid or stale texture handle");
+    KAY_ASSERT_MSG(!impl.isUploading(texture), "uploadTexture: an upload that does not wait is writing it");
     KAY_ASSERT_MSG(hasUsage(record->usage, TextureUsage::Sampled), "uploadTexture needs a Sampled texture");
     KAY_ASSERT_MSG(record->samples == 1, "uploadTexture: a multisampled texture cannot be uploaded");
     if (level >= record->mipLevels)
@@ -804,20 +833,17 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
         logError("uploadTexture: level {} of a texture with {} levels", level, record->mipLevels);
         return false;
     }
-    const u32 width = levelExtent(record->width, level);
-    const u32 height = levelExtent(record->height, level);
-    // Rows of blocks: a block is one pixel, or 4 x 4 for the compressed formats.
-    const FormatBlock block = record->block;
-    const u32 rowCount = blockCount(height, block);
-    const u64 rowBytes = u64{blockCount(width, block)} * block.bytes;
-    if (pixels.size() != rowBytes * rowCount)
+    const LevelLayout layout = levelLayout(*record, level);
+    const u32 rowCount = layout.rowCount;
+    const u64 rowBytes = layout.rowBytes;
+    if (pixels.size() != layout.bytes())
     {
-        logError("uploadTexture: level {} is {}x{}, {} bytes, not {}", level, width, height,
-                 rowBytes * rowCount, pixels.size());
+        logError("uploadTexture: level {} is {}x{}, {} bytes, not {}", level, layout.width, layout.height,
+                 layout.bytes(), pixels.size());
         return false;
     }
     KAY_ASSERT(rowBytes <= kStagingBufferSize); // 32 MiB: far beyond any row the size limits allow
-    if (impl.staging.buffer == VK_NULL_HANDLE && !impl.createStagingBuffer())
+    if (!impl.createMappedBuffer(kStagingBufferSize, "Staging buffer", impl.staging))
     {
         return false;
     }
@@ -846,15 +872,7 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
         std::memcpy(impl.staging.mapped + impl.stagingOffset, pixels.data() + rowBytes * row,
                     static_cast<usize>(bytes));
 
-        VkBufferImageCopy region{};
-        region.bufferOffset = impl.stagingOffset;
-        region.bufferRowLength = 0; // rows are tightly packed
-        region.bufferImageHeight = 0;
-        region.imageSubresource = {record->aspect, level, 0, 1};
-        // In pixels: the last row of blocks may go past the end of the level, the copy must not.
-        const u32 firstPixelRow = row * block.size;
-        region.imageOffset = {0, static_cast<i32>(firstPixelRow), 0};
-        region.imageExtent = {width, std::min(rows * block.size, height - firstPixelRow), 1};
+        const VkBufferImageCopy region = rowCopy(*record, level, row, rows, impl.stagingOffset);
         vkCmdCopyBufferToImage(impl.immediateCommands, impl.staging.buffer, record->image,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
         impl.stagingOffset = alignUp(impl.stagingOffset + bytes, kStagingAlignment);
@@ -872,6 +890,7 @@ std::optional<std::vector<std::byte>> Device::readTexture(TextureHandle texture,
     Impl& impl = *m_impl;
     const TextureRecord* checked = impl.liveTexture(texture);
     KAY_ASSERT_MSG(checked != nullptr, "readTexture: invalid or stale texture handle");
+    KAY_ASSERT_MSG(!impl.isUploading(texture), "readTexture: an upload that does not wait is writing it");
     KAY_ASSERT_MSG(hasUsage(checked->usage, TextureUsage::CopySource),
                    "readTexture needs a CopySource texture");
     if (level >= checked->mipLevels)

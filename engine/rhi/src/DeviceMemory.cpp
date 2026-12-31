@@ -259,6 +259,7 @@ void Device::Impl::destroyMemoryResources()
         logDebug("{} buffers were still alive and are destroyed with the device", liveBuffers);
     }
     destroyAllTextures();
+    destroyUploadResources();
 
     if (staging.buffer != VK_NULL_HANDLE)
     {
@@ -329,7 +330,8 @@ void Device::Impl::releaseLater(PendingDestruction objects)
         return;
     }
     objects.frameValue = retireFrameValue();
-    if (objects.frameValue <= completedFrameValue())
+    if (objects.frameValue <= completedFrameValue() &&
+        (objects.uploadValue == 0 || objects.uploadValue <= completedUploadValue()))
     {
         destroyNow(objects);
         return;
@@ -363,10 +365,11 @@ void Device::Impl::collectGarbage()
         return;
     }
     const u64 completed = completedFrameValue();
+    const u64 completedUploads = completedUploadValue();
     usize kept = 0;
     for (const PendingDestruction& objects : pendingDestructions)
     {
-        if (objects.frameValue <= completed)
+        if (objects.frameValue <= completed && objects.uploadValue <= completedUploads)
         {
             destroyNow(objects);
         }
@@ -464,6 +467,18 @@ void Device::Impl::submitImmediateCommandsAndWait(VkCommandBuffer last)
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.commandBufferInfoCount = static_cast<u32>(immediateParts.complete.size());
     submit.pCommandBufferInfos = immediateParts.complete.data();
+    // They may hold the barriers that acquire what the uploads have copied (finishUploadsNow).
+    VkSemaphoreSubmitInfo uploadWait{};
+    if (immediateUploadWait > 0)
+    {
+        uploadWait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+        uploadWait.semaphore = uploadTimeline;
+        uploadWait.value = immediateUploadWait;
+        uploadWait.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        submit.waitSemaphoreInfoCount = 1;
+        submit.pWaitSemaphoreInfos = &uploadWait;
+        immediateUploadWait = 0;
+    }
     if (const VkResult submitted = vkQueueSubmit2(graphicsQueue, 1, &submit, immediateFence);
         submitted != VK_SUCCESS)
     {
@@ -488,11 +503,15 @@ void Device::Impl::submitImmediateCommandsAndWait(VkCommandBuffer last)
     stagingOffset = 0; // the GPU has read every staged byte
 }
 
-bool Device::Impl::createStagingBuffer()
+bool Device::Impl::createMappedBuffer(u64 size, const char* name, BufferRecord& record)
 {
+    if (record.buffer != VK_NULL_HANDLE)
+    {
+        return true;
+    }
     VkBufferCreateInfo bufferInfo{};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.size = kStagingBufferSize;
+    bufferInfo.size = size;
     bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     VmaAllocationCreateInfo allocation{};
@@ -501,20 +520,19 @@ bool Device::Impl::createStagingBuffer()
         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     allocation.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     VmaAllocationInfo allocated{};
-    const VkResult result = vmaCreateBuffer(allocator, &bufferInfo, &allocation, &staging.buffer,
-                                            &staging.allocation, &allocated);
+    const VkResult result =
+        vmaCreateBuffer(allocator, &bufferInfo, &allocation, &record.buffer, &record.allocation, &allocated);
     if (result != VK_SUCCESS)
     {
-        logError("Cannot create the {:.0f} MiB staging buffer: {}", toMiB(kStagingBufferSize),
-                 toString(result));
-        staging = BufferRecord{};
+        logError("Cannot create the buffer '{}' of {:.0f} MiB: {}", name, toMiB(size), toString(result));
+        record = BufferRecord{};
         return false;
     }
-    countAllocation(staging.allocation, MemoryCategory::Staging);
-    staging.size = kStagingBufferSize;
-    staging.mapped = static_cast<std::byte*>(allocated.pMappedData);
-    staging.memory = MemoryType::Upload;
-    setDebugName(VK_OBJECT_TYPE_BUFFER, std::bit_cast<u64>(staging.buffer), "Staging buffer");
+    countAllocation(record.allocation, MemoryCategory::Staging);
+    record.size = size;
+    record.mapped = static_cast<std::byte*>(allocated.pMappedData);
+    record.memory = MemoryType::Upload;
+    setDebugName(VK_OBJECT_TYPE_BUFFER, std::bit_cast<u64>(record.buffer), name);
     // Usually system memory, but on some GPUs (and on llvmpipe) every heap counts as video memory.
     checkMemoryBudget();
     return true;
@@ -649,6 +667,8 @@ void Device::destroyBuffer(BufferHandle buffer)
     PendingDestruction objects;
     objects.buffer = record->buffer;
     objects.allocation = record->allocation;
+    objects.uploadValue = record->uploadValue;
+    impl.cancelUploads(buffer, {});
     impl.buffers.remove(buffer);
     impl.releaseLater(objects);
 }
@@ -693,6 +713,8 @@ bool Device::uploadBuffer(BufferHandle buffer, u64 offset, std::span<const std::
     Impl& impl = *m_impl;
     const BufferRecord* record = impl.buffers.get(buffer);
     KAY_ASSERT_MSG(record != nullptr, "uploadBuffer: invalid or stale buffer handle");
+    KAY_ASSERT_MSG(!impl.isUploading(buffer, offset, data.size()),
+                   "uploadBuffer: an upload that does not wait is writing these bytes");
     if (!rangeFits(offset, data.size(), record->size))
     {
         logError("uploadBuffer: {} bytes at offset {} do not fit a buffer of {} bytes", data.size(), offset,
@@ -703,7 +725,7 @@ bool Device::uploadBuffer(BufferHandle buffer, u64 offset, std::span<const std::
     {
         return true;
     }
-    if (impl.staging.buffer == VK_NULL_HANDLE && !impl.createStagingBuffer())
+    if (!impl.createMappedBuffer(kStagingBufferSize, "Staging buffer", impl.staging))
     {
         return false;
     }
@@ -750,6 +772,8 @@ bool Device::readBuffer(BufferHandle buffer, u64 offset, std::span<std::byte> ou
     Impl& impl = *m_impl;
     const BufferRecord* record = impl.buffers.get(buffer);
     KAY_ASSERT_MSG(record != nullptr, "readBuffer: invalid or stale buffer handle");
+    KAY_ASSERT_MSG(!impl.isUploading(buffer, offset, out.size()),
+                   "readBuffer: an upload that does not wait is writing these bytes");
     if (!rangeFits(offset, out.size(), record->size))
     {
         logError("readBuffer: {} bytes at offset {} do not fit a buffer of {} bytes", out.size(), offset,

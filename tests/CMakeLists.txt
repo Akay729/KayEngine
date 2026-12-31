@@ -82,6 +82,7 @@ add_executable(kay-tests
     rhi/ShaderReloadTests.cpp
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
+    rhi/UploadTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/SceneLightsTests.cpp
     sandbox/SceneSetupTests.cpp
@@ -181,6 +182,9 @@ kay_add_environment_test(kay-tests-vram-budget
 kay_add_environment_test(kay-tests-vram-budget-invalid
     "rhi::Device: an invalid KAY_VRAM_BUDGET_MB makes create fail"
     "KAY_VRAM_BUDGET_MB=16MB")
+kay_add_environment_test(kay-tests-transfer-queue-off
+    "rhi::Device: with KAY_TRANSFER_QUEUE=0 the uploads run on the graphics queue"
+    "KAY_TRANSFER_QUEUE=0")
 kay_add_environment_test(kay-tests-unknown-gpu
     "rhi::Device: KAY_GPU naming no GPU makes create fail"
     "KAY_GPU=no GPU has this name")
