@@ -9,11 +9,13 @@ target_sources(kay-platform
         src/Process.cpp
         src/Window.cpp
         src/Input.cpp
+        src/InputNames.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
             include/kay/platform/FileWatcher.h
+            include/kay/platform/Gamepad.h
             include/kay/platform/Input.h
             include/kay/platform/Platform.h
             include/kay/platform/Process.h

@@ -2,6 +2,7 @@
 #include "kay/platform/Platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -12,9 +13,12 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_version.h>
@@ -88,6 +92,52 @@ static_assert(static_cast<u32>(SDL_BUTTON_X2) == kMouseButtonCount);
     }
 }
 
+// The buttons and the axes of SDL come in the same order; the buttons after ours, those that few gamepads
+// have, are not tracked.
+static_assert(static_cast<u32>(SDL_GAMEPAD_BUTTON_SOUTH) == static_cast<u32>(GamepadButton::South));
+static_assert(static_cast<u32>(SDL_GAMEPAD_BUTTON_NORTH) == static_cast<u32>(GamepadButton::North));
+static_assert(static_cast<u32>(SDL_GAMEPAD_BUTTON_START) == static_cast<u32>(GamepadButton::Start));
+static_assert(static_cast<u32>(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) ==
+              static_cast<u32>(GamepadButton::RightShoulder));
+static_assert(static_cast<u32>(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) == static_cast<u32>(GamepadButton::DpadRight));
+static_assert(static_cast<u32>(SDL_GAMEPAD_AXIS_LEFTX) == static_cast<u32>(GamepadAxis::LeftX));
+static_assert(static_cast<u32>(SDL_GAMEPAD_AXIS_RIGHTY) == static_cast<u32>(GamepadAxis::RightY));
+static_assert(static_cast<u32>(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) ==
+              static_cast<u32>(GamepadAxis::RightTrigger));
+static_assert(static_cast<u32>(SDL_GAMEPAD_AXIS_COUNT) == kGamepadAxisCount);
+
+[[nodiscard]] GamepadType toGamepadType(SDL_GamepadType type)
+{
+    switch (type)
+    {
+        case SDL_GAMEPAD_TYPE_XBOX360:
+        case SDL_GAMEPAD_TYPE_XBOXONE:
+            return GamepadType::Xbox;
+        case SDL_GAMEPAD_TYPE_PS3:
+        case SDL_GAMEPAD_TYPE_PS4:
+        case SDL_GAMEPAD_TYPE_PS5:
+            return GamepadType::PlayStation;
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return GamepadType::Nintendo;
+        default:
+            return GamepadType::Other;
+    }
+}
+
+// From -32768 to 32767, or from 0 for a trigger.
+[[nodiscard]] f32 toAxisValue(Sint16 value)
+{
+    return std::max(static_cast<f32>(value) / static_cast<f32>(SDL_JOYSTICK_AXIS_MAX), -1.0f);
+}
+
+[[nodiscard]] Uint16 toMotorStrength(f32 strength)
+{
+    return static_cast<Uint16>(std::lround(std::clamp(strength, 0.0f, 1.0f) * 65535.0f));
+}
+
 // SDL reports sizes as int; a negative value never describes a real surface.
 [[nodiscard]] Extent2D toExtent(int width, int height)
 {
@@ -158,6 +208,12 @@ std::optional<Platform> Platform::create(const PlatformDesc& desc)
     logInfo("SDL {}.{}.{}, video driver: {}", SDL_VERSIONNUM_MAJOR(version), SDL_VERSIONNUM_MINOR(version),
             SDL_VERSIONNUM_MICRO(version), platform.m_videoDriver);
 
+    // Apart from the video, without which there is no program: a game without gamepads still has a keyboard.
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+    {
+        logWarn("Gamepads cannot be used: {}", SDL_GetError());
+    }
+
     platform.m_basePath = queryBasePath();
     logDebug("Base path: {}", toUtf8String(platform.m_basePath));
     platform.m_organization = desc.organization;
@@ -167,14 +223,25 @@ std::optional<Platform> Platform::create(const PlatformDesc& desc)
 
 Platform::~Platform()
 {
-    if (m_initialized)
+    shutDown();
+}
+
+void Platform::shutDown()
+{
+    for (SDL_Gamepad* const gamepad : m_gamepads)
+    {
+        SDL_CloseGamepad(gamepad);
+    }
+    m_gamepads.clear();
+    if (std::exchange(m_initialized, false))
     {
         SDL_Quit();
     }
 }
 
 Platform::Platform(Platform&& other) noexcept
-    : m_initialized(std::exchange(other.m_initialized, false)), m_basePath(std::move(other.m_basePath)),
+    : m_initialized(std::exchange(other.m_initialized, false)),
+      m_gamepads(std::exchange(other.m_gamepads, {})), m_basePath(std::move(other.m_basePath)),
       m_organization(std::move(other.m_organization)), m_appName(std::move(other.m_appName)),
       m_videoDriver(std::move(other.m_videoDriver))
 {
@@ -185,17 +252,62 @@ Platform& Platform::operator=(Platform&& other) noexcept
     if (this != &other)
     {
         // Only one Platform is live at a time, so at most one of the two owns SDL.
-        if (m_initialized)
-        {
-            SDL_Quit();
-        }
+        shutDown();
         m_initialized = std::exchange(other.m_initialized, false);
+        m_gamepads = std::exchange(other.m_gamepads, {});
         m_basePath = std::move(other.m_basePath);
         m_organization = std::move(other.m_organization);
         m_appName = std::move(other.m_appName);
         m_videoDriver = std::move(other.m_videoDriver);
     }
     return *this;
+}
+
+void Platform::openGamepad(GamepadId id, Input& input)
+{
+    if (SDL_GetGamepadFromID(id) != nullptr)
+    {
+        return;
+    }
+    SDL_Gamepad* const gamepad = SDL_OpenGamepad(id);
+    if (gamepad == nullptr)
+    {
+        logWarn("Cannot open the gamepad {}: {}", id, SDL_GetError());
+        return;
+    }
+    m_gamepads.push_back(gamepad);
+    GamepadInfo info;
+    info.id = id;
+    const char* const name = SDL_GetGamepadName(gamepad);
+    info.name = name != nullptr ? name : "Gamepad";
+    info.type = toGamepadType(SDL_GetGamepadType(gamepad));
+    info.canRumble =
+        SDL_GetBooleanProperty(SDL_GetGamepadProperties(gamepad), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+    logInfo("Gamepad connected: {} (type {}, {})", info.name, toString(info.type),
+            info.canRumble ? "rumbles" : "does not rumble");
+    input.onGamepadConnected(info);
+}
+
+void Platform::closeGamepad(GamepadId id, Input& input)
+{
+    SDL_Gamepad* const gamepad = SDL_GetGamepadFromID(id);
+    const auto found = std::ranges::find(m_gamepads, gamepad);
+    if (gamepad == nullptr || found == m_gamepads.end())
+    {
+        return;
+    }
+    const char* const name = SDL_GetGamepadName(gamepad);
+    logInfo("Gamepad disconnected: {}", name != nullptr ? name : "Gamepad");
+    input.onGamepadDisconnected(id);
+    m_gamepads.erase(found);
+    SDL_CloseGamepad(gamepad);
+}
+
+bool Platform::rumble(GamepadId gamepad, f32 low, f32 high, f32 seconds)
+{
+    SDL_Gamepad* const open = SDL_GetGamepadFromID(gamepad);
+    return open != nullptr && SDL_RumbleGamepad(open, toMotorStrength(low), toMotorStrength(high),
+                                                static_cast<Uint32>(std::max(seconds, 0.0f) * 1000.0f));
 }
 
 void Platform::pumpEvents(Window& window, Input& input)
@@ -258,6 +370,21 @@ void Platform::pumpEvents(Window& window, Input& input)
                     input.reset();
                 }
                 break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                // The reset has put the sticks at 0, and one that has not moved since sends no event.
+                if (event.window.windowID == window.m_id)
+                {
+                    for (SDL_Gamepad* const gamepad : m_gamepads)
+                    {
+                        for (u32 axis = 0; axis < kGamepadAxisCount; ++axis)
+                        {
+                            input.onGamepadAxis(
+                                SDL_GetGamepadID(gamepad), static_cast<GamepadAxis>(axis),
+                                toAxisValue(SDL_GetGamepadAxis(gamepad, static_cast<SDL_GamepadAxis>(axis))));
+                        }
+                    }
+                }
+                break;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP:
             {
@@ -293,6 +420,21 @@ void Platform::pumpEvents(Window& window, Input& input)
                 {
                     input.onText(event.text.text);
                 }
+                break;
+            case SDL_EVENT_GAMEPAD_ADDED:
+                openGamepad(event.gdevice.which, input);
+                break;
+            case SDL_EVENT_GAMEPAD_REMOVED:
+                closeGamepad(event.gdevice.which, input);
+                break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_BUTTON_UP:
+                input.onGamepadButton(event.gbutton.which, static_cast<GamepadButton>(event.gbutton.button),
+                                      event.gbutton.down);
+                break;
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                input.onGamepadAxis(event.gaxis.which, static_cast<GamepadAxis>(event.gaxis.axis),
+                                    toAxisValue(event.gaxis.value));
                 break;
             default:
                 break;

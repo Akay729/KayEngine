@@ -49,6 +49,7 @@ add_executable(kay-tests
     math/MathTests.cpp
     math/PoseTests.cpp
     platform/FileWatcherTests.cpp
+    platform/GamepadTests.cpp
     platform/InputTests.cpp
     platform/PlatformTests.cpp
     platform/ProcessTests.cpp
@@ -112,10 +113,12 @@ add_executable(kay-tests
 
 # The tests take the warnings, the sanitizers and the target architecture but not kay-engine-options: they keep
 # exceptions and RTTI, which doctest needs. The engine modules link kay-engine-options PRIVATE, so it does not
-# reach this target.
+# reach this target. SDL is here for the virtual joystick of platform/GamepadTests.cpp: the engine uses it in
+# platform alone.
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render kay::game
-            kay::import doctest::doctest kay-bc7enc meshoptimizer kay-warnings kay-sanitizers kay-architecture)
+            kay::import SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer kay-warnings kay-sanitizers
+            kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):

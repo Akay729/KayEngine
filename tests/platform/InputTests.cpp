@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Tests for kay::platform::Input, the SDL-free input state that Platform::pumpEvents feeds every frame.
+#include <string>
 
 #include <doctest/doctest.h>
 
 #include "kay/core/Types.h"
+#include "kay/platform/Gamepad.h"
 #include "kay/platform/Input.h"
 
+using kay::platform::GamepadAxis;
+using kay::platform::GamepadButton;
+using kay::platform::GamepadInfo;
+using kay::platform::GamepadType;
 using kay::platform::Input;
 using kay::platform::Key;
 using kay::platform::MouseButton;
@@ -190,4 +196,104 @@ TEST_CASE("Input: Key values are USB HID usage IDs")
     CHECK(static_cast<kay::u32>(Key::RightSuper) == 231u);
     CHECK(kay::platform::kKeyCount == 512u);
     CHECK(static_cast<kay::u32>(MouseButton::X2) + 1u == kay::platform::kMouseButtonCount);
+}
+
+TEST_CASE("Input: the names of keys and buttons, and back")
+{
+    CHECK(kay::platform::toString(Key::W) == "W");
+    CHECK(kay::platform::toString(Key::Num1) == "Num1");
+    CHECK(kay::platform::toString(Key::LeftCtrl) == "LeftCtrl");
+    CHECK(kay::platform::toString(MouseButton::X2) == "X2");
+    CHECK(kay::platform::toString(GamepadButton::DpadRight) == "DpadRight");
+    CHECK(kay::platform::toString(Key::Unknown) == "Unknown");
+    CHECK((kay::platform::keyFromName("space") == Key::Space));
+    CHECK((kay::platform::mouseButtonFromName("RIGHT") == MouseButton::Right));
+    CHECK((kay::platform::gamepadButtonFromName("South") == GamepadButton::South));
+    CHECK_FALSE(kay::platform::keyFromName("Unknown").has_value());
+    CHECK_FALSE(kay::platform::keyFromName("").has_value());
+    CHECK_FALSE(kay::platform::gamepadButtonFromName("A").has_value());
+
+    // Every name leads back to its key, and the keys of the keyboard have one: those of the three groups of
+    // codes that the enumeration covers.
+    kay::u32 named = 0;
+    kay::u32 wrong = 0;
+    for (kay::u32 value = 0; value < kay::platform::kKeyCount; ++value)
+    {
+        const Key key = static_cast<Key>(value);
+        const std::string name(kay::platform::toString(key));
+        const bool isNamed = name != "Unknown";
+        named += isNamed ? 1u : 0u;
+        const bool inGroups = (value >= 4 && value <= 101) || (value >= 224 && value <= 231);
+        wrong += isNamed != inGroups || (isNamed && kay::platform::keyFromName(name) != key) ? 1u : 0u;
+    }
+    CHECK(named == 106);
+    CHECK(wrong == 0);
+}
+
+TEST_CASE("Input: the buttons and the axes of a gamepad")
+{
+    Input input;
+    CHECK(input.activeGamepad() == nullptr);
+    input.onGamepadButton(7, GamepadButton::South, true); // of nobody
+    CHECK_FALSE(input.wasGamepadButtonPressed(GamepadButton::South));
+
+    input.onGamepadConnected(GamepadInfo{7, "Test pad", GamepadType::Xbox, true});
+    input.onGamepadConnected(GamepadInfo{7, "Again", GamepadType::Other, false}); // already there
+    REQUIRE(input.activeGamepad() != nullptr);
+    CHECK(input.activeGamepad()->name == "Test pad");
+    CHECK(input.gamepadCount() == 1);
+
+    input.onGamepadButton(7, GamepadButton::South, true);
+    CHECK(input.isGamepadButtonDown(GamepadButton::South));
+    CHECK(input.wasGamepadButtonPressed(GamepadButton::South));
+    CHECK_FALSE(input.isGamepadButtonDown(GamepadButton::East));
+    input.beginFrame();
+    CHECK(input.isGamepadButtonDown(GamepadButton::South));
+    CHECK_FALSE(input.wasGamepadButtonPressed(GamepadButton::South));
+    input.onGamepadButton(7, GamepadButton::South, false);
+    CHECK(input.wasGamepadButtonReleased(GamepadButton::South));
+
+    input.onGamepadAxis(7, GamepadAxis::LeftX, -0.75f);
+    input.onGamepadAxis(7, GamepadAxis::RightTrigger, 3.0f);
+    input.onGamepadAxis(7, GamepadAxis::LeftTrigger, -1.0f);
+    CHECK(input.gamepadAxis(GamepadAxis::LeftX) == -0.75f);
+    CHECK(input.gamepadAxis(GamepadAxis::RightTrigger) == 1.0f);
+    CHECK(input.gamepadAxis(GamepadAxis::LeftTrigger) == 0.0f);
+    input.beginFrame(); // a stick stays where it is
+    CHECK(input.gamepadAxis(GamepadAxis::LeftX) == -0.75f);
+    // Buttons that the engine does not have.
+    input.onGamepadButton(7, static_cast<GamepadButton>(200), true);
+    input.onGamepadAxis(7, static_cast<GamepadAxis>(200), 1.0f);
+    CHECK_FALSE(input.isGamepadButtonDown(static_cast<GamepadButton>(200)));
+    CHECK(input.gamepadAxis(static_cast<GamepadAxis>(200)) == 0.0f);
+}
+
+TEST_CASE("Input: a gamepad that goes away, and the focus lost, release what was held")
+{
+    Input input;
+    input.onGamepadConnected(GamepadInfo{1, "First", GamepadType::Other, false});
+    input.onGamepadConnected(GamepadInfo{2, "Second", GamepadType::PlayStation, true});
+    CHECK(input.activeGamepad()->name == "First");
+    input.onGamepadAxis(2, GamepadAxis::LeftY, 0.2f); // a stick that does not rest at 0 is not somebody
+    CHECK(input.activeGamepad()->name == "First");
+    input.onGamepadButton(2, GamepadButton::Start, true);
+    CHECK(input.activeGamepad()->name == "Second");
+    // The axis of the one that has moved it farthest.
+    input.onGamepadAxis(1, GamepadAxis::LeftY, -0.6f);
+    CHECK(input.gamepadAxis(GamepadAxis::LeftY) == -0.6f);
+    CHECK(input.activeGamepad()->name == "First");
+    input.beginFrame();
+
+    input.onGamepadDisconnected(2);
+    CHECK(input.wasGamepadButtonReleased(GamepadButton::Start));
+    CHECK_FALSE(input.isGamepadButtonDown(GamepadButton::Start));
+    CHECK(input.gamepadCount() == 1);
+    input.onGamepadButton(1, GamepadButton::West, true);
+    input.beginFrame();
+    input.reset();
+    CHECK(input.wasGamepadButtonReleased(GamepadButton::West));
+    CHECK(input.gamepadAxis(GamepadAxis::LeftY) == 0.0f);
+    CHECK(input.gamepadCount() == 1); // still connected
+    input.onGamepadDisconnected(1);
+    CHECK(input.activeGamepad() == nullptr);
 }

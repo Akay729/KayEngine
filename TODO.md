@@ -86,7 +86,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M9.4 Pass dei trasparenti | fatta |
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | fatta |
 | | M10.2 Modulo game e passo fisso | fatta |
-| | M10.3 Gamepad e input ad azioni | da fare |
+| | M10.3 Gamepad e input ad azioni | in corso |
 | | M10.4 Fisica con Jolt | da fare |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
@@ -4895,7 +4895,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.3 · Gamepad e input ad azioni
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Il gioco non legge più tasti, legge azioni: "Move", "Look", "Jump", "Interact". Ogni azione è collegata a tastiera, mouse e gamepad, dentro contesti con priorità. `platform` gestisce i gamepad.
 
@@ -4922,7 +4922,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Lavoro**
 
-- [ ] `platform`: i gamepad.
+- [x] `platform`: i gamepad.
 - [ ] `game`: le azioni.
 - [ ] La camera libera passa alle azioni.
 
@@ -4946,7 +4946,10 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Note di lavoro**
 
-—
+- Parte 1, `platform`:
+  - `Input` tiene lo stato di ogni gamepad ma lo legge insieme agli altri: il gioco è per un giocatore solo. I pulsanti hanno il nome della posizione (`South`, non A).
+  - `SDL_Init` dei gamepad allunga l'avvio di circa 33 ms, una volta sola (da 0,002 a 0,035 s alla riga "Content:" del log, 5 prove). Se fallisce è solo un avviso.
+  - I test collegano un joystick virtuale di SDL: per questo `kay-tests`, e solo lui, si collega anche a `SDL3::SDL3`.
 
 ### M10.4 · Fisica con Jolt
 

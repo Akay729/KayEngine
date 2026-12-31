@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
 #include <bitset>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "kay/core/Types.h"
+#include "kay/platform/Gamepad.h"
 
 namespace kay::platform
 {
@@ -47,15 +51,27 @@ enum class MouseButton : u8
     X2,
 };
 
-// Keyboard and mouse state of one frame. Pure logic: Platform::pumpEvents feeds it from SDL events and tests
-// feed it directly. "Down" is a level that persists across frames; "pressed" and "released" are edges that
-// last one frame.
+// The names of the enumerators above, for files and for the user: "W", "Num1", "LeftCtrl"; "Left", "X1".
+// "Unknown" for a value that has none.
+[[nodiscard]] std::string_view toString(Key key);
+[[nodiscard]] std::string_view toString(MouseButton button);
+// The key or the button with this name, in upper or lower case.
+[[nodiscard]] std::optional<Key> keyFromName(std::string_view name);
+[[nodiscard]] std::optional<MouseButton> mouseButtonFromName(std::string_view name);
+
+// The state of keyboard, mouse and gamepads in one frame. Pure logic: Platform::pumpEvents feeds it from SDL
+// events and tests feed it directly. "Down" is a level that persists across frames; "pressed" and "released"
+// are edges that last one frame.
+//
+// The gamepads are one for the game, which has one player: a button is down when it is on any of them, and an
+// axis is that of the one that has moved it farthest.
 class Input
 {
 public:
     // Clears the per-frame edges and deltas; Platform::pumpEvents calls it before draining the event queue.
     void beginFrame();
-    // Releases every held key and button (e.g. focus lost) and reports them as released this frame.
+    // Releases every held key and button (e.g. focus lost) and reports them as released this frame; sticks
+    // and triggers go back to 0.
     void reset();
     // Records a physical key transition; ignores Unknown and values >= kKeyCount. Callers filter key repeats.
     void onKey(Key key, bool down);
@@ -68,6 +84,14 @@ public:
     // Records text typed by the user, UTF-8; accumulates within a frame. Text arrives only while the window
     // accepts it (Window::setTextInput).
     void onText(std::string_view utf8);
+
+    // A gamepad has been connected: its buttons are up and its axes at 0.
+    void onGamepadConnected(const GamepadInfo& info);
+    // Its buttons that were held are released this frame.
+    void onGamepadDisconnected(GamepadId id);
+    // Those of a gamepad that is not connected are ignored. The axis values are kept within their range.
+    void onGamepadButton(GamepadId id, GamepadButton button, bool down);
+    void onGamepadAxis(GamepadId id, GamepadAxis axis, f32 value);
 
     // True while the key is held.
     [[nodiscard]] bool isKeyDown(Key key) const;
@@ -93,7 +117,27 @@ public:
     // produced, repeats of a held key included. Empty while the window does not accept text.
     [[nodiscard]] std::string_view text() const;
 
+    // As for the keys, on any gamepad.
+    [[nodiscard]] bool isGamepadButtonDown(GamepadButton button) const;
+    [[nodiscard]] bool wasGamepadButtonPressed(GamepadButton button) const;
+    [[nodiscard]] bool wasGamepadButtonReleased(GamepadButton button) const;
+    // As the hardware gives it: a stick that nobody touches is seldom at 0 exactly, and wants a dead zone.
+    [[nodiscard]] f32 gamepadAxis(GamepadAxis axis) const;
+    // The gamepad used last, for its name and to make it rumble; the first one connected until one is used,
+    // nullptr without any. Valid until a gamepad comes or goes.
+    [[nodiscard]] const GamepadInfo* activeGamepad() const;
+    [[nodiscard]] u32 gamepadCount() const { return static_cast<u32>(m_gamepads.size()); }
+
 private:
+    struct Gamepad
+    {
+        GamepadInfo info;
+        std::bitset<kGamepadButtonCount> down;
+        std::array<f32, kGamepadAxisCount> axes{};
+    };
+
+    [[nodiscard]] Gamepad* findGamepad(GamepadId id);
+
     std::bitset<kKeyCount> m_keysDown;
     std::bitset<kKeyCount> m_keysPressed;
     std::bitset<kKeyCount> m_keysReleased;
@@ -105,7 +149,11 @@ private:
     f32 m_mouseDeltaX = 0.0f;
     f32 m_mouseDeltaY = 0.0f;
     f32 m_wheelDelta = 0.0f;
-    std::string m_text; // cleared every frame, keeping its memory
+    std::string m_text;              // cleared every frame, keeping its memory
+    std::vector<Gamepad> m_gamepads; // in the order in which they were connected
+    GamepadId m_activeGamepad = kNoGamepad;
+    std::bitset<kGamepadButtonCount> m_gamepadPressed;
+    std::bitset<kGamepadButtonCount> m_gamepadReleased;
 };
 
 } // namespace kay::platform

@@ -1,6 +1,6 @@
 # platform
 
-> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display; da M3.6 `Process` lancia un programma senza fermare il ciclo dei frame, e da M8.6 `FileWatcher` dice quali file di una cartella sono cambiati, per ora solo su Linux. Mancano il gamepad e gli appunti del sistema; Windows non è ancora provato.
+> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display; da M10.3 ci sono i gamepad, provati per ora con uno virtuale; da M3.6 `Process` lancia un programma senza fermare il ciclo dei frame, e da M8.6 `FileWatcher` dice quali file di una cartella sono cambiati, per ora solo su Linux. Mancano gli appunti del sistema; Windows non è ancora provato.
 
 | | |
 | --- | --- |
@@ -11,15 +11,15 @@
 
 ## A cosa serve
 
-Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tiene lo stato di tastiera e mouse. È l'unico modulo che usa SDL3, e i suoi header pubblici non includono SDL: il tuo codice non lo vede mai.
+Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tiene lo stato di tastiera, mouse e gamepad. È l'unico modulo che usa SDL3, e i suoi header pubblici non includono SDL: il tuo codice non lo vede mai.
 
 ## Cosa fa già
 
 | Classe | Compito |
 | --- | --- |
-| `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, sa dove si trova l'eseguibile e dove salvare i dati dell'utente |
+| `Platform` | Avvia SDL, raccoglie gli eventi a ogni frame, apre i gamepad e li fa vibrare, sa dove si trova l'eseguibile e dove salvare i dati dell'utente |
 | `Window` | Una finestra in cui Vulkan può disegnare: dimensione in pixel e in coordinate della finestra, ridimensionamento, riduzione a icona, frequenza del monitor, titolo, cattura del mouse, input di testo |
-| `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina, testo scritto |
+| `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina, testo scritto, pulsanti e assi dei gamepad |
 | `Process` | Un programma lanciato dall'engine che gira mentre i frame continuano, con l'output raccolto: per esempio la build degli shader che F5 avvia nella sandbox |
 | `FileWatcher` | Quali file di una cartella sono cambiati, per ricaricare ciò che si salva mentre il programma gira. Solo su Linux |
 
@@ -127,7 +127,32 @@ if (const std::optional<std::filesystem::path> folder = platform->userDataPath()
 - `mouseX()` e `mouseY()` danno l'ultima posizione del cursore, in coordinate della finestra. `mouseDeltaX()` e `mouseDeltaY()` danno il movimento del frame, anche con il mouse catturato. `wheelDelta()` dà il giro della rotellina verticale nel frame, positivo allontanandola da sé.
 - Quando la finestra perde il focus, tasti e pulsanti risultano rilasciati in quel frame: un personaggio non continua a camminare da solo.
 - `text()` è il testo scritto nel frame, in UTF-8 e in ordine: i caratteri prodotti dal layout della tastiera e dal metodo di input, comprese le ripetizioni di un tasto tenuto premuto. Arriva solo mentre la finestra accetta testo (`Window::setTextInput`), altrimenti è vuoto.
-- `Input` non dipende da SDL: nei test lo si alimenta direttamente con `onKey`, `onMouseButton`, `onMouseMove`, `onMouseWheel` e `onText`.
+- `toString(Key)` e `keyFromName` traducono un tasto nel suo nome e viceversa (`"Space"`, `"LeftCtrl"`, `"Keypad5"`), senza badare alle maiuscole; `toString(MouseButton)` e `mouseButtonFromName` fanno lo stesso con i pulsanti. Sono i nomi che si scrivono nel file dei [collegamenti](game.md).
+- `Input` non dipende da SDL: nei test lo si alimenta direttamente con `onKey`, `onMouseButton`, `onMouseMove`, `onMouseWheel`, `onText` e le funzioni `onGamepad…`.
+
+### I gamepad
+
+```cpp
+if (input.wasGamepadButtonPressed(GamepadButton::South))
+{
+    // salta
+}
+const kay::f32 right = input.gamepadAxis(GamepadAxis::LeftX);
+
+if (const GamepadInfo* gamepad = input.activeGamepad(); gamepad != nullptr && gamepad->canRumble)
+{
+    platform->rumble(gamepad->id, 0.2f, 0.6f, 0.15f); // motore lento, motore veloce, secondi
+}
+```
+
+- Non c'è niente da aprire: `pumpEvents` apre i gamepad già collegati alla prima chiamata, e gli altri quando arrivano. Il collegamento e lo scollegamento sono nel log. Tieni un solo `Input` per tutto il programma, perché ogni gamepad si annuncia una volta sola.
+- I pulsanti hanno il nome della posizione, non quello scritto sopra: `South` è A su un pad Xbox, la croce su uno PlayStation e B su uno Nintendo. `GamepadInfo::type` dice quale famiglia è, per scrivere il nome giusto a schermo.
+- Il gioco è per un giocatore solo, quindi `isGamepadButtonDown`, `wasGamepadButtonPressed` e `wasGamepadButtonReleased` valgono per qualunque gamepad collegato, e `gamepadAxis` dà lo spostamento più grande tra tutti. `activeGamepad()` è l'ultimo usato: quello da far vibrare, e di cui mostrare i pulsanti.
+- Gli assi degli stick vanno da -1 a 1, con x positivo a destra e **y positivo in basso**, come li dà SDL; i grilletti da 0 a 1. Sono i valori grezzi: uno stick fermo non è mai a zero esatto, e la zona morta la toglie [game](game.md).
+- Quando la finestra perde il focus i gamepad risultano fermi, come la tastiera. Al ritorno gli assi riprendono subito la posizione vera; un pulsante tenuto premuto nel frattempo conta di nuovo solo quando lo si ripreme.
+- Uno scollegamento rilascia tutto ciò che quel gamepad teneva premuto.
+- Se SDL non riesce ad avviare i gamepad c'è solo un avviso nel log, e il programma va avanti con tastiera e mouse. Cercarli costa circa 33 ms, una volta sola, in `Platform::create` (Ryzen 3 5300U).
+- Il database che riconosce i modelli è quello di SDL3. Un joystick che SDL non conosce come gamepad si ignora.
 
 ### Lanciare un programma
 
@@ -187,7 +212,8 @@ for (const std::filesystem::path& file : watcher->update())
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Gamepad | M10.3 | SDL3 li gestisce già: manca l'API in `Input` |
+| Giroscopio, touchpad e luci dei gamepad | Quando servono | SDL3 li offre già |
+| Più giocatori con un gamepad ciascuno | Non pianificato | `Input` li tiene separati, ma si leggono insieme |
 | Appunti del sistema | Quando servono | ImGui oggi copia e incolla solo al suo interno; con SDL bastano `SDL_GetClipboardText` e `SDL_SetClipboardText` |
 | Composizione del testo (IME) | Non pianificato | Il testo composto arriva già in `text()`, ma senza mostrare la composizione in corso, che serve per esempio al giapponese |
 | Più finestre | Non pianificato | `pumpEvents` lavora con una finestra |

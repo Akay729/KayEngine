@@ -5,8 +5,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "kay/core/Types.h"
 #include "kay/core/Version.h"
+#include "kay/platform/Gamepad.h"
+
+struct SDL_Gamepad;
 
 namespace kay::platform
 {
@@ -28,12 +33,13 @@ struct PlatformDesc
     std::string videoDriver;
 };
 
-// Owns the SDL video subsystem. Create one per process, before any Window, and destroy it after every Window.
-// Main thread only (SDL requirement).
+// Owns SDL: its video and its gamepads. Create one per process, before any Window, and destroy it after every
+// Window. Main thread only (SDL requirement).
 class Platform
 {
 public:
-    // Initializes SDL video; logs the reason and returns nullopt on failure. One instance per process.
+    // Initializes SDL; logs the reason and returns nullopt on failure. Gamepads that cannot be used are a
+    // warning only. One instance per process.
     [[nodiscard]] static std::optional<Platform> create(const PlatformDesc& desc);
     // Calls SDL_Quit() if this instance initialized SDL.
     ~Platform();
@@ -42,8 +48,14 @@ public:
     Platform(const Platform&) = delete;
     Platform& operator=(const Platform&) = delete;
 
-    // Calls input.beginFrame(), then drains the SDL event queue into the window and input state.
+    // Calls input.beginFrame(), then drains the SDL event queue into the window and input state. The gamepads
+    // that are connected already arrive with the first call, as those connected later do: keep one Input for
+    // the whole program. While the window does not have the keyboard, its gamepads are still.
     void pumpEvents(Window& window, Input& input);
+    // Makes a gamepad rumble for `seconds`, in place of what it was doing: `low` is the strength of the slow,
+    // strong motor and `high` that of the fast, light one, from 0 to 1. False when it is not connected or
+    // cannot (GamepadInfo::canRumble).
+    bool rumble(GamepadId gamepad, f32 low, f32 high, f32 seconds);
     // Executable directory (SDL_GetBasePath; may end with a separator), where shaders and content live.
     [[nodiscard]] const std::filesystem::path& basePath() const;
     // Folder where the program may write its own files (settings, saves, caches), unique per user and per
@@ -59,8 +71,13 @@ public:
 
 private:
     Platform() = default;
+    void openGamepad(GamepadId id, Input& input);
+    void closeGamepad(GamepadId id, Input& input);
+    // Closes the gamepads and SDL, if this instance owns them.
+    void shutDown();
 
     bool m_initialized = false;
+    std::vector<SDL_Gamepad*> m_gamepads; // open: only those send events
     std::filesystem::path m_basePath;
     std::string m_organization;
     std::string m_appName;
