@@ -17,6 +17,7 @@
 #include "kay/core/Types.h"
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
+#include "kay/scene/Camera.h"
 
 namespace kay::sandbox
 {
@@ -33,8 +34,9 @@ public:
     // on in silence.
     [[nodiscard]] bool start(const io::FileSystem& files, bool silent, std::string_view playedFirst = {});
 
-    // Once a frame. The first one plays the event of `start`, where one hears from.
-    void update(const math::Vec3& listener, bool windowHasFocus);
+    // Once a frame, with the camera that hears. The first one plays the event of `start`, where the camera
+    // is.
+    void update(const scene::Camera& camera, bool windowHasFocus);
 
     // The section "Audio", in the current ImGui window.
     void drawPanelSection();
@@ -52,10 +54,10 @@ private:
 
     audio::AudioSettings m_settings;
     std::optional<audio::Mixer> m_mixer;
-    std::optional<audio::SoundPlayer> m_player;       // after the mixer, which it plays with
-    std::unique_ptr<audio::Output> m_output;          // the same
-    std::optional<audio::SoundEventId> m_playedFirst; // none once it plays
-    math::Vec3 m_listener{0.0f};
+    std::optional<audio::SoundPlayer> m_player;        // after the mixer, which it plays with
+    std::unique_ptr<audio::Output> m_output;           // the same
+    std::optional<audio::SoundEventId> m_playedFirst;  // none once it plays
+    math::Vec3 m_listener{0.0f};                       // where the camera was
     std::vector<audio::SoundInstanceInfo> m_instances; // drawInstances's working memory
 };
 

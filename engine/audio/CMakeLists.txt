@@ -12,6 +12,8 @@ target_sources(kay-audio
         src/SoundBank.cpp
         src/SoundData.cpp
         src/SoundPlayer.cpp
+        src/Spatializer.cpp
+        src/Spatializer.h
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include

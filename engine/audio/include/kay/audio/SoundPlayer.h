@@ -64,7 +64,7 @@ struct SoundInstanceInfo
 //     const std::optional<SoundEventId> hit = player.find("Hit.Wood"); // once
 //     player.play(*hit, {.position = where, .volume = 0.5f});
 //     // at each frame:
-//     player.setListener(camera.position);
+//     player.setListener(camera.viewMatrix());
 //     player.update();
 //     mixer.update();
 //
@@ -105,8 +105,9 @@ public:
     void setVolume(SoundInstanceId instance, f32 volume);
     [[nodiscard]] bool isPlaying(SoundInstanceId instance) const;
 
-    // Where one hears from.
-    void setListener(const math::Vec3& position) { m_listener = position; }
+    // Where one hears from, and how one is turned: from the world to the space of who listens, who looks
+    // along -z with +x to the right. It is the view matrix of the camera (scene::Camera::viewMatrix).
+    void setListener(const math::Mat4& earsFromWorld) { m_earsFromWorld = earsFromWorld; }
     // Once a frame: decides who is real and who is virtual, and how loud.
     void update();
 
@@ -152,6 +153,8 @@ private:
     [[nodiscard]] const Instance* find(SoundInstanceId id) const;
     [[nodiscard]] const SoundEventDesc& descOf(const Instance& instance) const;
     [[nodiscard]] const Sound& soundOf(const Instance& instance) const;
+    // PlayDesc::direction of its voice: none for an event without distances.
+    [[nodiscard]] std::optional<math::Vec3> directionOf(const Instance& instance) const;
     // What multiplies the samples of its voice, and what then reaches the ear.
     [[nodiscard]] f32 voiceVolumeOf(const Instance& instance) const;
     [[nodiscard]] f32 loudnessOf(const Instance& instance) const;
@@ -174,7 +177,7 @@ private:
     std::vector<Sound> m_sounds;
     std::vector<Event> m_events;
     std::array<Instance, kMaxInstances> m_instances;
-    math::Vec3 m_listener{0.0f};
+    math::Mat4 m_earsFromWorld{1.0f};
     // The active instances at the last update, those that matter more first: the first m_realCount are heard.
     std::array<u32, kMaxInstances> m_order{};
     u32 m_orderCount = 0;

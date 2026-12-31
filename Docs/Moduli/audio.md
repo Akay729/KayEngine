@@ -1,6 +1,6 @@
 # audio
 
-> **Stato: parziale.** Ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV (M11.1), e gli eventi con varianti, limiti e priorità (M11.2). La direzione dei suoni, la musica in streaming e i suoni del gioco arrivano in M11.3.
+> **Stato: parziale.** Ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV (M11.1), gli eventi con varianti, limiti e priorità (M11.2), e la direzione da cui arrivano (M11.3). La musica in streaming e i suoni del gioco arrivano con il resto di M11.3.
 
 | | |
 | --- | --- |
@@ -34,7 +34,7 @@ const std::optional<SoundEventId> knock = player.find("Test.Knock"); // una volt
 player.play(*knock, {.position = where, .volume = 0.5f});
 
 // A ogni frame:
-player.setListener(camera.position);
+player.setListener(camera.viewMatrix()); // dove sono le orecchie, e da che parte guardano
 player.update();
 mixer->update();
 output.update();
@@ -78,7 +78,18 @@ Un errore, anche solo un nome sbagliato, lo trova [`kay-cook`](cook.md) durante 
 
 - `play` prende la posizione nel mondo, e un volume e un'altezza che moltiplicano quelli scelti per l'evento: quanto era forte l'urto, quanto veloce il passo.
 - `stop`, `setPosition` e `setVolume` cambiano un'**istanza**, cioè un evento mentre suona. Un `SoundInstanceId` di un'istanza finita si può usare ancora, e non fa nulla.
-- Per ora la posizione conta solo per la distanza. Da che parte arriva il suono lo dirà M11.3.
+- La posizione conta se l'evento ha una `distance`: decide quanto forte si sente e da che parte arriva.
+
+### Da che parte arriva un suono
+
+Un suono con una posizione si sente più forte dall'orecchio dalla sua parte. Tutto a destra, l'orecchio sinistro lo sente ancora, a circa un ottavo dell'altro: non sentire nulla, in cuffia, sarebbe innaturale. L'intensità totale resta la stessa mentre il suono gira attorno a chi ascolta.
+
+- **Entro la distanza minima** dell'evento la direzione svanisce piano, e un suono nel punto in cui si ascolta è uguale nelle due orecchie: passando accanto a una sorgente, il suono non salta da un lato all'altro.
+- **Davanti, dietro, sopra e sotto** suonano uguali: con due altoparlanti serve l'HRTF di Steam Audio per distinguerli.
+- **Un file con due canali** si riduce a uno, perché ha già una sua direzione. Chi vuole tenere lo stereo non dà una `distance` all'evento.
+- **L'effetto Doppler** non c'è: chi vuole un suono più acuto cambia il suo `pitch`.
+
+Con il solo `Mixer` la direzione si dà a mano: `PlayDesc::direction`, con x verso destra, y in alto e −z davanti, e poi `setDirection`.
 
 ### Le voci virtuali
 
@@ -156,20 +167,20 @@ Il volume scelto si eleva al quadrato (`volumeGain`): l'orecchio sente i rapport
 
 Il dispositivo ha un thread suo, `kay-audio`, che chiama `Mixer::render`. Tutto il resto si chiama dal thread principale, e nessuno dei due aspetta l'altro più a lungo di quanto serve a mescolare un blocco. `render` non alloca memoria e non prende lock.
 
-Il mixer lavora sempre a blocchi di 512 campioni (10,7 ms), a 48 kHz e in virgola mobile, qualunque quantità chieda il dispositivo: è ciò che vuole Steam Audio, che si potrà aggiungere tra una voce e il suo bus.
+Il mixer lavora sempre a blocchi di 512 campioni (10,7 ms), a 48 kHz e in virgola mobile, qualunque quantità chieda il dispositivo: è ciò che vuole Steam Audio, che si potrà mettere al posto dello stadio che oggi dà la direzione a una voce, prima del suo bus (`Spatializer`).
 
 Un blocco di 10,7 ms costa al thread dell'audio (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026):
 
-| Voci | Altezza 1 | Altezza diversa da 1 |
-| --- | --- | --- |
-| 0 | 4,6 µs (0,04% di un core) | — |
-| 1 | 5,5 µs (0,05%) | 8,4 µs (0,08%) |
-| 16 | 11 µs (0,1%) | 58 µs (0,5%) |
-| 64 | 30 µs (0,3%) | 216 µs (2%) |
+| Voci | Altezza 1 | Con una direzione | Altezza diversa da 1 |
+| --- | --- | --- | --- |
+| 0 | 4,6 µs (0,04% di un core) | — | — |
+| 1 | 5,5 µs (0,05%) | 6,4 µs (0,06%) | 8,4 µs (0,08%) |
+| 16 | 11 µs (0,1%) | 25 µs (0,2%) | 58 µs (0,5%) |
+| 64 | 30 µs (0,3%) | 86 µs (0,8%) | 216 µs (2%) |
 
 - **L'altezza** costa otto volte tanto per voce, perché il suono va ricampionato.
 - **Al thread principale** `play` costa meno di 1 µs, e `Mixer::update` con `Output::update` 0,3 µs a frame. `SoundPlayer::update` costa 2,3 µs con 64 istanze e 8,5 con 256; 15 se la camera corre e le voci cambiano di continuo. Aprire il dispositivo ferma il thread circa 20 ms: succede all'avvio e quando il dispositivo torna dopo essere sparito.
-- **In memoria** il mixer occupa 117 KiB e `SoundPlayer` 19, più i suoni.
+- **In memoria** il mixer occupa 326 KiB e `SoundPlayer` 19, più i suoni.
 
 Nella sandbox questi numeri sono nella sezione ["Audio"](sandbox.md#la-sezione-audio) del pannello e nel log all'uscita; vengono da `Mixer::statistics()`.
 
@@ -181,7 +192,7 @@ I test non aprono mai il dispositivo: chiamano `Mixer::render` e guardano i camp
 
 | Funzione | Quando | Come fare intanto |
 | --- | --- | --- |
-| La direzione da cui arriva un suono, e un componente per le entità che suonano | M11.3 | `SoundInstanceId` e `setPosition`: la distanza c'è già |
+| Un componente per le entità che suonano | M11.3 | `SoundInstanceId` e `setPosition` |
 | Musica e file lunghi letti a pezzi, Ogg Vorbis | M11.3 | — |
 | I suoni di passi, urti e ambienti | M11.3 | Passi e urti sono già [eventi](game.md) da ascoltare |
 | Volumi che si abbassano da soli quando qualcuno parla (ducking) e insiemi di volumi per situazione | v0.5 *(proposta)* | `setBusVolume` |

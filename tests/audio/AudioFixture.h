@@ -94,4 +94,15 @@ namespace kay::tests
     return largest;
 }
 
+// The largest one of a channel: 0 is the left one, 1 the right one.
+[[nodiscard]] inline f32 channelPeak(std::span<const f32> samples, u32 channel)
+{
+    f32 largest = 0.0f;
+    for (usize i = channel; i < samples.size(); i += audio::Mixer::kChannels)
+    {
+        largest = std::max(largest, std::abs(samples[i]));
+    }
+    return largest;
+}
+
 } // namespace kay::tests

@@ -58,16 +58,16 @@ bool GameAudio::start(const io::FileSystem& files, bool silent, std::string_view
     return true;
 }
 
-void GameAudio::update(const math::Vec3& listener, bool windowHasFocus)
+void GameAudio::update(const scene::Camera& camera, bool windowHasFocus)
 {
-    m_listener = listener;
+    m_listener = camera.position;
     audio::applySettings(*m_mixer, m_settings, windowHasFocus);
     if (m_playedFirst)
     {
-        m_player->play(*m_playedFirst, {.position = listener});
+        m_player->play(*m_playedFirst, {.position = m_listener});
         m_playedFirst.reset();
     }
-    m_player->setListener(listener);
+    m_player->setListener(camera.viewMatrix());
     m_player->update();
     m_mixer->update();
     m_output->update();

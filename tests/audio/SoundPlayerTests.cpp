@@ -21,6 +21,7 @@
 using namespace kay;
 using namespace kay::audio;
 using kay::math::Vec3;
+using kay::tests::channelPeak;
 using kay::tests::peak;
 using kay::tests::render;
 using kay::tests::sineSound;
@@ -31,6 +32,12 @@ namespace
 
 // Longer than what a volume takes to change.
 constexpr f64 kSettled = 0.05;
+
+// Of who is at `position`, looks along -z, and has turned left by `yaw`.
+[[nodiscard]] math::Mat4 earsAt(const Vec3& position, f32 yaw = 0.0f)
+{
+    return glm::inverse(glm::rotate(glm::translate(math::Mat4(1.0f), position), yaw, Vec3(0.0f, 1.0f, 0.0f)));
+}
 
 // A mixer, a player, and the files that it reads: "long.wav", 10 s at 0.5, "short.wav", 0.2 s, and "a.wav" to
 // "d.wav", 0.05 s.
@@ -200,13 +207,13 @@ TEST_CASE("audio::SoundPlayer: a sound with a place gets quieter with the distan
     Fixture fixture(R"("Fan": {"sounds": ["long.wav"], "distance": [1, 11], "attenuation": "linear"},
                        "Voice": {"sounds": ["long.wav"]})");
     SoundPlayer& player = *fixture.player;
-    player.setListener({100.0f, 0.0f, 0.0f});
+    player.setListener(earsAt({100.0f, 0.0f, 0.0f}));
     const SoundInstanceId fan = player.play(fixture.event("Fan"), {.position = Vec3(100.0f, 0.0f, 0.5f)});
     CHECK(fixture.loudness() == doctest::Approx(0.5f).epsilon(0.01));
-    player.setPosition(fan, {106.0f, 0.0f, 0.0f});
+    player.setPosition(fan, {100.0f, 0.0f, -6.0f});
     CHECK(fixture.loudness() == doctest::Approx(0.25f).epsilon(0.01));
     // It is the listener that comes nearer.
-    player.setListener({102.5f, 0.0f, 0.0f});
+    player.setListener(earsAt({100.0f, 0.0f, -2.5f}));
     CHECK(fixture.loudness() == doctest::Approx(0.375f).epsilon(0.01));
     player.setVolume(fan, 0.5f);
     CHECK(fixture.loudness() == doctest::Approx(0.1875f).epsilon(0.01));
@@ -218,6 +225,48 @@ TEST_CASE("audio::SoundPlayer: a sound with a place gets quieter with the distan
     player.stop(voice);
     CHECK(player.play(fixture.event("Fan")).isValid());
     CHECK(fixture.loudness() == doctest::Approx(0.5f).epsilon(0.01));
+}
+
+TEST_CASE("audio::SoundPlayer: a sound is louder in the ear on its side")
+{
+    Fixture fixture(R"("Fan": {"sounds": ["long.wav"], "distance": [1, 11], "attenuation": "linear"},
+                       "Voice": {"sounds": ["long.wav"]})");
+    SoundPlayer& player = *fixture.player;
+    const auto ears = [&fixture]
+    {
+        static_cast<void>(fixture.frame(kSettled));
+        const std::vector<f32> samples = fixture.frame(0.01);
+        return std::array{channelPeak(samples, 0), channelPeak(samples, 1)};
+    };
+    const SoundInstanceId fan = player.play(fixture.event("Fan"), {.position = Vec3(-1.0f, 0.0f, 0.0f)});
+    std::array<f32, 2> heard = ears();
+    CHECK(heard[0] > 5.0f * heard[1]);
+    CHECK(heard[1] > 0.0f);
+    // On the right, and from ahead.
+    player.setPosition(fan, {1.0f, 0.0f, 0.0f});
+    heard = ears();
+    CHECK(heard[1] > 5.0f * heard[0]);
+    player.setPosition(fan, {0.0f, 0.0f, -1.0f});
+    heard = ears();
+    CHECK(heard[0] == doctest::Approx(0.5f).epsilon(0.01));
+    CHECK(heard[1] == doctest::Approx(0.5f).epsilon(0.01));
+    // Who listens turns to the left: it is on the right now, and as far as before.
+    player.setListener(earsAt(Vec3(0.0f), 0.5f * math::kPi));
+    heard = ears();
+    CHECK(heard[1] > 5.0f * heard[0]);
+    CHECK(heard[1] == doctest::Approx(0.5f * std::sqrt(2.0f)).epsilon(0.02));
+    // The nearer it is, the more it is all around.
+    player.setListener(earsAt(Vec3(0.0f)));
+    player.setPosition(fan, {0.05f, 0.0f, 0.0f});
+    heard = ears();
+    CHECK(heard[1] > heard[0]);
+    CHECK(heard[1] < 1.15f * heard[0]);
+    player.stop(fan);
+
+    // Without a place it is the same in both.
+    CHECK(player.play(fixture.event("Voice"), {.position = Vec3(-1.0f, 0.0f, 0.0f)}).isValid());
+    heard = ears();
+    CHECK(heard[0] == heard[1]);
 }
 
 TEST_CASE("audio::SoundPlayer: what is too far is not mixed, and goes on from where it would be")
@@ -428,7 +477,7 @@ TEST_CASE("audio::SoundPlayer: a frame allocates nothing")
     for (u32 i = 0; i < 100; ++i)
     {
         // Every one of them comes near and goes away.
-        player.setListener({static_cast<f32>(i), 0.0f, 0.0f});
+        player.setListener(earsAt({static_cast<f32>(i), 0.0f, 0.0f}));
         player.update();
         player.describe(infos);
         fixture.mixer->update();

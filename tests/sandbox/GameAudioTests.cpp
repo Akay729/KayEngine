@@ -12,6 +12,7 @@
 #include "kay/core/CVar.h"
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
+#include "kay/scene/Camera.h"
 
 using namespace kay;
 using kay::math::Vec3;
@@ -55,7 +56,8 @@ TEST_CASE("sandbox::GameAudio: plays an event at the start, with the volumes of 
     CHECK(audio.memoryBytes() > u64{20} * audio::kSampleRate * sizeof(i16));
 
     // Where the camera is, and only once.
-    const Vec3 camera(100.0f, 0.0f, 0.0f);
+    scene::Camera camera;
+    camera.position = {100.0f, 0.0f, 0.0f};
     audio.update(camera, true);
     CHECK(audio.player().instanceCount() == 1);
     CHECK(audio.player().realCount() == 1);
@@ -64,7 +66,7 @@ TEST_CASE("sandbox::GameAudio: plays an event at the start, with the volumes of 
     audio.update(camera, true);
     CHECK(audio.player().instanceCount() == 1);
     // The camera goes away from it, and comes back.
-    audio.update(Vec3(0.0f), true);
+    audio.update({}, true);
     CHECK(audio.player().realCount() == 0);
     audio.update(camera, true);
     CHECK(audio.player().realCount() == 1);
@@ -108,8 +110,10 @@ TEST_CASE("sandbox::GameAudio: the section of the panel plays the events")
     io.DisplaySize = ImVec2(1280.0f, 720.0f);
     io.DeltaTime = 1.0f / 60.0f;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // the fonts need no texture here
-    const auto frame = [&](const Vec3& camera)
+    const auto frame = [&](const Vec3& position)
     {
+        scene::Camera camera;
+        camera.position = position;
         audio.update(camera, true);
         ImGui::NewFrame();
         if (ImGui::Begin("Panel"))
@@ -121,11 +125,11 @@ TEST_CASE("sandbox::GameAudio: the section of the panel plays the events")
         ImGui::EndFrame();
     };
     // The button "Play" of an event.
-    const auto play = [&](int event, const Vec3& camera)
+    const auto play = [&](int event, const Vec3& position)
     {
         ImGui::ActivateItemByID(ImHashStr("Play", 0, ImGui::FindWindowByName("Panel")->GetID(event)));
-        frame(camera);
-        frame(camera);
+        frame(position);
+        frame(position);
     };
     const Vec3 here(3.0f, 0.0f, 0.0f);
     frame(here);

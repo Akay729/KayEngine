@@ -232,11 +232,19 @@ void SoundPlayer::update()
                                                                      .volume = volume,
                                                                      .pitch = instance.pitch,
                                                                      .loops = desc.loops,
-                                                                     .startFrame = frameOf(instance, now)});
+                                                                     .startFrame = frameOf(instance, now),
+                                                                     .direction = directionOf(instance)});
         }
-        else if (volume != instance.voiceVolume)
+        else
         {
-            m_mixer.setVolume(instance.voice, volume);
+            if (volume != instance.voiceVolume)
+            {
+                m_mixer.setVolume(instance.voice, volume);
+            }
+            if (const std::optional<math::Vec3> direction = directionOf(instance))
+            {
+                m_mixer.setDirection(instance.voice, *direction);
+            }
         }
         instance.voiceVolume = volume;
     }
@@ -285,14 +293,32 @@ const SoundPlayer::Sound& SoundPlayer::soundOf(const Instance& instance) const
     return m_sounds[m_events[static_cast<usize>(instance.event)].sounds[instance.sound]];
 }
 
+std::optional<math::Vec3> SoundPlayer::directionOf(const Instance& instance) const
+{
+    const std::optional<SoundDistance>& distance = descOf(instance).distance;
+    if (!distance)
+    {
+        return std::nullopt;
+    }
+    if (!instance.position)
+    {
+        return math::Vec3(0.0f);
+    }
+    // Within the nearest distance it is all around, the more the nearer: a sound that goes through who
+    // listens does not jump from an ear to the other.
+    const math::Vec3 way(m_earsFromWorld * math::Vec4(*instance.position, 1.0f));
+    return way / std::max(glm::length(way), distance->nearest);
+}
+
 f32 SoundPlayer::voiceVolumeOf(const Instance& instance) const
 {
     f32 volume = instance.pickedVolume * instance.volume;
     if (const std::optional<SoundDistance>& distance = descOf(instance).distance;
         distance && instance.position)
     {
-        volume *= distanceGain(distance->attenuation, distance->nearest, distance->farthest,
-                               glm::distance(*instance.position, m_listener));
+        const math::Vec3 way(m_earsFromWorld * math::Vec4(*instance.position, 1.0f));
+        volume *=
+            distanceGain(distance->attenuation, distance->nearest, distance->farthest, glm::length(way));
     }
     return volume;
 }

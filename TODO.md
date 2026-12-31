@@ -91,7 +91,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | fatta |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | fatta |
 | | M11.2 Eventi, bus e voci | fatta |
-| | M11.3 Suono 3D, streaming e collegamento al gioco | da fare |
+| | M11.3 Suono 3D, streaming e collegamento al gioco | in corso |
 | M12 | M12.1 Reflection | da fare |
 | | M12.2 Serializzazione | da fare |
 | | M12.3 Formato dei livelli | da fare |
@@ -5315,7 +5315,7 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 ### M11.3 · Suono 3D, streaming e collegamento al gioco (chiude M11 e la v0.2)
 
-**Stato:** da fare
+**Stato:** in corso (parte 1 fatta: la direzione dei suoni)
 
 **Obiettivo.**
 
@@ -5366,7 +5366,14 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 **Note di lavoro**
 
-—
+31 dicembre 2026. Le decisioni sono quelle raccomandate dal piano. La sotto-tappa va in quattro parti, ognuna con il suo commit: la direzione dei suoni, lo streaming, i suoni del gioco, la chiusura della v0.2.
+
+*Parte 1, la direzione dei suoni*
+
+- **Lo stadio 3D** è `Spatializer`, un nodo per ognuno dei 96 posti del mixer, tra la voce e il suo bus. Riduce la voce a un canale e la ridà in due, con i guadagni che cambiano piano lungo un blocco. `Mixer` riceve solo una direzione; chi ascolta lo conosce `SoundPlayer`, che ora prende la matrice della camera.
+- **I guadagni** sono a potenza costante, 1 al centro. Tutto a destra il canale sinistro resta a circa un ottavo dell'altro.
+- **Costi** (Ryzen 3 5300U, `release`): un blocco con 64 voci con una direzione costa 86 µs, lo 0,8% di un core, contro 30 senza. Il mixer passa da 117 a 326 KiB, quasi tutti per i 96 nodi, creati all'avvio.
+- **Controlli:** test verdi in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche.
 
 ---
 

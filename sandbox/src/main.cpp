@@ -1909,7 +1909,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             camera.yaw = std::remainder(camera.yaw + kay::math::radians(options.cameraMove->yawDegrees),
                                         2.0f * kay::math::kPi);
         }
-        audio.update(camera.position, window->hasFocus());
+        audio.update(camera, window->hasFocus());
 
         // The settings changed by the panel or the console in the previous iteration: a new present mode
         // takes effect in this beginFrame, a new anisotropy waits for the GPU first, a new frame-rate limit

@@ -9,6 +9,7 @@
 #include "kay/audio/SoundData.h"
 #include "kay/core/Handle.h"
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 
 namespace kay::audio
 {
@@ -34,6 +35,10 @@ struct PlayDesc
     // The sample from which it starts, below the length of the sound. After the first one it fades in, in a
     // few milliseconds, so that it does not click.
     u64 startFrame = 0;
+    // From where it comes, as who listens is turned: x is to the right, y up and -z ahead. Its length, up to
+    // 1, is how much it comes from there: 0 is from everywhere, as a sound at one's own place. Without one,
+    // its channels are heard as they are; with one, they are mixed together first.
+    std::optional<math::Vec3> direction = std::nullopt;
 };
 
 struct MixerStatistics
@@ -86,6 +91,8 @@ public:
     // and below.
     void stop(VoiceId voice);
     void setVolume(VoiceId voice, f32 volume);
+    // Of a voice that has had one from the start (PlayDesc::direction); for the others nothing changes.
+    void setDirection(VoiceId voice, const math::Vec3& direction);
     // False once it has ended, or has been stopped.
     [[nodiscard]] bool isPlaying(VoiceId voice) const;
 

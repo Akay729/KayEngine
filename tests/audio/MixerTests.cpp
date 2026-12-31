@@ -14,6 +14,7 @@
 
 using namespace kay;
 using namespace kay::audio;
+using kay::tests::channelPeak;
 using kay::tests::peak;
 using kay::tests::render;
 using kay::tests::sineSound;
@@ -285,15 +286,60 @@ TEST_CASE("audio::Mixer: a sound with two channels keeps left and right apart")
     }
     CHECK(mixer.play(mixer.addSound(std::move(sound))).isValid());
     const std::vector<f32> samples = render(mixer, 0.05);
-    f32 left = 0.0f;
-    f32 right = 0.0f;
-    for (usize i = 0; i < samples.size(); i += 2)
+    CHECK(channelPeak(samples, 0) == doctest::Approx(0.5f).epsilon(0.001));
+    CHECK(channelPeak(samples, 1) == 0.0f);
+}
+
+TEST_CASE("audio::Mixer: a voice with a direction is louder on its side, with the same power")
+{
+    Mixer mixer = makeMixer();
+    const SoundHandle sine = mixer.addSound(sineSound(5.0));
+    const VoiceId voice = mixer.play(sine, {.direction = math::Vec3(0.0f, 0.0f, -1.0f)});
+    // From its first sample, and from ahead as loud as one without a direction.
+    std::vector<f32> samples = render(mixer, 0.05);
+    CHECK(samples[24] ==
+          doctest::Approx(0.5f).epsilon(0.001)); // the right one of the first peak is samples[25]
+    CHECK(channelPeak(samples, 0) == doctest::Approx(0.5f).epsilon(0.001));
+    CHECK(channelPeak(samples, 1) == doctest::Approx(0.5f).epsilon(0.001));
+    for (const f32 side : {-1.0f, -0.5f, 0.3f, 1.0f})
     {
-        left = std::max(left, std::abs(samples[i]));
-        right = std::max(right, std::abs(samples[i + 1]));
+        CAPTURE(side);
+        mixer.setDirection(voice, {side, 0.2f, 0.0f});
+        // On its way there it does not click.
+        CHECK(largestStep(render(mixer, kSettled)) < 0.1f);
+        samples = render(mixer, 0.05);
+        const f32 left = channelPeak(samples, 0);
+        const f32 right = channelPeak(samples, 1);
+        CHECK((left > right) == (side < 0.0f));
+        CHECK(std::min(left, right) > 0.0f);
+        CHECK(left * left + right * right == doctest::Approx(0.5f).epsilon(0.01));
     }
-    CHECK(left == doctest::Approx(0.5f).epsilon(0.001));
-    CHECK(right == 0.0f);
+    mixer.stop(voice);
+    static_cast<void>(render(mixer, kSettled));
+    mixer.update();
+    CHECK(mixer.statistics().voices == 0);
+
+    // In the place of the voice before, one without a direction keeps its channels, and stays so.
+    SoundData leftOnly = sineSound(1.0, 0.5, 1000.0, 2);
+    for (usize i = 1; i < leftOnly.samples.size(); i += 2)
+    {
+        leftOnly.samples[i] = 0;
+    }
+    const SoundHandle stereo = mixer.addSound(std::move(leftOnly));
+    const VoiceId plain = mixer.play(stereo);
+    CHECK(plain.slot == voice.slot);
+    mixer.setDirection(plain, {1.0f, 0.0f, 0.0f});
+    samples = render(mixer, 0.05);
+    CHECK(channelPeak(samples, 0) == doctest::Approx(0.5f).epsilon(0.001));
+    CHECK(channelPeak(samples, 1) == 0.0f);
+    mixer.stop(plain);
+    static_cast<void>(render(mixer, kSettled));
+
+    // With one, they are mixed together, and then heard from there.
+    CHECK(mixer.play(stereo, {.direction = math::Vec3(1.0f, 0.0f, 0.0f)}).isValid());
+    samples = render(mixer, 0.05);
+    CHECK(channelPeak(samples, 1) == doctest::Approx(0.25f * std::sqrt(2.0f)).epsilon(0.02));
+    CHECK(channelPeak(samples, 0) < 0.2f * channelPeak(samples, 1));
 }
 
 TEST_CASE("audio::Mixer: what is asked for in pieces is what is asked for at once")

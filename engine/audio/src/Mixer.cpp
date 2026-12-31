@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "Miniaudio.h"
+#include "Spatializer.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/core/Memory.h"
@@ -62,10 +63,12 @@ struct Mixer::Impl
     {
         ma_sound sound;
         ma_audio_buffer_ref samples;
+        Spatializer spatializer; // between the sound and its bus, for one with a direction
         SoundHandle data;
         u32 serial = 0;       // of the last one that was here
         bool taken = false;   // there is a sound here, played or about to be freed
         bool stopped = false; // by who plays: it is fading out
+        bool placed = false;  // it goes through the spatializer
     };
 
     ma_engine engine;
@@ -127,6 +130,10 @@ struct Mixer::Impl
         {
             result = addBus(i);
         }
+        for (u32 i = 0; i < kMaxVoices && result == MA_SUCCESS; ++i)
+        {
+            result = voices[i].spatializer.create(*ma_engine_get_node_graph(&engine));
+        }
         return result;
     }
 
@@ -172,6 +179,10 @@ struct Mixer::Impl
         {
             ma_sound_uninit(&voice.sound);
             ma_audio_buffer_ref_uninit(&voice.samples);
+            if (voice.placed)
+            {
+                voice.spatializer.disconnect();
+            }
             voice.taken = false;
         }
     }
@@ -247,11 +258,18 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
     {
         result = ma_audio_buffer_ref_seek_to_pcm_frame(&voice.samples, desc.startFrame);
     }
+    ma_node* next = &m_impl->buses[static_cast<usize>(desc.bus)];
+    voice.placed = result == MA_SUCCESS && desc.direction.has_value();
+    if (voice.placed)
+    {
+        result = voice.spatializer.connect(next, *desc.direction);
+        next = voice.spatializer.node();
+    }
     if (result == MA_SUCCESS)
     {
         ma_sound_config config = ma_sound_config_init_2(&m_impl->engine);
         config.pDataSource = &voice.samples;
-        config.pInitialAttachment = &m_impl->buses[static_cast<usize>(desc.bus)];
+        config.pInitialAttachment = next;
         config.flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
         if (desc.loops)
         {
@@ -265,6 +283,10 @@ VoiceId Mixer::play(SoundHandle sound, const PlayDesc& desc)
     }
     if (result != MA_SUCCESS)
     {
+        if (voice.placed)
+        {
+            voice.spatializer.disconnect();
+        }
         logError("A sound did not start: {}", ma_result_description(result));
         return {};
     }
@@ -298,6 +320,14 @@ void Mixer::setVolume(VoiceId id, f32 volume)
     if (Impl::Voice* const voice = m_impl->find(id); voice != nullptr && !voice->stopped)
     {
         ma_sound_set_fade_in_pcm_frames(&voice->sound, kFromCurrentVolume, volume, kSmoothFrames);
+    }
+}
+
+void Mixer::setDirection(VoiceId id, const math::Vec3& direction)
+{
+    if (Impl::Voice* const voice = m_impl->find(id); voice != nullptr && voice->placed)
+    {
+        voice->spatializer.setDirection(direction);
     }
 }
 
