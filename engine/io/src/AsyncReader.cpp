@@ -11,13 +11,10 @@
 #include <utility>
 #include <vector>
 
-#if defined(__linux__)
-#    include <pthread.h>
-#endif
-
 #include "kay/core/Assert.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Profile.h"
+#include "kay/core/Thread.h"
 #include "kay/core/Time.h"
 #include "kay/io/FileSystem.h"
 
@@ -58,15 +55,6 @@ struct Turn
 
     [[nodiscard]] auto operator<=>(const Turn& other) const = default;
 };
-
-void nameThread()
-{
-    static constexpr const char* kName = "kay-io";
-#if defined(__linux__)
-    pthread_setname_np(pthread_self(), kName);
-#endif
-    KAY_PROFILE_THREAD(kName);
-}
 
 } // namespace
 
@@ -116,7 +104,7 @@ struct AsyncReader::Impl
 
 void AsyncReader::Impl::readFiles()
 {
-    nameThread();
+    nameCurrentThread("kay-io");
     std::unique_lock lock(mutex);
     while (true)
     {

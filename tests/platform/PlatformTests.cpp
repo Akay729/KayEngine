@@ -68,6 +68,22 @@ TEST_CASE("platform::Window: displayRefreshRate is a rate in Hz or 0")
     CHECK(rate < 1000.0f);
 }
 
+TEST_CASE("platform::Window: the window opened last has the keyboard")
+{
+    kay::platform::PlatformDesc desc;
+    desc.appName = "kay-tests";
+    desc.videoDriver = "offscreen";
+    std::optional<kay::platform::Platform> platform = kay::platform::Platform::create(desc);
+    REQUIRE(platform.has_value());
+    std::optional<kay::platform::Window> window = kay::platform::Window::create(*platform, {});
+    REQUIRE(window.has_value());
+    CHECK(window->hasFocus());
+    const std::optional<kay::platform::Window> other = kay::platform::Window::create(*platform, {});
+    REQUIRE(other.has_value());
+    CHECK(other->hasFocus());
+    CHECK_FALSE(window->hasFocus());
+}
+
 // Run by the kay-tests-user-data-path entry of ctest, which points XDG_DATA_HOME into the build folder so
 // that the test does not write into the home folder. SDL follows XDG_DATA_HOME on Linux only.
 TEST_CASE("platform::Platform: userDataPath is a folder under XDG_DATA_HOME" * doctest::skip())

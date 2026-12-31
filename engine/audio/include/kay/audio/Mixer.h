@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <span>
+
+#include "kay/audio/Bus.h"
+#include "kay/audio/SoundData.h"
+#include "kay/core/Handle.h"
+#include "kay/core/Types.h"
+
+namespace kay::audio
+{
+
+using SoundHandle = Handle<struct SoundTag>;
+
+// A sound while it is played; the default one is of none. It names nothing any more when the sound has ended.
+struct VoiceId
+{
+    u32 slot = 0;
+    u32 serial = 0; // 0 for none
+
+    [[nodiscard]] constexpr bool isValid() const { return serial != 0; }
+    friend constexpr bool operator==(VoiceId, VoiceId) = default;
+};
+
+struct PlayDesc
+{
+    Bus bus = Bus::Effects;
+    f32 volume = 1.0f; // what the samples are multiplied by
+    f32 pitch = 1.0f;  // twice as fast, and an octave higher, with 2
+    bool loops = false;
+};
+
+struct MixerStatistics
+{
+    u32 voices = 0; // that are played
+    u32 sounds = 0; // in memory
+    // The time that mixing takes, over the time that what it mixes lasts: 0.01 is 1% of a core. Of the last
+    // second, and of its slowest call.
+    f32 load = 0.0f;
+    f32 worstLoad = 0.0f;
+};
+
+// Mixes the sounds that the game plays, in its buses, on miniaudio's engine. It has no thread and no device:
+// who calls render gets the result, an Output (Output.h) for the loudspeakers, a test for itself.
+//
+//     std::optional<Mixer> mixer = Mixer::create();
+//     const SoundHandle bell = mixer->addSound(*loadSound(files, "content:/sounds/bell.wav"));
+//     const VoiceId voice = mixer->play(bell, {.volume = 0.5f});
+//     // at each frame:
+//     mixer->update();
+//
+// render runs on the thread of the audio, everything else on the main one. The two never wait for each other
+// for longer than a block takes to mix, and render allocates no memory and takes no lock.
+//
+// It always mixes kBlockFrames at a time, whatever render is asked for: an effect that wants blocks of one
+// length, as Steam Audio does, can be put on the way from a voice to its bus.
+class Mixer
+{
+public:
+    static constexpr u32 kMaxVoices = 64;
+    static constexpr u32 kBlockFrames = 512; // 10.7 ms
+    static constexpr u32 kChannels = 2;      // left and right
+
+    // nullopt (logged) when miniaudio does not start.
+    [[nodiscard]] static std::optional<Mixer> create();
+    ~Mixer();
+    Mixer(Mixer&& other) noexcept;
+    Mixer& operator=(Mixer&& other) noexcept;
+    Mixer(const Mixer&) = delete;
+    Mixer& operator=(const Mixer&) = delete;
+
+    // `sound` must not be empty (assert).
+    [[nodiscard]] SoundHandle addSound(SoundData sound);
+    // Its voices end at once. A handle of a sound that is not there is ignored.
+    void removeSound(SoundHandle sound);
+
+    // From the next block on. No voice (isValid) when kMaxVoices are already played.
+    VoiceId play(SoundHandle sound, const PlayDesc& desc = {});
+    // It fades out in a few milliseconds, so that it does not click. A voice that has ended is ignored, here
+    // and below.
+    void stop(VoiceId voice);
+    void setVolume(VoiceId voice, f32 volume);
+    // False once it has ended, or has been stopped.
+    [[nodiscard]] bool isPlaying(VoiceId voice) const;
+
+    // What everything in the bus is multiplied by, 1 at first. It gets there in a few milliseconds.
+    void setBusVolume(Bus bus, f32 volume);
+    [[nodiscard]] f32 busVolume(Bus bus) const;
+
+    // Once a frame: makes room for new voices where others have ended.
+    void update();
+
+    // The next `frames.size() / kChannels` frames, left and right one after the other. What is louder than 1
+    // stays so: the Output cuts it. On the thread of the audio.
+    void render(std::span<f32> frames);
+
+    [[nodiscard]] MixerStatistics statistics() const;
+    // Of the sounds and of the voices.
+    [[nodiscard]] u64 memoryBytes() const;
+
+private:
+    struct Impl;
+    explicit Mixer(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace kay::audio

@@ -48,6 +48,7 @@
 
 #include "ContentReloader.h"
 #include "DebugShapes.h"
+#include "GameAudio.h"
 #include "GameEvents.h"
 #include "GameLoop.h"
 #include "PhysicsScene.h"
@@ -168,6 +169,7 @@ using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
 using kay::sandbox::ContentReloader;
+using kay::sandbox::GameAudio;
 using kay::sandbox::GameLoop;
 using kay::sandbox::PhysicsPlayground;
 using kay::sandbox::Player;
@@ -202,6 +204,7 @@ constexpr const char* kUsage =
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--player first|third] [--spin DEGREES]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
+    "                   [--audio on|off] [--sound FILE]\n"
     "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
     "                   [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
     "\n"
@@ -308,6 +311,11 @@ constexpr const char* kUsage =
     "  --window WIDTHxHEIGHT\n"
     "                  open the window at this size, in window coordinates, each side from 320 to 7680\n"
     "                  (default 1280x720): 2560x1440 for the measurements on the reference GPU\n"
+    "  --audio on|off  play the sounds on the output device of the system: on without --frames, off with\n"
+    "                  it. When it is off they play to nothing, at the same pace\n"
+    "  --sound FILE    play a sound at the start: FILE is the name of a .wav in content/sounds/, such as\n"
+    "                  bell.wav. Exit code 1 if it cannot be read. The section Audio of the debug panel\n"
+    "                  plays the bell too, and has the volumes\n"
     "  --threads N     the threads of the job system, this one included, from 1 to 256 (default: one per\n"
     "                  hardware thread): with 1 the images of a scene are decoded one after the other,\n"
     "                  and one thread records the frame, to compare the times\n"
@@ -423,6 +431,8 @@ struct Options
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     std::optional<PlayerView> player;       // --player
+    std::optional<bool> audio;              // --audio: without it, only without --frames
+    std::string sound;                      // --sound: empty for none
     f32 spin = 0.0f;                        // --spin, in degrees per second: 0 without it
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
     std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
@@ -544,6 +554,28 @@ template <usize Size>
         if (argument == "--no-interface")
         {
             options.interfaceShown = false;
+            continue;
+        }
+        if (argument == "--audio")
+        {
+            const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
+            if (value != "on" && value != "off")
+            {
+                std::fputs("kay-sandbox: --audio needs on or off\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.audio = value == "on";
+            continue;
+        }
+        if (argument == "--sound")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --sound needs the name of a file\n", stderr);
+                return std::nullopt;
+            }
+            options.sound = argv[++i];
             continue;
         }
         if (argument == "--settings")
@@ -1413,6 +1445,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::game::CharacterSettings characterSettings;
     kay::game::registerCVars(variables, characterSettings);
     playerInput.registerCVars(variables);
+    GameAudio audio;
+    audio.registerCVars(variables);
     // The variables that the user changed in the runs before; the options come after, for this run only.
     SettingsFile settingsFile(files, variables, {"user:/settings.json", kSettingsVersion, {}});
     if (rememberSettings)
@@ -1469,6 +1503,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
                                 : usePackage                           ? "the package content.kpak"
                                                                        : "the folder of the cooked files");
     if (!playerInput.load())
+    {
+        return 1; // already logged why
+    }
+    const bool heard = options.audio.value_or(options.frameLimit == std::numeric_limits<u64>::max());
+    if (!audio.start(files, !heard, options.sound))
     {
         return 1; // already logged why
     }
@@ -1736,6 +1775,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             SystemMemoryPart{"render", renderer->systemMemoryBytes() + graph.systemMemoryBytes() +
                                            gpuAssets.systemMemoryBytes()},
             SystemMemoryPart{"physics", physicsLibrary.memoryBytes()},
+            SystemMemoryPart{"audio", audio.memoryBytes()},
         };
     };
     kay::render::RenderView renderView;
@@ -1849,6 +1889,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 kay::sandbox::throwBall(*playground, scene, &player);
             }
         }
+        audio.update(window->hasFocus());
         if (!player.isWalking())
         {
             flyCamera.update(camera, playerInput.camera(), frameNanoseconds);
@@ -1959,6 +2000,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                                                      playground ? &*playground : nullptr, &player);
                     player.drawPanelSection();
                     gameEvents.drawPanelSection(scene.world());
+                    audio.drawPanelSection();
                     playerInput.drawPanelSection(input, *platform);
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
@@ -2154,6 +2196,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
                      renderer->shadedLightCount(), clusters->averageLights, clusters->most,
                      clusters->overflowed);
     }
+    const kay::audio::MixerStatistics mixing = audio.mixer().statistics();
+    kay::logInfo("Audio: {} voices; mixing takes {:.3f}% of a core, at worst {:.3f}%", mixing.voices,
+                 mixing.load * 100.0f, mixing.worstLoad * 100.0f);
     if (settings.antiAliasing == AntiAliasing::Msaa)
     {
         kay::logInfo("MSAA: {} samples per pixel", renderer->msaaSamples());

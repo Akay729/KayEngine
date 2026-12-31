@@ -9,13 +9,10 @@
 
 #include <TaskScheduler.h>
 
-#if defined(__linux__)
-#    include <pthread.h>
-#endif
-
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
+#include "kay/core/Thread.h"
 
 namespace kay
 {
@@ -80,16 +77,12 @@ private:
     std::function<void()> m_function;
 };
 
-// enkiTS calls it at the start of each of its threads: the name shows in gdb, top -H and Tracy. Linux allows
-// 15 characters.
+// enkiTS calls it at the start of each of its threads.
 void nameJobThread(uint32_t thread)
 {
     char name[16] = {};
     static_cast<void>(std::format_to_n(name, sizeof(name) - 1, "kay-job-{}", thread));
-#if defined(__linux__)
-    pthread_setname_np(pthread_self(), name);
-#endif // Windows (M18.2): SetThreadDescription
-    KAY_PROFILE_THREAD(name);
+    nameCurrentThread(name);
 }
 
 } // namespace

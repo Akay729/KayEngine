@@ -62,6 +62,7 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 
 - ogni `.gltf` e `.glb` è una scena, con un file per ogni sua immagine e due per ogni sua mesh: ciò che si disegna e [le sue forme per la fisica](import.md#le-forme-per-la-fisica). Le [celle e i portali](import.md#celle-e-portali) di un livello stanno nel file della scena; se uno è sbagliato, per esempio un portale verso una cella che non c'è, la scena non si cuoce. Lo stesso per una [forma di collisione fatta a mano](import.md#forme-di-collisione-fatte-a-mano);
 - ogni `.png`, `.jpg` e `.jpeg` che nessuna scena usa è un'immagine;
+- ogni `.wav` è un [suono](audio.md#i-suoni), che l'engine legge com'è. Va nel pacchetto come i `.json` qui sotto, e se l'engine non lo può suonare (non è un WAV, ha più di due canali, dura più di 60 secondi) conta tra i falliti e resta fuori: l'errore si vede nella build e non nel gioco;
 - ogni `.json` è un file di dati, che l'engine legge com'è: per esempio [i collegamenti dei tasti](game.md#il-file-dei-collegamenti). Va nel pacchetto al suo percorso, senza `.meta` e senza un posto nell'indice. Se non è JSON valido conta tra i falliti e resta fuori;
 - i file `<nome>.lights.gltf` ([le luci salvate](import.md#salvare-le-luci)), i nomi che iniziano con un punto e tutto il resto si lasciano stare.
 
@@ -79,7 +80,7 @@ Con `--package FILE` l'indice e tutti i file cotti finiscono anche in un file so
 
 - I percorsi sono gli stessi della cartella (`.cooked/index.json`, `.cooked/<guid>.kmesh`), quindi il codice che carica non cambia.
 - I file stanno nell'ordine in cui una scena li legge: la scena, le sue mesh, le loro forme, le sue immagini.
-- I file di dati (`.json`) sono al loro percorso, come `input/default.json`.
+- I file di dati (`.json`) e i suoni (`.wav`) sono al loro percorso, come `input/default.json` e `sounds/bell.wav`.
 - Si rifà solo se l'indice o i file di dati sono cambiati, o con `--force`.
 - Con il pacchetto un programma non ha bisogno dei sorgenti, né del modulo `import`: lo prova [kay-package-check](io.md#misurare-la-lettura).
 

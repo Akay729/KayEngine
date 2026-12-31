@@ -18,14 +18,15 @@
 #   meshoptimizer   the order of vertices and indices, the levels of detail and the compression of the cooked
 #                   meshes (engine/import), which engine/assets decodes
 #   Jolt Physics    collision detection and rigid bodies, behind kay/physics/PhysicsWorld.h (engine/physics)
+#   miniaudio       the output of the sound, its mixer and the reader of WAV, behind kay/audio (engine/audio)
 #   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
-# kay-bc7enc only by kay-import (and the tests, for the decoders), Jolt only by kay-physics. Each library built into
-# the programs copies its license texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in
-# step with the archive.
+# kay-bc7enc only by kay-import (and the tests, for the decoders), Jolt only by kay-physics, kay-miniaudio only by
+# kay-audio. Each library built into the programs copies its license texts into bin/licenses/
+# (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
 include(KayLicenses)
@@ -345,6 +346,35 @@ kay_add_license(NAME JoltPhysics VERSION 5.7.0 TERMS "MIT" SOURCE_DIR "${jolt_SO
 # With the sanitizers too: ThreadSanitizer must see the atomics of its jobs.
 target_link_libraries(Jolt PRIVATE kay-sanitizers)
 kay_optimize_in_debug(Jolt)
+
+# miniaudio, in C, behind kay/audio (engine/audio): only its own sources include the header, through
+# engine/audio/src/Miniaudio.h. Its CMake project stays out of the build (SOURCE_SUBDIR, as for GLM): the library is one
+# source file. The macros sit on the target, because the header declares other structures with others:
+# - of the system's outputs, those that the engine uses, and the null one, which plays into nothing. The library opens
+#   the one that is there while the program runs, so the build needs none of them;
+# - without the readers of FLAC and MP3, the writers, and its own manager of the files, which kay/io reads.
+FetchContent_Declare(miniaudio
+    URL https://github.com/mackron/miniaudio/archive/refs/tags/0.11.26.tar.gz
+    URL_HASH SHA256=838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600
+    SOURCE_SUBDIR kay-no-cmake-project
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(miniaudio)
+kay_add_license(NAME miniaudio VERSION 0.11.26 TERMS "MIT-0 OR Unlicense (public domain)"
+    SOURCE_DIR "${miniaudio_SOURCE_DIR}" FILES LICENSE)
+find_package(Threads REQUIRED)
+add_library(kay-miniaudio STATIC "${miniaudio_SOURCE_DIR}/miniaudio.c")
+target_include_directories(kay-miniaudio SYSTEM PUBLIC "${miniaudio_SOURCE_DIR}")
+target_compile_definitions(kay-miniaudio PUBLIC
+    MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_WASAPI MA_ENABLE_PULSEAUDIO MA_ENABLE_ALSA MA_ENABLE_NULL
+    MA_NO_FLAC MA_NO_MP3 MA_NO_ENCODING MA_NO_GENERATION MA_NO_RESOURCE_MANAGER)
+target_link_libraries(kay-miniaudio
+    PUBLIC Threads::Threads ${CMAKE_DL_LIBS} "$<$<NOT:$<PLATFORM_ID:Windows>>:m>"
+    PRIVATE kay-sanitizers)
+# Not with the sanitizers: optimizing the checks that AddressSanitizer adds, GCC 16 warns of a null pointer that the code
+# never has (-Wstringop-overflow in ma_engine_node_process_pcm_frames__sound).
+if(NOT KAY_SANITIZERS)
+    kay_optimize_in_debug(kay-miniaudio)
+endif()
 
 # Tracy, the profiler's client, only with KAY_TRACY (the profile preset). The client is one source file, built
 # into TracyClient, which kay-core links behind kay/core/Profile.h.

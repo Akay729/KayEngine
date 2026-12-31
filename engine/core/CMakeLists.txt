@@ -19,6 +19,7 @@ target_sources(kay-core
         src/Memory.cpp
         src/ReadOnlyFile.cpp
         src/StackTrace.cpp
+        src/Thread.cpp
         src/Time.cpp
     PUBLIC
         FILE_SET HEADERS
@@ -42,6 +43,7 @@ target_sources(kay-core
             include/kay/core/Profile.h
             include/kay/core/ReadOnlyFile.h
             include/kay/core/StackTrace.h
+            include/kay/core/Thread.h
             include/kay/core/Time.h
             include/kay/core/Types.h
             include/kay/core/Version.h)

@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 31 dicembre 2026, con M10.4 (la fisica).
+Ultimo aggiornamento: 31 dicembre 2026, con M11.1 (l'audio).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -91,6 +91,8 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Quando si muove tutto](#quando-si-muove-tutto) | CPU del frame, con decine di migliaia di entità in movimento | 1,2 ms ogni 30.000 | Medio | Con gli oggetti dinamici (M10.5), se sono così tanti |
 | [L'interpolazione di ciò che si muove](#linterpolazione-di-ciò-che-si-muove) | CPU del frame, con migliaia di oggetti in movimento | 1,3 ms ogni 20.000 | Piccolo | Con gli oggetti dinamici (M10.5), se sono così tanti |
 | [Celle degli oggetti che si muovono](#le-celle-degli-oggetti-che-si-muovono) | CPU del frame, nei livelli con centinaia di stanze | Niente con una ventina di celle; 2 ms ogni mille oggetti in movimento con 900 | Piccolo | Con gli oggetti dinamici (M10.5), se servono livelli così grandi |
+| [Dispositivo audio aperto dal thread principale](#il-dispositivo-audio-aperto-dal-thread-principale) | Uno scatto quando un dispositivo ritorna | Circa 20 ms, una volta | Piccolo | Se si nota |
+| [Altezza delle voci](#laltezza-delle-voci) | CPU del thread dell'audio | Fino all'1,7% di un core con 64 voci | Piccolo | Se le voci diventano molte di più |
 | [Durata dei test](#durata-dei-test) | Il lavoro di ogni giorno | Da un minuto a una ventina di secondi | Piccolo | Quando si vuole |
 | [Sovrapposizione del disegno di debug](#la-sovrapposizione-del-disegno-di-debug) | "Tonemap" con le linee, sulla 610M | 0,16–0,22 ms, solo nel debug | Piccolo | Se dà fastidio |
 | [Forme di collisione nel disegno di debug](#le-forme-di-collisione-nel-disegno-di-debug) | CPU del frame mentre si guardano | Quasi tutti gli 8,4 ms della stanza | Piccolo | Se dà fastidio |
@@ -548,6 +550,21 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 
 1. **Rotazioni vicine, conto semplice:** tra due passi un oggetto gira quasi sempre di pochi gradi, e lì la media normalizzata dei due quaternioni è indistinguibile da quella sferica. Quella sferica resta per gli angoli grandi.
 2. **Su più thread:** `World::parallelEach`, perché ogni oggetto è indipendente.
+
+### L'altezza delle voci
+
+**Oggi.** Una voce con l'altezza diversa da 1 si ricampiona a ogni blocco e costa 3,3 µs invece di 0,4: 64 voci così usano il 2% di un core del thread dell'audio (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026).
+
+**Soluzioni.**
+
+1. **Niente,** finché le voci sono 64: il limite scelto per l'audio è il 10% di un core.
+2. **Togliere il filtro passa basso** del ricampionamento di miniaudio (`ma_engine_config.pitchResampling.linear.lpfOrder`): costa meno, ma un suono alzato di altezza può stridere. Va ascoltato.
+
+### Il dispositivo audio aperto dal thread principale
+
+**Oggi.** `audio::Output` apre il dispositivo in 21 ms (misurato, stessa macchina, PulseAudio): all'avvio non si nota, ma quando un dispositivo sparito ritorna è uno scatto di un frame o due.
+
+**Soluzione.** Aprirlo in un job a priorità bassa, e far usare il dispositivo nuovo al frame in cui è pronto.
 
 ### Ricostruzione della swapchain
 

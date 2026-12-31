@@ -25,6 +25,7 @@
 #include "kay/assets/Ktx2.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/audio/SoundData.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Hash.h"
@@ -66,6 +67,7 @@ constexpr u32 kCollisionBuilderVersion = 2;
 
 constexpr std::string_view kContent = "content:/";
 constexpr std::string_view kCooked = "cooked:/";
+constexpr std::string_view kSoundExtension = ".wav";
 
 // A source found in the content folder.
 struct Source
@@ -160,12 +162,24 @@ struct SourceFiles
         {
             sources.push_back({std::move(path), *kind});
         }
-        else if (extensionOf(entry.name) == ".json")
+        else if (const std::string extension = extensionOf(entry.name);
+                 extension == ".json" || extension == kSoundExtension)
         {
             data.push_back(std::move(path));
         }
     }
     return true;
+}
+
+// Whether the engine can read `bytes`, those of the data file at `path`; logs why it cannot.
+[[nodiscard]] bool isDataValid(std::span<const std::byte> bytes, std::string_view path)
+{
+    if (extensionOf(path) == kSoundExtension)
+    {
+        return audio::decodeSound(bytes, path).has_value();
+    }
+    return io::Json::parse(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), path)
+        .has_value();
 }
 
 // The files at `paths` that can go into the package; the others are logged and added to `failed`.
@@ -176,9 +190,7 @@ struct SourceFiles
     for (const std::string& path : paths)
     {
         std::optional<std::vector<std::byte>> bytes = files.readFile(contentPath(path));
-        if (!bytes ||
-            !io::Json::parse(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()),
-                             path))
+        if (!bytes || !isDataValid(*bytes, path))
         {
             ++failed; // both have logged why
             continue;

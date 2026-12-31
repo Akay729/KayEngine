@@ -9,6 +9,11 @@ add_executable(kay-tests
     ScratchDirectory.h
     assets/ImageTests.cpp
     assets/MeshTests.cpp
+    audio/AudioFixture.h
+    audio/AudioSettingsTests.cpp
+    audio/MixerTests.cpp
+    audio/OutputTests.cpp
+    audio/SoundDataTests.cpp
     cook/CookerTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp
@@ -115,6 +120,7 @@ add_executable(kay-tests
     sandbox/GameLoopTests.cpp
     sandbox/PhysicsSceneTests.cpp
     sandbox/PlayerInputTests.cpp
+    sandbox/GameAudioTests.cpp
     sandbox/GameEventsTests.cpp
     sandbox/PlayerTests.cpp
     sandbox/SceneLightsTests.cpp
@@ -137,7 +143,7 @@ add_executable(kay-tests
 # platform alone.
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
-            kay::physics kay::game kay::import SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
+            kay::physics kay::audio kay::game kay::import SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
             kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -146,6 +152,7 @@ target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # drawing.
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/GameAudio.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameLoop.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/PhysicsScene.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameEvents.cpp"
@@ -270,6 +277,11 @@ if(NOT WIN32)
     kay_add_environment_test(kay-tests-loader-messages
         "rhi::Device: loader warnings are counted apart from validation messages"
         "VK_ADD_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-a:${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-b")
+
+    # No sound server, and an ALSA that knows no device.
+    kay_add_environment_test(kay-tests-no-audio-device
+        "audio::Output: without a device it plays to nothing"
+        "PULSE_SERVER=${CMAKE_CURRENT_BINARY_DIR}/no-pulse-server" "ALSA_CONFIG_PATH=/dev/null")
 
     # A driver that refuses every instance with VK_ERROR_INCOMPATIBLE_DRIVER, as Mesa's Dozen does outside
     # WSL, added to the real ones: the loader's warning about it must not count as a message.

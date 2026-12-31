@@ -57,6 +57,8 @@ public:
     [[nodiscard]] Extent2D size() const;
     // True while the window is minimized: there is nothing to render into.
     [[nodiscard]] bool isMinimized() const;
+    // True while the window has the keyboard: the user is in it, and not in another program.
+    [[nodiscard]] bool hasFocus() const;
     // Refresh rate in Hz of the display the window is on, for example 143.998; 0 when the window system does
     // not say. It changes when the window moves to another display: ask for it when needed (it costs little)
     // instead of keeping it.

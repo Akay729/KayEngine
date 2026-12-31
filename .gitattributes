@@ -1,5 +1,6 @@
 * text=auto eol=lf
 *.png binary
+*.wav binary
 *.jpg binary
 *.jpeg binary
 *.ktx2 binary

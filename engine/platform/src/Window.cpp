@@ -162,6 +162,12 @@ bool Window::isMinimized() const
     return m_minimized;
 }
 
+bool Window::hasFocus() const
+{
+    KAY_ASSERT(m_window != nullptr);
+    return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}
+
 f32 Window::displayRefreshRate() const
 {
     KAY_ASSERT(m_window != nullptr);

@@ -342,6 +342,6 @@ Quasi tutto è l'interpolazione delle rotazioni, a ogni frame. Come ridurla è i
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Un personaggio animato | v0.6 | Oggi una capsula |
-| Il suono dei passi, degli urti e delle entità | M11 | I passi sono in `Character::footstep`, gli urti in [`PhysicsWorld::impacts`](fisica.md#gli-urti) |
+| Il suono dei passi, degli urti e delle entità | M11.3 | I passi sono in `Character::footstep`, gli urti in [`PhysicsWorld::impacts`](fisica.md#gli-urti) |
 | Usare ciò che si ha davanti | M20.2 | L'azione `Interact` c'è; oggi la [sandbox](sandbox.md#la-sezione-player) mostra soltanto che cosa si toccherebbe |
 | Schermata per cambiare i tasti | v0.5 | Con l'interfaccia di gioco; oggi file e console |

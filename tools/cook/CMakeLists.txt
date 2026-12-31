@@ -11,4 +11,4 @@ add_executable(kay-cook
     src/SceneSettings.cpp
     src/SceneSettings.h)
 target_link_libraries(kay-cook
-    PRIVATE kay::core kay::math kay::io kay::assets kay::physics kay::import kay-engine-options)
+    PRIVATE kay::core kay::math kay::io kay::assets kay::physics kay::audio kay::import kay-engine-options)

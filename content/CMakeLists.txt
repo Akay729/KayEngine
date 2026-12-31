@@ -9,7 +9,8 @@ file(GLOB_RECURSE kay_content_files CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.gltf"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.glb"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.bin"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.json")
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.wav")
 list(FILTER kay_content_files EXCLUDE REGEX "(^|/)\\.")
 # Beside each source: its Guid and how to cook it.
 file(GLOB_RECURSE kay_content_metas CONFIGURE_DEPENDS

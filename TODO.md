@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. Anche M10 è chiusa e unita, senza un tag, perché la v0.2.0 si chiude con M11: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game` e si guida con azioni collegate a tastiera, mouse e gamepad, la fisica è di Jolt, e nella stanza e nel livello si cammina in prima e in terza persona, spingendo sedie e casse. La prossima è M11.1, l'audio, con le sue decisioni da prendere prima).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. Anche M10 è chiusa e unita, senza un tag, perché la v0.2.0 si chiude con M11: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game` e si guida con azioni collegate a tastiera, mouse e gamepad, la fisica è di Jolt, e nella stanza e nel livello si cammina in prima e in terza persona, spingendo sedie e casse. M11 è in corso sul branch `m11`: con M11.1 c'è il modulo `audio`, sopra miniaudio, che suona sul dispositivo del sistema e mescola i suoni in sei bus. La prossima è M11.2).
 
 ## Come si usa
 
@@ -89,7 +89,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M10.3 Gamepad e input ad azioni | fatta |
 | | M10.4 Fisica con Jolt | fatta |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | fatta |
-| M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
+| M11 | M11.1 Modulo audio, dispositivo e mixer | fatta |
 | | M11.2 Eventi, bus e voci | da fare |
 | | M11.3 Suono 3D, streaming e collegamento al gioco | da fare |
 | M12 | M12.1 Reflection | da fare |
@@ -181,7 +181,7 @@ Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v
 | M8 · Cooker, pacchetti e caricamento asincrono | v0.1.2 | Il gioco può caricare solo dati cotti: texture BC e mesh ottimizzate, in un pacchetto, caricate mentre i frame continuano: **v0.1.2** | yyjson, xxHash, zstd, meshoptimizer, bc7enc_rdo, stb_image_resize2 |
 | M9 · Celle, portali, luci clustered e trasparenti | v0.1.3 | In un livello sci-fi di più stanze si disegnano solo quelle visibili attraverso i portali. Centinaia di luci restano nel budget. I materiali trasparenti si disegnano: **v0.1.3** | Nessuna |
 | M10 · ECS, passo fisso, input ad azioni e fisica | v0.2 | La scena è un ECS. Si cammina in prima o in terza persona, con tastiera e mouse o con un gamepad, senza attraversare muri e mobili | Jolt Physics, da chiedere quando si arriva a M10.4 |
-| M11 · Audio di base | v0.2 | Suoni 3D, musica in streaming e un mixer a bus, con il costo dell'audio nel pannello: **v0.2** | Da decidere all'inizio di M11 (raccomandate miniaudio e stb_vorbis) |
+| M11 · Audio di base | v0.2 | Suoni 3D, musica in streaming e un mixer a bus, con il costo dell'audio nel pannello: **v0.2** | miniaudio 0.11.26 e stb_vorbis 1.25, approvate il 31 dicembre 2026 |
 | M12 · Reflection e formato dei livelli | v0.3 | Un livello si salva in JSON e si cuoce in binario; dall'una e dall'altra forma si ricarica la stessa scena | Nessuna |
 | M13 · Editor minimo | v0.3 | In `kay-editor` si apre un livello, si modificano oggetti e luci con i gizmo, si annulla, si salva e si gioca | ImGui nella variante *docking*, ImGuizmo |
 | M14 · Baker delle lightmap | v0.3 | La stanza è illuminata da lightmap calcolate dall'editor; la prova della fornace dà il valore analitico | xatlas, Open Image Denoise (solo negli strumenti) |
@@ -268,9 +268,9 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M10 | Modello delle entità | *Decisa il 16 dicembre 2026:* un ECS scritto da noi, da M10.1 (supera la decisione del 10 dicembre 2026). La scena diventa l'ECS: trasformazione, genitore, mesh, luce e camera sono componenti, e la gerarchia è un sistema. Il nucleo sta in `scene`, `game` aggiunge i suoi componenti e i sistemi nei lavori del job system. EnTT e flecs restano esclusi | D4 |
 | M10 | Jolt | *Decisa il 31 dicembre 2026:* approvata, versione 5.7.0 | — |
 | M10 | Forme di collisione | *Decisa il 31 dicembre 2026:* le calcola il cooker dalle mesh, e il gioco le legge già pronte. Mesh semplificate per ciò che non si muove, box o involucri convessi per ciò che si muove. Una mesh di Blender chiamata `<mesh>.collision` le sostituisce | — |
-| M11 | Audio | *Il 16 dicembre 2026 il progetto ha deciso di sceglierlo all'inizio di M11.* Raccomandazione: miniaudio, con l'audio delle stanze scritto da noi. Steam Audio dopo le misure. FMOD e Wwise solo se arriva un sound designer o se le console diventano un obiettivo | D9 |
-| M11 | Uscita audio | Con D9. Raccomandazione: miniaudio parla direttamente con il sistema: PipeWire, PulseAudio o ALSA, e WASAPI su Windows | D10 |
-| M11 | Formati audio | Con D9. Raccomandazione: effetti in WAV (PCM o ADPCM), musica e voci in Vorbis | D11 |
+| M11 | Audio | *Decisa il 31 dicembre 2026:* miniaudio, con il modulo pronto a ricevere Steam Audio (HRTF e occlusione), che si misura e si aggiunge più avanti (M31.4). L'audio delle stanze lo scriviamo noi, nella v0.5 | D9 |
+| M11 | Uscita audio | *Decisa il 31 dicembre 2026:* miniaudio parla direttamente con il sistema: PulseAudio, anche quella che offre PipeWire, o ALSA su Linux, e WASAPI su Windows | D10 |
+| M11 | Formati audio | *Decisa il 31 dicembre 2026:* effetti in WAV, musica e voci in Vorbis, con stb_vorbis 1.25 da M11.3 | D11 |
 | M11 | Suoni di prova | Generati da uno script per i test; per la sandbox, suoni CC0 scaricati come la stanza, oppure generati | — |
 | M12 | Reflection | Macro, con un formato della descrizione che la riflessione di C++26 potrà generare | D5 |
 | M12 | Formato dei livelli | JSON scritto dall'editor (`.level.json`), cotto in binario nei pacchetti; il glTF resta il formato di import | — |
@@ -331,8 +331,8 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | M8 | bc7enc_rdo | MIT o pubblico dominio | Encoder BC1–BC7 nel cooker | **Approvata.** Alternative: Compressonator, ISPC Texture Compressor |
 | M8 | stb_image_resize2 | MIT o pubblico dominio | Mipmap di qualità nel cooker | **Approvata.** Dallo stesso repository di stb_image |
 | M10 | Jolt Physics 5.7 o successiva | MIT | Fisica e controller del personaggio | Approvata il 31 dicembre 2026. Ha uno stato globale (factory, allocatore), chiuso in `physics::PhysicsLibrary`: è un'eccezione, scritta in ARCHITECTURE.md §8 |
-| M11 | miniaudio | Pubblico dominio o MIT-0 | Dispositivo, mixer, decodifica, suono 3D | Si decide all'inizio di M11 |
-| M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | Si decide all'inizio di M11 |
+| M11 | miniaudio | Pubblico dominio o MIT-0 | Dispositivo, mixer, decodifica, suono 3D | Approvata il 31 dicembre 2026 (0.11.26) |
+| M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | Approvata il 31 dicembre 2026 (1.25), entra in M11.3. Ha avuto falle con i file malformati, oggi chiuse: `kay-cook` controlla ogni file prima del gioco |
 | M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
 | M13 | ImGuizmo | MIT | Gizmo di traslazione, rotazione e scala | Solo nell'editor |
 | M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | Solo nel cooker |
@@ -5170,17 +5170,19 @@ Criterio della tappa:
 
 Con M11 si chiude la **v0.2**. Branch `m11`.
 
-**Decisioni da prendere prima di M11** (tabella delle decisioni in cima al piano). Il 16 dicembre 2026 il progetto ha chiesto di sceglierle all'inizio della tappa, come per Jolt: le sotto-tappe qui sotto seguono la raccomandazione, e cambiano se la scelta è un'altra.
+**Decisioni prese il 31 dicembre 2026**, all'inizio della tappa:
 
-- l'audio (D9), l'uscita audio (D10) e i formati (D11);
-- i suoni di prova;
-- l'approvazione di miniaudio e stb_vorbis.
+- **Libreria (D9):** miniaudio, con il modulo progettato per aggiungere poi Steam Audio. Quindi il mixer lavora sempre a blocchi della stessa lunghezza, a 48 kHz e in virgola mobile, come vuole Steam Audio, e in M11.3 ogni voce 3D passa da uno stadio di spazializzazione nostro, che si potrà sostituire.
+- **Uscita (D10):** miniaudio verso il sistema. SDL resta solo in `platform`.
+- **Formati (D11):** effetti in WAV, musica e voci in Vorbis.
+- **Suoni di prova:** li genera uno script con la sola libreria standard di Python, come le texture e il livello, e stanno nel repository.
+- **Dipendenze approvate:** miniaudio 0.11.26 e stb_vorbis 1.25; la seconda entra in M11.3, con lo streaming.
 
 Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per stanza, l'occlusione e il suono che passa dai portali arrivano nella v0.5, sopra le celle di M9, come propone il documento sui sottosistemi.
 
 ### M11.1 · Modulo audio, dispositivo e mixer
 
-**Stato:** da fare
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Nasce `audio`, sopra miniaudio:
 
@@ -5196,19 +5198,18 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 **Decisioni da prendere**, con la raccomandazione:
 
 - **`ma_engine` di miniaudio:** i suoi gruppi di suoni fanno da bus.
-  - I file si leggono con il nostro file system virtuale, attraverso le funzioni `ma_vfs`.
-  - Il resource manager non ha thread propri (`MA_RESOURCE_MANAGER_FLAG_NO_THREADING`): i suoi lavori girano nel nostro job system.
+  - I file si leggono con il nostro file system virtuale. *Deciso il 31 dicembre 2026:* senza `ma_vfs` e senza il resource manager di miniaudio. Con `MA_RESOURCE_MANAGER_FLAG_NO_THREADING`, l'opzione che il piano proponeva, il resource manager spegne anche i suoi lock, e i suoi lavori non possono girare sui nostri thread. Una funzione nostra legge e decodifica un suono, da qualunque thread.
   - L'unico thread in più è quello del dispositivo audio, che crea miniaudio.
-- **Thread dell'audio:** non alloca memoria; i comandi del gioco gli arrivano attraverso una coda senza lock.
+- **Thread dell'audio:** non alloca memoria e non prende lock. *Deciso il 31 dicembre 2026:* niente coda di comandi nostra. In `ma_engine` il thread dell'audio scorre il grafo senza lock, e volume, avvio e arresto sono scritture atomiche: una coda in più farebbe lo stesso lavoro due volte.
 - **Bus:** principale, effetti, musica, voci, interfaccia e ambiente. I volumi sono CVar salvate.
 - **Silenzio quando la finestra perde il fuoco:** un'impostazione.
 - **Test senza dispositivo:** `ma_engine` funziona anche senza dispositivo, e i test leggono direttamente il risultato del mixer.
 
 **Lavoro**
 
-- [ ] miniaudio in `KayDependencies.cmake`.
-- [ ] Il modulo `audio`.
-- [ ] Sandbox: il dispositivo e i volumi nel pannello.
+- [x] miniaudio in `KayDependencies.cmake`.
+- [x] Il modulo `audio`.
+- [x] Sandbox: il dispositivo e i volumi nel pannello.
 
 **Test**, con un tono sinusoidale generato:
 
@@ -5217,7 +5218,7 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 - dopo lo stop resta il silenzio;
 - un file mancante dà un errore, senza crash.
 
-**Fatto quando:** test verdi; la sandbox suona un suono di prova sul dispositivo vero, sulle due macchine.
+**Fatto quando:** test verdi; la sandbox suona un suono di prova sul dispositivo vero, sulle due macchine. *Il 31 dicembre 2026:* solo su questa, il Ryzen 3 5300U; il desktop con la RTX 4060 non è disponibile e l'altro portatile è guasto.
 
 **Documenti:**
 
@@ -5229,7 +5230,25 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 **Note di lavoro**
 
-—
+31 dicembre 2026.
+
+- **Il modulo:** `Mixer` (suoni, voci, bus) sopra un `ma_engine` senza dispositivo; `Output` (dispositivo) che chiama `Mixer::render`; `AudioSettings`, i volumi come CVar; `SoundData`, i WAV. Per ora usa solo `core` e `io`: `math` servirà al suono 3D.
+- **`Mixer` e `Output` sono separati,** così i test leggono i campioni senza un dispositivo.
+- **Il volume di una voce è una dissolvenza,** non `ma_sound_set_volume`: con lo smorzamento acceso, miniaudio parte sempre da 1, quindi un suono basso comincerebbe forte per 10 ms.
+- **Con altezza 1** la voce usa `MA_SOUND_FLAG_NO_PITCH`: senza, miniaudio ricampiona lo stesso, e i campioni arrivano in ritardo di uno.
+- **Il server audio che muore,** due difetti trovati provando, che i test non possono vedere:
+  - miniaudio su PulseAudio non se ne accorge e aspetta per sempre: `Output` considera perso un dispositivo che non chiede dati da 2 secondi;
+  - `ma_device_uninit` da solo resta bloccato in quel caso, e con lui il programma, anche all'uscita: prima serve `ma_device_stop`, che sveglia il thread.
+- **Come si è provato:** un PipeWire privato (con `XDG_RUNTIME_DIR` in una cartella sua, WirePlumber senza hardware e due uscite finte), da fermare e riavviare senza toccare l'audio dell'utente. La sandbox segue il passaggio a "Headphones", dopo la morte del server va in silenzio con un avviso, e 3 secondi dopo il ritorno del server suona di nuovo.
+- **Senza dispositivo:** la voce di ctest `kay-tests-no-audio-device` nasconde PulseAudio e ALSA.
+- **`platform::Window::hasFocus`,** per tacere in sottofondo; `core` ha `nameCurrentThread`, che prima era scritto due volte.
+- **`kay-cook`** controlla i `.wav` e li mette nel pacchetto, come i `.json`: nessun `.meta`, nessuna conversione.
+- **Costi** (Ryzen 3 5300U, `release`), contro un limite del 10% di un core:
+  - un blocco di 512 campioni: 1,4 µs senza voci, 27 con 64 voci (0,3% di un core), 214 con 64 voci ad altezza diversa da 1 (2%; il blocco più lento 425);
+  - `play` 0,8 µs; `Mixer::update` e `Output::update` 0,2 µs a frame; aprire il dispositivo 21 ms;
+  - leggere 1,5 s di WAV: 0,01 ms a 48 kHz, 1 ms da 44,1 kHz.
+- **Controlli:** 728 test su 728 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche.
+- **Da provare a mano:** sentire la campanella (`--sound bell.wav`, o "Play the bell" nella sezione "Audio"), muovere i volumi, cambiare finestra, collegare le cuffie mentre suona. Windows (WASAPI) con il port.
 
 ### M11.2 · Eventi, bus e voci
 

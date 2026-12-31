@@ -29,6 +29,7 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `Handle.h` | Handle generazionali a 32 bit e il contenitore `HandlePool` |
 | `File.h` | Lettura e scrittura di file interi, senza eccezioni |
 | `ReadOnlyFile.h` | Un file che resta aperto e si legge a pezzi, da più thread |
+| `Thread.h` | Il nome del thread che lo chiede, per gdb, `top -H` e Tracy (M11.1) |
 | `Time.h` | Orologio monotono e `Stopwatch` |
 | `Environment.h` | Lettura delle variabili d'ambiente |
 | `Version.h` | Versione dell'engine e commit git della build |

@@ -20,6 +20,7 @@
 #include "Cooker.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
+#include "audio/AudioFixture.h"
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedIndex.h"
@@ -691,6 +692,33 @@ TEST_CASE("cook::cookContent: the package has what the folder has, and is made a
     content.write(".cooked/content.kpak", "not a package");
     CHECK(content.cook(false, path).packageWritten);
     CHECK_FALSE(content.cook(false, path).packageWritten);
+}
+
+TEST_CASE("cook::cookContent: the sounds go into the package as they are, if they can be played")
+{
+    const Content content;
+    const std::filesystem::path path = content.cookedFolder() / "content.kpak";
+    const std::vector<std::byte> sound = kay::tests::wavFile(kay::tests::sineSound(0.01));
+    content.write("scenes/sine.wav", {reinterpret_cast<const char*>(sound.data()), sound.size()});
+    CookReport report = content.cook(false, path);
+    CHECK(report.cooked == 2); // it is not a source
+    CHECK(report.failed == 0);
+    CHECK(content.read("scenes/sine.wav.meta").empty());
+    const auto packaged = [&path]
+    {
+        kay::io::FileSystem files;
+        REQUIRE(files.mountPackage("content", path));
+        return files.info("content:/scenes/sine.wav") ? files.readFile("content:/scenes/sine.wav")
+                                                      : std::nullopt;
+    };
+    CHECK((packaged() == sound));
+
+    // Another program saves it as something else.
+    const kay::tests::ExpectedErrors expected;
+    content.write("scenes/sine.wav", "OggS");
+    report = content.cook(false, path);
+    CHECK(report.failed == 1);
+    CHECK_FALSE(packaged().has_value());
 }
 
 TEST_CASE("cook::cookContent: the data files go into the package as they are")
