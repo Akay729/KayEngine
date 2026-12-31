@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include "kay/assets/Image.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/Guid.h"
+
+namespace kay
+{
+class JobSystem;
+} // namespace kay
+
+namespace kay::io
+{
+class FileSystem;
+} // namespace kay::io
+
+namespace kay::assets
+{
+
+// The readers of the files that kay-cook makes. Each one takes a whole file in memory and checks everything
+// that the engine relies on (indices inside their lists, sizes, counts) before giving it out: the files come
+// from the disk. nullopt, after logging why with `name`, for a file that is damaged, of another version or of
+// another kind.
+
+// A mesh. Its name is in the scene that uses it.
+[[nodiscard]] std::optional<SceneMesh> readCookedMesh(std::span<const std::byte> file, std::string_view name);
+
+[[nodiscard]] std::optional<Image> readCookedImage(std::span<const std::byte> file, std::string_view name);
+
+// A scene, whose meshes and images are files of their own.
+struct CookedScene
+{
+    // Complete but for its meshes and its images, which have only their names.
+    SceneAsset asset;
+    std::vector<Guid> meshes; // one for each of asset.meshes
+    std::vector<Guid> images; // one for each of asset.images
+};
+[[nodiscard]] std::optional<CookedScene> readCookedScene(std::span<const std::byte> file,
+                                                         std::string_view name);
+
+// Reads the scene `guid` with its meshes and its images from `folder`, such as "content:/.cooked": the same
+// SceneAsset that kay::import::loadGltf gives for the source, but for what the cooker improved, the order of
+// the triangles and the levels of detail among it. With `jobs` the files are read and decoded on its threads;
+// without, one after the other. nullopt, after logging why, when one of the files cannot be read.
+[[nodiscard]] std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::string_view folder,
+                                                        const Guid& guid, JobSystem* jobs = nullptr);
+
+// Reads the image `guid` from `folder`.
+[[nodiscard]] std::optional<Image> loadCookedImage(const io::FileSystem& files, std::string_view folder,
+                                                   const Guid& guid);
+
+} // namespace kay::assets

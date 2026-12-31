@@ -12,6 +12,8 @@ target_sources(kay-core
         src/CrashHandler.cpp
         src/Environment.cpp
         src/File.cpp
+        src/Guid.cpp
+        src/Hash.cpp
         src/JobSystem.cpp
         src/LinearArena.cpp
         src/Memory.cpp
@@ -27,7 +29,9 @@ target_sources(kay-core
             include/kay/core/CrashHandler.h
             include/kay/core/Environment.h
             include/kay/core/File.h
+            include/kay/core/Guid.h
             include/kay/core/Handle.h
+            include/kay/core/Hash.h
             include/kay/core/JobSystem.h
             include/kay/core/LinearArena.h
             include/kay/core/Log.h
@@ -75,8 +79,9 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 target_link_libraries(kay-core
     PUBLIC Threads::Threads
-    # enkiTS stays behind kay/core/JobSystem.h: no header of its reaches the other modules.
-    PRIVATE enkiTS
+    # enkiTS stays behind kay/core/JobSystem.h and xxHash behind kay/core/Hash.h: no header of theirs reaches the
+    # other modules.
+    PRIVATE enkiTS kay-xxhash
     PRIVATE kay-engine-options)
 # Tracy's client, only with KAY_TRACY. PUBLIC because kay/core/Profile.h, a public header, includes
 # <tracy/Tracy.hpp> in those builds: every module and program that uses the macros needs Tracy's headers and the

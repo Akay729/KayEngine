@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: MIT
+// The cooked files: what kay::import writes, kay::assets reads back, and refuses when it is damaged.
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <random>
+#include <span>
+#include <string>
+#include <vector>
+
+#include <doctest/doctest.h>
+
+#include "ScopedLogLevel.h"
+#include "ScratchDirectory.h"
+#include "kay/assets/CookedAssets.h"
+#include "kay/assets/CookedFile.h"
+#include "kay/assets/CookedIndex.h"
+#include "kay/assets/CookedRecords.h"
+#include "kay/assets/Mesh.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/assets/SphereGrid.h"
+#include "kay/core/File.h"
+#include "kay/core/JobSystem.h"
+#include "kay/core/Types.h"
+#include "kay/import/CookedWriter.h"
+#include "kay/import/Gltf.h"
+#include "kay/import/MeshOptimizer.h"
+#include "kay/io/FileSystem.h"
+#include "kay/io/Json.h"
+
+using kay::Guid;
+using kay::Hash128;
+using kay::u32;
+using kay::u64;
+using kay::usize;
+using kay::assets::CookedHeader;
+using kay::assets::CookedKind;
+using kay::assets::CookedReader;
+using kay::assets::Image;
+using kay::assets::MeshPart;
+using kay::assets::MeshVertex;
+using kay::assets::SceneAsset;
+using kay::assets::SceneMesh;
+using kay::tests::ExpectedErrors;
+using kay::tests::ScratchDirectory;
+
+namespace
+{
+
+using Bytes = std::vector<std::byte>;
+
+constexpr Hash128 kKey{0x1111222233334444ull, 0x5555666677778888ull};
+
+[[nodiscard]] SceneMesh sphereMesh()
+{
+    const kay::assets::Mesh sphere = kay::assets::makeSphere(0.5f, 48, 24);
+    SceneMesh mesh;
+    mesh.name = "Sphere";
+    mesh.vertices = sphere.vertices;
+    mesh.indices.assign(sphere.indices.begin(), sphere.indices.end());
+    // Two parts, one for each half.
+    MeshPart part;
+    part.indexCount = static_cast<u32>(mesh.indices.size() / 6 * 3);
+    part.material = 0;
+    mesh.parts.push_back(part);
+    part.firstIndex = part.indexCount;
+    part.indexCount = static_cast<u32>(mesh.indices.size()) - part.firstIndex;
+    part.material = kay::assets::kNoIndex;
+    mesh.parts.push_back(part);
+    kay::import::optimizeMesh(mesh);
+    REQUIRE(mesh.parts[0].lodCount > 0);
+    return mesh;
+}
+
+[[nodiscard]] Image smallImage()
+{
+    Bytes pixels(usize{13} * 7 * 4);
+    for (usize i = 0; i < pixels.size(); ++i)
+    {
+        pixels[i] = static_cast<std::byte>(i * 7);
+    }
+    return kay::assets::imageFromPixels(13, 7, std::move(pixels), "test");
+}
+
+// The scene of the tests, with every kind of thing in it.
+[[nodiscard]] SceneAsset testScene()
+{
+    const ExpectedErrors expectedErrors;
+    std::optional<SceneAsset> scene =
+        kay::import::loadGltf(std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" / "scene.gltf");
+    REQUIRE(scene.has_value());
+    return std::move(*scene);
+}
+
+[[nodiscard]] std::vector<Guid> newGuids(usize count)
+{
+    std::vector<Guid> guids(count);
+    std::ranges::generate(guids, kay::createGuid);
+    return guids;
+}
+
+void checkSameParts(const SceneMesh& actual, const SceneMesh& expected)
+{
+    REQUIRE(actual.parts.size() == expected.parts.size());
+    for (usize i = 0; i < actual.parts.size(); ++i)
+    {
+        CAPTURE(i);
+        const MeshPart& a = actual.parts[i];
+        const MeshPart& b = expected.parts[i];
+        CHECK(a.firstIndex == b.firstIndex);
+        CHECK(a.indexCount == b.indexCount);
+        CHECK(a.material == b.material);
+        CHECK(a.closed == b.closed);
+        CHECK((a.bounds == b.bounds));
+        REQUIRE(a.lodCount == b.lodCount);
+        for (u32 lod = 0; lod < a.lodCount; ++lod)
+        {
+            CHECK(a.lods[lod].firstIndex == b.lods[lod].firstIndex);
+            CHECK(a.lods[lod].indexCount == b.lods[lod].indexCount);
+            CHECK(a.lods[lod].error == b.lods[lod].error);
+        }
+    }
+    CHECK((actual.bounds == expected.bounds));
+}
+
+// The indices as triangles that start from their smallest one: the codec may turn a triangle.
+[[nodiscard]] std::vector<u32> turned(std::vector<u32> indices)
+{
+    for (usize first = 0; first < indices.size(); first += 3)
+    {
+        const auto begin = indices.begin() + static_cast<std::ptrdiff_t>(first);
+        std::rotate(begin, std::min_element(begin, begin + 3), begin + 3);
+    }
+    return indices;
+}
+
+[[nodiscard]] bool sameVertices(const std::vector<MeshVertex>& a, const std::vector<MeshVertex>& b)
+{
+    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(MeshVertex)) == 0;
+}
+
+// `file` with its hash computed again, as if it had been written like this.
+void sign(Bytes& file)
+{
+    if (file.size() >= sizeof(CookedHeader))
+    {
+        const u64 size = file.size();
+        std::memcpy(file.data() + offsetof(CookedHeader, fileSize), &size, sizeof(size));
+        const u64 hash =
+            kay::hash64(std::span<const std::byte>(file).subspan(kay::assets::kCookedHashedFrom));
+        std::memcpy(file.data() + offsetof(CookedHeader, contentHash), &hash, sizeof(hash));
+    }
+}
+
+// Reads `file` as what it is; true when it is accepted.
+[[nodiscard]] bool read(CookedKind kind, const Bytes& file)
+{
+    switch (kind)
+    {
+        case CookedKind::Scene:
+            return kay::assets::readCookedScene(file, "test").has_value();
+        case CookedKind::Mesh:
+            return kay::assets::readCookedMesh(file, "test").has_value();
+        case CookedKind::Image:
+            return kay::assets::readCookedImage(file, "test").has_value();
+    }
+    return false;
+}
+
+struct TestFile
+{
+    CookedKind kind = CookedKind::Scene;
+    Bytes bytes;
+};
+
+[[nodiscard]] std::vector<TestFile> testFiles()
+{
+    const SceneAsset scene = testScene();
+    return {{CookedKind::Mesh, kay::import::writeCookedMesh(sphereMesh(), kKey)},
+            {CookedKind::Image, kay::import::writeCookedImage(smallImage(), kKey)},
+            {CookedKind::Scene, kay::import::writeCookedScene(scene, newGuids(scene.meshes.size()),
+                                                              newGuids(scene.images.size()), kKey)}};
+}
+
+} // namespace
+
+TEST_CASE("assets::CookedReader: the sections come back, aligned, with the key")
+{
+    kay::import::CookedWriter writer;
+    const std::array<u32, 5> numbers = {1, 2, 3, 4, 5};
+    const std::array<char, 3> letters = {'a', 'b', 'c'};
+    writer.add<u32>(7, numbers);
+    writer.add<char>(9, letters);
+    writer.add<u32>(11, {});
+    const Bytes file = writer.finish(CookedKind::Mesh, kKey);
+    CHECK(file.size() % kay::assets::kCookedAlignment == 0);
+
+    const std::optional<CookedReader> reader = CookedReader::open(file, CookedKind::Mesh, "test");
+    REQUIRE(reader.has_value());
+    CHECK((reader->key() == kKey));
+    CHECK((kay::assets::cookedKey(file, CookedKind::Mesh) == kKey));
+    CHECK_FALSE(kay::assets::cookedKey(file, CookedKind::Scene).has_value());
+    for (const u32 id : {7u, 9u, 11u})
+    {
+        REQUIRE(reader->find(id) != nullptr);
+        CHECK(reader->find(id)->offset % kay::assets::kCookedAlignment == 0);
+    }
+    CHECK((reader->records<u32>(7) == std::vector<u32>{1, 2, 3, 4, 5}));
+    CHECK((reader->records<char>(9) == std::vector<char>{'a', 'b', 'c'}));
+    CHECK((reader->records<u32>(11) == std::vector<u32>{}));
+    CHECK(reader->find(8) == nullptr);
+    CHECK_FALSE(reader->records<u32>(8).has_value());
+    CHECK_FALSE(reader->records<u64>(7).has_value()); // records of another size
+
+    const ExpectedErrors expectedErrors;
+    CHECK_FALSE(CookedReader::open(file, CookedKind::Scene, "test").has_value());
+}
+
+TEST_CASE("assets::readCookedMesh: the mesh that was written")
+{
+    const SceneMesh mesh = sphereMesh();
+    const Bytes file = kay::import::writeCookedMesh(mesh, kKey);
+    CHECK(file.size() < mesh.vertices.size() * sizeof(MeshVertex) + mesh.indices.size() * sizeof(u32));
+    const std::optional<SceneMesh> read = kay::assets::readCookedMesh(file, "test");
+    REQUIRE(read.has_value());
+    CHECK(sameVertices(read->vertices, mesh.vertices));
+    CHECK((turned(read->indices) == turned(mesh.indices)));
+    checkSameParts(*read, mesh);
+
+    // A mesh of nothing, as a glTF mesh made of lines becomes.
+    const std::optional<SceneMesh> empty =
+        kay::assets::readCookedMesh(kay::import::writeCookedMesh(SceneMesh{}, kKey), "test");
+    REQUIRE(empty.has_value());
+    CHECK(empty->parts.empty());
+}
+
+TEST_CASE("assets::readCookedImage: the image that was written")
+{
+    const Image image = smallImage();
+    const std::optional<Image> read =
+        kay::assets::readCookedImage(kay::import::writeCookedImage(image, kKey), "test");
+    REQUIRE(read.has_value());
+    CHECK(read->width == 13);
+    CHECK(read->height == 7);
+    CHECK((read->colorSpace == image.colorSpace));
+    CHECK(read->levels.size() == image.levels.size());
+    CHECK((read->pixels == image.pixels));
+    CHECK(std::ranges::equal(read->levelPixels(2), image.levelPixels(2)));
+}
+
+TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
+{
+    SceneAsset scene = testScene();
+    for (SceneMesh& mesh : scene.meshes)
+    {
+        kay::import::optimizeMesh(mesh);
+    }
+    const std::vector<Guid> meshes = newGuids(scene.meshes.size());
+    const std::vector<Guid> images = newGuids(scene.images.size());
+    const Guid guid = kay::createGuid();
+
+    const ScratchDirectory scratch;
+    const auto save = [&scratch](const Guid& name, CookedKind kind, const Bytes& bytes)
+    {
+        REQUIRE(kay::writeBinaryFile(scratch.path() / kay::assets::cookedFileName(name, kind), bytes));
+    };
+    save(guid, CookedKind::Scene, kay::import::writeCookedScene(scene, meshes, images, kKey));
+    for (usize i = 0; i < meshes.size(); ++i)
+    {
+        save(meshes[i], CookedKind::Mesh, kay::import::writeCookedMesh(scene.meshes[i], kKey));
+    }
+    for (usize i = 0; i < images.size(); ++i)
+    {
+        save(images[i], CookedKind::Image, kay::import::writeCookedImage(scene.images[i].image, kKey));
+    }
+    kay::io::FileSystem files;
+    REQUIRE(files.mount("content", scratch.path()));
+
+    kay::JobSystemDesc jobsDesc;
+    jobsDesc.threadCount = 4;
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create(jobsDesc);
+    REQUIRE(jobs.has_value());
+    for (kay::JobSystem* const threads : {static_cast<kay::JobSystem*>(nullptr), &*jobs})
+    {
+        const std::optional<SceneAsset> read =
+            kay::assets::loadCookedScene(files, "content:/", guid, threads);
+        REQUIRE(read.has_value());
+
+        REQUIRE(read->nodes.size() == scene.nodes.size());
+        for (usize i = 0; i < scene.nodes.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(read->nodes[i].name == scene.nodes[i].name);
+            CHECK(read->nodes[i].parent == scene.nodes[i].parent);
+            CHECK(read->nodes[i].mesh == scene.nodes[i].mesh);
+            CHECK(read->nodes[i].light == scene.nodes[i].light);
+            CHECK((read->nodes[i].localTransform == scene.nodes[i].localTransform));
+            CHECK((read->nodes[i].worldTransform == scene.nodes[i].worldTransform));
+        }
+        REQUIRE(read->meshes.size() == scene.meshes.size());
+        for (usize i = 0; i < scene.meshes.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(read->meshes[i].name == scene.meshes[i].name);
+            CHECK(sameVertices(read->meshes[i].vertices, scene.meshes[i].vertices));
+            CHECK((turned(read->meshes[i].indices) == turned(scene.meshes[i].indices)));
+            checkSameParts(read->meshes[i], scene.meshes[i]);
+        }
+        REQUIRE(read->materials.size() == scene.materials.size());
+        for (usize i = 0; i < scene.materials.size(); ++i)
+        {
+            CAPTURE(i);
+            const kay::assets::Material& a = read->materials[i];
+            const kay::assets::Material& b = scene.materials[i];
+            CHECK(a.name == b.name);
+            CHECK((a.baseColorFactor == b.baseColorFactor));
+            CHECK(a.baseColorTexture == b.baseColorTexture);
+            CHECK(a.metallicFactor == b.metallicFactor);
+            CHECK(a.roughnessFactor == b.roughnessFactor);
+            CHECK(a.metallicRoughnessTexture == b.metallicRoughnessTexture);
+            CHECK(a.normalTexture == b.normalTexture);
+            CHECK(a.normalScale == b.normalScale);
+            CHECK(a.occlusionTexture == b.occlusionTexture);
+            CHECK(a.occlusionStrength == b.occlusionStrength);
+            CHECK((a.emissiveFactor == b.emissiveFactor));
+            CHECK(a.emissiveStrength == b.emissiveStrength);
+            CHECK(a.emissiveTexture == b.emissiveTexture);
+            CHECK((a.alphaMode == b.alphaMode));
+            CHECK(a.alphaCutoff == b.alphaCutoff);
+            CHECK(a.doubleSided == b.doubleSided);
+        }
+        REQUIRE(read->images.size() == scene.images.size());
+        for (usize i = 0; i < scene.images.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(read->images[i].name == scene.images[i].name);
+            CHECK((read->images[i].image.colorSpace == scene.images[i].image.colorSpace));
+            CHECK((read->images[i].image.pixels == scene.images[i].image.pixels));
+        }
+        REQUIRE(read->lights.size() == scene.lights.size());
+        for (usize i = 0; i < scene.lights.size(); ++i)
+        {
+            CAPTURE(i);
+            const kay::assets::Light& a = read->lights[i];
+            const kay::assets::Light& b = scene.lights[i];
+            CHECK(a.name == b.name);
+            CHECK((a.type == b.type));
+            CHECK((a.color == b.color));
+            CHECK(a.intensity == b.intensity);
+            CHECK(a.range == b.range);
+            CHECK(a.innerConeAngle == b.innerConeAngle);
+            CHECK(a.outerConeAngle == b.outerConeAngle);
+            CHECK(a.castsShadow == b.castsShadow);
+        }
+    }
+
+    // One file missing, and there is no scene.
+    std::error_code error;
+    REQUIRE(std::filesystem::remove(
+        scratch.path() / kay::assets::cookedFileName(images[0], CookedKind::Image), error));
+    const ExpectedErrors expectedErrors;
+    CHECK_FALSE(kay::assets::loadCookedScene(files, "content:/", guid, &*jobs).has_value());
+}
+
+TEST_CASE("assets: a cooked file cut short or changed is refused")
+{
+    const ExpectedErrors expectedErrors;
+    for (const TestFile& file : testFiles())
+    {
+        CAPTURE(kay::assets::toString(file.kind));
+        REQUIRE(read(file.kind, file.bytes));
+        const usize step = file.bytes.size() / 200 + 1;
+        for (usize size = 0; size < file.bytes.size(); size += size < 256 ? 1 : step)
+        {
+            CAPTURE(size);
+            CHECK_FALSE(read(file.kind, Bytes(file.bytes.begin(),
+                                              file.bytes.begin() + static_cast<std::ptrdiff_t>(size))));
+        }
+        for (usize at = 0; at < file.bytes.size(); at += at < 256 ? 1 : step)
+        {
+            CAPTURE(at);
+            Bytes changed = file.bytes;
+            changed[at] ^= std::byte{0x10};
+            CHECK_FALSE(read(file.kind, changed));
+        }
+        Bytes longer = file.bytes;
+        longer.push_back(std::byte{0});
+        CHECK_FALSE(read(file.kind, longer));
+    }
+}
+
+TEST_CASE("assets: a cooked file that says false things of itself does no harm")
+{
+    // Random changes signed again, so that the hash does not stop them: some files are refused, and the
+    // others give something that makes sense. Reading outside the file would be a crash, or a report of the
+    // sanitizers.
+    const ExpectedErrors expectedErrors;
+    std::mt19937 random(12345); // the same changes at every run
+    for (const TestFile& file : testFiles())
+    {
+        CAPTURE(kay::assets::toString(file.kind));
+        // The header and the table are few bytes and decide everything: half of the changes go there.
+        const usize tableEnd = std::min<usize>(file.bytes.size(), 64 + 6 * 32);
+        u32 refused = 0;
+        constexpr u32 kTries = 3000;
+        for (u32 i = 0; i < kTries; ++i)
+        {
+            Bytes changed = file.bytes;
+            const usize changes = 1 + random() % 3;
+            for (usize change = 0; change < changes; ++change)
+            {
+                const usize at = random() % 2 == 0 ? random() % tableEnd : random() % changed.size();
+                changed[at] = static_cast<std::byte>(random());
+            }
+            if (random() % 8 == 0)
+            {
+                changed.resize(random() % changed.size());
+            }
+            sign(changed);
+            if (!read(file.kind, changed))
+            {
+                ++refused;
+            }
+            else if (file.kind == CookedKind::Mesh)
+            {
+                const std::optional<SceneMesh> mesh = kay::assets::readCookedMesh(changed, "test");
+                REQUIRE(mesh.has_value());
+                REQUIRE(std::ranges::all_of(mesh->indices,
+                                            [&mesh](u32 index) { return index < mesh->vertices.size(); }));
+            }
+        }
+        CHECK(refused > kTries / 4);
+    }
+}
+
+TEST_CASE("assets::CookedIndex: written, read back and searched")
+{
+    using kay::assets::CookedIndex;
+    using kay::assets::CookedSource;
+    CookedSource room;
+    room.path = "scenes/room.gltf";
+    room.guid = kay::createGuid();
+    room.key = kKey;
+    room.dependencies = {"scenes/room.bin", "textures/wall.png"};
+    room.files = {{room.guid, CookedKind::Scene, 1234}, {kay::createGuid(), CookedKind::Mesh, 5678}};
+    CookedSource image;
+    image.path = "images/a.png";
+    image.guid = kay::createGuid();
+    image.kind = CookedKind::Image;
+    image.files = {{image.guid, CookedKind::Image, 99}};
+
+    CookedIndex index;
+    index.setSources({room, image});
+    CHECK(index.sources().front().path == "images/a.png"); // in the order of the paths
+    REQUIRE(index.find("scenes/room.gltf") != nullptr);
+    CHECK((*index.find("scenes/room.gltf") == room));
+    CHECK(index.find("scenes/room") == nullptr);
+    CHECK(index.find("zzz") == nullptr);
+
+    const ScratchDirectory scratch;
+    kay::io::FileSystem files;
+    REQUIRE(files.mount("content", scratch.path(), kay::io::MountAccess::ReadWrite));
+    CHECK_FALSE(CookedIndex::load(files, "content:/.cooked").has_value()); // not there: nothing in the log
+    const std::optional<std::string> text = index.toJson().toText();
+    REQUIRE(text.has_value());
+    REQUIRE(files.writeTextAtomic("content:/.cooked/index.json", *text));
+    const std::optional<CookedIndex> loaded = CookedIndex::load(files, "content:/.cooked");
+    REQUIRE(loaded.has_value());
+    CHECK((loaded->sources() == index.sources()));
+
+    const ExpectedErrors expectedErrors;
+    for (const char* const wrong :
+         {"[]", "{}", R"({"version": 2, "sources": []})", R"({"version": 1, "sources": [{}]})",
+          R"({"version": 1, "sources": [{"path": "a", "guid": "12", "kind": "scene", "key": ""}]})"})
+    {
+        CAPTURE(wrong);
+        const std::optional<kay::io::Json> json = kay::io::Json::parse(wrong, "test");
+        REQUIRE(json.has_value());
+        CHECK_FALSE(CookedIndex::fromJson(*json, "test").has_value());
+    }
+}

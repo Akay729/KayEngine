@@ -11,6 +11,7 @@ add_executable(kay-tests
     core/CrashHandlerTests.cpp
     core/EnvironmentTests.cpp
     core/HandleTests.cpp
+    core/HashTests.cpp
     core/JobSystemTests.cpp
     core/LinearArenaTests.cpp
     core/LogTests.cpp
@@ -22,9 +23,11 @@ add_executable(kay-tests
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
+    import/CookedWriterTests.cpp
     import/GltfTests.cpp
     import/ImageFileTests.cpp
     import/LightsFileTests.cpp
+    import/MeshOptimizerTests.cpp
     io/FileSystemTests.cpp
     io/JsonTests.cpp
     io/SettingsFileTests.cpp
@@ -84,7 +87,7 @@ add_executable(kay-tests
 # reach this target.
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render kay::import
-            doctest::doctest kay-warnings kay-sanitizers kay-architecture)
+            doctest::doctest meshoptimizer kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):

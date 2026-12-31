@@ -16,6 +16,17 @@ namespace kay::assets
 // "None", for the indices that link the parts of a SceneAsset to each other.
 inline constexpr u32 kNoIndex = 0xFFFF'FFFFu;
 
+// A simpler version of a part, for when it is far away: fewer triangles over the same vertices.
+struct MeshLod
+{
+    u32 firstIndex = 0; // into SceneMesh::indices
+    u32 indexCount = 0;
+    f32 error = 0.0f; // how far its surface is from that of the full part, in meters, in the mesh's space
+};
+
+// The most levels of detail of a part, besides the full one.
+inline constexpr u32 kMaxMeshLods = 4;
+
 // A range of a SceneMesh's indices drawn with one material: one primitive of the glTF mesh.
 struct MeshPart
 {
@@ -25,6 +36,13 @@ struct MeshPart
     // Around the vertices the indices use, in the mesh's space (computeBounds). Empty when nobody has
     // computed it: the part is then drawn even when the camera cannot see it.
     math::Aabb bounds;
+    // The cooker found that the part is the whole surface of solid objects, with its front faces outside:
+    // from outside, its back faces are always hidden, even when the material is double-sided.
+    bool closed = false;
+    // The levels of detail that the cooker made, each with fewer triangles and a larger error than the one
+    // before; none for a part that is not cooked. Only the first `lodCount` count.
+    u32 lodCount = 0;
+    std::array<MeshLod, kMaxMeshLods> lods{};
 };
 
 // A mesh: the vertices and indices of all its parts, one part after the other. The indices point straight
@@ -34,7 +52,8 @@ struct SceneMesh
 {
     std::string name;
     std::vector<MeshVertex> vertices;
-    std::vector<u32> indices; // three per triangle
+    std::vector<u32>
+        indices; // three per triangle; those of the levels of detail come after those of the parts
     std::vector<MeshPart> parts;
     math::Aabb bounds; // around those of the parts
 };

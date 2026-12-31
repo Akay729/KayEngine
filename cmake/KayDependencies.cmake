@@ -10,16 +10,27 @@
 #   GLM             math (header only)
 #   Dear ImGui      the debug interface, built into kay-imgui
 #   enkiTS          the task scheduler behind kay::JobSystem (engine/core)
+#   xxHash          the hashes of kay/core/Hash.h (engine/core)
 #   yyjson          JSON reading and writing, behind kay::io::Json (engine/io)
+#   meshoptimizer   the order of vertices and indices, the levels of detail and the compression of the cooked
+#                   meshes (engine/import), which engine/assets decodes
 #   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
-# kay-glm, kay-imgui and doctest::doctest; enkiTS and Tracy::TracyClient are linked only by kay-core,
-# yyjson only by kay-io. Each library built into the programs copies its license texts into bin/licenses/
+# kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
+# kay-core, yyjson only by kay-io, meshoptimizer only by kay-assets and kay-import. Each library built into the programs copies its license texts into bin/licenses/
 # (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
 include(KayLicenses)
+
+# Optimizes a third-party library in the Debug builds too. For the ones that work on whole files, where a build
+# without optimizations takes ten times as long, and that nobody steps through with a debugger.
+function(kay_optimize_in_debug target)
+    if(NOT MSVC)
+        target_compile_options(${target} PRIVATE $<$<CONFIG:Debug>:-O2>)
+    endif()
+endfunction()
 
 # SDL build options. They matter only when SDL3 is built from source; normal variables override SDL's
 # option()s.
@@ -181,6 +192,31 @@ kay_add_license(NAME enkiTS VERSION 1.12 TERMS "zlib" SOURCE_DIR "${enkits_SOURC
 # Built with the sanitizers too: ThreadSanitizer must see the atomics of the scheduler, or it reports races that
 # are not there.
 target_link_libraries(enkiTS PRIVATE kay-sanitizers)
+
+# xxHash, in C, behind kay/core/Hash.h: only engine/core/src/Hash.cpp includes its header. One source file; its own
+# CMake project, in a folder apart, is not used.
+FetchContent_Declare(xxhash
+    URL https://github.com/Cyan4973/xxHash/archive/refs/tags/v0.8.4.tar.gz
+    URL_HASH SHA256=5738270935e7c3d38a79b3adf7c9692566ce7895a25f67de43ad52ab504acd32
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(xxhash)
+kay_add_license(NAME xxHash VERSION 0.8.4 TERMS "BSD-2-Clause" SOURCE_DIR "${xxhash_SOURCE_DIR}" FILES LICENSE)
+add_library(kay-xxhash STATIC "${xxhash_SOURCE_DIR}/xxhash.c")
+target_include_directories(kay-xxhash SYSTEM PUBLIC "${xxhash_SOURCE_DIR}")
+target_link_libraries(kay-xxhash PRIVATE kay-sanitizers)
+kay_optimize_in_debug(kay-xxhash)
+
+# meshoptimizer: engine/import optimizes and encodes the meshes, engine/assets decodes them.
+set(MESHOPT_INSTALL OFF)
+FetchContent_Declare(meshoptimizer
+    URL https://github.com/zeux/meshoptimizer/archive/refs/tags/v1.0.tar.gz
+    URL_HASH SHA256=30d1c3651986b2074e847b17223a7269c9612ab7f148b944250f81214fed4993
+    SYSTEM
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(meshoptimizer)
+kay_add_license(NAME meshoptimizer VERSION 1.0 TERMS "MIT" SOURCE_DIR "${meshoptimizer_SOURCE_DIR}" FILES LICENSE.md)
+target_link_libraries(meshoptimizer PRIVATE kay-sanitizers)
+kay_optimize_in_debug(meshoptimizer)
 
 # yyjson, in C, behind kay::io::Json (engine/io): only engine/io/src/Json.cpp includes its header. Standard JSON
 # only, from memory, without JSON Pointer and patches; the depth limit is Json::kMaxDepth.
