@@ -9,6 +9,7 @@
 
 #include "kay/core/Types.h"
 #include "kay/render/GBufferPass.h"
+#include "kay/render/LightClustersPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/rhi/Device.h"
@@ -40,6 +41,12 @@ struct GBufferViewParams
     // The shadow map GBufferView::ShadowMap shows, as ShadowPass returns it. Invalid, the default, when no
     // light casts a shadow: the view is then white.
     GraphTexture shadowMap;
+    // The lists whose lights GBufferView::LightCount counts, as LightClustersPass returns them. Empty, the
+    // default, when the frame does not make them.
+    std::optional<LightClusters> clusters;
+    // The lights that every pixel computes besides those of its cluster: the directional ones or, without the
+    // clusters, all of them.
+    u32 lightCount = 0;
     // Added to the usages of the image the pass draws, for example CopySource to read it back.
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
 };

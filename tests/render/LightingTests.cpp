@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <optional>
+#include <random>
 #include <span>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/GBufferPass.h"
+#include "kay/render/LightClustersPass.h"
 #include "kay/render/LightingPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderView.h"
@@ -165,6 +167,7 @@ struct LightingFixture
     std::optional<Device> device;
     std::optional<FrameConstantsBuffer> frameConstants;
     std::optional<LightingPass> pass;
+    std::optional<kay::render::LightClustersPass> clusters;
     PipelineHandle fill;
     PipelineHandle texelRead;
     kay::rhi::BufferHandle texel;
@@ -191,6 +194,13 @@ struct LightingFixture
         passDesc.shader = *lightingShader;
         pass = LightingPass::create(*device, passDesc);
         REQUIRE(pass.has_value());
+        const std::optional<std::vector<std::byte>> clustersShader =
+            kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "light_clusters.spv");
+        REQUIRE(clustersShader.has_value());
+        kay::render::LightClustersPassDesc clustersDesc;
+        clustersDesc.shader = *clustersShader;
+        clusters = kay::render::LightClustersPass::create(*device, clustersDesc);
+        REQUIRE(clusters.has_value());
         kay::rhi::GraphicsPipelineDesc fillDesc;
         fillDesc.shader = *fillShader;
         fillDesc.colorFormats = {kay::render::kGBufferAlbedoFormat, kay::render::kGBufferNormalFormat,
@@ -243,10 +253,10 @@ struct LitWall
 };
 
 // Fills the G-buffer with `wall`, adds the pass with `lights`, the ambient light and its occlusion, executes
-// the graph and reads hdr and the G-buffer back.
+// the graph and reads hdr and the G-buffer back. With `clustered`, the pass gets the lists of the clusters.
 [[nodiscard]] LitWall lightWall(LightingFixture& fixture, const Wall& wall,
                                 std::span<const RenderLight> lights, f32 ambientLuminance,
-                                const Occlusion& occlusion = {})
+                                const Occlusion& occlusion = {}, bool clustered = false)
 {
     Device& device = *fixture.device;
     TexturePool pool(device);
@@ -305,6 +315,12 @@ struct LitWall
         graph.addPass("test: ambient occlusion")
             .colorAttachment(params.ambientOcclusion, kay::rhi::LoadOp::Clear,
                              {static_cast<f32>(byteValue(*occlusion.ambient)), 0.0f, 0.0f, 0.0f});
+    }
+    if (clustered)
+    {
+        params.clusters = fixture.clusters->addPass(graph, frameConstants, fixture.camera.view,
+                                                    fixture.camera.projection, lights, 128);
+        REQUIRE(params.clusters.has_value());
     }
     fixture.pass->addPass(graph, targets, frameConstants, lights, params);
     bool executed = false;
@@ -580,24 +596,82 @@ TEST_CASE("render::LightingPass: a spot light is whole inside its inner cone and
     checkNoMessages(*fixture.device);
 }
 
-TEST_CASE("render::LightingPass: of 33 lights only the first 32 count")
+TEST_CASE("render::LightingPass: only the first kMaxLights lights count")
 {
     LightingFixture fixture;
-    // 32 weak lights, then a very bright one that must not show.
-    std::vector<RenderLight> lights(LightingPass::kMaxLights, sunLight(0.05f));
+    // As many weak lights as the pass takes, then a very bright one that must not show.
+    std::vector<RenderLight> lights(LightingPass::kMaxLights, sunLight(1.6f / LightingPass::kMaxLights));
     RenderLight bright = sunLight(100.0f);
     bright.direction = Vec3(glm::normalize(kForward + 0.5 * kRight));
     lights.push_back(bright);
-    LitWall lit;
+    for (const bool clustered : {false, true})
     {
-        const kay::tests::ExpectedErrors expectedErrors; // the warning about the lights left out
-        lit = lightWall(fixture, Wall{}, lights, 0.0f);
+        CAPTURE(clustered);
+        LitWall lit;
+        {
+            const kay::tests::ExpectedErrors expectedErrors; // the warning about the lights left out
+            lit = lightWall(fixture, Wall{}, lights, 0.0f, {}, clustered);
+        }
+        CHECK(fixture.pass->lightCount() == LightingPass::kMaxLights);
+        // The weak lights together light like one of 1.6 lux.
+        const std::array one = {sunLight(1.6f)};
+        checkWall(lit, one, 0.0);
     }
-    CHECK(fixture.pass->lightCount() == LightingPass::kMaxLights);
-    checkWall(lit, lights, 0.0); // the reference also takes the first 32
-    // The 32 weak lights together light like one of 32 × 0.05 lux.
-    const std::array one = {sunLight(1.6f)};
-    checkWall(lit, one, 0.0);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::LightingPass: with the clusters the light is the same")
+{
+    LightingFixture fixture;
+    std::mt19937 random(20261231); // the same lights at every run
+    const auto number = [&random](double min, double max)
+    {
+        return min + (max - min) * static_cast<double>(random() % 100001) / 100000.0;
+    };
+    // The wall in the first slice, in the middle ones and in the last.
+    for (const double distance : {0.3, 2.0, 11.0, 150.0})
+    {
+        CAPTURE(distance);
+        Wall wall;
+        wall.depth = static_cast<f32>(static_cast<double>(kNearPlane) / distance);
+        // Around the wall, near and far from it, with ranges that reach a part of it; a few without.
+        std::vector<RenderLight> lights(100);
+        for (usize i = 0; i < lights.size(); ++i)
+        {
+            RenderLight& light = lights[i];
+            const double depth = distance * number(0.5, 1.1);
+            light.position =
+                Vec3(kCameraPosition + kForward * depth + kRight * (number(-1.2, 1.2) * distance) +
+                     kUp * (number(-1.2, 1.2) * distance));
+            light.type = i % 10 == 0  ? LightType::Directional
+                         : i % 2 == 0 ? LightType::Spot
+                                      : LightType::Point;
+            light.direction =
+                Vec3(glm::normalize(kForward + kRight * number(-0.8, 0.8) + kUp * number(-0.8, 0.8)));
+            light.color = Vec3(static_cast<f32>(number(0.1, 1.0)), static_cast<f32>(number(0.1, 1.0)), 1.0f);
+            light.intensity =
+                static_cast<f32>((light.type == LightType::Directional ? 0.2 : 2.0) *
+                                 (light.type == LightType::Directional ? 1.0 : distance * distance));
+            light.range = i % 25 == 3 ? 0.0f : static_cast<f32>(distance * number(0.2, 0.8));
+            light.outerConeAngle = static_cast<f32>(number(0.1, 1.5));
+            light.innerConeAngle = light.outerConeAngle * 0.7f;
+        }
+        const LitWall all = lightWall(fixture, wall, lights, 1.0f);
+        const LitWall clustered = lightWall(fixture, wall, lights, 1.0f, {}, true);
+        u32 different = 0;
+        u32 lit = 0;
+        for (usize i = 0; i < all.hdr.size(); ++i)
+        {
+            for (usize channel = 0; channel < 3; ++channel)
+            {
+                const f32 expected = all.hdr[i][channel];
+                different += std::abs(clustered.hdr[i][channel] - expected) > 1e-3f * expected ? 1u : 0u;
+                lit += expected > 2.0f * kEmissive[channel] ? 1u : 0u;
+            }
+        }
+        CHECK(different == 0);
+        CHECK(lit > all.hdr.size()); // the lights are there
+    }
     checkNoMessages(*fixture.device);
 }
 

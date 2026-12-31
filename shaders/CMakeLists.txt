@@ -10,6 +10,7 @@ kay_add_shaders(kay-shaders
         gbuffer.slang
         gbuffer_view.slang
         imgui.slang
+        light_clusters.slang
         lighting.slang
         shadow.slang
         taa.slang

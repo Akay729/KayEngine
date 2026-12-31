@@ -10,6 +10,7 @@
 
 #include "kay/core/Types.h"
 #include "kay/render/GBufferPass.h"
+#include "kay/render/LightClustersPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderView.h"
 #include "kay/render/ShadowPass.h"
@@ -42,6 +43,9 @@ struct LightingParams
     // The shadow map of the light that casts the shadow, as ShadowPass draws it. Empty, the default, or with
     // a light beyond the first kMaxLights: no light casts a shadow.
     std::optional<ShadowMap> shadow;
+    // The lists of LightClustersPass, for the same lights: each pixel computes the lights of its cluster and
+    // the directional ones. Empty, the default: every pixel computes all the lights.
+    std::optional<LightClusters> clusters;
     // With MSAA: the exposure that brought the frame before to the screen, which says how bright a sample
     // will look, for the weights with which the samples of an edge are averaged.
     f32 exposure = 1.0f;
@@ -59,7 +63,8 @@ struct LightingParams
 // the two counts, for the diffuse part as it is or with the bounces, for the specular part through the fit of
 // Lagarde and de Rousiers (shaders/common/brdf.slang). The light that casts the shadow is dimmed where its
 // shadow map (params.shadow) is nearer to it than the point, through rhi's shadow sampler and the filter of
-// ShadowSettings; the point moves first along its normal by the normal offset, against acne.
+// ShadowSettings; the point moves first along its normal by the normal offset, against acne. With the lists
+// of LightClustersPass (params.clusters) a pixel computes only the lights that reach its cluster.
 //
 // With a multisampled G-buffer (GBufferTargets::samples > 1) two passes write all of hdr, without blending,
 // with the emitted light of multisampledHdr: "Lighting" computes every pixel from its sample 0 and marks, in
@@ -77,7 +82,7 @@ public:
     // switch of kName turns it off too.
     static constexpr std::string_view kEdgesName = "LightingEdges";
     // The lights one frame can use: the first ones of the RenderView, in its order.
-    static constexpr u32 kMaxLights = 32;
+    static constexpr u32 kMaxLights = 1024;
 
     // Creates the pipelines and the buffers of the lights; nullopt (logged) when they cannot be created.
     [[nodiscard]] static std::optional<LightingPass> create(rhi::Device& device,

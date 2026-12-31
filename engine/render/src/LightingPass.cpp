@@ -25,8 +25,10 @@ namespace
 // the MSAA writes 1 on the edges, so that the depth test lets only those through to the second.
 constexpr rhi::Format kEdgeMaskFormat = rhi::Format::D32Float;
 
-// Where the GpuShadow starts in a buffer of the lights, after kMaxLights of them.
+// Where the GpuShadow starts in a buffer of the lights, after kMaxLights of them, and then the numbers of the
+// directional lights, as many u32 at most.
 constexpr usize kShadowOffset = LightingPass::kMaxLights * sizeof(GpuLight);
+constexpr usize kDirectionalOffset = kShadowOffset + sizeof(GpuShadow);
 
 // A RenderLight as shaders/lighting.slang reads it: the range and the cones become the factors of the
 // falloffs of common/brdf.slang (distanceAttenuation, spotAttenuation).
@@ -68,8 +70,8 @@ struct LightingPass::Impl
     // For a multisampled G-buffer: every pixel from its sample 0, then the edges sample by sample.
     rhi::PipelineHandle multisampledPipeline;
     rhi::PipelineHandle edgesPipeline;
-    // Each frame in flight has its buffer of kMaxLights lights, then the GpuShadow: addPass writes the one of
-    // the frame that finished kFramesInFlight frames ago.
+    // Each frame in flight has its buffer of kMaxLights lights, then the GpuShadow and the directional
+    // lights: addPass writes the one of the frame that finished kFramesInFlight frames ago.
     std::array<rhi::BufferHandle, rhi::kFramesInFlight> buffers{};
     u32 nextBuffer = 0;
     u32 lightCount = 0;
@@ -128,7 +130,7 @@ std::optional<LightingPass> LightingPass::create(rhi::Device& device, const Ligh
     for (rhi::BufferHandle& buffer : impl->buffers)
     {
         rhi::BufferDesc bufferDesc;
-        bufferDesc.size = kShadowOffset + sizeof(GpuShadow);
+        bufferDesc.size = kDirectionalOffset + kMaxLights * sizeof(u32);
         bufferDesc.memory = rhi::MemoryType::Upload;
         bufferDesc.debugName = "Lights";
         buffer = device.createBuffer(bufferDesc);
@@ -182,10 +184,17 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
     const rhi::BufferHandle buffer = impl.buffers[impl.nextBuffer];
     impl.nextBuffer = (impl.nextBuffer + 1) % rhi::kFramesInFlight;
     const std::span<std::byte> memory = impl.device->mappedMemory(buffer);
+    u32 directionalCount = 0;
     for (u32 i = 0; i < impl.lightCount; ++i)
     {
         const GpuLight light = gpuLight(lights[i]);
         std::memcpy(memory.data() + usize{i} * sizeof(GpuLight), &light, sizeof(GpuLight));
+        if (light.type == kLightDirectional)
+        {
+            std::memcpy(memory.data() + kDirectionalOffset + usize{directionalCount} * sizeof(u32), &i,
+                        sizeof(i));
+            ++directionalCount;
+        }
     }
 
     LightingPushConstants constants;
@@ -199,6 +208,13 @@ void LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u6
     constants.samples = targets.samples;
     constants.exposure = params.exposure;
     constants.flags = params.everySample ? kLightingEverySample : 0u;
+    if (params.clusters)
+    {
+        constants.clusters = params.clusters->address;
+        constants.clusterMaxLights = params.clusters->maxLights;
+        constants.directionalLights = constants.lights + kDirectionalOffset;
+        constants.directionalCount = directionalCount;
+    }
     // The shadow map's texture index is known only when the graph executes: the lambda writes it.
     std::optional<ShadowMap> shadow;
     GpuShadow gpuShadow;

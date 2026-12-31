@@ -41,6 +41,7 @@
 #include "kay/render/FrameGeometry.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/LightClustersPass.h"
 #include "kay/render/LightingPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
@@ -83,6 +84,7 @@ using kay::render::GBufferPass;
 using kay::render::GBufferView;
 using kay::render::GpuAssets;
 using kay::render::GraphTexture;
+using kay::render::LightClustersPass;
 using kay::render::LightingPass;
 using kay::render::Renderer;
 using kay::render::RenderGraph;
@@ -530,12 +532,13 @@ TEST_CASE("render::FrameConstantsBuffer: the shaders read the camera and the ima
 TEST_CASE("render::Renderer: the standard frame of a cube")
 {
     RendererFixture fixture;
-    REQUIRE(fixture.settings.passes.size() == 5);
+    REQUIRE(fixture.settings.passes.size() == 6);
     CHECK(fixture.settings.passes[0].name == GBufferPass::kName);
     CHECK(fixture.settings.passes[1].name == ShadowPass::kName);
     CHECK(fixture.settings.passes[2].name == AmbientOcclusionPass::kName);
-    CHECK(fixture.settings.passes[3].name == LightingPass::kName);
-    CHECK(fixture.settings.passes[4].name == DebugDrawPass::kName);
+    CHECK(fixture.settings.passes[3].name == LightClustersPass::kName);
+    CHECK(fixture.settings.passes[4].name == LightingPass::kName);
+    CHECK(fixture.settings.passes[5].name == DebugDrawPass::kName);
 
     FrameResult result;
     std::vector<std::byte> image;
@@ -653,6 +656,58 @@ TEST_CASE(
     checkPixel(pixels, kSize / 2, kSize / 2, kCubeBytes);
     CHECK(fixture.renderer->lightCount() == 1);
     CHECK(fixture.renderer->shadedLightCount() == 0);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE(
+    "render::Renderer: the pass LightClusters leaves the image as it is, and the view counts the lights")
+{
+    RendererFixture fixture;
+    // Four lamps around the camera that reach the cube, one behind it that does not, and a sun.
+    for (u32 i = 0; i < 6; ++i)
+    {
+        kay::render::RenderLight& light = fixture.view.lights.emplace_back();
+        light.position = fixture.view.camera.position + Vec3(0.2f * static_cast<f32>(i), 0.0f, 0.0f);
+        light.direction = glm::normalize(-fixture.view.camera.position);
+        light.range = 50.0f;
+        light.intensity = 0.5f;
+    }
+    fixture.view.lights[4].position = 3.0f * fixture.view.camera.position;
+    fixture.view.lights[4].range = 0.5f;
+    fixture.view.lights[5].type = kay::assets::LightType::Directional;
+    std::vector<std::string> passes;
+    const Pixels clustered = drawFrame(fixture, nullptr, nullptr, &passes);
+    const auto clusters = std::ranges::find(passes, "LightClusters");
+    REQUIRE(clusters != passes.end());
+    CHECK(*(clusters + 1) == "Lighting");
+    CHECK(fixture.renderer->shadedLightCount() == 6);
+    // What the GPU counted comes back some frames later.
+    for (u32 frame = 0; frame < kay::rhi::kFramesInFlight; ++frame)
+    {
+        static_cast<void>(drawFrame(fixture));
+    }
+    REQUIRE(fixture.renderer->lightClusters().has_value());
+    CHECK(fixture.renderer->lightClusters()->most == 4);
+    CHECK(fixture.renderer->lightClusters()->overflowed == 0);
+
+    // Five lights in each pixel of the cube: a little after the green of 4. Then all six.
+    fixture.settings.gbufferView = GBufferView::LightCount;
+    const auto shownFor = [](f32 count)
+    {
+        // Between green, 4, and yellow, 16, the red grows as the logarithm; the screen shows it as it is.
+        const f32 red = 0.5f * std::log2(count) - 1.0f;
+        return std::array<u8, 3>{static_cast<u8>(red * 255.0f + 0.5f), 255, 0};
+    };
+    const Pixels five = drawFrame(fixture);
+    checkPixel(five, kSize / 2, kSize / 2, shownFor(5.0f));
+    checkPixel(five, 0, 0, {0, 0, 0});
+    fixture.settings.setPassEnabled(LightClustersPass::kName, false);
+    checkPixel(drawFrame(fixture), kSize / 2, kSize / 2, shownFor(6.0f));
+    CHECK_FALSE(fixture.renderer->lightClusters().has_value());
+
+    fixture.settings.gbufferView = GBufferView::Final;
+    CHECK(drawFrame(fixture, nullptr, nullptr, &passes) == clustered);
+    CHECK(std::ranges::find(passes, "LightClusters") == passes.end());
     checkNoMessages(*fixture.device);
 }
 
@@ -1137,8 +1192,9 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
 {
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
-    for (const char* name : {"gbuffer.spv", "ambient_occlusion.spv", "lighting.spv", "gbuffer_view.spv",
-                             "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
+    for (const char* name :
+         {"gbuffer.spv", "ambient_occlusion.spv", "light_clusters.spv", "lighting.spv", "gbuffer_view.spv",
+          "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -1157,10 +1213,10 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // as it is (for the parts that do not move, with the TAA), the six of "Shadow", the five of the ambient
     // occlusion (the first pass, the filter at full and at half resolution, the copy of the depth and the
     // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
-    // MSAA) and those of "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed.
+    // MSAA) and those of "LightClusters", "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed.
     // Those of "GBuffer" with more samples come with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 38);
+    CHECK(result.checked == 39);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1168,7 +1224,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 38);
+    CHECK(result.checked == 39);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

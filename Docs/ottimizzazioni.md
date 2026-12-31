@@ -77,7 +77,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Texture compresse](#texture-compresse) | Memoria video, banda | Fatte in M8.3: le texture della stanza da 144 a 88 MiB, con quattro volte i pixel | Piccolo: i preset | M17.3 |
 | [Ordine dei disegni](#ordine-dei-disegni) | "GBuffer" | Dall'1 al 18% del pass sulla RTX 4060 da ferma; sulla 610M peggio in movimento, scartato in M7.0 | Piccolo | Da riprovare con la camera in movimento |
 | [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Fatto in M8.2 per i solidi chiusi; il resto sta nei modelli | Piccolo, per modello | Con i contenuti nuovi |
-| [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | Poco nella stanza, molto in un livello | Medio, già pianificato | M9.3 |
+| [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | I cluster sono fatti (M9.3). Leggere le luci in modo uniforme nel gruppo di pixel: un altro 25% circa, misurato | Piccolo, ma chiede alla GPU i subgroup nei fragment shader | Da decidere |
 | [Conti a 16 bit](#conti-a-16-bit-in-lighting-e-taa) | "Lighting" e "TAA" sulle GPU che li fanno veloci, come la 610M | Dal 5 al 25% dei due pass, stimato | Medio: una variante degli shader e una regola per GPU | Rimandata il 17 dicembre 2026 (era M7.0b) |
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | 0,3 ms con la mappa a 2048, quasi niente a 1024; sulla RTX 4060 niente | Piccolo | Con i preset (M17.3) |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda delle GPU integrate | Circa 33 MiB su 268 | Medio | Quando si vuole |
@@ -266,16 +266,20 @@ Altre strade, da tenere a mente: il filtro come compute shader con le letture co
 
 ### Luci che non arrivano
 
-**Oggi.** Ogni pixel somma tutte le luci, anche quelle che non lo raggiungono. Con le sei luci della stanza "Lighting" costa 3,0 ms sulla 610M a 1280×720 e 0,50 sulla RTX 4060 a 2560×1440 (misurato il 15 dicembre 2026); una luce puntiforme in più costa circa 0,4 ms sulla 610M. Le lampade della stanza non hanno una portata (`range` 0), quindi illuminano tutto, almeno in teoria.
+**Oggi.** Da M9.3 ogni pixel calcola solo le luci del suo [cluster](Moduli/render.md#le-luci-per-cluster). Resta da pagare la lettura: in un gruppo di pixel (64 su AMD) la luce da calcolare viene da un elenco, quindi per il compilatore può essere diversa da pixel a pixel, e la GPU la legge 64 volte invece di una. Si vede quando tutte le luci arrivano ovunque: con 32 "Lighting" passa da 6,9 ms senza cluster a 9,9 con (Radeon "Lucienne", 1280×720).
+
+Prima dei cluster ogni pixel sommava tutte le luci, anche quelle che non lo raggiungevano. Con le sei luci della stanza "Lighting" costa 3,0 ms sulla 610M a 1280×720 e 0,50 sulla RTX 4060 a 2560×1440 (misurato il 15 dicembre 2026); una luce puntiforme in più costa circa 0,4 ms sulla 610M. Le lampade della stanza non hanno una portata (`range` 0), quindi illuminano tutto, almeno in teoria.
 
 **Soluzioni.**
 
-1. **Luci clustered** (M9.3): lo spazio davanti alla camera diviso in celle, ognuna con l'elenco delle sue luci. Ogni pixel calcola solo quelle. È già nel piano.
-2. **Dare una portata alle luci**, la distanza a cui non contano più: per una lampada da 64 candele, 11 metri se ci si ferma a mezzo lux. Senza, nessun'altra soluzione può scartare nulla. Si può proporre da sola nella finestra "Scene".
-3. **Scartare sulla CPU le luci la cui sfera è fuori dall'inquadratura:** `math::Frustum::intersects(Sphere)` c'è già. Poche righe, ma serve la portata.
-4. **Un rettangolo per luce:** ogni luce disegnata solo sui pixel che la sua sfera copre. Conviene con poche luci piccole.
+1. **Luci clustered** (M9.3, fatta): lo spazio davanti alla camera diviso in blocchi, ognuno con l'elenco delle sue luci.
+2. **Leggere le luci una volta per gruppo di pixel**, quando tutti i pixel del gruppo stanno nello stesso cluster, cioè quasi sempre (`WaveActiveAllEqual` e `WaveReadLaneFirst`, una decina di righe in `lighting.slang`).
+   - Provata il 31 dicembre 2026 sulla Radeon "Lucienne" e non applicata: "Lighting" da 1,23 a 0,93 ms con 64 luci, da 2,20 a 1,62 con 256, da 9,2 a 7,1 con 32 luci che arrivano ovunque, che è quasi il costo senza cluster.
+   - Chiede alla GPU le operazioni sui subgroup (vote e ballot) nei fragment shader: `rhi` dovrebbe controllarle alla scelta del device. Va misurata anche sulla RTX 4060.
+3. **Indici a 16 bit negli elenchi:** metà memoria (0,43 MiB invece di 0,86) e metà delle letture. Da misurare.
+4. **Dare una portata alle luci**, la distanza a cui non contano più: per una lampada da 64 candele, 11 metri se ci si ferma a mezzo lux. Senza, nessun'altra soluzione può scartare nulla. Si può proporre da sola nella finestra "Scene".
 
-**Guadagno.** Piccolo nella stanza, dove le lampade arrivano quasi ovunque. In un livello con molte stanze è ciò che permette centinaia di luci.
+**Provate e scartate con M9.3:** una griglia di 32 × 18 riquadri ("Lighting" −1–3%, "LightClusters" più del doppio) e il ciclo senza elenco quando il cluster contiene tutte le luci (nessun guadagno). Un numero di luci sotto cui spegnere i cluster non serve: con 8 il costo è uguale o minore.
 
 **Il costo di ogni luce sulla 610M.** A 1920×1080 "Lighting" costa 6,6–6,7 ms con le sei luci della stanza (16 dicembre 2026), ed è limitato dai calcoli: RADV conta circa 150 istruzioni vettoriali per luce, 50 moltiplicazioni e 48 FMA, che per sei luci e 2 milioni di pixel sui 128 canali della 610M fanno proprio 6,6 ms. Luci e costanti del frame arrivano già con letture scalari (`s_load`), quindi non c'è nulla da guadagnare lì. La BRDF è già snella (GGX, Smith correlato, Schlick, Lambert); restano i conti a 16 bit, che la 610M fa due alla volta, ma la rugosità alla quarta delle superfici lucide va sotto la precisione dei 16 bit e le GTX 10 li fanno lenti: una variante dello shader, da decidere con i preset ([Valgono per tutto il renderer](#valgono-per-tutto-il-renderer)).
 
@@ -659,6 +663,7 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 
 | Cosa | Dove | Guadagno misurato |
 | --- | --- | --- |
+| Luci per cluster: ogni pixel calcola solo le luci che arrivano nel suo blocco della vista | `light_clusters.slang`, `LightClustersPass`, M9.3 | "Lighting" da 1,00 a 0,66 ms con 8 luci, da 5,15 a 1,15 con 64, da 19,4 a 2,1 con 256 e da 78,9 a 2,2 con 1024 in 40 stanze, con il pass nuovo compreso (Radeon "Lucienne" a 1280×720) |
 | Celle e portali: non si disegna ciò che sta nelle stanze che non si vedono, e "Lighting" non ne riceve le luci | `scene::VisibleCells`, `sandbox/src/SceneView.cpp`, M9.2 | Frame della GPU da 6,9 a 5,2 ms nel livello da 25 celle, da 6,6 a 4,0 in quello da 938, dove la CPU passa da 7,1 a 2,3 (Radeon "Lucienne" a 1280×720) |
 | Frustum culling: non si disegnano le parti fuori dall'inquadratura | `FrameGeometry`, `GBufferPass`, M6.1 | "GBuffer" a 1280×720: −47% dal divano, −64% dalla parete, −4% dall'angolo; a 2560×1440 −22, −27 e −2% (RTX 4060) |
 | Ciò che della BRDF non dipende dalla luce, calcolato una volta per pixel | `common/brdf.slang`, M5.2 | −4% di "Lighting" con 32 luci (RTX 4060) |

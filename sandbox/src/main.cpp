@@ -221,8 +221,9 @@ constexpr const char* kUsage =
     "                  100); the debug panel changes it too\n"
     "  --view NAME     show a target of the G-buffer instead of the final image: final (default), albedo,\n"
     "                  map-occlusion, ambient-occlusion, normal, roughness, metallic, depth, shadow-map,\n"
-    "                  velocity or msaa-edges (in red the pixels whose samples the MSAA computes one by\n"
-    "                  one); the debug panel changes it too\n"
+    "                  velocity, msaa-edges (in red the pixels whose samples the MSAA computes one by one)\n"
+    "                  or light-count (how many lights each pixel computes: blue 1, green 4, yellow 16,\n"
+    "                  red 64 or more); the debug panel changes it too\n"
     "  --ambient-occlusion LEVEL\n"
     "                  quality of the ambient occlusion: off, low, medium, high or ultra, with -half\n"
     "                  after it to compute it at half resolution (default: high-half); without, at full\n"
@@ -320,7 +321,8 @@ constexpr f32 kMaxCameraStep = 0.1f;
 
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
-// Largest value of --lights: twice what the pass "Lighting" uses, to see the lights it leaves out.
+// Largest value of --lights: as many as the list of a cluster holds by default (LightClusterSettings), since
+// these lights reach every cluster.
 constexpr u64 kMaxCircleLights = 64;
 // --threads: the most threads the job system is given.
 constexpr u64 kMaxThreads = 256;
@@ -783,7 +785,8 @@ template <usize Size>
                 std::fprintf(
                     stderr,
                     "kay-sandbox: invalid view '%s': give final, albedo, map-occlusion, ambient-occlusion, "
-                    "normal, roughness, metallic, depth, shadow-map, velocity or msaa-edges\n",
+                    "normal, roughness, metallic, depth, shadow-map, velocity, msaa-edges or "
+                    "light-count\n",
                     argv[i]);
                 return std::nullopt;
             }
@@ -1786,6 +1789,12 @@ void applyOptions(const Options& options, RenderSettings& settings)
                                 static_cast<unsigned long long>(renderer->triangleCount()),
                                 static_cast<unsigned long long>(renderer->shadowTriangleCount()));
                     ImGui::Text("Lights %u, shaded %u", renderer->lightCount(), renderer->shadedLightCount());
+                    if (const auto clusters = renderer->lightClusters())
+                    {
+                        ImGui::Text("Lights in a cluster %.1f, at most %u%s",
+                                    static_cast<f64>(clusters->averageLights), clusters->most,
+                                    clusters->overflowed > 0 ? ": some do not fit" : "");
+                    }
                     if (renderer->shadowClipFromWorld())
                     {
                         ImGui::Text("Shadow map parts %u", renderer->shadowDrawCount());
@@ -1973,6 +1982,12 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         kay::logInfo("Exposure: {}, EV100 {:.2f} at exit", kay::render::toString(settings.exposure.mode),
                      exposure->ev100);
+    }
+    if (const std::optional<kay::render::LightClusterStatistics> clusters = renderer->lightClusters())
+    {
+        kay::logInfo("Lights: {} shaded; in a cluster {:.1f}, at most {}, {} clusters with some left out",
+                     renderer->shadedLightCount(), clusters->averageLights, clusters->most,
+                     clusters->overflowed);
     }
     if (settings.antiAliasing == AntiAliasing::Msaa)
     {

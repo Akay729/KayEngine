@@ -55,6 +55,9 @@ enum class GBufferView : u8
     // With MSAA: red where the samples of a pixel hold different surfaces, the pixels the pass "Lighting"
     // computes sample by sample; elsewhere the albedo, darkened. Without MSAA nothing is red.
     MsaaEdges,
+    // How many lights the pass "Lighting" computes in each pixel: black for none, blue for 1, green for 4,
+    // yellow for 16, red for 64 and more. Without the pass "LightClusters" they are all those of the view.
+    LightCount,
 };
 
 // The movement, in pixels a frame, that the view Velocity shows with full red or green.
@@ -64,10 +67,10 @@ inline constexpr f32 kVelocityViewPixels = 8.0f;
 inline constexpr std::array kGBufferViews = {
     GBufferView::Final,     GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
     GBufferView::Normal,    GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
-    GBufferView::ShadowMap, GBufferView::Velocity,  GBufferView::MsaaEdges};
+    GBufferView::ShadowMap, GBufferView::Velocity,  GBufferView::MsaaEdges,    GBufferView::LightCount};
 
 // "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth",
-// "Shadow map", "Velocity", "MSAA edges".
+// "Shadow map", "Velocity", "MSAA edges", "Light count".
 [[nodiscard]] std::string_view toString(GBufferView view);
 // The view whose toString is `name`, ignoring case and with a hyphen in place of a space, as on a command
 // line ("map-occlusion"); nullopt for any other text.
@@ -276,6 +279,17 @@ struct MsaaSettings
     bool everySample = false;
 };
 
+// The settings of the lists of the lights (LightClustersPass).
+struct LightClusterSettings
+{
+    static constexpr u32 kMinLights = 4;
+    static constexpr u32 kMaxLights = 256;
+
+    // The most point and spot lights that a cluster holds, between kMinLights and kMaxLights: where more of
+    // them overlap, those beyond do not light, and the log says it. Each one takes 14 KiB of video memory.
+    u32 maxLights = 64;
+};
+
 // The settings of the temporal antialiasing (AntiAliasing::Taa). A value outside its range is brought back
 // into it.
 struct TaaSettings
@@ -389,6 +403,7 @@ struct RenderSettings
     f32 ambientLuminance = 5.0f;
     AmbientOcclusionSettings ambientOcclusion;
     ShadowSettings shadow;
+    LightClusterSettings lightClusters;
     // Multiplies the light that the materials emit, between 0 and kMaxEmissiveScale. At 1, the default, an
     // emissive color of 1 is 1 cd/m², the unit of glTF. Many files are made for programs without an exposure,
     // where 1 is the white of the screen: next to lamps in candela their lights look off, and need more.

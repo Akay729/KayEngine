@@ -59,6 +59,7 @@ add_executable(kay-tests
     render/GBufferTests.cpp
     render/GBufferViewTests.cpp
     render/ImGuiRendererTests.cpp
+    render/LightClustersTests.cpp
     render/LightingTests.cpp
     render/MsaaTests.cpp
     render/RenderCVarsTests.cpp

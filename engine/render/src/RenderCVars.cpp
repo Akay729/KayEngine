@@ -122,6 +122,10 @@ void registerLight(CVarRegistry& registry, RenderSettings& settings)
     registry.addReal({"r.emissiveScale", "Multiplies the light the materials emit"}, settings.emissiveScale,
                      0.0f, RenderSettings::kMaxEmissiveScale);
 
+    registry.addInt({"r.clusterMaxLights", "The most lights that a block of the view holds", kDevelopment},
+                    settings.lightClusters.maxLights, LightClusterSettings::kMinLights,
+                    LightClusterSettings::kMaxLights);
+
     AmbientOcclusionSettings& occlusion = settings.ambientOcclusion;
     registry.addEnum({"r.ambientOcclusion.quality", "How many points the ambient occlusion looks at", kSaved},
                      occlusion.quality, kAmbientOcclusionQualities);

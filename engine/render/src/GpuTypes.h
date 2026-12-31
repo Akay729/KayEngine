@@ -126,7 +126,7 @@ static_assert(sizeof(ShadowPushConstants) == 96, "must match PushConstants in sh
 static_assert(offsetof(ShadowPushConstants, instances) == 64 && offsetof(ShadowPushConstants, instance) == 88,
               "must match PushConstants in shaders/shadow.slang");
 
-// PushConstants in gbuffer_view.slang: 56 bytes.
+// PushConstants in gbuffer_view.slang: 72 bytes.
 struct GBufferViewPushConstants
 {
     u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
@@ -144,8 +144,11 @@ struct GBufferViewPushConstants
     // their sample 0, resolved.
     u32 samples = 1;
     u32 multisampledDepth = kNoTexture; // of the multisampled depth, with more than one sample
+    u64 clusters = 0;                   // Device::bufferAddress of the lists of the clusters
+    u32 clusterMaxLights = 0;           // LightClusters::maxLights; 0: without clusters
+    u32 lightCount = 0;                 // the lights that every pixel computes, besides those of its cluster
 };
-static_assert(sizeof(GBufferViewPushConstants) == 56,
+static_assert(sizeof(GBufferViewPushConstants) == 72,
               "must match PushConstants in shaders/gbuffer_view.slang");
 static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, ambientOcclusion) == 24 &&
@@ -154,7 +157,9 @@ static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, shadowMap) == 36 &&
                   offsetof(GBufferViewPushConstants, shadowNearPlane) == 40 &&
                   offsetof(GBufferViewPushConstants, velocity) == 44 &&
-                  offsetof(GBufferViewPushConstants, samples) == 48,
+                  offsetof(GBufferViewPushConstants, samples) == 48 &&
+                  offsetof(GBufferViewPushConstants, clusters) == 56 &&
+                  offsetof(GBufferViewPushConstants, clusterMaxLights) == 64,
               "must match PushConstants in shaders/gbuffer_view.slang");
 
 // PushConstants in ambient_occlusion.slang: 48 bytes, the same for all of its passes.
@@ -225,7 +230,47 @@ inline constexpr u32 kNoShadow = 0xFFFF'FFFFu;
 // LightingPushConstants::flags: with MSAA every pixel is an edge, computed sample by sample.
 inline constexpr u32 kLightingEverySample = 1;
 
-// PushConstants in lighting.slang: 80 bytes.
+// ClusterLight in light_clusters.slang: 40 bytes, a point or spot light in the camera's space.
+struct GpuClusterLight
+{
+    math::Vec3 position{0.0f};
+    f32 radius = 0.0f; // lightReach
+    math::Vec3 direction{0.0f};
+    f32 cosOuter = -2.0f; // of a spot light's outerConeAngle; kNoCone, the default, for a point light
+    f32 sinOuter = 0.0f;
+    u32 light = 0; // into the lights of the view
+};
+static_assert(sizeof(GpuClusterLight) == 40, "must match ClusterLight in shaders/light_clusters.slang");
+static_assert(offsetof(GpuClusterLight, direction) == 16 && offsetof(GpuClusterLight, light) == 36,
+              "must match ClusterLight in shaders/light_clusters.slang");
+
+// ClusterStatistics in light_clusters.slang: 12 bytes.
+struct GpuClusterStatistics
+{
+    u32 most = 0;
+    u32 overflowed = 0;
+    u32 entries = 0;
+};
+static_assert(sizeof(GpuClusterStatistics) == 12,
+              "must match ClusterStatistics in shaders/light_clusters.slang");
+
+// PushConstants in light_clusters.slang: 40 bytes.
+struct LightClustersPushConstants
+{
+    u64 frame = 0;      // Device::bufferAddress of this frame's FrameConstants
+    u64 lights = 0;     // of this frame's GpuClusterLight array
+    u64 clusters = 0;   // of the lists
+    u64 statistics = 0; // of this frame's GpuClusterStatistics
+    u32 lightCount = 0;
+    u32 maxLights = 0; // that a list holds
+};
+static_assert(sizeof(LightClustersPushConstants) == 40,
+              "must match PushConstants in shaders/light_clusters.slang");
+static_assert(offsetof(LightClustersPushConstants, clusters) == 16 &&
+                  offsetof(LightClustersPushConstants, lightCount) == 32,
+              "must match PushConstants in shaders/light_clusters.slang");
+
+// PushConstants in lighting.slang: 104 bytes.
 struct LightingPushConstants
 {
     u64 frame = 0;      // Device::bufferAddress of this frame's FrameConstants
@@ -244,9 +289,13 @@ struct LightingPushConstants
     u32 samples = 1;                   // of the G-buffer
     f32 exposure = 1.0f;               // with MSAA: of the frame before, for the weights of the samples
     u32 flags = 0;                     // kLightingEverySample
-    u32 unused = 0;                    // the padding, written so that no byte pushed is left undefined
+    u32 clusterMaxLights = 0;          // LightClusters::maxLights; 0: every pixel computes all the lights
+    u64 clusters = 0;                  // Device::bufferAddress of the lists of the clusters
+    u64 directionalLights = 0;         // of the numbers of the directional lights, which no list has
+    u32 directionalCount = 0;
+    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
 };
-static_assert(sizeof(LightingPushConstants) == 80, "must match PushConstants in shaders/lighting.slang");
+static_assert(sizeof(LightingPushConstants) == 104, "must match PushConstants in shaders/lighting.slang");
 static_assert(
     offsetof(LightingPushConstants, lightCount) == 16 && offsetof(LightingPushConstants, depth) == 32 &&
         offsetof(LightingPushConstants, ambientOcclusion) == 36 &&
@@ -254,7 +303,11 @@ static_assert(
         offsetof(LightingPushConstants, multipleBounces) == 44 &&
         offsetof(LightingPushConstants, shadow) == 48 && offsetof(LightingPushConstants, shadowLight) == 56 &&
         offsetof(LightingPushConstants, emitted) == 60 && offsetof(LightingPushConstants, samples) == 64 &&
-        offsetof(LightingPushConstants, exposure) == 68 && offsetof(LightingPushConstants, flags) == 72,
+        offsetof(LightingPushConstants, exposure) == 68 && offsetof(LightingPushConstants, flags) == 72 &&
+        offsetof(LightingPushConstants, clusterMaxLights) == 76 &&
+        offsetof(LightingPushConstants, clusters) == 80 &&
+        offsetof(LightingPushConstants, directionalLights) == 88 &&
+        offsetof(LightingPushConstants, directionalCount) == 96,
     "must match PushConstants in shaders/lighting.slang");
 
 // exposure.slang: the side, in pixels, of the part of the image that one group of csHistogram covers (16

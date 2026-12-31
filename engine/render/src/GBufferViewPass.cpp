@@ -18,7 +18,8 @@ static_assert(
         static_cast<u32>(GBufferView::AmbientOcclusion) == 3 && static_cast<u32>(GBufferView::Normal) == 4 &&
         static_cast<u32>(GBufferView::Roughness) == 5 && static_cast<u32>(GBufferView::Metallic) == 6 &&
         static_cast<u32>(GBufferView::Depth) == 7 && static_cast<u32>(GBufferView::ShadowMap) == 8 &&
-        static_cast<u32>(GBufferView::Velocity) == 9 && static_cast<u32>(GBufferView::MsaaEdges) == 10,
+        static_cast<u32>(GBufferView::Velocity) == 9 && static_cast<u32>(GBufferView::MsaaEdges) == 10 &&
+        static_cast<u32>(GBufferView::LightCount) == 11,
     "must match kView* in shaders/gbuffer_view.slang");
 
 std::optional<GBufferViewPass> GBufferViewPass::create(rhi::Device& device, const GBufferViewPassDesc& desc)
@@ -82,6 +83,12 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     constants.depthRange = params.depthRange;
     constants.shadowNearPlane = kShadowNearPlane;
     constants.samples = targets.samples;
+    if (params.clusters)
+    {
+        constants.clusters = params.clusters->address;
+        constants.clusterMaxLights = params.clusters->maxLights;
+    }
+    constants.lightCount = params.lightCount;
     PassBuilder pass = graph.addPass(kName);
     pass.read(targets.albedo).read(targets.normal).read(targets.material).read(targets.depth);
     if (params.ambientOcclusion)

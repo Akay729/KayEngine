@@ -79,6 +79,8 @@ std::string_view toString(GBufferView view)
             return "Velocity";
         case GBufferView::MsaaEdges:
             return "MSAA edges";
+        case GBufferView::LightCount:
+            return "Light count";
     }
     KAY_UNREACHABLE();
     return "Unknown";

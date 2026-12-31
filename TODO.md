@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M9.2 è chiusa, sul branch `m9`: si disegna solo ciò che le porte mostrano. La prossima è M9.3, le luci clustered. M7 e M8 sono unite a `main`; i tag `v0.1.1` e `v0.1.2` vanno chiesti).
+Ultimo aggiornamento: 31 dicembre 2026 (M9.3 è chiusa, sul branch `m9`: ogni pixel calcola solo le luci che gli arrivano, fino a 1024 per vista. La prossima è M9.4, il pass dei trasparenti, che chiude M9. M7 e M8 sono unite a `main`; i tag `v0.1.1` e `v0.1.2` vanno chiesti).
 
 ## Come si usa
 
@@ -82,7 +82,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M8.6 Ricarica a caldo dei contenuti | fatto |
 | M9 | M9.1 Livello di più stanze, celle e portali | fatta |
 | | M9.2 Culling attraverso i portali | fatta |
-| | M9.3 Luci clustered | da fare |
+| | M9.3 Luci clustered | fatta |
 | | M9.4 Pass dei trasparenti | da fare |
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | da fare |
 | | M10.2 Modulo game e passo fisso | da fare |
@@ -4621,7 +4621,7 @@ Criterio della tappa:
 
 ### M9.3 · Luci clustered
 
-**Stato:** da fare
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Il pass "Lighting" smette di scorrere tutte le luci in ogni pixel. Un pass compute divide la vista in cluster, cioè riquadri di schermo per fette di profondità, e scrive per ognuno l'elenco delle luci che lo toccano. Il limite di 32 luci sale.
 
@@ -4644,9 +4644,9 @@ Criterio della tappa:
 
 **Lavoro**
 
-- [ ] Shader: `shaders/light_clusters.slang`; `lighting.slang` legge i cluster.
-- [ ] `render`: il pass "LightClusters", le impostazioni e la vista di debug.
-- [ ] Il livello di prova con centinaia di luci.
+- [x] Shader: `shaders/light_clusters.slang`; `lighting.slang` legge i cluster.
+- [x] `render`: il pass "LightClusters", le impostazioni e la vista di debug.
+- [x] Il livello di prova con centinaia di luci.
 
 **Test**
 
@@ -4665,7 +4665,16 @@ Criterio della tappa:
 
 **Note di lavoro**
 
-—
+- **La griglia** è quella raccomandata, 16 × 9 × 24, da 0,5 a 100 m. Provata anche a 32 × 18: "Lighting" −1–3%, "LightClusters" più del doppio.
+- **In due passi.** I thread di un gruppo (4 × 3 × 4 cluster) scelgono insieme le luci che toccano il blocco, poi ognuno prova solo quelle. 1024 luci costano 0,24–0,27 ms.
+- **Le spot:** la sfera e il cono contro il blocco, come da piano. La CPU toglie prima le luci fuori dall'inquadratura.
+- **Senza `range`:** fino a 0,01 lux. È una soglia prudente: l'immagine non cambia di un byte, ma una lampada da 64 candele arriva a 80 m. Il livello generato ha i `range`; nella stanza di prova li hanno quattro luci su sette, e un cluster ne tiene in media 2,2.
+- **Le misure** sono nella [scheda di render](Docs/Moduli/render.md#costo-dei-cluster). In breve, "Lighting" con il pass nuovo compreso: 8 luci da 1,00 a 0,66 ms, 64 da 5,15 a 1,15, 256 da 19,4 a 2,1, 1024 in 40 stanze da 78,9 a 2,2.
+- **Il caso peggiore** è una vista in cui ogni luce arriva ovunque: con 32 luci si perde il 40% (da 6,9 a 9,9 ms). Leggere le luci una volta per gruppo di pixel lo annulla e toglie un altro 25% in tutti gli altri casi, ma chiede alla GPU i subgroup nei fragment shader: misurata, non applicata, **da decidere** ([ottimizzazioni](Docs/ottimizzazioni.md#luci-che-non-arrivano)).
+- **`--lights` resta a 64:** le sue luci arrivano ovunque, e oltre 64 non starebbero in un cluster. Per 256 e 1024 luci si usa il livello generato (`make_test_level.py --lights N`).
+- **Le immagini non cambiano:** 30 viste su 30 del livello da 15 celle e 30 luci, e la cattura di riferimento della stanza, sono identiche al byte con i cluster accesi e spenti.
+- **Controlli:** 518 casi su 518 in `debug`, `release` e `profile`, con ASan e UBSan e con ThreadSanitizer, ogni volta sulla Radeon "Lucienne" e su llvmpipe, più le altre 13 voci di ctest. Nessun warning, nemmeno in `debug` con Tracy.
+- **Da provare:** la RTX 4060, sulla quale mancano anche le misure (la 610M non è più disponibile); la riga nuova del pannello su una finestra vera.
 
 ### M9.4 · Pass dei trasparenti (chiude M9 e la v0.1.3)
 

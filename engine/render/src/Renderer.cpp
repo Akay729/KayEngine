@@ -50,6 +50,7 @@ struct Renderer::Impl
     std::optional<FrameGeometry> geometry; // what the passes draw
     std::optional<GBufferPass> gbufferPass;
     std::optional<AmbientOcclusionPass> ambientOcclusionPass;
+    std::optional<LightClustersPass> lightClustersPass;
     std::optional<LightingPass> lightingPass;
     std::optional<GBufferViewPass> gbufferViewPass;
     std::optional<ExposurePass> exposurePass;
@@ -78,6 +79,7 @@ struct Renderer::Impl
     // About the last addFrame: the lights of the view, those the pass "Lighting" used, and the exposure.
     u32 lightCount = 0;
     u32 shadedLightCount = 0;
+    bool clustered = false; // it made the lists of the clusters
     std::optional<ExposureReading> exposure;
 };
 
@@ -88,6 +90,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
                    "RendererDesc::outputFormat must be a color format");
     const std::filesystem::path gbufferPath = desc.shaderFolder / "gbuffer.spv";
     const std::filesystem::path ambientOcclusionPath = desc.shaderFolder / "ambient_occlusion.spv";
+    const std::filesystem::path lightClustersPath = desc.shaderFolder / "light_clusters.spv";
     const std::filesystem::path lightingPath = desc.shaderFolder / "lighting.spv";
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
     const std::filesystem::path exposurePath = desc.shaderFolder / "exposure.spv";
@@ -97,6 +100,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path taaPath = desc.shaderFolder / "taa.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
+    const std::optional<std::vector<std::byte>> lightClustersShader = readBinaryFile(lightClustersPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
     const std::optional<std::vector<std::byte>> exposureShader = readBinaryFile(exposurePath);
@@ -104,8 +108,9 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
-    if (!gbufferShader || !ambientOcclusionShader || !lightingShader || !gbufferViewShader ||
-        !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader || !taaShader)
+    if (!gbufferShader || !ambientOcclusionShader || !lightClustersShader || !lightingShader ||
+        !gbufferViewShader || !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader ||
+        !taaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -124,6 +129,10 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     ambientOcclusionDesc.shader = *ambientOcclusionShader;
     ambientOcclusionDesc.shaderPath = ambientOcclusionPath;
     impl->ambientOcclusionPass = AmbientOcclusionPass::create(device, ambientOcclusionDesc);
+    LightClustersPassDesc lightClustersDesc;
+    lightClustersDesc.shader = *lightClustersShader;
+    lightClustersDesc.shaderPath = lightClustersPath;
+    impl->lightClustersPass = LightClustersPass::create(device, lightClustersDesc);
     LightingPassDesc lightingDesc;
     lightingDesc.shader = *lightingShader;
     lightingDesc.shaderPath = lightingPath;
@@ -160,9 +169,10 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     taaDesc.extraUsage = desc.extraUsage;
     impl->taaPass = TaaPass::create(device, taaDesc);
     impl->supportedSamples = msaaSampleCounts(device);
-    if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass || !impl->lightingPass ||
-        !impl->gbufferViewPass || !impl->exposurePass || !impl->tonemapPass ||
-        (desc.capture && !impl->capturePass) || !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass)
+    if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass ||
+        !impl->lightClustersPass || !impl->lightingPass || !impl->gbufferViewPass || !impl->exposurePass ||
+        !impl->tonemapPass || (desc.capture && !impl->capturePass) || !impl->debugDrawPass ||
+        !impl->shadowPass || !impl->taaPass)
     {
         return std::nullopt; // the device has logged why
     }
@@ -182,6 +192,7 @@ void Renderer::declarePasses(RenderSettings& settings)
     settings.declarePass(GBufferPass::kName);
     settings.declarePass(ShadowPass::kName);
     settings.declarePass(AmbientOcclusionPass::kName);
+    settings.declarePass(LightClustersPass::kName);
     settings.declarePass(LightingPass::kName);
     settings.declarePass(DebugDrawPass::kName);
 }
@@ -219,6 +230,10 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         }
     }
     result.jitter = jitter ? jitterOffset(impl.frameNumber) : math::Vec2(0.0f);
+    // The projection the frame is drawn with: the camera's, moved by the jitter.
+    const math::Mat4 projection =
+        jitter ? jitterProjection(view.camera.projection, result.jitter, result.imageSize)
+               : view.camera.projection;
     const u64 frameConstants =
         impl.frameConstants->write(view.camera, result.imageSize, impl.frameNumber, result.jitter);
     ++impl.frameNumber;
@@ -305,6 +320,24 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
             impl.ambientOcclusionPass->addPasses(graph, gbuffer, frameConstants, settings.ambientOcclusion);
     }
 
+    // The lists of the lights that reach each block of the view, for "Lighting" and for the view that counts
+    // them. Turned off, every pixel computes all the lights.
+    std::optional<LightClusters> clusters;
+    impl.clustered = false;
+    if (settings.isPassEnabled(LightClustersPass::kName) && !view.lights.empty() &&
+        (lighting || settings.gbufferView == GBufferView::LightCount))
+    {
+        const u32 maxLights = std::clamp(settings.lightClusters.maxLights, LightClusterSettings::kMinLights,
+                                         LightClusterSettings::kMaxLights);
+        clusters = impl.lightClustersPass->addPass(graph, frameConstants, view.camera.view, projection,
+                                                   view.lights, maxLights);
+        if (!clusters)
+        {
+            return std::nullopt; // the pass has logged why
+        }
+        impl.clustered = true;
+    }
+
     // The pass "GBuffer" leaves in hdr the emitted light; "Lighting" adds the light of the lights and of the
     // ambient. Turned off, hdr keeps the emitted light alone.
     impl.lightCount = static_cast<u32>(view.lights.size());
@@ -317,6 +350,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         lightingParams.ambientOcclusion = ambientOcclusion;
         lightingParams.multipleBounces = settings.ambientOcclusion.multipleBounces;
         lightingParams.shadow = shadowMap;
+        lightingParams.clusters = clusters;
         lightingParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
         lightingParams.everySample = settings.msaa.everySample;
         impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
@@ -340,10 +374,6 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         if (view.camera.previousClipFromWorld &&
             *view.camera.previousClipFromWorld != view.camera.projection * view.camera.view)
         {
-            const math::Mat4 projection =
-                result.jitter == math::Vec2(0.0f)
-                    ? view.camera.projection
-                    : jitterProjection(view.camera.projection, result.jitter, result.imageSize);
             taaParams.previousClipFromClip = *view.camera.previousClipFromWorld *
                                              glm::inverse(view.camera.view) * glm::inverse(projection);
         }
@@ -374,6 +404,15 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         if (shadowMap)
         {
             viewParams.shadowMap = shadowMap->texture;
+        }
+        viewParams.clusters = clusters;
+        viewParams.lightCount =
+            static_cast<u32>(std::min<usize>(view.lights.size(), LightingPass::kMaxLights));
+        if (clusters)
+        {
+            viewParams.lightCount = static_cast<u32>(
+                std::ranges::count(view.lights.begin(), view.lights.begin() + viewParams.lightCount,
+                                   assets::LightType::Directional, &RenderLight::type));
         }
         viewParams.extraUsage = impl.extraUsage;
         result.image = impl.gbufferViewPass->addPass(graph, gbuffer, frameConstants, viewParams);
@@ -517,6 +556,12 @@ u32 Renderer::shadedLightCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->shadedLightCount;
+}
+
+std::optional<LightClusterStatistics> Renderer::lightClusters() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->clustered ? m_impl->lightClustersPass->statistics() : std::nullopt;
 }
 
 std::optional<ExposureReading> Renderer::exposure() const

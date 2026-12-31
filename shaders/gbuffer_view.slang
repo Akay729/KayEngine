@@ -6,6 +6,7 @@
 // multisampled G-buffer (MSAA) it shows sample 0 of each pixel, which is also the one the depth keeps.
 
 import common.bindless;
+import common.clusters;
 import common.frame;
 import common.gbuffer;
 import common.math;
@@ -22,14 +23,15 @@ static const uint kViewDepth = 7;
 static const uint kViewShadowMap = 8;
 static const uint kViewVelocity = 9;
 static const uint kViewMsaaEdges = 10;
+static const uint kViewLightCount = 11;
 
 // The movement, in pixels a frame, that kViewVelocity shows with full red or green (render::kVelocityViewPixels).
 static const float kVelocityViewPixels = 8.0;
 
-// Scalar layout, 56 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
+// Scalar layout, 72 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
 // ambientOcclusion at 24, view at 28, depthRange at 32, shadowMap at 36, shadowNearPlane at 40, velocity at 44,
-// samples at 48, multisampledDepth at 52. Mirrored by GBufferViewPushConstants in
-// engine/render/src/GpuTypes.h.
+// samples at 48, multisampledDepth at 52, clusters at 56, clusterMaxLights at 64, lightCount at 68. Mirrored
+// by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: its near plane
@@ -47,6 +49,9 @@ struct PushConstants
     // their sample 0, resolved.
     uint samples;
     uint multisampledDepth; // Device::textureIndex of the multisampled depth, or kNoTexture with one sample
+    uint* clusters;         // the lists of the clusters (common/clusters.slang)
+    uint clusterMaxLights;  // that a list holds; 0: no clusters
+    uint lightCount;        // the lights that every pixel computes, besides those of its cluster
 };
 
 [[vk::push_constant]]
@@ -67,6 +72,21 @@ float4 vsMain(uint vertexId : SV_VertexID) : SV_Position
 float4 shown(float3 value)
 {
     return float4(srgbToLinear(saturate(value)), 1.0);
+}
+
+// The color of a number of lights: black for none, then blue for 1, green for 4, yellow for 16, red for 64 and
+// more, blended in between.
+float3 lightCountColor(uint count)
+{
+    if (count == 0)
+    {
+        return float3(0.0);
+    }
+    static const float3 kStops[4] = { float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float3(1.0, 1.0, 0.0),
+                                      float3(1.0, 0.0, 0.0) };
+    let position = min(0.5 * log2(float(count)), 3.0);
+    let stop = min(uint(position), 2u);
+    return lerp(kStops[stop], kStops[stop + 1], position - float(stop));
 }
 
 // Sample 0 of the pixel at `texel` of target `textureIndex`, multisampled or not.
@@ -159,6 +179,18 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
             }
             let pixels = load(pushConstants.velocity, pixel).xy * float2(pushConstants.frame->sceneSize);
             return shown(float3(0.5 + 0.5 * pixels / kVelocityViewPixels, 0.5));
+        }
+        case kViewLightCount:
+        {
+            var count = pushConstants.lightCount;
+            if (pushConstants.clusterMaxLights != 0)
+            {
+                let frame = pushConstants.frame;
+                count += pushConstants.clusters[clusterList(position.xy, frame->sceneSize,
+                                                            frame->nearPlane / depth,
+                                                            pushConstants.clusterMaxLights)];
+            }
+            return shown(lightCountColor(count));
         }
         default:
             return float4(1.0, 0.0, 1.0, 1.0); // an unknown view: magenta

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 // The lighting pass (render::LightingPass): a full-screen triangle that adds to hdr the light the surfaces of
-// the G-buffer send toward the camera, from up to 32 lights and from a uniform ambient light, with the BRDF
-// of common/brdf.slang. Additive blending sums it onto the emitted light that the G-buffer pass wrote. Where
-// nothing was drawn (depth 0, the far plane at infinity) it adds nothing. Two occlusions darken the ambient
-// light, and only that: the one of the material's map and the one computed every frame
-// (shaders/ambient_occlusion.slang). One spot light can cast a shadow, through the shadow map that the pass
-// "Shadow" draws (shaders/shadow.slang). With a multisampled G-buffer (MSAA) two other passes write all of hdr:
-// psMainMultisampled computes every pixel from its sample 0 and marks those on the edges (common/msaa.slang),
-// psMainEdges computes those sample by sample.
+// the G-buffer send toward the camera, from the lights and from a uniform ambient light, with the BRDF of
+// common/brdf.slang. Of the point and spot lights a pixel computes only those that reach its cluster, when
+// the pass "LightClusters" has made the lists (common/clusters.slang). Additive blending sums it onto the
+// emitted light that the G-buffer pass wrote. Where nothing was drawn (depth 0, the far plane at infinity) it
+// adds nothing. Two occlusions darken the ambient light, and only that: the one of the material's map and the
+// one computed every frame (shaders/ambient_occlusion.slang). One spot light can cast a shadow, through the
+// shadow map that the pass "Shadow" draws (shaders/shadow.slang). With a multisampled G-buffer (MSAA) two
+// other passes write all of hdr: psMainMultisampled computes every pixel from its sample 0 and marks those on
+// the edges (common/msaa.slang), psMainEdges computes those sample by sample.
 
 import common.bindless;
 import common.brdf;
+import common.clusters;
 import common.exposure;
 import common.frame;
 import common.gbuffer;
@@ -55,10 +57,11 @@ struct Shadow
 // Bits of PushConstants::flags.
 static const uint kFlagEverySample = 1; // with MSAA every pixel is an edge, computed sample by sample
 
-// Scalar layout, 80 bytes: frame at 0, lights at 8, lightCount at 16, albedo at 20, normal at 24, material
+// Scalar layout, 100 bytes: frame at 0, lights at 8, lightCount at 16, albedo at 20, normal at 24, material
 // at 28, depth at 32, ambientOcclusion at 36, ambientLuminance at 40, multipleBounces at 44, shadow at 48,
-// shadowLight at 56, emitted at 60, samples at 64, exposure at 68, flags at 72. Mirrored by
-// LightingPushConstants in engine/render/src/GpuTypes.h.
+// shadowLight at 56, emitted at 60, samples at 64, exposure at 68, flags at 72, clusterMaxLights at 76,
+// clusters at 80, directionalLights at 88, directionalCount at 96. Mirrored by LightingPushConstants in
+// engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame;  // the constants of the frame that drew the G-buffer: camera and image size
@@ -77,7 +80,10 @@ struct PushConstants
     uint samples;           // with MSAA: of the G-buffer, 2, 4 or 8
     float exposure;         // with MSAA: of the frame before, for the weights of the samples of an edge
     uint flags;             // kFlag*
-    uint unused;
+    uint clusterMaxLights;   // that a list holds; 0: no clusters, every pixel computes all the lights
+    uint* clusters;          // the lists of the clusters: indices into lights (common/clusters.slang)
+    uint* directionalLights; // the directional lights, which no list has: indices into lights
+    uint directionalCount;
 };
 
 [[vk::push_constant]]
@@ -186,8 +192,8 @@ float3 directRadiance(BrdfMaterial material, BrdfView view, Light light, GBuffer
 
 // The light a sample sends toward the camera, from the lights and from the ambient light: what the pass adds
 // to hdr. Apart from the reading of the targets, so that with MSAA (M6.6) the pass can call it for every
-// sample of the pixels on the edges.
-float3 shadeSample(GBufferSample sample, float3 cameraPosition)
+// sample of the pixels on the edges. With the clusters, `list` is where the list of the sample's one starts.
+float3 shadeSample(GBufferSample sample, float3 cameraPosition, uint list)
 {
     let material = brdfMaterial(sample.baseColor, sample.metallic, sample.roughness);
     let toCamera = normalize(cameraPosition - sample.position);
@@ -195,9 +201,26 @@ float3 shadeSample(GBufferSample sample, float3 cameraPosition)
     let view = brdfView(material, sample.normal, toCamera);
     var radiance = ambientRadiance(material, sample.normal, toCamera, pushConstants.ambientLuminance,
                                    sample.occlusion, pushConstants.multipleBounces != 0);
-    for (uint i = 0; i < pushConstants.lightCount; ++i)
+    if (pushConstants.clusterMaxLights == 0)
     {
-        radiance += directRadiance(material, view, pushConstants.lights[i], sample, i == pushConstants.shadowLight);
+        for (uint i = 0; i < pushConstants.lightCount; ++i)
+        {
+            radiance +=
+                directRadiance(material, view, pushConstants.lights[i], sample, i == pushConstants.shadowLight);
+        }
+        return radiance;
+    }
+    for (uint i = 0; i < pushConstants.directionalCount; ++i)
+    {
+        let light = pushConstants.directionalLights[i];
+        radiance += directRadiance(material, view, pushConstants.lights[light], sample, false);
+    }
+    let count = pushConstants.clusters[list];
+    for (uint i = 1; i <= count; ++i)
+    {
+        let light = pushConstants.clusters[list + i];
+        radiance += directRadiance(material, view, pushConstants.lights[light], sample,
+                                   light == pushConstants.shadowLight);
     }
     return radiance;
 }
@@ -235,7 +258,9 @@ float3 sampleRadiance(int2 texel, float2 position, uint sampleIndex, float depth
     }
     sample.roughness = material.r;
     sample.metallic = material.g;
-    return min(shadeSample(sample, pushConstants.frame->cameraPosition), kMaxHdr);
+    let frame = pushConstants.frame;
+    let list = clusterList(position, frame->sceneSize, frame->nearPlane / depth, pushConstants.clusterMaxLights);
+    return min(shadeSample(sample, frame->cameraPosition, list), kMaxHdr);
 }
 
 // The fragment's pixel is the texel of the G-buffer: hdr has the same size.

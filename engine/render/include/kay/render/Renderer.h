@@ -10,6 +10,7 @@
 #include "kay/platform/Window.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/LightClustersPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -77,15 +78,15 @@ struct FrameResult
 // The frame today: "GBuffer" draws what the camera sees of the view into the G-buffer, at the resolution of
 // the settings, with the emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter", at half
 // resolution between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute how much of the ambient
-// light reaches each pixel; "Lighting" adds to hdr the light of the view's lights and of
-// the ambient light; "Exposure" measures hdr, when the settings ask for the automatic exposure; "Tonemap"
-// brings hdr onto the output with the exposure and the tonemapping curve, stretching it when it is smaller.
-// When the settings ask for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it
-// and takes the place of "Exposure": "Tonemap" then shows that image as it is. When the program gives a
-// DebugDraw with lines, "DebugDraw" draws them before "Tonemap", which lays them over the final image.
-// "Shadow" draws the shadow map of a spot light before "Lighting". The antialiasing is "TAA", between
-// "Lighting" and "Exposure", or the MSAA: a G-buffer with more samples per pixel, which "GBuffer" resolves
-// and "Lighting" reads sample by sample on the edges.
+// light reaches each pixel; "LightClusters" lists the lights that reach each block of the view; "Lighting"
+// adds to hdr the light of the view's lights and of the ambient light; "Exposure" measures hdr, when the
+// settings ask for the automatic exposure; "Tonemap" brings hdr onto the output with the exposure and the
+// tonemapping curve, stretching it when it is smaller. When the settings ask for a target of the G-buffer, or
+// for the ambient occlusion, "GBufferView" draws it and takes the place of "Exposure": "Tonemap" then shows
+// that image as it is. When the program gives a DebugDraw with lines, "DebugDraw" draws them before
+// "Tonemap", which lays them over the final image. "Shadow" draws the shadow map of a spot light before
+// "Lighting". The antialiasing is "TAA", between "Lighting" and "Exposure", or the MSAA: a G-buffer with more
+// samples per pixel, which "GBuffer" resolves and "Lighting" reads sample by sample on the edges.
 class Renderer
 {
 public:
@@ -102,7 +103,8 @@ public:
 
     // Declares in `settings` the passes that can be turned off (RenderSettings::declarePass), so that the
     // debug panel lists them: "GBuffer", which then only clears the G-buffer; "AmbientOcclusion", without
-    // which its filter does not run either and only the occlusion of the materials' maps counts; "Lighting",
+    // which its filter does not run either and only the occlusion of the materials' maps counts;
+    // "LightClusters", without which every pixel computes all the lights: the same image, slower; "Lighting",
     // without which hdr holds the emitted light alone; "DebugDraw", without which the lines of the debug
     // drawing are not drawn. It needs no Renderer: a program can declare them before it has a device.
     static void declarePasses(RenderSettings& settings);
@@ -152,6 +154,10 @@ public:
     // LightingPass::kMaxLights, none when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;
     [[nodiscard]] u32 shadedLightCount() const;
+    // About the lists of the lights, as the GPU counted them rhi::kFramesInFlight frames before the last
+    // addFrame; nullopt in the first frames, and when that frame made no lists
+    // (LightClustersPass::statistics).
+    [[nodiscard]] std::optional<LightClusterStatistics> lightClusters() const;
     // The exposure value of the last addFrame, without the compensation of the settings: the one of the
     // camera or of the settings, with a pixelCount of 0. With ExposureMode::Automatic the GPU works it out:
     // this is what it did rhi::kFramesInFlight frames before, and nullopt in the first frames. nullopt also

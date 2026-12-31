@@ -92,6 +92,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.jitter on",
                                         "r.ambientLuminance 12.5",
                                         "r.emissiveScale 100",
+                                        "r.clusterMaxLights 128",
                                         "r.ambientOcclusion.quality ultra",
                                         "r.ambientOcclusion.halfResolution off",
                                         "r.ambientOcclusion.multipleBounces off",
@@ -116,6 +117,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.pass.GBuffer off",
                                         "r.pass.Shadow off",
                                         "r.pass.AmbientOcclusion off",
+                                        "r.pass.LightClusters off",
                                         "r.pass.Lighting off",
                                         "r.pass.DebugDraw off"})
     {
@@ -142,6 +144,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     CHECK(settings.jitter);
     CHECK(settings.ambientLuminance == 12.5f);
     CHECK(settings.emissiveScale == 100.0f);
+    CHECK(settings.lightClusters.maxLights == 128u);
     CHECK((settings.ambientOcclusion.quality == kay::render::AmbientOcclusionQuality::Ultra));
     CHECK_FALSE(settings.ambientOcclusion.halfResolution);
     CHECK_FALSE(settings.ambientOcclusion.multipleBounces);
@@ -163,10 +166,10 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     CHECK(settings.exposure.speedToDark == 6.0f);
     CHECK((settings.tonemapper == kay::render::Tonemapper::Aces));
     CHECK_FALSE(settings.dithering);
-    REQUIRE(settings.passes.size() == 5u);
+    REQUIRE(settings.passes.size() == 6u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 48u);
+    CHECK(program.registry.variables().size() == 50u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")
@@ -269,8 +272,8 @@ TEST_CASE("render::registerCVars: what is saved is the player's choice, not the 
         CAPTURE(name);
         CHECK((flags(name) == CVarFlags::Saved));
     }
-    for (const std::string_view name :
-         {"r.gbufferView", "r.freezeCulling", "r.jitter", "r.pass.GBuffer", "r.pass.Lighting"})
+    for (const std::string_view name : {"r.gbufferView", "r.freezeCulling", "r.jitter", "r.clusterMaxLights",
+                                        "r.pass.GBuffer", "r.pass.LightClusters", "r.pass.Lighting"})
     {
         CAPTURE(name);
         CHECK((flags(name) == CVarFlags::Development));
