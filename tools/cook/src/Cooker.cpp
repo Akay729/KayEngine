@@ -1,0 +1,637 @@
+// SPDX-License-Identifier: MIT
+#include "Cooker.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <format>
+#include <iterator>
+#include <map>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "AssetMeta.h"
+#include "FolderLock.h"
+#include "kay/assets/CookedFile.h"
+#include "kay/assets/CookedIndex.h"
+#include "kay/assets/Image.h"
+#include "kay/assets/Mesh.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/File.h"
+#include "kay/core/Guid.h"
+#include "kay/core/Hash.h"
+#include "kay/core/JobSystem.h"
+#include "kay/core/Log.h"
+#include "kay/core/Profile.h"
+#include "kay/core/Time.h"
+#include "kay/import/CookedWriter.h"
+#include "kay/import/Gltf.h"
+#include "kay/import/ImageFile.h"
+#include "kay/import/LightsFile.h"
+#include "kay/import/MeshOptimizer.h"
+#include "kay/io/FileSystem.h"
+#include "kay/io/Json.h"
+
+namespace kay::cook
+{
+namespace
+{
+
+using assets::CookedFileEntry;
+using assets::CookedIndex;
+using assets::CookedKind;
+using assets::CookedSource;
+
+// Goes up when the cooker makes something else of the same source, a better order of the triangles for
+// example: then everything is cooked again. The formats of the files have versions of their own
+// (assets::cookedVersion).
+constexpr u32 kCookerVersion = 1;
+
+constexpr std::string_view kContent = "content:/";
+constexpr std::string_view kCooked = "cooked:/";
+
+// A source found in the content folder.
+struct Source
+{
+    std::string path; // inside the content folder
+    CookedKind kind = CookedKind::Scene;
+};
+
+// What a source is made of, for its key.
+struct SourceFiles
+{
+    std::string path;
+    std::vector<std::string> dependencies;
+};
+
+[[nodiscard]] std::string contentPath(std::string_view path)
+{
+    return std::format("{}{}", kContent, path);
+}
+
+[[nodiscard]] std::string cookedPath(const Guid& guid, CookedKind kind)
+{
+    return std::format("{}{}", kCooked, assets::cookedFileName(guid, kind));
+}
+
+// The kind of source that `name` is, by its extension; nullopt for the other files.
+[[nodiscard]] std::optional<CookedKind> sourceKind(std::string_view name)
+{
+    if (name.ends_with(import::kLightsFileSuffix))
+    {
+        return std::nullopt; // the lights that a program has saved for the scene beside it
+    }
+    const usize dot = name.rfind('.');
+    if (dot == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    std::string extension(name.substr(dot));
+    std::ranges::transform(extension, extension.begin(),
+                           [](char character)
+                           {
+                               return character >= 'A' && character <= 'Z'
+                                          ? static_cast<char>(character + ('a' - 'A'))
+                                          : character;
+                           });
+    if (extension == ".gltf" || extension == ".glb")
+    {
+        return CookedKind::Scene;
+    }
+    if (extension == ".png" || extension == ".jpg" || extension == ".jpeg")
+    {
+        return CookedKind::Image;
+    }
+    return std::nullopt;
+}
+
+// Adds the sources of `folder`, a path inside the content folder that is empty or ends with "/", and of its
+// folders.
+[[nodiscard]] bool findSources(const io::FileSystem& files, const std::string& folder,
+                               std::vector<Source>& sources)
+{
+    const std::optional<std::vector<io::DirectoryEntry>> entries = files.listDirectory(contentPath(folder));
+    if (!entries)
+    {
+        return false; // listDirectory has logged why
+    }
+    for (const io::DirectoryEntry& entry : *entries)
+    {
+        if (entry.name.starts_with('.'))
+        {
+            continue;
+        }
+        std::string path = folder + entry.name;
+        if (entry.isDirectory)
+        {
+            if (!findSources(files, path + "/", sources))
+            {
+                return false;
+            }
+        }
+        else if (const std::optional<CookedKind> kind = sourceKind(entry.name))
+        {
+            sources.push_back({std::move(path), *kind});
+        }
+    }
+    return true;
+}
+
+// Of everything that a cooked source comes from. nullopt when one of the files is not there or cannot be
+// read.
+[[nodiscard]] std::optional<Hash128> sourceKey(const io::FileSystem& files, const SourceFiles& source,
+                                               const AssetMeta& meta)
+{
+    KAY_PROFILE_ZONE("Hash source");
+    Hasher hasher;
+    hasher.add("source");
+    hasher.add(kCookerVersion);
+    for (const CookedKind kind : {CookedKind::Scene, CookedKind::Mesh, CookedKind::Image})
+    {
+        hasher.add(assets::cookedVersion(kind));
+    }
+    hasher.add(assets::kMaxImageSize);
+    addTo(hasher, meta);
+    const auto addFile = [&](const std::string& path)
+    {
+        const std::string fullPath = contentPath(path);
+        if (!files.info(fullPath))
+        {
+            return false;
+        }
+        const std::optional<std::vector<std::byte>> bytes = files.readFile(fullPath);
+        if (!bytes)
+        {
+            return false;
+        }
+        hasher.add(path);
+        hasher.addBytes(*bytes);
+        return true;
+    };
+    if (!addFile(source.path) || !std::ranges::all_of(source.dependencies, addFile))
+    {
+        return std::nullopt;
+    }
+    return hasher.finish();
+}
+
+// Of a mesh as the source has it.
+[[nodiscard]] Hash128 meshKey(const assets::SceneMesh& mesh, const import::MeshOptimizerOptions& options)
+{
+    Hasher hasher;
+    hasher.add("mesh");
+    hasher.add(kCookerVersion);
+    hasher.add(u32{options.levelsOfDetail});
+    hasher.add(u32{options.closedParts});
+    hasher.addBytes(std::as_bytes(std::span(mesh.vertices)));
+    hasher.addBytes(std::as_bytes(std::span(mesh.indices)));
+    for (const assets::MeshPart& part : mesh.parts)
+    {
+        hasher.add(part.firstIndex);
+        hasher.add(part.indexCount);
+        hasher.add(part.material);
+    }
+    return hasher.finish();
+}
+
+// Of an image as its file has it.
+[[nodiscard]] Hash128 imageKey(std::span<const std::byte> encoded, assets::ColorSpace colorSpace)
+{
+    Hasher hasher;
+    hasher.add("image");
+    hasher.add(kCookerVersion);
+    hasher.add(static_cast<u32>(colorSpace));
+    hasher.add(assets::kMaxImageSize);
+    hasher.addBytes(encoded);
+    return hasher.finish();
+}
+
+// Gives each name of a list a text of its own, for the Guids: a name that comes back has its number after it.
+// The Guids follow the names and not the positions, so adding a mesh to a scene does not change those of the
+// others.
+class UniqueNames
+{
+public:
+    [[nodiscard]] std::string next(const std::string& name)
+    {
+        const u32 count = ++m_counts[name];
+        return count == 1 ? name : std::format("{}#{}", name, count);
+    }
+
+private:
+    std::map<std::string, u32> m_counts;
+};
+
+class Cooker
+{
+public:
+    Cooker(const io::FileSystem& files, JobSystem& jobs, bool force)
+        : m_files(files), m_jobs(jobs), m_force(force)
+    {
+    }
+
+    // Cooks a source into `cooked`, or finds it up to date in `previous`, the same source in the index, if it
+    // was there. False, logged, when it cannot be cooked: then `cooked` has at least the dependencies that
+    // are known.
+    [[nodiscard]] bool cook(const Source& source, const AssetMeta& meta, const CookedSource* previous,
+                            CookedSource& cooked)
+    {
+        if (!m_force && previous != nullptr && isUpToDate(source, meta, *previous))
+        {
+            ++m_upToDate;
+            cooked = *previous;
+            return true;
+        }
+        const Stopwatch stopwatch;
+        cooked.path = source.path;
+        cooked.guid = meta.guid;
+        cooked.kind = source.kind;
+        const bool done =
+            source.kind == CookedKind::Scene ? cookScene(cooked, meta) : cookImage(cooked, meta);
+        if (!done)
+        {
+            logError("{} is not cooked", source.path);
+            return false;
+        }
+        ++m_cooked;
+        u64 bytes = 0;
+        for (const CookedFileEntry& file : cooked.files)
+        {
+            bytes += file.bytes;
+        }
+        logInfo("Cooked {} in {:.0f} ms: {} files, {:.1f} MiB", source.path, stopwatch.elapsedMilliseconds(),
+                cooked.files.size(), static_cast<f64>(bytes) / (1024.0 * 1024.0));
+        return true;
+    }
+
+    // Adds what was done to `report`.
+    void addTo(CookReport& report) const
+    {
+        report.cooked += m_cooked;
+        report.upToDate += m_upToDate;
+        report.filesWritten += m_filesWritten;
+        report.filesReused += m_filesReused;
+    }
+
+private:
+    [[nodiscard]] bool isUpToDate(const Source& source, const AssetMeta& meta,
+                                  const CookedSource& previous) const
+    {
+        if (previous.guid != meta.guid || previous.kind != source.kind)
+        {
+            return false;
+        }
+        for (const CookedFileEntry& file : previous.files)
+        {
+            const std::optional<io::FileInfo> info = m_files.info(cookedPath(file.guid, file.kind));
+            if (!info || info->size != file.bytes)
+            {
+                return false;
+            }
+        }
+        return sourceKey(m_files, {source.path, previous.dependencies}, meta) == previous.key;
+    }
+
+    // The entry of a file that is already there with this key; nullopt when it has to be made.
+    [[nodiscard]] std::optional<CookedFileEntry> reuse(const Guid& guid, CookedKind kind, const Hash128& key)
+    {
+        const std::string path = cookedPath(guid, kind);
+        const std::optional<io::FileInfo> info = m_force ? std::nullopt : m_files.info(path);
+        if (!info || info->size < sizeof(assets::CookedHeader))
+        {
+            return std::nullopt;
+        }
+        const std::optional<std::vector<std::byte>> header =
+            m_files.readRange(path, 0, sizeof(assets::CookedHeader));
+        if (!header || assets::cookedKey(*header, kind) != key)
+        {
+            return std::nullopt;
+        }
+        ++m_filesReused;
+        return CookedFileEntry{guid, kind, info->size};
+    }
+
+    [[nodiscard]] std::optional<CookedFileEntry> write(const Guid& guid, CookedKind kind,
+                                                       std::span<const std::byte> bytes)
+    {
+        if (!m_files.writeFileAtomic(cookedPath(guid, kind), bytes))
+        {
+            return std::nullopt; // logged
+        }
+        ++m_filesWritten;
+        return CookedFileEntry{guid, kind, bytes.size()};
+    }
+
+    [[nodiscard]] std::optional<CookedFileEntry> cookMesh(const Guid& guid, assets::SceneMesh& mesh,
+                                                          const import::MeshOptimizerOptions& options)
+    {
+        const Hash128 key = meshKey(mesh, options);
+        if (std::optional<CookedFileEntry> file = reuse(guid, CookedKind::Mesh, key))
+        {
+            return file;
+        }
+        import::optimizeMesh(mesh, options);
+        return write(guid, CookedKind::Mesh, import::writeCookedMesh(mesh, key));
+    }
+
+    [[nodiscard]] std::optional<CookedFileEntry> cookPixels(const Guid& guid,
+                                                            std::span<const std::byte> encoded,
+                                                            assets::ColorSpace colorSpace,
+                                                            std::string_view name)
+    {
+        const Hash128 key = imageKey(encoded, colorSpace);
+        if (std::optional<CookedFileEntry> file = reuse(guid, CookedKind::Image, key))
+        {
+            return file;
+        }
+        assets::ImageLoadOptions options;
+        options.colorSpace = colorSpace;
+        const std::optional<assets::Image> image = import::decodeImage(encoded, name, options);
+        if (!image)
+        {
+            return std::nullopt; // decodeImage has logged why
+        }
+        return write(guid, CookedKind::Image, import::writeCookedImage(*image, key));
+    }
+
+    // Reads the .gltf or .glb of `cooked`, and fills its dependencies.
+    [[nodiscard]] std::optional<import::GltfFile> readScene(CookedSource& cooked) const
+    {
+        const std::optional<std::filesystem::path> path = m_files.nativePath(contentPath(cooked.path));
+        std::optional<import::GltfFile> gltf = path ? import::readGltf(*path) : std::nullopt;
+        if (!gltf)
+        {
+            return std::nullopt; // readGltf has logged why
+        }
+        const std::filesystem::path folder =
+            std::filesystem::path(std::u8string(cooked.path.begin(), cooked.path.end())).parent_path();
+        for (const std::filesystem::path& dependency : gltf->dependencies)
+        {
+            const std::u8string inside = (folder / dependency).lexically_normal().generic_u8string();
+            cooked.dependencies.emplace_back(inside.begin(), inside.end());
+            if (cooked.dependencies.back().starts_with(".."))
+            {
+                logError("{} uses {}, which is outside the content folder", cooked.path,
+                         toUtf8String(dependency));
+                return std::nullopt;
+            }
+        }
+        std::ranges::sort(cooked.dependencies);
+        if (!gltf->complete)
+        {
+            return std::nullopt; // logged too
+        }
+        return gltf;
+    }
+
+    [[nodiscard]] bool cookScene(CookedSource& cooked, const AssetMeta& meta)
+    {
+        std::optional<import::GltfFile> gltf = readScene(cooked);
+        if (!gltf)
+        {
+            return false;
+        }
+        const std::optional<Hash128> key = sourceKey(m_files, {cooked.path, cooked.dependencies}, meta);
+        if (!key)
+        {
+            return false;
+        }
+        cooked.key = *key;
+
+        std::vector<assets::SceneMesh>& meshes = gltf->asset.meshes;
+        const std::vector<import::EncodedImage>& images = gltf->images;
+        std::vector<Guid> guids;
+        UniqueNames meshNames;
+        for (const assets::SceneMesh& mesh : meshes)
+        {
+            guids.push_back(derivedGuid(meta.guid, "mesh", meshNames.next(mesh.name)));
+        }
+        std::array<UniqueNames, 2> imageNames; // an image can be there twice, once for each color space
+        for (const import::EncodedImage& image : images)
+        {
+            const bool srgb = image.colorSpace == assets::ColorSpace::Srgb;
+            guids.push_back(derivedGuid(meta.guid, srgb ? "image, srgb" : "image, linear",
+                                        imageNames[srgb ? 0 : 1].next(image.name)));
+        }
+
+        std::vector<std::optional<CookedFileEntry>> files(guids.size());
+        const usize meshCount = meshes.size();
+        m_jobs.parallelFor(static_cast<u32>(guids.size()), 1,
+                           [&](u32 begin, u32 end, u32)
+                           {
+                               for (usize i = begin; i < end; ++i)
+                               {
+                                   if (i < meshCount)
+                                   {
+                                       files[i] = cookMesh(guids[i], meshes[i], meta.meshes);
+                                   }
+                                   else
+                                   {
+                                       const import::EncodedImage& image = images[i - meshCount];
+                                       files[i] =
+                                           cookPixels(guids[i], image.bytes, image.colorSpace, image.name);
+                                   }
+                               }
+                           });
+        if (!std::ranges::all_of(files, [](const auto& file) { return file.has_value(); }))
+        {
+            return false;
+        }
+        const std::span<const Guid> all(guids);
+        const std::optional<CookedFileEntry> scene =
+            write(meta.guid, CookedKind::Scene,
+                  import::writeCookedScene(gltf->asset, all.first(meshCount), all.subspan(meshCount), *key));
+        if (!scene)
+        {
+            return false;
+        }
+        cooked.files.push_back(*scene);
+        for (const std::optional<CookedFileEntry>& file : files)
+        {
+            cooked.files.push_back(*file);
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool cookImage(CookedSource& cooked, const AssetMeta& meta)
+    {
+        const std::optional<Hash128> key = sourceKey(m_files, {cooked.path, {}}, meta);
+        const std::optional<std::vector<std::byte>> encoded = m_files.readFile(contentPath(cooked.path));
+        if (!key || !encoded)
+        {
+            return false;
+        }
+        cooked.key = *key;
+        const std::optional<CookedFileEntry> file =
+            cookPixels(meta.guid, *encoded, meta.colorSpace, cooked.path);
+        if (!file)
+        {
+            return false;
+        }
+        cooked.files.push_back(*file);
+        return true;
+    }
+
+    const io::FileSystem& m_files;
+    JobSystem& m_jobs;
+    bool m_force = false;
+    std::atomic<u32> m_cooked = 0;
+    std::atomic<u32> m_upToDate = 0;
+    std::atomic<u32> m_filesWritten = 0;
+    std::atomic<u32> m_filesReused = 0;
+};
+
+// Removes the cooked files that `index` does not list, and only them: names made by assets::cookedFileName.
+[[nodiscard]] u32 removeUnused(const io::FileSystem& files, const CookedIndex& index)
+{
+    std::set<std::string> used;
+    for (const CookedSource& source : index.sources())
+    {
+        for (const CookedFileEntry& file : source.files)
+        {
+            used.insert(assets::cookedFileName(file.guid, file.kind));
+        }
+    }
+    u32 removed = 0;
+    for (const io::DirectoryEntry& entry :
+         files.listDirectory(kCooked).value_or(std::vector<io::DirectoryEntry>{}))
+    {
+        const std::string_view name = entry.name;
+        const usize dot = name.find('.');
+        if (entry.isDirectory || dot == std::string_view::npos || !name.substr(dot).starts_with(".k"))
+        {
+            continue;
+        }
+        const std::optional<Guid> guid = guidFromText(name.substr(0, dot));
+        const std::optional<CookedKind> kind = assets::cookedKindFromText(name.substr(dot + 2));
+        if (!guid || !kind || used.contains(entry.name))
+        {
+            continue;
+        }
+        const std::optional<std::filesystem::path> path = files.nativePath(cookedPath(*guid, *kind));
+        std::error_code error;
+        if (path && std::filesystem::remove(*path, error))
+        {
+            ++removed;
+        }
+    }
+    return removed;
+}
+
+// Writes the index, unless it is already like this: a build looks at the time of the file.
+[[nodiscard]] bool writeIndex(const io::FileSystem& files, const CookedIndex& index)
+{
+    const std::string path = std::format("{}{}", kCooked, assets::kCookedIndexName);
+    const std::optional<std::string> text = index.toJson().toText();
+    if (!text)
+    {
+        return false;
+    }
+    if (files.info(path) && files.readText(path) == text)
+    {
+        return true;
+    }
+    return files.writeTextAtomic(path, *text);
+}
+
+} // namespace
+
+std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& jobs)
+{
+    KAY_PROFILE_ZONE("Cook content");
+    std::error_code error;
+    std::filesystem::create_directories(options.cookedFolder, error);
+    if (error)
+    {
+        logError("Cannot create the folder '{}': {}", toUtf8String(options.cookedFolder), error.message());
+        return std::nullopt;
+    }
+    io::FileSystem files;
+    if (!files.mount("content", options.contentFolder, io::MountAccess::ReadWrite) ||
+        !files.mount("cooked", options.cookedFolder, io::MountAccess::ReadWrite))
+    {
+        return std::nullopt; // mount has logged why
+    }
+    const std::optional<FolderLock> lock = FolderLock::acquire(options.cookedFolder);
+    std::vector<Source> found;
+    if (!lock || !findSources(files, "", found))
+    {
+        return std::nullopt;
+    }
+    const CookedIndex previous = CookedIndex::load(files, "cooked:").value_or(CookedIndex{});
+
+    CookReport report;
+    Cooker cooker(files, jobs, options.force);
+    std::vector<CookedSource> cooked;
+    std::set<std::string> partsOfScenes;
+    std::map<Guid, std::string> owners;
+    const auto cookAll = [&](CookedKind kind)
+    {
+        std::vector<Source> sources;
+        std::ranges::copy_if(found, std::back_inserter(sources), [&](const Source& source)
+                             { return source.kind == kind && !partsOfScenes.contains(source.path); });
+        // One after the other: each splits its own work, and only one at a time has its files in memory.
+        for (const Source& source : sources)
+        {
+            const CookedSource* const before = previous.find(source.path);
+            const std::optional<AssetMeta> meta = loadOrCreateMeta(files, contentPath(source.path), kind);
+            CookedSource result;
+            bool done = false;
+            if (meta)
+            {
+                const auto [owner, isNew] = owners.try_emplace(meta->guid, source.path);
+                if (isNew)
+                {
+                    done = cooker.cook(source, *meta, before, result);
+                }
+                else
+                {
+                    logError(
+                        "{} and {} have the same guid: one was copied with its .meta file. Delete the .meta "
+                        "of the copy, and kay-cook gives it another",
+                        owner->second, source.path);
+                }
+            }
+            partsOfScenes.insert(result.dependencies.begin(), result.dependencies.end());
+            if (done)
+            {
+                cooked.push_back(std::move(result));
+                continue;
+            }
+            ++report.failed;
+            if (before != nullptr)
+            {
+                // The engine goes on with what there was, and the next cook tries again.
+                partsOfScenes.insert(before->dependencies.begin(), before->dependencies.end());
+                cooked.push_back(*before);
+            }
+        }
+    };
+    cookAll(CookedKind::Scene); // first: they say which images are theirs
+    cookAll(CookedKind::Image);
+
+    CookedIndex index;
+    index.setSources(std::move(cooked));
+    if (!writeIndex(files, index))
+    {
+        return std::nullopt; // logged
+    }
+    report.filesRemoved = removeUnused(files, index);
+    for (const CookedSource& source : index.sources())
+    {
+        for (const CookedFileEntry& file : source.files)
+        {
+            report.totalBytes += file.bytes;
+        }
+    }
+    cooker.addTo(report);
+    return report;
+}
+
+} // namespace kay::cook

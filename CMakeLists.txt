@@ -81,6 +81,7 @@ endif()
 
 add_subdirectory(engine)
 add_subdirectory(shaders)
+add_subdirectory(tools/cook)
 if(KAY_BUILD_SANDBOX)
     add_subdirectory(content)
     add_subdirectory(sandbox)

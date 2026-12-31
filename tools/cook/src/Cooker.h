@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <filesystem>
+#include <optional>
+
+#include "kay/core/Types.h"
+
+namespace kay
+{
+class JobSystem;
+} // namespace kay
+
+namespace kay::cook
+{
+
+struct CookOptions
+{
+    std::filesystem::path contentFolder; // the sources
+    std::filesystem::path cookedFolder;  // what is made of them: created when it is not there
+    // Make everything again, also what is up to date.
+    bool force = false;
+};
+
+struct CookReport
+{
+    // Sources.
+    u32 cooked = 0;
+    u32 upToDate = 0;
+    u32 failed = 0; // what was made of them the time before, if anything, is still there
+    // Cooked files.
+    u32 filesWritten = 0;
+    u32 filesReused = 0; // of a source that changed, those that stayed the same
+    u32 filesRemoved = 0;
+    u64 totalBytes = 0; // of all the files that the index lists
+};
+
+// Turns the sources of a content folder into the files that the engine reads (kay/assets/CookedAssets.h), and
+// lists them in index.json (kay/assets/CookedIndex.h):
+// - every .gltf and .glb is a scene, with a file for each of its meshes and of its images, but for the files
+// of
+//   lights (import::kLightsFileSuffix);
+// - every .png, .jpg and .jpeg that no scene uses is an image.
+// Folders and files whose name starts with a dot are left alone. Each source gets a .meta file beside it
+// (AssetMeta.h).
+//
+// Only what has changed is made again. A source is up to date while its bytes, those of the files it is made
+// of, its settings and the version of the cooker are the same; of one that changed, the meshes and the images
+// that are still the same keep their files. The files that no source needs any more are removed.
+//
+// The work is split between the threads of `jobs`. Two cooks of the same folder wait for each other. nullopt,
+// after logging why, when one of the folders cannot be used; a source that cannot be cooked is logged and
+// counted.
+[[nodiscard]] std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& jobs);
+
+} // namespace kay::cook

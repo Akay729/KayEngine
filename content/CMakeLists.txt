@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-# Copies the content next to the executables, in bin/content/ with the same folders, where programs find it
-# from Platform::basePath(). Only data files are copied: the scripts that generate them stay here.
+# The content of the test programs: cooked by kay-cook, in content/.cooked/, and copied as it is next to the
+# executables, in bin/content/ with the same folders, where programs find it from Platform::basePath(). Only data
+# files are copied: the scripts that generate them stay here.
 file(GLOB_RECURSE kay_content_files CONFIGURE_DEPENDS
     RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.png"
@@ -8,6 +9,10 @@ file(GLOB_RECURSE kay_content_files CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.gltf"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.glb"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.bin")
+list(FILTER kay_content_files EXCLUDE REGEX "(^|/)\\.")
+# Beside each source: its Guid and how to cook it.
+file(GLOB_RECURSE kay_content_metas CONFIGURE_DEPENDS
+    RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/*.meta")
 
 set(kay_content_outputs)
 foreach(file IN LISTS kay_content_files)
@@ -24,4 +29,21 @@ foreach(file IN LISTS kay_content_files)
     list(APPEND kay_content_outputs "${output}")
 endforeach()
 
-add_custom_target(kay-content ALL DEPENDS ${kay_content_outputs} SOURCES ${kay_content_files})
+# All the build folders share content/.cooked/, which holds hundreds of megabytes: bin/content/.cooked is a link to
+# it. kay-cook makes again only what has changed, and two builds at once wait for each other.
+set(kay_cooked_dir "${CMAKE_CURRENT_SOURCE_DIR}/.cooked")
+set(kay_cook_stamp "${CMAKE_CURRENT_BINARY_DIR}/cooked.stamp")
+list(TRANSFORM kay_content_files PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/" OUTPUT_VARIABLE kay_cook_sources)
+list(TRANSFORM kay_content_metas PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+add_custom_command(
+    OUTPUT "${kay_cook_stamp}"
+    BYPRODUCTS "${kay_cooked_dir}/index.json" # so that the content is cooked again when the folder is deleted
+    COMMAND kay-cook "${CMAKE_CURRENT_SOURCE_DIR}" "${kay_cooked_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/bin/content"
+    COMMAND "${CMAKE_COMMAND}" -E create_symlink "${kay_cooked_dir}" "${CMAKE_BINARY_DIR}/bin/content/.cooked"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${kay_cook_stamp}"
+    DEPENDS kay-cook ${kay_cook_sources} ${kay_content_metas}
+    COMMENT "Cooking the content"
+    VERBATIM)
+
+add_custom_target(kay-content ALL DEPENDS ${kay_content_outputs} "${kay_cook_stamp}" SOURCES ${kay_content_files})

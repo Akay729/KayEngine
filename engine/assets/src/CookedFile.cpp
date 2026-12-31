@@ -86,7 +86,7 @@ std::optional<CookedReader> CookedReader::open(std::span<const std::byte> file, 
 {
     const auto refuse = [name](std::string_view why) -> std::optional<CookedReader>
     {
-        logError("Cannot read {}: {}. kay-cook makes it again", name, why);
+        logError("Cannot read {}: {}. kay-cook --force makes it again", name, why);
         return std::nullopt;
     };
     const std::optional<CookedHeader> header = readHeader(file);

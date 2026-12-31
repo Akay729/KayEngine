@@ -174,6 +174,19 @@ using DataPointer = std::unique_ptr<cgltf_data, DataDeleter>;
     return std::format("{} {}", kind, index);
 }
 
+[[nodiscard]] bool isDataUri(const char* uri)
+{
+    return std::string_view(uri).starts_with("data:");
+}
+
+// The path of a URI relative to the folder of the .gltf, with its %-escapes, such as %20 for a space, read.
+[[nodiscard]] std::filesystem::path pathFromUri(const char* uri)
+{
+    std::string relative = decodeString(uri);
+    relative.resize(cgltf_decode_uri(relative.data()));
+    return pathFromUtf8(relative.c_str());
+}
+
 // Logs every extension the file requires but the loader does not read; true when there is none.
 [[nodiscard]] bool checkRequiredExtensions(const cgltf_data& data, std::string_view path)
 {
@@ -260,8 +273,14 @@ public:
         {
             for (u32 i = begin; i < end; ++i)
             {
-                const Request& request = m_requests[i];
-                decoded[i] = load(*request.image, request.name, request.colorSpace);
+                std::vector<std::byte> storage;
+                const std::optional<std::span<const std::byte>> file = read(m_requests[i], storage);
+                if (file)
+                {
+                    assets::ImageLoadOptions options;
+                    options.colorSpace = m_requests[i].colorSpace;
+                    decoded[i] = decodeImage(*file, m_requests[i].name, options);
+                }
             }
         };
         const auto count = static_cast<u32>(m_requests.size());
@@ -273,21 +292,31 @@ public:
         {
             decodeRange(0, count, 0);
         }
-        std::vector<u32> indices(m_requests.size(), kNoIndex);
+        return collect(decoded, [&images](const Request& request, Image& image)
+                       { images.push_back(SceneImage{request.name, std::move(image)}); });
+    }
+
+    // Like decode, but the images stay as the file has them, PNG or JPEG.
+    [[nodiscard]] std::vector<u32> copy(std::vector<EncodedImage>& images) const
+    {
+        std::vector<std::optional<std::vector<std::byte>>> files(m_requests.size());
         for (usize i = 0; i < m_requests.size(); ++i)
         {
-            const Request& request = m_requests[i];
-            if (!decoded[i].has_value())
+            std::vector<std::byte> storage;
+            const std::optional<std::span<const std::byte>> file = read(m_requests[i], storage);
+            if (file)
             {
-                logError("Material '{}': its {} texture, image '{}', is left out", request.material,
-                         request.slot, request.name);
-                continue;
+                files[i] =
+                    storage.empty() ? std::vector<std::byte>(file->begin(), file->end()) : std::move(storage);
             }
-            indices[i] = static_cast<u32>(images.size());
-            images.push_back(SceneImage{request.name, std::move(*decoded[i])});
         }
-        return indices;
+        return collect(
+            files, [&images](const Request& request, std::vector<std::byte>& bytes)
+            { images.push_back(EncodedImage{request.name, request.colorSpace, std::move(bytes)}); });
     }
+
+    // How many images were asked for.
+    [[nodiscard]] usize requestCount() const { return m_requests.size(); }
 
 private:
     // An image to load, with the first use that asked for it, for the log.
@@ -306,46 +335,70 @@ private:
         {
             return decodeString(image.name);
         }
-        if (image.uri != nullptr && !std::string_view(image.uri).starts_with("data:"))
+        if (image.uri != nullptr && !isDataUri(image.uri))
         {
             return toUtf8String(pathFromUtf8(decodeString(image.uri).c_str()).filename());
         }
         return std::format("image {}", index);
     }
 
-    // Safe on several threads at once: it only reads the parsed file.
-    [[nodiscard]] std::optional<Image> load(const cgltf_image& image, const std::string& name,
-                                            ColorSpace colorSpace) const
+    // Numbers the images that were loaded and gives each to `add`; the others are logged and have kNoIndex.
+    template <typename Loaded, typename Add>
+    [[nodiscard]] std::vector<u32> collect(std::vector<std::optional<Loaded>>& loaded, const Add& add) const
     {
-        assets::ImageLoadOptions options;
-        options.colorSpace = colorSpace;
+        std::vector<u32> indices(m_requests.size(), kNoIndex);
+        u32 next = 0;
+        for (usize i = 0; i < m_requests.size(); ++i)
+        {
+            const Request& request = m_requests[i];
+            if (!loaded[i].has_value())
+            {
+                logError("Material '{}': its {} texture, image '{}', is left out", request.material,
+                         request.slot, request.name);
+                continue;
+            }
+            indices[i] = next++;
+            add(request, *loaded[i]);
+        }
+        return indices;
+    }
+
+    // The PNG or JPEG file of an image: inside the .glb, or read into `storage`. nullopt, logged, when it
+    // cannot be read. Safe on several threads at once: it only reads the parsed file.
+    [[nodiscard]] std::optional<std::span<const std::byte>> read(const Request& request,
+                                                                 std::vector<std::byte>& storage) const
+    {
+        const cgltf_image& image = *request.image;
         if (image.buffer_view != nullptr)
         {
             // Inside a .glb: the PNG or JPEG file is in the binary buffer.
             const u8* const bytes = cgltf_buffer_view_data(image.buffer_view);
             if (bytes == nullptr)
             {
-                logError("Image '{}': its buffer view has no data", name);
+                logError("Image '{}': its buffer view has no data", request.name);
                 return std::nullopt;
             }
-            return decodeImage(std::as_bytes(std::span(bytes, image.buffer_view->size)), name, options);
+            return std::as_bytes(std::span(bytes, image.buffer_view->size));
         }
         if (image.uri == nullptr)
         {
-            logError("Image '{}' has neither a file nor a buffer view", name);
+            logError("Image '{}' has neither a file nor a buffer view", request.name);
             return std::nullopt;
         }
-        if (std::string_view(image.uri).starts_with("data:"))
+        if (isDataUri(image.uri))
         {
             logError("Image '{}' is embedded in the .gltf as a data URI, which is not read: keep images in "
                      "separate files, or use a .glb",
-                     name);
+                     request.name);
             return std::nullopt;
         }
-        // A URI relative to the folder of the .gltf, with %-escapes such as %20 for a space.
-        std::string relative = decodeString(image.uri);
-        relative.resize(cgltf_decode_uri(relative.data()));
-        return loadImage(m_folder / pathFromUtf8(relative.c_str()), options);
+        std::optional<std::vector<std::byte>> file = readBinaryFile(m_folder / pathFromUri(image.uri));
+        if (!file)
+        {
+            return std::nullopt; // readBinaryFile has logged why
+        }
+        storage = std::move(*file);
+        return storage;
     }
 
     const cgltf_data& m_data;
@@ -755,12 +808,10 @@ void appendNodes(const cgltf_data& data, std::vector<Node>& nodes)
     }
 }
 
-} // namespace
-
-std::optional<assets::SceneAsset> loadGltf(const std::filesystem::path& path, JobSystem* jobs)
+// Reads the .gltf or .glb in `path` with its buffers, and checks it; nullptr, after logging why, when it
+// cannot be loaded.
+[[nodiscard]] DataPointer parse(const std::filesystem::path& path)
 {
-    KAY_PROFILE_ZONE("Load glTF");
-    const Stopwatch stopwatch;
     const std::string pathText = toUtf8String(path);
     cgltf_options options{};
     options.file.read = &readFile;
@@ -771,73 +822,136 @@ std::optional<assets::SceneAsset> loadGltf(const std::filesystem::path& path, Jo
     if (parseResult != cgltf_result_success)
     {
         logError("Cannot load {}: {}", pathText, describe(parseResult));
-        return std::nullopt;
+        return nullptr;
     }
-    const DataPointer data(parsed);
+    DataPointer data(parsed);
     if (!checkRequiredExtensions(*data, pathText))
     {
-        return std::nullopt;
+        return nullptr;
     }
     const cgltf_result buffersResult = cgltf_load_buffers(&options, data.get(), pathText.c_str());
     if (buffersResult != cgltf_result_success)
     {
         logError("Cannot load the buffers of {}: {}", pathText, describe(buffersResult));
-        return std::nullopt;
+        return nullptr;
     }
     const cgltf_result validation = cgltf_validate(data.get());
     if (validation != cgltf_result_success)
     {
         logError("Cannot load {}: it is not valid glTF 2.0 ({})", pathText, describe(validation));
-        return std::nullopt;
+        return nullptr;
     }
+    return data;
+}
 
-    // Materials first: they ask for the images, which are decoded, all together, before the meshes, which
-    // look at their normal maps. Meshes, materials and lights keep the order of the file, so the indices of
-    // glTF stay valid.
-    SceneAsset asset;
-    ImageLoader images(*data, path.parent_path());
-    asset.materials.reserve(data->materials_count);
-    for (cgltf_size i = 0; i < data->materials_count; ++i)
+// Everything of the file but its images. Materials first: they ask `images` for their textures, and
+// `loadImages` loads them, all together, before the meshes, which look at their normal maps; it gives the
+// index of each request. Meshes, materials and lights keep the order of the file, so the indices of glTF stay
+// valid.
+template <typename LoadImages>
+void convert(const cgltf_data& data, ImageLoader& images, const LoadImages& loadImages, SceneAsset& asset)
+{
+    asset.materials.reserve(data.materials_count);
+    for (cgltf_size i = 0; i < data.materials_count; ++i)
     {
         asset.materials.push_back(
-            convertMaterial(data->materials[i], nameOr(data->materials[i].name, "material", i), images));
+            convertMaterial(data.materials[i], nameOr(data.materials[i].name, "material", i), images));
     }
-    const std::vector<u32> imageIndices = images.decode(jobs, asset.images);
+    const std::vector<u32> imageIndices = loadImages();
     for (Material& material : asset.materials)
     {
         resolveTextures(material, imageIndices);
     }
-    usize triangles = 0;
-    asset.meshes.reserve(data->meshes_count);
-    for (cgltf_size i = 0; i < data->meshes_count; ++i)
+    asset.meshes.reserve(data.meshes_count);
+    for (cgltf_size i = 0; i < data.meshes_count; ++i)
     {
-        const cgltf_mesh& source = data->meshes[i];
+        const cgltf_mesh& source = data.meshes[i];
         SceneMesh mesh;
         mesh.name = nameOr(source.name, "mesh", i);
         for (cgltf_size primitive = 0; primitive < source.primitives_count; ++primitive)
         {
-            appendPrimitive(*data, source.primitives[primitive], primitive, asset.materials, mesh);
+            appendPrimitive(data, source.primitives[primitive], primitive, asset.materials, mesh);
         }
-        computeBounds(mesh);
-        triangles += mesh.indices.size() / 3;
+        assets::computeBounds(mesh);
         asset.meshes.push_back(std::move(mesh));
     }
-    asset.lights.reserve(data->lights_count);
-    for (cgltf_size i = 0; i < data->lights_count; ++i)
+    asset.lights.reserve(data.lights_count);
+    for (cgltf_size i = 0; i < data.lights_count; ++i)
     {
-        asset.lights.push_back(convertLight(data->lights[i], nameOr(data->lights[i].name, "light", i)));
+        asset.lights.push_back(convertLight(data.lights[i], nameOr(data.lights[i].name, "light", i)));
     }
-    appendNodes(*data, asset.nodes);
+    appendNodes(data, asset.nodes);
+}
 
+} // namespace
+
+std::optional<assets::SceneAsset> loadGltf(const std::filesystem::path& path, JobSystem* jobs)
+{
+    KAY_PROFILE_ZONE("Load glTF");
+    const Stopwatch stopwatch;
+    const DataPointer data = parse(path);
+    if (data == nullptr)
+    {
+        return std::nullopt; // parse has logged why
+    }
+    SceneAsset asset;
+    ImageLoader images(*data, path.parent_path());
+    convert(*data, images, [&] { return images.decode(jobs, asset.images); }, asset);
+
+    const std::string pathText = toUtf8String(path);
     if (data->animations_count > 0 || data->skins_count > 0 || data->cameras_count > 0)
     {
         logDebug("{}: {} animations, {} skins and {} cameras are not read", pathText, data->animations_count,
                  data->skins_count, data->cameras_count);
     }
+    usize triangles = 0;
+    for (const SceneMesh& mesh : asset.meshes)
+    {
+        triangles += mesh.indices.size() / 3;
+    }
     logInfo("Loaded {} in {:.1f} ms: {} nodes, {} meshes ({} triangles), {} materials, {} images, {} lights",
             pathText, stopwatch.elapsedMilliseconds(), asset.nodes.size(), asset.meshes.size(), triangles,
             asset.materials.size(), asset.images.size(), asset.lights.size());
     return asset;
+}
+
+std::optional<GltfFile> readGltf(const std::filesystem::path& path)
+{
+    KAY_PROFILE_ZONE("Read glTF");
+    const DataPointer data = parse(path);
+    if (data == nullptr)
+    {
+        return std::nullopt; // parse has logged why
+    }
+    GltfFile file;
+    ImageLoader images(*data, path.parent_path());
+    convert(*data, images, [&] { return images.copy(file.images); }, file.asset);
+    file.complete = file.images.size() == images.requestCount();
+    for (const EncodedImage& image : file.images)
+    {
+        file.asset.images.emplace_back().name = image.name;
+    }
+
+    const auto addDependency = [&file](const char* uri)
+    {
+        if (uri != nullptr && !isDataUri(uri))
+        {
+            std::filesystem::path dependency = pathFromUri(uri).lexically_normal();
+            if (std::ranges::find(file.dependencies, dependency) == file.dependencies.end())
+            {
+                file.dependencies.push_back(std::move(dependency));
+            }
+        }
+    };
+    for (cgltf_size i = 0; i < data->buffers_count; ++i)
+    {
+        addDependency(data->buffers[i].uri);
+    }
+    for (cgltf_size i = 0; i < data->images_count; ++i)
+    {
+        addDependency(data->images[i].uri);
+    }
+    return file;
 }
 
 } // namespace kay::import

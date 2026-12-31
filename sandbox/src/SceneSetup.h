@@ -22,6 +22,11 @@ namespace kay
 class JobSystem;
 } // namespace kay
 
+namespace kay::io
+{
+class FileSystem;
+} // namespace kay::io
+
 namespace kay::sandbox
 {
 
@@ -81,20 +86,29 @@ inline constexpr std::string_view kSphereGridName = "spheres";
 // The most objects that the copies of setUpScene may add up to: 20000 cubes, or 408 grids of 49 spheres.
 inline constexpr u32 kMaxCopiedNodes = 20000;
 
+// Where setUpScene finds its files.
+struct SceneFolders
+{
+    std::filesystem::path content; // bin/content/
+    std::filesystem::path source;  // the content/ folder of the repository, for lightsSavePaths
+    // With `content` mounted as "content": what kay-cook made of the content is read from "content:/.cooked",
+    // where it is there. nullptr: the sources are read.
+    const io::FileSystem* cooked = nullptr;
+};
+
 // Sets up what --scene names in `argument`:
-// - nothing (an empty argument): the cube, with textures/checker.png of `contentFolder` (bin/content/);
+// - nothing (an empty argument): the cube, with textures/checker.png of the content;
 // - kSphereGridName: the grid, seen from the front through a long lens;
-// - anything else: a glTF file, where resolveScenePath finds it in scenes/ of `contentFolder`. When there is
-//   a lights file beside it (lightsPath), its lights replace those of the scene. `sourceFolder` is the
-//   content/ folder of the repository, for lightsSavePaths.
-// nullopt, after logging why, when a file cannot be loaded, the lights file included. With `jobs` the images
-// of a file are decoded in parallel (import::loadGltf).
-// With `copies` more than 1, the cube or the spheres are there that many times (at most kMaxCopiedNodes
-// objects), side by side in rows and columns with the same meshes and materials, seen from the front: many
-// draws, to measure what recording them costs. A file has no copies: nullopt.
-[[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument,
-                                                   const std::filesystem::path& contentFolder,
-                                                   const std::filesystem::path& sourceFolder,
+// - anything else: a glTF file, where resolveScenePath finds it in scenes/ of the content. One of the content
+// is
+//   read as it was cooked, one with a path of its own is always converted from the source. When there is a
+//   lights file beside it (lightsPath), its lights replace those of the scene.
+// nullopt, after logging why, when a file cannot be loaded, the lights file included. With `jobs` the files
+// of a scene are decoded in parallel. With `copies` more than 1, the cube or the spheres are there that many
+// times (at most kMaxCopiedNodes objects), side by side in rows and columns with the same meshes and
+// materials, seen from the front: many draws, to measure what recording them costs. A file has no copies:
+// nullopt.
+[[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolders& folders,
                                                    JobSystem* jobs = nullptr, u32 copies = 1);
 
 } // namespace kay::sandbox

@@ -12,20 +12,29 @@
 #include <vector>
 
 #include "SceneLights.h"
+#include "kay/assets/CookedAssets.h"
+#include "kay/assets/CookedFile.h"
+#include "kay/assets/CookedIndex.h"
 #include "kay/assets/Image.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SphereGrid.h"
 #include "kay/core/File.h"
+#include "kay/core/Guid.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
+#include "kay/core/Time.h"
 #include "kay/import/Gltf.h"
 #include "kay/import/ImageFile.h"
+#include "kay/io/FileSystem.h"
 #include "kay/scene/Camera.h"
 
 namespace kay::sandbox
 {
 namespace
 {
+
+// What kay-cook made of the content, in SceneFolders::cooked.
+constexpr std::string_view kCookedPath = "content:/.cooked";
 
 // The field of view the sphere grid is seen with.
 constexpr f32 kSphereGridFov = math::radians(20.0f);
@@ -116,14 +125,43 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
     }
 }
 
-// setUpScene for the glTF file in `path`.
-[[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path, JobSystem* jobs)
+// The Guid of what kay-cook made of `source`, a path inside the content folder such as "scenes/room.glb";
+// nullopt when the sources are to be read, or it has not been cooked.
+[[nodiscard]] std::optional<Guid> findCooked(const SceneFolders& folders, const std::string& source,
+                                             assets::CookedKind kind)
 {
-    std::optional<assets::SceneAsset> asset = import::loadGltf(path, jobs);
+    if (folders.cooked == nullptr)
+    {
+        return std::nullopt;
+    }
+    const std::optional<assets::CookedIndex> index = assets::CookedIndex::load(*folders.cooked, kCookedPath);
+    const assets::CookedSource* const cooked = index ? index->find(source) : nullptr;
+    if (cooked == nullptr || cooked->kind != kind)
+    {
+        logWarn("{} has not been cooked: its source is read, which takes longer", source);
+        return std::nullopt;
+    }
+    return cooked->guid;
+}
+
+// setUpScene for the glTF file in `path`; `inContent` when it is the one of the content folder.
+[[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path, bool inContent,
+                                                       const SceneFolders& folders, JobSystem* jobs)
+{
+    const Stopwatch stopwatch;
+    const std::optional<Guid> cooked =
+        inContent ? findCooked(folders, toUtf8String(path.lexically_relative(folders.content)),
+                               assets::CookedKind::Scene)
+                  : std::nullopt;
+    std::optional<assets::SceneAsset> asset =
+        cooked ? assets::loadCookedScene(*folders.cooked, kCookedPath, *cooked, jobs)
+               : import::loadGltf(path, jobs);
     if (!asset)
     {
-        return std::nullopt; // loadGltf has logged why
+        return std::nullopt; // logged
     }
+    logInfo("Scene {}, {}: read in {:.0f} ms", toUtf8String(path.filename()),
+            cooked ? "cooked" : "from its source", stopwatch.elapsedMilliseconds());
     SceneSetup setup;
     setup.asset = std::move(*asset);
     setup.lights = takeLights(setup.asset);
@@ -228,8 +266,8 @@ bool namesSceneFile(std::string_view argument)
     return !argument.empty() && argument != kSphereGridName;
 }
 
-std::optional<SceneSetup> setUpScene(std::string_view argument, const std::filesystem::path& contentFolder,
-                                     const std::filesystem::path& sourceFolder, JobSystem* jobs, u32 copies)
+std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolders& folders, JobSystem* jobs,
+                                     u32 copies)
 {
     KAY_PROFILE_ZONE("Set up scene");
     if (copies > 1 && namesSceneFile(argument))
@@ -252,10 +290,14 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const std::files
     };
     if (argument.empty())
     {
-        std::optional<assets::Image> checker = import::loadImage(contentFolder / "textures" / "checker.png");
+        const std::optional<Guid> cooked =
+            findCooked(folders, "textures/checker.png", assets::CookedKind::Image);
+        std::optional<assets::Image> checker =
+            cooked ? assets::loadCookedImage(*folders.cooked, kCookedPath, *cooked)
+                   : import::loadImage(folders.content / "textures" / "checker.png");
         if (!checker)
         {
-            return std::nullopt; // loadImage has logged why
+            return std::nullopt; // logged
         }
         SceneSetup setup;
         setup.asset = makeCubeAsset(std::move(*checker));
@@ -291,12 +333,13 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const std::files
         setup.start = frontView(sceneBounds(setup.asset), kSphereGridFov);
         return setup;
     }
-    const std::filesystem::path scenesFolder = contentFolder / "scenes";
+    const std::filesystem::path scenesFolder = folders.content / "scenes";
     const std::filesystem::path path = resolveScenePath(argument, scenesFolder);
-    std::optional<SceneSetup> setup = setUpSceneFile(path, jobs);
+    std::optional<SceneSetup> setup =
+        setUpSceneFile(path, path == scenesFolder / std::filesystem::path(argument), folders, jobs);
     if (setup)
     {
-        setup->lightsSavePaths = lightsSavePaths(path, scenesFolder, sourceFolder / "scenes");
+        setup->lightsSavePaths = lightsSavePaths(path, scenesFolder, folders.source / "scenes");
     }
     return setup;
 }

@@ -158,9 +158,10 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
 constexpr u32 kSettingsVersion = 1;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--scene FILE|spheres] [--frames N] [--no-vsync] [--fps-limit N|display]\n"
-    "                   [--no-interface] [--resolution PERCENT] [--view NAME] [--ambient-occlusion LEVEL]\n"
-    "                   [--lights N] [--exposure auto|camera|EV] [--tonemapper NAME] [--aa NAME]\n"
+    "Usage: kay-sandbox [--scene FILE|spheres] [--content cooked|source] [--frames N] [--no-vsync]\n"
+    "                   [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view NAME]\n"
+    "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
+    "NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
@@ -170,6 +171,10 @@ constexpr const char* kUsage =
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
     "                  of content/scenes/ (see its README.md for the test room). The lights that the\n"
     "                  window Scene has saved beside it, in NAME.lights.gltf, replace those of the scene\n"
+    "  --content cooked|source\n"
+    "                  read what kay-cook made of the scenes and of the images of content/ (default), or\n"
+    "                  their sources, to compare the two. A scene given by its path is always read from its\n"
+    "                  source\n"
     "  --scene spheres draw the sphere grid, the check of the materials: from left to right the spheres get\n"
     "                  rougher, from the bottom to the top more metallic\n"
     "  --copies N      draw the cube (1 to 20000), or the sphere grid (1 to 408), N times side by side, to\n"
@@ -340,7 +345,8 @@ struct Options
     // it, not with --frames: a measurement or a capture must not depend on what was chosen before.
     std::optional<bool> rememberSettings;
     bool interfaceShown = true;
-    std::string scene; // --scene (sandbox::setUpScene): empty for the cube
+    std::string scene;         // --scene (sandbox::setUpScene): empty for the cube
+    bool cookedContent = true; // --content
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
@@ -691,6 +697,17 @@ template <usize Size>
             {
                 options.capturePath = argv[i];
             }
+            continue;
+        }
+        if (argument == "--content")
+        {
+            const std::string_view value = i + 1 < argc ? argv[++i] : "";
+            if (value != "cooked" && value != "source")
+            {
+                std::fputs("kay-sandbox: --content needs 'cooked' or 'source'\n", stderr);
+                return std::nullopt;
+            }
+            options.cookedContent = value == "cooked";
             continue;
         }
         if (argument == "--view")
@@ -1327,8 +1344,12 @@ void applyOptions(const Options& options, RenderSettings& settings)
     }
     kay::logInfo("Job system: {} threads", jobs->threadCount());
     // What the sandbox draws, in CPU memory until the GPU and the scene have their copies.
-    std::optional<SceneSetup> setup = kay::sandbox::setUpScene(
-        options.scene, platform->basePath() / "content", KAY_CONTENT_DIR, &*jobs, options.copies);
+    kay::sandbox::SceneFolders sceneFolders;
+    sceneFolders.content = platform->basePath() / "content";
+    sceneFolders.source = KAY_CONTENT_DIR;
+    sceneFolders.cooked = options.cookedContent ? &files : nullptr;
+    std::optional<SceneSetup> setup =
+        kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs, options.copies);
     if (!setup)
     {
         return 1; // setUpScene has already logged why

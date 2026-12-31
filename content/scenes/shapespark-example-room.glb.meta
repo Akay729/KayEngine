@@ -1,0 +1,8 @@
+{
+    "version": 1,
+    "guid": "0f94beb8817c40c4a1f998db70650bf4",
+    "import": {
+        "levelsOfDetail": true,
+        "closedParts": true
+    }
+}

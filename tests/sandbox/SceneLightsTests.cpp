@@ -230,7 +230,7 @@ TEST_CASE("sandbox::setUpScene: the lights saved beside a scene replace its own 
     }
 
     // Without a lights file: the light of the scene, taken out of the asset, where its nodes place it.
-    std::optional<SceneSetup> setup = kay::sandbox::setUpScene("room.gltf", content, source);
+    std::optional<SceneSetup> setup = kay::sandbox::setUpScene("room.gltf", {content, source});
     REQUIRE(setup.has_value());
     CHECK(setup->fromFile);
     CHECK(setup->name == "room.gltf");
@@ -258,7 +258,7 @@ TEST_CASE("sandbox::setUpScene: the lights saved beside a scene replace its own 
     REQUIRE(saved.has_value());
     CHECK(kay::readTextFile(content / "scenes" / "room.lights.gltf") == saved);
 
-    setup = kay::sandbox::setUpScene("room.gltf", content, source);
+    setup = kay::sandbox::setUpScene("room.gltf", {content, source});
     REQUIRE(setup.has_value());
     REQUIRE(setup->lights.size() == 2);
     for (usize i = 0; i < setup->lights.size(); ++i)
@@ -287,12 +287,12 @@ TEST_CASE("sandbox::setUpScene: the lights saved beside a scene replace its own 
     // No lights are saved too: the scene's own light does not come back.
     const Scene dark;
     REQUIRE(kay::sandbox::saveSceneLights(dark, setup->lightsSavePaths));
-    setup = kay::sandbox::setUpScene("room.gltf", content, source);
+    setup = kay::sandbox::setUpScene("room.gltf", {content, source});
     REQUIRE(setup.has_value());
     CHECK(setup->lights.empty());
 
     // A lights file that cannot be read stops the sandbox: going on, "Save lights" would write over it.
     writeText(content / "scenes" / "room.lights.gltf", "{ this is not JSON");
     const ExpectedErrors expectedErrors;
-    CHECK_FALSE(kay::sandbox::setUpScene("room.gltf", content, source).has_value());
+    CHECK_FALSE(kay::sandbox::setUpScene("room.gltf", {content, source}).has_value());
 }

@@ -4125,10 +4125,10 @@ Struttura:
 
 **Lavoro**
 
-- [ ] xxHash e meshoptimizer in `KayDependencies.cmake`.
-- [ ] `kay::import` (con il codice che esce da `assets`) e `tools/cook/`.
-- [ ] Il formato cotto di scene e mesh, con la lettura in `assets`.
-- [ ] La sandbox apre la scena cotta.
+- [x] xxHash e meshoptimizer in `KayDependencies.cmake`.
+- [x] `kay::import` (con il codice che esce da `assets`) e `tools/cook/`.
+- [x] Il formato cotto di scene e mesh, con la lettura in `assets`.
+- [x] La sandbox apre la scena cotta.
 - [ ] I livelli di dettaglio, nel cooker e nel renderer.
 - [ ] La doppia faccia tolta alle parti chiuse.
 
@@ -4156,7 +4156,12 @@ Struttura:
 
 **Note di lavoro**
 
-—
+- Fatte le parti 1 (`kay::import` separato da `assets`), 2 (formato cotto) e 3 (`kay-cook`, la build che cuoce, la sandbox che apre la scena cotta). Resta la parte 4: i livelli di dettaglio e le parti chiuse nel renderer, le misure e le schede.
+- `kay-cook` tratta le scene per prime, perché dicono quali immagini sono loro: solo le altre diventano asset a sé, con un `.meta`. Mesh e immagini di una scena hanno un GUID derivato da quello della scena e dal loro nome.
+- La chiave di un sorgente sta nell'indice, quella di ogni mesh e immagine nell'intestazione del suo file: così un sorgente cambiato rifà solo i file che cambiano davvero, anche se l'indice manca.
+- Tutte le cartelle di build usano la stessa `content/.cooked/`, e un lucchetto sulla cartella fa aspettare due cotture contemporanee. `bin/content/.cooked` è un collegamento, fino ai pacchetti di M8.4.
+- I file `.lights.gltf` non sono scene per il cooker: li scrive la sandbox, e valgono al posto delle luci cotte.
+- Prima lettura della stanza su workstation1 (una prova sola, da rimisurare a fine tappa): 147 ms cotta contro 1255 ms dal `.glb` in `release`; cottura completa in 4,2 s, seconda cottura in 0,06 s. Le due immagini differiscono di 74 dB di PSNR.
 
 ### M8.3 · Texture compresse BC in KTX2
 

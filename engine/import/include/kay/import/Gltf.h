@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <vector>
 
+#include "kay/assets/Image.h"
 #include "kay/assets/SceneAsset.h"
 
 namespace kay
@@ -32,5 +36,29 @@ namespace kay::import
 // loaded.
 [[nodiscard]] std::optional<assets::SceneAsset> loadGltf(const std::filesystem::path& path,
                                                          kay::JobSystem* jobs = nullptr);
+
+// An image as its file has it: PNG or JPEG.
+struct EncodedImage
+{
+    std::string name; // like assets::SceneImage::name
+    assets::ColorSpace colorSpace = assets::ColorSpace::Srgb;
+    std::vector<std::byte> bytes; // decodeImage reads them
+};
+
+// A glTF file whose images are not decoded.
+struct GltfFile
+{
+    assets::SceneAsset asset;         // as loadGltf gives it, but its images have only their names
+    std::vector<EncodedImage> images; // one for each of asset.images
+    // False when an image could not be read: it is logged, and the texture slots that use it are empty.
+    bool complete = true;
+    // The other files that the .gltf is made of, its buffers and its images, relative to its folder.
+    std::vector<std::filesystem::path> dependencies;
+};
+
+// Reads a glTF file as loadGltf does, without the longest part of the work, the decoding of its images: for
+// the cooker, which decodes only those that have changed. nullopt, after logging why, in the same cases as
+// loadGltf.
+[[nodiscard]] std::optional<GltfFile> readGltf(const std::filesystem::path& path);
 
 } // namespace kay::import

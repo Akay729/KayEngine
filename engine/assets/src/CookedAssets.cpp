@@ -40,7 +40,7 @@ template <typename Enum>
 // Logs what is wrong with the content of a cooked file.
 std::nullopt_t damaged(std::string_view name, std::string_view what)
 {
-    logError("Cannot read {}: {}. kay-cook makes it again", name, what);
+    logError("Cannot read {}: {}. kay-cook --force makes it again", name, what);
     return std::nullopt;
 }
 

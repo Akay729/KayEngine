@@ -4,12 +4,17 @@
 #include <array>
 #include <filesystem>
 #include <span>
+#include <string_view>
 
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
 
 namespace kay::import
 {
+
+// How the name of a file of lights ends: room.lights.gltf beside room.glb. kay-cook does not take it for a
+// scene.
+inline constexpr std::string_view kLightsFileSuffix = ".lights.gltf";
 
 // A light and where it stands.
 struct PlacedLight

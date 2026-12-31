@@ -7,6 +7,7 @@ add_executable(kay-tests
     ScratchDirectory.h
     assets/ImageTests.cpp
     assets/MeshTests.cpp
+    cook/CookerTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp
     core/EnvironmentTests.cpp
@@ -99,6 +100,11 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneView.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
+# And everything of kay-cook but its command line (tests/cook/).
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/cook/src/Cooker.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/cook/src/FolderLock.cpp")
+target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders

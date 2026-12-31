@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: MIT
+// kay-cook (tools/cook/src/Cooker.h, compiled into the tests): what it makes of a content folder, and what it
+// does not make again.
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <initializer_list>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include <doctest/doctest.h>
+
+#include "AssetMeta.h"
+#include "Cooker.h"
+#include "ScopedLogLevel.h"
+#include "ScratchDirectory.h"
+#include "kay/assets/CookedAssets.h"
+#include "kay/assets/CookedFile.h"
+#include "kay/assets/CookedIndex.h"
+#include "kay/assets/Image.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/File.h"
+#include "kay/core/Guid.h"
+#include "kay/core/JobSystem.h"
+#include "kay/core/Types.h"
+#include "kay/import/Gltf.h"
+#include "kay/import/ImageFile.h"
+#include "kay/io/FileSystem.h"
+
+namespace
+{
+
+using kay::u32;
+using kay::u64;
+using kay::usize;
+using kay::assets::CookedFileEntry;
+using kay::assets::CookedIndex;
+using kay::assets::CookedKind;
+using kay::assets::CookedSource;
+using kay::assets::SceneAsset;
+using kay::cook::CookReport;
+using kay::tests::ExpectedErrors;
+using kay::tests::ScratchDirectory;
+
+// A content folder with the files of tests/import/data/: scenes/scene.gltf with its buffer and its images,
+// and textures/alone.png, which no scene uses.
+class Content
+{
+public:
+    Content() : m_scratch("kay-cook")
+    {
+        for (const std::string_view name : {"scene.gltf", "scene.bin", "rgba_2x2.png", "orange_16x8.jpg"})
+        {
+            copy(name, std::string("scenes/") + std::string(name));
+        }
+        copy("rgba_2x2.png", "textures/alone.png");
+        REQUIRE(m_files.mount("content", folder()));
+    }
+
+    [[nodiscard]] std::filesystem::path folder() const { return m_scratch.path(); }
+    [[nodiscard]] std::filesystem::path cookedFolder() const { return folder() / kay::assets::kCookedFolder; }
+    [[nodiscard]] const kay::io::FileSystem& files() const { return m_files; }
+
+    void copy(std::string_view testFile, std::string_view path) const
+    {
+        const std::filesystem::path target = folder() / path;
+        std::error_code error;
+        std::filesystem::create_directories(target.parent_path(), error);
+        const std::filesystem::path source =
+            std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" / testFile;
+        REQUIRE(std::filesystem::copy_file(source, target, std::filesystem::copy_options::overwrite_existing,
+                                           error));
+    }
+
+    void write(std::string_view path, std::string_view text) const
+    {
+        REQUIRE(kay::writeBinaryFile(folder() / path, std::as_bytes(std::span(text))));
+    }
+
+    [[nodiscard]] std::string read(std::string_view path) const
+    {
+        return kay::readTextFile(folder() / path).value_or("");
+    }
+
+    void remove(std::string_view path) const
+    {
+        std::error_code error;
+        REQUIRE(std::filesystem::remove(folder() / path, error));
+    }
+
+    // Cooks, without the warnings that the test scene makes on purpose.
+    [[nodiscard]] CookReport cook(bool force = false) const
+    {
+        const ExpectedErrors expectedErrors;
+        kay::JobSystemDesc jobsDesc;
+        jobsDesc.threadCount = 3;
+        std::optional<kay::JobSystem> jobs = kay::JobSystem::create(jobsDesc);
+        REQUIRE(jobs.has_value());
+        kay::cook::CookOptions options;
+        options.contentFolder = folder();
+        options.cookedFolder = cookedFolder();
+        options.force = force;
+        const std::optional<CookReport> report = kay::cook::cookContent(options, *jobs);
+        REQUIRE(report.has_value());
+        return *report;
+    }
+
+    [[nodiscard]] CookedIndex index() const
+    {
+        std::optional<CookedIndex> index = CookedIndex::load(m_files, "content:/.cooked");
+        REQUIRE(index.has_value());
+        return std::move(*index);
+    }
+
+    // The cooked files that are in the folder.
+    [[nodiscard]] std::vector<std::string> cookedFiles() const
+    {
+        std::vector<std::string> names;
+        for (const kay::io::DirectoryEntry& entry :
+             m_files.listDirectory("content:/.cooked").value_or(std::vector<kay::io::DirectoryEntry>{}))
+        {
+            if (entry.name.find(".k") != std::string::npos)
+            {
+                names.push_back(entry.name);
+            }
+        }
+        return names;
+    }
+
+private:
+    ScratchDirectory m_scratch;
+    kay::io::FileSystem m_files;
+};
+
+[[nodiscard]] std::vector<std::string> pathsOf(const CookedIndex& index)
+{
+    std::vector<std::string> paths;
+    for (const CookedSource& source : index.sources())
+    {
+        paths.push_back(source.path);
+    }
+    return paths;
+}
+
+using Paths = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE("cook::cookContent: scenes, the images that no scene uses, and nothing else")
+{
+    const Content content;
+    content.write("scenes/scene.lights.gltf", "{ the lights that the sandbox saves }");
+    content.write("notes.txt", "not an asset");
+    const CookReport report = content.cook();
+    CHECK(report.cooked == 2);
+    CHECK(report.upToDate == 0);
+    CHECK(report.failed == 0);
+    CHECK(report.filesRemoved == 0);
+
+    const CookedIndex index = content.index();
+    CHECK(pathsOf(index) == Paths{"scenes/scene.gltf", "textures/alone.png"});
+    const CookedSource* const scene = index.find("scenes/scene.gltf");
+    REQUIRE(scene != nullptr);
+    CHECK((scene->kind == CookedKind::Scene));
+    CHECK(scene->dependencies == Paths{"scenes/orange_16x8.jpg", "scenes/rgba_2x2.png", "scenes/scene.bin"});
+    usize files = 0;
+    u64 bytes = 0;
+    for (const CookedSource& source : index.sources())
+    {
+        CHECK(source.files.at(0).guid == source.guid);
+        for (const CookedFileEntry& file : source.files)
+        {
+            const auto info =
+                content.files().info("content:/.cooked/" + kay::assets::cookedFileName(file.guid, file.kind));
+            REQUIRE(info.has_value());
+            CHECK(info->size == file.bytes);
+            bytes += file.bytes;
+            ++files;
+        }
+    }
+    CHECK(files == content.cookedFiles().size());
+    CHECK(files == report.filesWritten);
+    CHECK(bytes == report.totalBytes);
+
+    // Every source has its .meta, with the Guid that the index gives; the parts of a scene do not.
+    const std::optional<kay::cook::AssetMeta> meta =
+        kay::cook::loadOrCreateMeta(content.files(), "content:/scenes/scene.gltf", CookedKind::Scene);
+    REQUIRE(meta.has_value());
+    CHECK((meta->guid == scene->guid));
+    CHECK(content.files().info("content:/textures/alone.png.meta").has_value());
+    CHECK_FALSE(content.files().info("content:/scenes/rgba_2x2.png.meta").has_value());
+    CHECK_FALSE(content.files().info("content:/scenes/scene.lights.gltf.meta").has_value());
+}
+
+TEST_CASE("cook::cookContent: a cooked scene is the one of the glTF file")
+{
+    const Content content;
+    REQUIRE(content.cook().failed == 0);
+    const CookedIndex index = content.index();
+    const CookedSource* const source = index.find("scenes/scene.gltf");
+    REQUIRE(source != nullptr);
+    const ExpectedErrors expectedErrors;
+    const std::optional<SceneAsset> cooked =
+        kay::assets::loadCookedScene(content.files(), "content:/.cooked", source->guid);
+    const std::optional<SceneAsset> gltf = kay::import::loadGltf(content.folder() / "scenes" / "scene.gltf");
+    REQUIRE(cooked.has_value());
+    REQUIRE(gltf.has_value());
+
+    REQUIRE(cooked->meshes.size() == gltf->meshes.size());
+    for (usize i = 0; i < gltf->meshes.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(cooked->meshes[i].name == gltf->meshes[i].name);
+        CHECK((cooked->meshes[i].bounds == gltf->meshes[i].bounds));
+        REQUIRE(cooked->meshes[i].parts.size() == gltf->meshes[i].parts.size());
+        for (usize part = 0; part < gltf->meshes[i].parts.size(); ++part)
+        {
+            CHECK(cooked->meshes[i].parts[part].indexCount == gltf->meshes[i].parts[part].indexCount);
+            CHECK(cooked->meshes[i].parts[part].material == gltf->meshes[i].parts[part].material);
+        }
+    }
+    REQUIRE(cooked->images.size() == gltf->images.size());
+    for (usize i = 0; i < gltf->images.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(cooked->images[i].name == gltf->images[i].name);
+        CHECK(cooked->images[i].image.width == gltf->images[i].image.width);
+        CHECK((cooked->images[i].image.pixels == gltf->images[i].image.pixels));
+    }
+    REQUIRE(cooked->materials.size() == gltf->materials.size());
+    for (usize i = 0; i < gltf->materials.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(cooked->materials[i].name == gltf->materials[i].name);
+        CHECK(cooked->materials[i].baseColorTexture == gltf->materials[i].baseColorTexture);
+        CHECK(cooked->materials[i].normalTexture == gltf->materials[i].normalTexture);
+        CHECK(cooked->materials[i].roughnessFactor == gltf->materials[i].roughnessFactor);
+    }
+    REQUIRE(cooked->nodes.size() == gltf->nodes.size());
+    for (usize i = 0; i < gltf->nodes.size(); ++i)
+    {
+        CHECK(cooked->nodes[i].worldTransform == gltf->nodes[i].worldTransform);
+    }
+    CHECK(cooked->lights.size() == gltf->lights.size());
+
+    // And the image that stands alone.
+    const CookedSource* const alone = index.find("textures/alone.png");
+    REQUIRE(alone != nullptr);
+    const std::optional<kay::assets::Image> cookedImage =
+        kay::assets::loadCookedImage(content.files(), "content:/.cooked", alone->guid);
+    const std::optional<kay::assets::Image> image =
+        kay::import::loadImage(content.folder() / "textures" / "alone.png");
+    REQUIRE(cookedImage.has_value());
+    REQUIRE(image.has_value());
+    CHECK((cookedImage->pixels == image->pixels));
+}
+
+TEST_CASE("cook::cookContent: what has not changed is not made again")
+{
+    const Content content;
+    const CookReport first = content.cook();
+    const std::string index = content.read(".cooked/index.json");
+    std::error_code error;
+    const auto written = std::filesystem::last_write_time(content.cookedFolder() / "index.json", error);
+
+    CookReport report = content.cook();
+    CHECK(report.cooked == 0);
+    CHECK(report.upToDate == 2);
+    CHECK(report.filesWritten == 0);
+    CHECK(report.filesReused == 0);
+    CHECK(report.totalBytes == first.totalBytes);
+    CHECK((std::filesystem::last_write_time(content.cookedFolder() / "index.json", error) == written));
+
+    // An image of the scene changes: only its files are made again, one as a color and one as numbers,
+    // because the materials use it as both, and that of the scene, which has the key.
+    content.copy("orange_16x8.jpg", "scenes/rgba_2x2.png");
+    report = content.cook();
+    CHECK(report.cooked == 1);
+    CHECK(report.upToDate == 1);
+    CHECK(report.filesWritten == 3);
+    CHECK(report.filesWritten + report.filesReused == first.filesWritten - 1);
+    CHECK(report.filesRemoved == 0);
+
+    // Back as it was: the same Guids, and the same index to the last byte.
+    content.copy("rgba_2x2.png", "scenes/rgba_2x2.png");
+    CHECK(content.cook().cooked == 1);
+    CHECK(content.read(".cooked/index.json") == index);
+
+    // A cooked file that is not there any more, or is not whole, is made again, and it alone.
+    const std::vector<std::string> files = content.cookedFiles();
+    REQUIRE(files.size() > 2);
+    content.remove(".cooked/" + files[0]);
+    content.write(".cooked/" + files[1], "cut");
+    report = content.cook();
+    CHECK(report.filesWritten >= 2);
+    CHECK(content.cookedFiles() == files);
+    CHECK(content.cook().cooked == 0);
+
+    // Without the index the files are still good: their headers say what they were made from.
+    content.remove(".cooked/index.json");
+    report = content.cook();
+    CHECK(report.cooked == 2);
+    CHECK(report.filesReused > 0);
+    CHECK(content.read(".cooked/index.json") == index);
+
+    // --force makes everything again, and it comes out the same.
+    report = content.cook(true);
+    CHECK(report.cooked == 2);
+    CHECK(report.filesReused == 0);
+    CHECK(report.filesWritten == first.filesWritten);
+    CHECK(content.read(".cooked/index.json") == index);
+}
+
+TEST_CASE("cook::cookContent: the settings of the .meta file")
+{
+    const Content content;
+    REQUIRE(content.cook().failed == 0);
+    const CookedIndex before = content.index();
+
+    // An image cooked as numbers and not as a color: the levels after the first come out different.
+    std::string meta = content.read("textures/alone.png.meta");
+    const usize at = meta.find("srgb");
+    REQUIRE(at != std::string::npos);
+    content.write("textures/alone.png.meta", meta.replace(at, 4, "linear"));
+    CookReport report = content.cook();
+    CHECK(report.cooked == 1);
+    CHECK(report.upToDate == 1);
+    const CookedIndex after = content.index();
+    REQUIRE(after.find("textures/alone.png") != nullptr);
+    CHECK((after.find("textures/alone.png")->guid == before.find("textures/alone.png")->guid));
+    CHECK_FALSE((after.find("textures/alone.png")->key == before.find("textures/alone.png")->key));
+    const std::optional<kay::assets::Image> image = kay::assets::loadCookedImage(
+        content.files(), "content:/.cooked", after.find("textures/alone.png")->guid);
+    REQUIRE(image.has_value());
+    CHECK((image->colorSpace == kay::assets::ColorSpace::Linear));
+
+    // A .meta with a mistake is an error, and is left as it is: the Guid inside it must not be lost. What was
+    // cooked before stays.
+    for (const std::string_view wrong : {"", "{ not JSON", "{\"version\": 1}",
+                                         "{\"version\": 2, \"guid\": \"00000000000000010000000000000002\"}",
+                                         "{\"version\": 1, \"guid\": \"0123\"}",
+                                         "{\"version\": 1, \"guid\": \"00000000000000010000000000000002\", "
+                                         "\"import\": {\"colorSpace\": \"red\"}}",
+                                         "{\"version\": 1, \"guid\": \"00000000000000010000000000000002\", "
+                                         "\"import\": {\"closedParts\": true}}"})
+    {
+        CAPTURE(wrong);
+        content.write("textures/alone.png.meta", wrong);
+        report = content.cook();
+        CHECK(report.failed == 1);
+        CHECK(report.upToDate == 1);
+        CHECK(content.read("textures/alone.png.meta") == wrong);
+        CHECK(pathsOf(content.index()) == Paths{"scenes/scene.gltf", "textures/alone.png"});
+        CHECK(report.filesRemoved == 0);
+    }
+}
+
+TEST_CASE("cook::cookContent: sources that move, go away, or come with the .meta of another")
+{
+    const Content content;
+    REQUIRE(content.cook().failed == 0);
+    const kay::Guid guid = content.index().find("textures/alone.png")->guid;
+
+    // Moved with its .meta: the same asset, whose file is still good.
+    std::error_code error;
+    for (const std::string_view end : {"", ".meta"})
+    {
+        std::filesystem::rename(content.folder() / ("textures/alone.png" + std::string(end)),
+                                content.folder() / ("textures/moved.png" + std::string(end)), error);
+        REQUIRE_FALSE(error);
+    }
+    CookReport report = content.cook();
+    CHECK(report.cooked == 1);
+    CHECK(report.filesWritten == 0);
+    CHECK(report.filesRemoved == 0);
+    REQUIRE(content.index().find("textures/moved.png") != nullptr);
+    CHECK((content.index().find("textures/moved.png")->guid == guid));
+
+    // Copied with its .meta: two assets cannot have the same Guid. The first, by name, keeps it.
+    content.copy("orange_16x8.jpg", "textures/other.jpg");
+    content.write("textures/other.jpg.meta", content.read("textures/moved.png.meta"));
+    report = content.cook();
+    CHECK(report.failed == 1);
+    CHECK(content.index().find("textures/other.jpg") == nullptr);
+    content.remove("textures/other.jpg.meta");
+    CHECK(content.cook().cooked == 1);
+    CHECK(content.index().find("textures/other.jpg") != nullptr);
+
+    // Gone: its cooked files go too, and nothing else of the folder does.
+    content.write(".cooked/notes.txt", "of somebody else");
+    content.write(".cooked/name.kimage", "of somebody else too");
+    content.remove("scenes/scene.gltf");
+    report = content.cook();
+    CHECK(report.failed == 0);
+    CHECK(report.filesRemoved > 0);
+    CHECK(content.read(".cooked/notes.txt") == "of somebody else");
+    CHECK(content.read(".cooked/name.kimage") == "of somebody else too");
+    // The images that were of the scene stand alone now.
+    CHECK(pathsOf(content.index()) ==
+          Paths{"scenes/orange_16x8.jpg", "scenes/rgba_2x2.png", "textures/moved.png", "textures/other.jpg"});
+}
+
+TEST_CASE("cook::cookContent: a source that cannot be cooked leaves the others, and what was made of it")
+{
+    const Content content;
+    // The first time, with an image missing: nothing of the scene, and its other images are not taken for
+    // assets.
+    content.remove("scenes/orange_16x8.jpg");
+    CookReport report = content.cook();
+    CHECK(report.failed == 1);
+    CHECK(report.cooked == 1);
+    CHECK(pathsOf(content.index()) == Paths{"textures/alone.png"});
+    CHECK_FALSE(content.files().info("content:/scenes/rgba_2x2.png.meta").has_value());
+
+    content.copy("orange_16x8.jpg", "scenes/orange_16x8.jpg");
+    CHECK(content.cook().failed == 0);
+    const std::vector<std::string> files = content.cookedFiles();
+
+    // Then with an image that is not one, and with a file that is not a scene: the scene of before stays.
+    content.write("scenes/orange_16x8.jpg", "not a picture");
+    report = content.cook();
+    CHECK(report.failed == 1);
+    CHECK(content.cookedFiles() == files);
+    content.write("scenes/scene.gltf", "{ not a scene");
+    report = content.cook();
+    CHECK(report.failed == 1);
+    CHECK(report.upToDate == 1);
+    CHECK(content.cookedFiles() == files);
+    CHECK(content.index().find("scenes/scene.gltf") != nullptr);
+
+    // A content folder that is not there.
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create();
+    REQUIRE(jobs.has_value());
+    kay::cook::CookOptions options;
+    options.contentFolder = content.folder() / "missing";
+    options.cookedFolder = content.folder() / "elsewhere";
+    const ExpectedErrors expectedErrors;
+    CHECK_FALSE(kay::cook::cookContent(options, *jobs).has_value());
+}

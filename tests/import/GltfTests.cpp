@@ -2,6 +2,7 @@
 // import::loadGltf, with the files of tests/import/data/ that make_test_gltf.py writes: scene.gltf with its
 // buffer and images in separate files, the same scene as scene.glb, and requires_draco.gltf. The script
 // describes the scene and what the loader should make of it.
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -427,6 +428,66 @@ TEST_CASE("import::loadGltf: with a job system the images decode in parallel and
             CHECK(texture == kNoIndex);
         }
     }
+}
+
+TEST_CASE("import::readGltf: the scene with its images as their files have them, and the files it needs")
+{
+    const ExpectedErrors expectedErrors;
+    for (const std::string_view name : {"scene.gltf", "scene.glb"})
+    {
+        CAPTURE(name);
+        const std::optional<SceneAsset> loaded = loadQuietly(dataPath(name));
+        const std::optional<kay::import::GltfFile> read = kay::import::readGltf(dataPath(name));
+        REQUIRE(loaded.has_value());
+        REQUIRE(read.has_value());
+        CHECK(read->complete);
+        CHECK(read->asset.nodes.size() == loaded->nodes.size());
+        CHECK(read->asset.materials.size() == loaded->materials.size());
+        REQUIRE(read->asset.meshes.size() == loaded->meshes.size());
+        for (usize i = 0; i < loaded->meshes.size(); ++i)
+        {
+            CHECK((read->asset.meshes[i].indices == loaded->meshes[i].indices));
+        }
+
+        // Each image decodes to the one that loadGltf gives.
+        REQUIRE(read->images.size() == loaded->images.size());
+        for (usize i = 0; i < loaded->images.size(); ++i)
+        {
+            CAPTURE(i);
+            const kay::import::EncodedImage& encoded = read->images[i];
+            CHECK(encoded.name == loaded->images[i].name);
+            kay::assets::ImageLoadOptions options;
+            options.colorSpace = encoded.colorSpace;
+            const std::optional<kay::assets::Image> image =
+                kay::import::decodeImage(encoded.bytes, encoded.name, options);
+            REQUIRE(image.has_value());
+            CHECK((image->colorSpace == loaded->images[i].image.colorSpace));
+            CHECK((image->pixels == loaded->images[i].image.pixels));
+        }
+        const bool separate = name == "scene.gltf";
+        const auto depends = [&](std::string_view file)
+        {
+            return std::ranges::count(read->dependencies, std::filesystem::path(file)) == 1;
+        };
+        CHECK(depends("scene.bin") == separate);
+        CHECK(depends("rgba_2x2.png") == separate);
+    }
+}
+
+TEST_CASE("import::readGltf: a file that is not there makes the scene incomplete, and is still one it needs")
+{
+    const ScratchDirectory scratch("kay-gltf");
+    std::error_code error;
+    for (const std::string_view name : {"scene.gltf", "scene.bin", "rgba_2x2.png"})
+    {
+        REQUIRE(std::filesystem::copy_file(dataPath(name), scratch.path() / name, error));
+    }
+    const ExpectedErrors expectedErrors;
+    const std::optional<kay::import::GltfFile> read = kay::import::readGltf(scratch.path() / "scene.gltf");
+    REQUIRE(read.has_value());
+    CHECK_FALSE(read->complete);
+    CHECK(std::ranges::count(read->dependencies, std::filesystem::path("orange_16x8.jpg")) == 1);
+    CHECK_FALSE(kay::import::readGltf(scratch.path() / "missing.gltf").has_value());
 }
 
 TEST_CASE("import::loadGltf: names and image files that the JSON writes with escapes")

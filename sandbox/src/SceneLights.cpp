@@ -136,7 +136,7 @@ scene::LightHandle addLight(scene::Scene& scene, const import::PlacedLight& ligh
 std::filesystem::path lightsPath(const std::filesystem::path& scenePath)
 {
     std::filesystem::path path = scenePath;
-    path.replace_extension(".lights.gltf");
+    path.replace_extension(import::kLightsFileSuffix);
     return path;
 }
 

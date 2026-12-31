@@ -177,9 +177,10 @@ TEST_CASE("sandbox::frontView: straight in front of the box, with its front face
 TEST_CASE("sandbox::setUpScene: many copies of the spheres and of the cube, side by side")
 {
     const kay::tests::ScratchDirectory scratch("kay-scene-copies");
-    const std::optional<SceneSetup> one = kay::sandbox::setUpScene("spheres", scratch.path(), scratch.path());
+    const std::optional<SceneSetup> one =
+        kay::sandbox::setUpScene("spheres", {scratch.path(), scratch.path()});
     const std::optional<SceneSetup> five =
-        kay::sandbox::setUpScene("spheres", scratch.path(), scratch.path(), nullptr, 5);
+        kay::sandbox::setUpScene("spheres", {scratch.path(), scratch.path()}, nullptr, 5);
     REQUIRE(one.has_value());
     REQUIRE(five.has_value());
     const auto meshNodes = [](const SceneAsset& asset)
@@ -209,12 +210,12 @@ TEST_CASE("sandbox::setUpScene: many copies of the spheres and of the cube, side
     // The cube, with the texture it needs, and the limit.
     const std::filesystem::path content = std::filesystem::path(KAY_TEST_DATA_DIR) / ".." / "content";
     const std::optional<SceneSetup> cubes =
-        kay::sandbox::setUpScene("", content, content, nullptr, kay::sandbox::kMaxCopiedNodes);
+        kay::sandbox::setUpScene("", {content, content}, nullptr, kay::sandbox::kMaxCopiedNodes);
     REQUIRE(cubes.has_value());
     CHECK(meshNodes(cubes->asset) == kay::sandbox::kMaxCopiedNodes);
     const kay::tests::ExpectedErrors expectedErrors;
-    CHECK_FALSE(kay::sandbox::setUpScene("spheres", content, content, nullptr, 409).has_value());
-    CHECK_FALSE(kay::sandbox::setUpScene("room.glb", content, content, nullptr, 2).has_value());
+    CHECK_FALSE(kay::sandbox::setUpScene("spheres", {content, content}, nullptr, 409).has_value());
+    CHECK_FALSE(kay::sandbox::setUpScene("room.glb", {content, content}, nullptr, 2).has_value());
 }
 
 TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with its own")
@@ -226,7 +227,7 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
                                            "rgba_2x2.png",
                                        scratch.path() / "textures" / "checker.png", error));
 
-    const std::optional<SceneSetup> cube = kay::sandbox::setUpScene("", scratch.path(), scratch.path());
+    const std::optional<SceneSetup> cube = kay::sandbox::setUpScene("", {scratch.path(), scratch.path()});
     REQUIRE(cube.has_value());
     CHECK(cube->name == "cube");
     CHECK_FALSE(cube->fromFile);
@@ -239,7 +240,7 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     CHECK(cube->lightsSavePaths.empty());
 
     const std::optional<SceneSetup> spheres =
-        kay::sandbox::setUpScene("spheres", scratch.path(), scratch.path());
+        kay::sandbox::setUpScene("spheres", {scratch.path(), scratch.path()});
     REQUIRE(spheres.has_value());
     CHECK(spheres->name == "spheres");
     CHECK_FALSE(spheres->fromFile);
@@ -255,6 +256,6 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     CHECK(spheres->start.position.z > 1.0f);
 
     const kay::tests::ExpectedErrors expectedErrors;
-    CHECK_FALSE(kay::sandbox::setUpScene("", scratch.path() / "missing", scratch.path()).has_value());
-    CHECK_FALSE(kay::sandbox::setUpScene("missing.glb", scratch.path(), scratch.path()).has_value());
+    CHECK_FALSE(kay::sandbox::setUpScene("", {scratch.path() / "missing", scratch.path()}).has_value());
+    CHECK_FALSE(kay::sandbox::setUpScene("missing.glb", {scratch.path(), scratch.path()}).has_value());
 }
