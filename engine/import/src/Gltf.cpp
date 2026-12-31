@@ -217,11 +217,11 @@ public:
     {
     }
 
-    // The request number of the image of `view` in `colorSpace`, the same for every use of that image in
-    // that color space; kNoIndex when the view has no texture or its image cannot be used. `material` and
-    // `slot` name the use in the log.
-    [[nodiscard]] u32 texture(const cgltf_texture_view& view, ColorSpace colorSpace,
-                              std::string_view material, std::string_view slot)
+    // The request number of the image of `view`, for `use`: the same for every use of that image in the same
+    // color space; kNoIndex when the view has no texture or its image cannot be used. `material` and `slot`
+    // name the use in the log.
+    [[nodiscard]] u32 texture(const cgltf_texture_view& view, TextureUse use, std::string_view material,
+                              std::string_view slot, f32 alphaCutoff = 0.0f)
     {
         if (view.texture == nullptr)
         {
@@ -253,12 +253,22 @@ public:
 
         const cgltf_size imageIndex = cgltf_image_index(&m_data, texture.image);
         const auto [entry, firstUse] =
-            m_requested.try_emplace({imageIndex, colorSpace}, static_cast<u32>(m_requests.size()));
+            m_requested.try_emplace({imageIndex, colorSpaceOf(use)}, static_cast<u32>(m_requests.size()));
         if (firstUse)
         {
-            m_requests.push_back(Request{texture.image, colorSpace, imageName(*texture.image, imageIndex),
-                                         std::string(material), std::string(slot)});
+            m_requests.push_back(Request{texture.image, use, alphaCutoff,
+                                         imageName(*texture.image, imageIndex), std::string(material),
+                                         std::string(slot)});
+            return entry->second;
         }
+        Request& request = m_requests[entry->second];
+        if (request.use != use)
+        {
+            // Two uses in the same color space: the one that keeps what both need.
+            request.use =
+                colorSpaceOf(use) == ColorSpace::Srgb ? TextureUse::ColorAndAlpha : TextureUse::Data;
+        }
+        request.alphaCutoff = std::max(request.alphaCutoff, alphaCutoff);
         return entry->second;
     }
 
@@ -278,7 +288,7 @@ public:
                 if (file)
                 {
                     assets::ImageLoadOptions options;
-                    options.colorSpace = m_requests[i].colorSpace;
+                    options.colorSpace = colorSpaceOf(m_requests[i].use);
                     decoded[i] = decodeImage(*file, m_requests[i].name, options);
                 }
             }
@@ -310,9 +320,12 @@ public:
                     storage.empty() ? std::vector<std::byte>(file->begin(), file->end()) : std::move(storage);
             }
         }
-        return collect(
-            files, [&images](const Request& request, std::vector<std::byte>& bytes)
-            { images.push_back(EncodedImage{request.name, request.colorSpace, std::move(bytes)}); });
+        return collect(files,
+                       [&images](const Request& request, std::vector<std::byte>& bytes)
+                       {
+                           images.push_back(EncodedImage{request.name, request.use, request.alphaCutoff,
+                                                         std::move(bytes)});
+                       });
     }
 
     // How many images were asked for.
@@ -323,7 +336,8 @@ private:
     struct Request
     {
         const cgltf_image* image = nullptr;
-        ColorSpace colorSpace = ColorSpace::Srgb;
+        TextureUse use = TextureUse::Color;
+        f32 alphaCutoff = 0.0f;
         std::string name;
         std::string material;
         std::string slot;
@@ -433,9 +447,14 @@ void resolveTextures(Material& material, const std::vector<u32>& indices)
     material.roughnessFactor = pbr.roughness_factor;
     if (source.has_pbr_metallic_roughness)
     {
-        material.baseColorTexture =
-            images.texture(pbr.base_color_texture, ColorSpace::Srgb, material.name, "base color");
-        material.metallicRoughnessTexture = images.texture(pbr.metallic_roughness_texture, ColorSpace::Linear,
+        // The shader compares the cutoff with the alpha of the texture times that of the factor.
+        const bool masked = source.alpha_mode == cgltf_alpha_mode_mask && material.baseColorFactor[3] > 0.0f;
+        material.baseColorTexture = images.texture(
+            pbr.base_color_texture,
+            source.alpha_mode == cgltf_alpha_mode_opaque ? TextureUse::Color : TextureUse::ColorAndAlpha,
+            material.name, "base color",
+            masked ? std::min(source.alpha_cutoff / material.baseColorFactor[3], 1.0f) : 0.0f);
+        material.metallicRoughnessTexture = images.texture(pbr.metallic_roughness_texture, TextureUse::Data,
                                                            material.name, "metallic-roughness");
     }
     else if (source.has_pbr_specular_glossiness)
@@ -447,17 +466,17 @@ void resolveTextures(Material& material, const std::vector<u32>& indices)
     }
     // A texture view's scale is 1 by default only when the view exists.
     material.normalTexture =
-        images.texture(source.normal_texture, ColorSpace::Linear, material.name, "normal");
+        images.texture(source.normal_texture, TextureUse::Normals, material.name, "normal");
     material.normalScale = source.normal_texture.texture != nullptr ? source.normal_texture.scale : 1.0f;
     material.occlusionTexture =
-        images.texture(source.occlusion_texture, ColorSpace::Linear, material.name, "occlusion");
+        images.texture(source.occlusion_texture, TextureUse::Mask, material.name, "occlusion");
     material.occlusionStrength =
         source.occlusion_texture.texture != nullptr ? source.occlusion_texture.scale : 1.0f;
     std::copy_n(source.emissive_factor, material.emissiveFactor.size(), material.emissiveFactor.begin());
     material.emissiveStrength =
         source.has_emissive_strength ? source.emissive_strength.emissive_strength : 1.0f;
     material.emissiveTexture =
-        images.texture(source.emissive_texture, ColorSpace::Srgb, material.name, "emissive");
+        images.texture(source.emissive_texture, TextureUse::Color, material.name, "emissive");
     switch (source.alpha_mode)
     {
         case cgltf_alpha_mode_mask:

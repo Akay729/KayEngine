@@ -90,6 +90,23 @@ struct Created
     return buffer;
 }
 
+[[nodiscard]] rhi::Format textureFormat(const assets::Image& image)
+{
+    const bool srgb = image.colorSpace == assets::ColorSpace::Srgb;
+    switch (image.format)
+    {
+        case assets::PixelFormat::Rgba8:
+            return srgb ? rhi::Format::Rgba8Srgb : rhi::Format::Rgba8Unorm;
+        case assets::PixelFormat::Bc4:
+            return rhi::Format::Bc4Unorm;
+        case assets::PixelFormat::Bc5:
+            return rhi::Format::Bc5Unorm;
+        case assets::PixelFormat::Bc7:
+            return srgb ? rhi::Format::Bc7Srgb : rhi::Format::Bc7Unorm;
+    }
+    return rhi::Format::Undefined;
+}
+
 // A sampled texture with every mip level of `image` uploaded; invalid (logged) on failure.
 [[nodiscard]] rhi::TextureHandle createTextureWith(rhi::Device& device, const assets::SceneImage& image,
                                                    Created& created)
@@ -98,8 +115,7 @@ struct Created
     desc.width = image.image.width;
     desc.height = image.image.height;
     desc.mipLevels = static_cast<u32>(image.image.levels.size());
-    desc.format =
-        image.image.colorSpace == assets::ColorSpace::Srgb ? rhi::Format::Rgba8Srgb : rhi::Format::Rgba8Unorm;
+    desc.format = textureFormat(image.image);
     desc.usage = rhi::TextureUsage::Sampled;
     desc.debugName = image.name;
     const rhi::TextureHandle texture = device.createTexture(desc);

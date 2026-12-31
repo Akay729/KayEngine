@@ -111,7 +111,54 @@ void dropLevelsBefore(Image& image, usize first)
 
 } // namespace
 
+std::string_view toString(PixelFormat format)
+{
+    switch (format)
+    {
+        case PixelFormat::Rgba8:
+            return "RGBA8";
+        case PixelFormat::Bc4:
+            return "BC4";
+        case PixelFormat::Bc5:
+            return "BC5";
+        case PixelFormat::Bc7:
+            return "BC7";
+    }
+    return "unknown";
+}
+
+u64 pixelBytes(PixelFormat format, u32 width, u32 height)
+{
+    if (format == PixelFormat::Rgba8)
+    {
+        return u64{width} * height * kImageBytesPerPixel;
+    }
+    const u64 blocks = ((u64{width} + 3) / 4) * ((u64{height} + 3) / 4);
+    return blocks * (format == PixelFormat::Bc4 ? 8 : 16);
+}
+
+std::vector<ImageLevel> imageLevels(PixelFormat format, u32 width, u32 height, u32 count)
+{
+    std::vector<ImageLevel> levels(count);
+    u64 offset = 0;
+    for (ImageLevel& level : levels)
+    {
+        level = ImageLevel{width, height, offset, pixelBytes(format, width, height)};
+        offset += level.size;
+        width = std::max(1u, width / 2);
+        height = std::max(1u, height / 2);
+    }
+    return levels;
+}
+
 std::span<const std::byte> Image::levelPixels(u32 level) const
+{
+    KAY_ASSERT_MSG(level < levels.size(), "Image::levelPixels: level {} of {}", level, levels.size());
+    const ImageLevel& selected = levels[level];
+    return std::span(pixels).subspan(static_cast<usize>(selected.offset), static_cast<usize>(selected.size));
+}
+
+std::span<std::byte> Image::levelPixels(u32 level)
 {
     KAY_ASSERT_MSG(level < levels.size(), "Image::levelPixels: level {} of {}", level, levels.size());
     const ImageLevel& selected = levels[level];
@@ -127,26 +174,12 @@ u32 mipLevelCount(u32 width, u32 height)
 void generateMips(Image& image)
 {
     KAY_PROFILE_ZONE("Generate mips");
-    KAY_ASSERT(!image.levels.empty());
+    KAY_ASSERT(!image.levels.empty() && image.format == PixelFormat::Rgba8);
     const ImageLevel base = image.levels.front();
-    const u32 count = mipLevelCount(base.width, base.height);
+    std::vector<ImageLevel> levels =
+        imageLevels(image.format, base.width, base.height, mipLevelCount(base.width, base.height));
 
-    std::vector<ImageLevel> levels(count);
-    u64 totalBytes = 0;
-    u32 width = base.width;
-    u32 height = base.height;
-    for (ImageLevel& level : levels)
-    {
-        level.width = width;
-        level.height = height;
-        level.offset = totalBytes;
-        level.size = u64{width} * height * kImageBytesPerPixel;
-        totalBytes += level.size;
-        width = std::max(1u, width / 2);
-        height = std::max(1u, height / 2);
-    }
-
-    std::vector<std::byte> pixels(static_cast<usize>(totalBytes));
+    std::vector<std::byte> pixels(static_cast<usize>(levels.back().offset + levels.back().size));
     std::memcpy(pixels.data(), image.pixels.data() + base.offset, static_cast<usize>(base.size));
     const std::span<std::byte> all(pixels);
     for (usize i = 1; i < levels.size(); ++i)

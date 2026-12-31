@@ -11,11 +11,28 @@
 namespace kay::assets
 {
 
-// Largest width or height of an image in v0.1, where textures are not compressed (ARCHITECTURE.md §5).
+// Largest width or height of an image (ARCHITECTURE.md §5): of one that is not compressed, and of one that
+// is. At its limit a compressed image takes as much video memory as the other: a quarter for each pixel.
 inline constexpr u32 kMaxImageSize = 1024;
+inline constexpr u32 kMaxCompressedImageSize = 2048;
 
-// Bytes per pixel of every Image: 8-bit red, green, blue and alpha.
+// Bytes per pixel of the images that are not compressed: 8-bit red, green, blue and alpha.
 inline constexpr u32 kImageBytesPerPixel = 4;
+
+// How the pixels of an Image are stored.
+enum class PixelFormat : u8
+{
+    Rgba8, // kImageBytesPerPixel bytes for each pixel
+    // Blocks of 4 x 4 pixels, which only the cooker makes (kay::import::buildTexture) and only the GPU reads:
+    Bc4, // 8 bytes a block: one value, in red
+    Bc5, // 16 bytes: two values, in red and green, such as the x and y of a normal map
+    Bc7, // 16 bytes: red, green, blue and alpha
+};
+
+// "RGBA8", "BC4", "BC5", "BC7".
+[[nodiscard]] std::string_view toString(PixelFormat format);
+// The bytes of `width` x `height` pixels: whole blocks, also where the image ends in the middle of one.
+[[nodiscard]] u64 pixelBytes(PixelFormat format, u32 width, u32 height);
 
 // How the color channels are encoded. Alpha is always linear.
 enum class ColorSpace : u8
@@ -35,22 +52,28 @@ struct ImageLevel
     u32 width = 0;
     u32 height = 0;
     u64 offset = 0; // first byte in Image::pixels
-    u64 size = 0;   // width * height * kImageBytesPerPixel
+    u64 size = 0;   // pixelBytes of the image's format
 };
 
-// An RGBA8 image with its mipmaps: level 0 is the largest, and each level halves the previous one (rounding
+// The first `count` levels of an image whose level 0 is `width` x `height`, one after the other in its
+// pixels.
+[[nodiscard]] std::vector<ImageLevel> imageLevels(PixelFormat format, u32 width, u32 height, u32 count);
+
+// An image with its mipmaps: level 0 is the largest, and each level halves the previous one (rounding
 // down, never below 1) down to the last. The levels are stored one after the other in `pixels`, rows from the
-// top, without padding.
+// top (of blocks, in the compressed formats), without padding.
 struct Image
 {
     u32 width = 0; // of level 0
     u32 height = 0;
+    PixelFormat format = PixelFormat::Rgba8;
     ColorSpace colorSpace = ColorSpace::Srgb;
     std::vector<ImageLevel> levels;
     std::vector<std::byte> pixels;
 
     // The pixels of one level; `level` must be < levels.size().
     [[nodiscard]] std::span<const std::byte> levelPixels(u32 level) const;
+    [[nodiscard]] std::span<std::byte> levelPixels(u32 level);
 };
 
 struct ImageLoadOptions
@@ -67,9 +90,10 @@ struct ImageLoadOptions
 [[nodiscard]] Image imageFromPixels(u32 width, u32 height, std::vector<std::byte> pixels,
                                     std::string_view name, const ImageLoadOptions& options = {});
 
-// Rebuilds every level after the first from level 0, with a box filter: each pixel is the average of the
-// pixels it covers in the level above (2x2, or up to 3x3 where a side is odd). sRGB images are averaged in
-// linear space.
+// Rebuilds every level after the first of an RGBA8 image from level 0, with a box filter: each pixel is the
+// average of the pixels it covers in the level above (2x2, or up to 3x3 where a side is odd). sRGB images are
+// averaged in linear space. Fast, for the images read from their sources; the cooker has better filters
+// (kay::import::buildTexture).
 void generateMips(Image& image);
 
 // Number of levels of a full mipmap chain: 1 + log2 of the larger side, rounded down.

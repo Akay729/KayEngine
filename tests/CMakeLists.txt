@@ -31,6 +31,7 @@ add_executable(kay-tests
     import/ImageFileTests.cpp
     import/LightsFileTests.cpp
     import/MeshOptimizerTests.cpp
+    import/TextureBuilderTests.cpp
     io/CompressionTests.cpp
     io/FileSystemTests.cpp
     io/JsonTests.cpp

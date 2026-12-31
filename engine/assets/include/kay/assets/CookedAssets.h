@@ -8,8 +8,10 @@
 #include <vector>
 
 #include "kay/assets/Image.h"
+#include "kay/assets/Ktx2.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Guid.h"
+#include "kay/core/Types.h"
 
 namespace kay
 {
@@ -32,8 +34,6 @@ namespace kay::assets
 // A mesh. Its name is in the scene that uses it.
 [[nodiscard]] std::optional<SceneMesh> readCookedMesh(std::span<const std::byte> file, std::string_view name);
 
-[[nodiscard]] std::optional<Image> readCookedImage(std::span<const std::byte> file, std::string_view name);
-
 // A scene, whose meshes and images are files of their own.
 struct CookedScene
 {
@@ -47,13 +47,16 @@ struct CookedScene
 
 // Reads the scene `guid` with its meshes and its images from `folder`, such as "content:/.cooked": the same
 // SceneAsset that kay::import::loadGltf gives for the source, but for what the cooker improved, the order of
-// the triangles and the levels of detail among it. With `jobs` the files are read and decoded on its threads;
-// without, one after the other. nullopt, after logging why, when one of the files cannot be read.
+// the triangles, the levels of detail and the compressed images among it. The levels of the images larger
+// than `maxImageSize` pixels on either side are left out (readKtx2). With `jobs` the files are read and
+// decoded on its threads; without, one after the other. nullopt, after logging why, when one of the files
+// cannot be read.
 [[nodiscard]] std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::string_view folder,
-                                                        const Guid& guid, JobSystem* jobs = nullptr);
+                                                        const Guid& guid, JobSystem* jobs = nullptr,
+                                                        u32 maxImageSize = kAnyImageSize);
 
-// Reads the image `guid` from `folder`.
+// Reads the image `guid` from `folder`; `maxImageSize` as for loadCookedScene.
 [[nodiscard]] std::optional<Image> loadCookedImage(const io::FileSystem& files, std::string_view folder,
-                                                   const Guid& guid);
+                                                   const Guid& guid, u32 maxImageSize = kAnyImageSize);
 
 } // namespace kay::assets

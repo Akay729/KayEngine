@@ -411,6 +411,30 @@ TEST_CASE("render::GBufferPass: textures, normal maps and instance transforms")
         REQUIRE(mesh.has_value());
         checkNormal(drawMiddlePixel(fixture, viewOf(*mesh)).normal, 1.0f, 0.0f);
     }
+    SUBCASE("a normal map of the cooker has x and y alone, and z follows from them")
+    {
+        // (0.6, 0, 0.8) as one BC5 block: two values for each channel, the same, and every pixel takes the
+        // first. Octahedral, x is 0.6 / (0.6 + 0.8).
+        SceneImage image;
+        image.name = "test: BC5";
+        image.image.width = 1;
+        image.image.height = 1;
+        image.image.format = kay::assets::PixelFormat::Bc5;
+        image.image.colorSpace = ColorSpace::Linear;
+        image.image.levels = kay::assets::imageLevels(image.image.format, 1, 1, 1);
+        image.image.pixels.resize(16);
+        image.image.pixels[0] = image.image.pixels[1] = std::byte{204};
+        image.image.pixels[8] = image.image.pixels[9] = std::byte{128};
+        material.normalTexture = 0;
+        const std::optional<u32> mesh = fixture.assets->addAsset(squareAsset(material, {image}));
+        REQUIRE(mesh.has_value());
+        checkNormal(drawMiddlePixel(fixture, viewOf(*mesh)).normal, 0.6f / 1.4f, 0.0f);
+        // The scale makes x and y smaller, and leaves z: (0.3, 0, 0.8), then normalized.
+        material.normalScale = 0.5f;
+        const std::optional<u32> flatter = fixture.assets->addAsset(squareAsset(material, {image}));
+        REQUIRE(flatter.has_value());
+        checkNormal(drawMiddlePixel(fixture, viewOf(*flatter)).normal, 0.3f / 1.1f, 0.0f);
+    }
     SUBCASE("without tangents the normal map is not used")
     {
         material.normalTexture = 0;

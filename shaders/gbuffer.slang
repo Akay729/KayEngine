@@ -156,10 +156,12 @@ GBufferOutput shade(VertexOutput input, bool isFrontFace, uint sampleMask, uint 
         let tangent = normalize(input.tangent.xyz - normal * dot(normal, input.tangent.xyz));
         let handedness = (input.tangent.w < 0.0 ? -1.0 : 1.0) * (mirrored ? -1.0 : 1.0);
         let bitangent = cross(normal, tangent) * handedness;
-        let xy = (sampleTexture(material.normalTexture, kSamplerLinearRepeat, input.uv).xy * 2.0 - 1.0) *
-                 material.normalScale;
+        // The cooked normal maps have x and y only (BC5): z follows from them, before the scale, which glTF
+        // applies to x and y alone.
+        let xy = sampleTexture(material.normalTexture, kSamplerLinearRepeat, input.uv).xy * 2.0 - 1.0;
         let z = sqrt(saturate(1.0 - dot(xy, xy)));
-        normal = normalize(tangent * xy.x + bitangent * xy.y + normal * z);
+        let scaled = xy * material.normalScale;
+        normal = normalize(tangent * scaled.x + bitangent * scaled.y + normal * z);
     }
 
     var roughness = material.roughnessFactor;

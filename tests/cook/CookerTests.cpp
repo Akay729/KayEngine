@@ -39,10 +39,12 @@ namespace
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::assets::ColorSpace;
 using kay::assets::CookedFileEntry;
 using kay::assets::CookedIndex;
 using kay::assets::CookedKind;
 using kay::assets::CookedSource;
+using kay::assets::PixelFormat;
 using kay::assets::SceneAsset;
 using kay::cook::CookReport;
 using kay::tests::ExpectedErrors;
@@ -92,6 +94,16 @@ public:
     {
         std::error_code error;
         REQUIRE(std::filesystem::remove(folder() / path, error));
+    }
+
+    // Changes a setting in the .meta of `source`, which must have it.
+    void set(std::string_view source, std::string_view from, std::string_view to) const
+    {
+        const std::string path = std::string(source) + ".meta";
+        std::string meta = read(path);
+        const usize at = meta.find(from);
+        REQUIRE(at != std::string::npos);
+        write(path, meta.replace(at, from.size(), to));
     }
 
     // Cooks, without the warnings that the test scene makes on purpose.
@@ -201,7 +213,14 @@ TEST_CASE("cook::cookContent: scenes, the images that no scene uses, and nothing
 TEST_CASE("cook::cookContent: a cooked scene is the one of the glTF file")
 {
     const Content content;
+    // Not compressed, so that the first level of the images has the same pixels: the cooker makes the others
+    // in its own way (tests/import/TextureBuilderTests.cpp).
     REQUIRE(content.cook().failed == 0);
+    for (const std::string_view path : {"scenes/scene.gltf", "textures/alone.png"})
+    {
+        content.set(path, "\"compressTextures\": true", "\"compressTextures\": false");
+    }
+    REQUIRE(content.cook().cooked == 2);
     const CookedIndex index = content.index();
     const CookedSource* const source = index.find("scenes/scene.gltf");
     REQUIRE(source != nullptr);
@@ -230,8 +249,12 @@ TEST_CASE("cook::cookContent: a cooked scene is the one of the glTF file")
     {
         CAPTURE(i);
         CHECK(cooked->images[i].name == gltf->images[i].name);
-        CHECK(cooked->images[i].image.width == gltf->images[i].image.width);
-        CHECK((cooked->images[i].image.pixels == gltf->images[i].image.pixels));
+        const kay::assets::Image& image = cooked->images[i].image;
+        CHECK(image.width == gltf->images[i].image.width);
+        CHECK((image.format == PixelFormat::Rgba8));
+        CHECK((image.colorSpace == gltf->images[i].image.colorSpace));
+        CHECK(image.levels.size() == gltf->images[i].image.levels.size());
+        CHECK(std::ranges::equal(image.levelPixels(0), gltf->images[i].image.levelPixels(0)));
     }
     REQUIRE(cooked->materials.size() == gltf->materials.size());
     for (usize i = 0; i < gltf->materials.size(); ++i)
@@ -258,7 +281,7 @@ TEST_CASE("cook::cookContent: a cooked scene is the one of the glTF file")
         kay::import::loadImage(content.folder() / "textures" / "alone.png");
     REQUIRE(cookedImage.has_value());
     REQUIRE(image.has_value());
-    CHECK((cookedImage->pixels == image->pixels));
+    CHECK(std::ranges::equal(cookedImage->levelPixels(0), image->levelPixels(0)));
 }
 
 TEST_CASE("cook::cookContent: what has not changed is not made again")
@@ -323,11 +346,21 @@ TEST_CASE("cook::cookContent: the settings of the .meta file")
     REQUIRE(content.cook().failed == 0);
     const CookedIndex before = content.index();
 
-    // An image cooked as numbers and not as a color: the levels after the first come out different.
-    std::string meta = content.read("textures/alone.png.meta");
-    const usize at = meta.find("srgb");
-    REQUIRE(at != std::string::npos);
-    content.write("textures/alone.png.meta", meta.replace(at, 4, "linear"));
+    // The images are compressed, each one for its use.
+    const CookedSource* const scene = before.find("scenes/scene.gltf");
+    REQUIRE(scene != nullptr);
+    const std::optional<SceneAsset> cooked =
+        kay::assets::loadCookedScene(content.files(), "content:/.cooked", scene->guid);
+    REQUIRE(cooked.has_value());
+    REQUIRE(cooked->images.size() == 3);
+    CHECK((cooked->images[0].image.format == PixelFormat::Bc7));
+    CHECK((cooked->images[0].image.colorSpace == ColorSpace::Srgb));
+    CHECK((cooked->images[1].image.format == PixelFormat::Bc7));
+    CHECK((cooked->images[1].image.colorSpace == ColorSpace::Linear));
+    CHECK((cooked->images[2].image.format == PixelFormat::Bc5));
+
+    // An image cooked as one number and not as a color.
+    content.set("textures/alone.png", "colorAndAlpha", "mask");
     CookReport report = content.cook();
     CHECK(report.cooked == 1);
     CHECK(report.upToDate == 1);
@@ -338,7 +371,8 @@ TEST_CASE("cook::cookContent: the settings of the .meta file")
     const std::optional<kay::assets::Image> image = kay::assets::loadCookedImage(
         content.files(), "content:/.cooked", after.find("textures/alone.png")->guid);
     REQUIRE(image.has_value());
-    CHECK((image->colorSpace == kay::assets::ColorSpace::Linear));
+    CHECK((image->format == PixelFormat::Bc4));
+    CHECK((image->colorSpace == ColorSpace::Linear));
 
     // A .meta with a mistake is an error, and is left as it is: the Guid inside it must not be lost. What was
     // cooked before stays.
@@ -346,7 +380,11 @@ TEST_CASE("cook::cookContent: the settings of the .meta file")
                                          "{\"version\": 2, \"guid\": \"00000000000000010000000000000002\"}",
                                          "{\"version\": 1, \"guid\": \"0123\"}",
                                          "{\"version\": 1, \"guid\": \"00000000000000010000000000000002\", "
-                                         "\"import\": {\"colorSpace\": \"red\"}}",
+                                         "\"import\": {\"use\": \"red\"}}",
+                                         "{\"version\": 1, \"guid\": \"00000000000000010000000000000002\", "
+                                         "\"import\": {\"compressTextures\": 1}}",
+                                         "{\"version\": 1, \"guid\": \"00000000000000010000000000000002\", "
+                                         "\"import\": {\"textureReduction\": 11}}",
                                          "{\"version\": 1, \"guid\": \"00000000000000010000000000000002\", "
                                          "\"import\": {\"closedParts\": true}}"})
     {
@@ -392,13 +430,16 @@ TEST_CASE("cook::cookContent: sources that move, go away, or come with the .meta
     CHECK(content.cook().cooked == 1);
     CHECK(content.index().find("textures/other.jpg") != nullptr);
 
-    // Gone: its cooked files go too, and nothing else of the folder does.
+    // Gone: its cooked files go too, with those that an older kay-cook called by other names, and nothing
+    // else of the folder does.
+    content.write(".cooked/" + kay::toString(guid) + ".kimage", "of the cooker of before");
     content.write(".cooked/notes.txt", "of somebody else");
     content.write(".cooked/name.kimage", "of somebody else too");
     content.remove("scenes/scene.gltf");
     report = content.cook();
     CHECK(report.failed == 0);
     CHECK(report.filesRemoved > 0);
+    CHECK_FALSE(content.files().info("content:/.cooked/" + kay::toString(guid) + ".kimage").has_value());
     CHECK(content.read(".cooked/notes.txt") == "of somebody else");
     CHECK(content.read(".cooked/name.kimage") == "of somebody else too");
     // The images that were of the scene stand alone now.

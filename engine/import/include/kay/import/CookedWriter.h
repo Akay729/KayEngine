@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "kay/assets/CookedFile.h"
-#include "kay/assets/Image.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Hash.h"
@@ -44,10 +43,9 @@ private:
     std::vector<Section> m_sections;
 };
 
-// The files that assets::readCookedMesh, readCookedImage and readCookedScene read. `key` says what they were
-// made from (assets::CookedHeader::key).
+// The files that assets::readCookedMesh and readCookedScene read; those of the images are KTX2 files
+// (Ktx2Writer.h). `key` says what they were made from (assets::CookedHeader::key).
 [[nodiscard]] std::vector<std::byte> writeCookedMesh(const assets::SceneMesh& mesh, const Hash128& key);
-[[nodiscard]] std::vector<std::byte> writeCookedImage(const assets::Image& image, const Hash128& key);
 // Of the meshes and of the images of `scene` only the names count: what is in them has files of its own,
 // which `meshes` and `images` name in the same order.
 [[nodiscard]] std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene,

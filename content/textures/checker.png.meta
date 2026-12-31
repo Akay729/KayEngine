@@ -2,6 +2,8 @@
     "version": 1,
     "guid": "09f286ce131a4b22a95eab8de8588321",
     "import": {
-        "colorSpace": "srgb"
+        "use": "color",
+        "compressTextures": true,
+        "textureReduction": 0.0
     }
 }

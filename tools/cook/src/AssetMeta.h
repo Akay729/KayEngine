@@ -11,10 +11,10 @@
 #include <string_view>
 
 #include "kay/assets/CookedFile.h"
-#include "kay/assets/Image.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Hash.h"
 #include "kay/import/MeshOptimizer.h"
+#include "kay/import/TextureBuilder.h"
 
 namespace kay::io
 {
@@ -29,9 +29,10 @@ struct AssetMeta
     Guid guid;
     // Of a scene: "levelsOfDetail" and "closedParts", both true unless the file says otherwise.
     import::MeshOptimizerOptions meshes;
-    // Of an image that no scene uses: "colorSpace", "srgb" (the default) or "linear". The images of a scene
-    // have the one that their use asks for.
-    assets::ColorSpace colorSpace = assets::ColorSpace::Srgb;
+    // Of both, for the images: "compressTextures", true, and "textureReduction", 0
+    // (TextureOptions::reduction). Of an image that no scene uses also "use", a name of TextureUse,
+    // "colorAndAlpha" unless the file says otherwise. In a scene the materials say how they use each image.
+    import::TextureOptions textures;
 };
 
 // The path of the .meta of `source`.
@@ -45,5 +46,6 @@ struct AssetMeta
 
 // Adds to `hasher` everything of `meta` that changes what is cooked.
 void addTo(Hasher& hasher, const AssetMeta& meta);
+void addTo(Hasher& hasher, const import::TextureOptions& options);
 
 } // namespace kay::cook

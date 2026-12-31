@@ -7,8 +7,9 @@
 #include <string>
 #include <vector>
 
-#include "kay/assets/Image.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/core/Types.h"
+#include "kay/import/TextureBuilder.h"
 
 namespace kay
 {
@@ -41,7 +42,10 @@ namespace kay::import
 struct EncodedImage
 {
     std::string name; // like assets::SceneImage::name
-    assets::ColorSpace colorSpace = assets::ColorSpace::Srgb;
+    // What all the materials that use it read in it, and the largest alpha cutoff among those that cut its
+    // surface (TextureOptions::alphaCutoff).
+    TextureUse use = TextureUse::Color;
+    f32 alphaCutoff = 0.0f;
     std::vector<std::byte> bytes; // decodeImage reads them
 };
 

@@ -6,6 +6,7 @@
 #include <format>
 #include <iterator>
 
+#include "kay/assets/Ktx2.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 
@@ -64,7 +65,8 @@ std::optional<CookedKind> cookedKindFromText(std::string_view text)
 
 std::string cookedFileName(const Guid& guid, CookedKind kind)
 {
-    return std::format("{}.k{}", toString(guid), toString(kind));
+    return std::format("{}.{}", toString(guid),
+                       kind == CookedKind::Image ? "ktx2" : std::format("k{}", toString(kind)));
 }
 
 u32 cookedVersion(CookedKind kind)
@@ -76,7 +78,7 @@ u32 cookedVersion(CookedKind kind)
         case CookedKind::Mesh:
             return 1;
         case CookedKind::Image:
-            return 1;
+            return 2;
     }
     return 0;
 }
@@ -142,9 +144,13 @@ std::span<const std::byte> CookedReader::bytes(const CookedSection& section) con
     return m_file.subspan(static_cast<usize>(section.offset), static_cast<usize>(section.size));
 }
 
-std::optional<Hash128> cookedKey(std::span<const std::byte> file, CookedKind kind)
+std::optional<Hash128> cookedKey(std::span<const std::byte> start, CookedKind kind)
 {
-    const std::optional<CookedHeader> header = readHeader(file);
+    if (kind == CookedKind::Image)
+    {
+        return ktx2Key(start);
+    }
+    const std::optional<CookedHeader> header = readHeader(start);
     if (!header || header->containerVersion != kCookedContainerVersion ||
         header->kind != static_cast<u32>(kind) || header->version != cookedVersion(kind))
     {

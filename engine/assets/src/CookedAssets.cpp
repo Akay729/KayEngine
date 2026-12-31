@@ -14,6 +14,7 @@
 
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedRecords.h"
+#include "kay/assets/Ktx2.h"
 #include "kay/assets/Mesh.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
@@ -256,49 +257,6 @@ std::optional<SceneMesh> readCookedMesh(std::span<const std::byte> file, std::st
     return mesh;
 }
 
-std::optional<Image> readCookedImage(std::span<const std::byte> file, std::string_view name)
-{
-    KAY_PROFILE_ZONE("Read cooked image");
-    const std::optional<CookedReader> reader = CookedReader::open(file, CookedKind::Image, name);
-    if (!reader)
-    {
-        return std::nullopt;
-    }
-    const auto info = reader->records<CookedImageInfo>(id(CookedImageSection::Info));
-    if (!info || info->size() != 1)
-    {
-        return damaged(name, "its size cannot be read");
-    }
-    const CookedImageInfo& record = info->front();
-    if (record.width == 0 || record.height == 0 || record.width > kMaxCookedImageSize ||
-        record.height > kMaxCookedImageSize || record.levelCount == 0 ||
-        record.levelCount > mipLevelCount(record.width, record.height) ||
-        record.colorSpace > id(ColorSpace::Linear))
-    {
-        return damaged(name, "its size or its levels make no sense");
-    }
-    Image image;
-    image.width = record.width;
-    image.height = record.height;
-    image.colorSpace = static_cast<ColorSpace>(record.colorSpace);
-    u64 offset = 0;
-    for (u32 level = 0; level < record.levelCount; ++level)
-    {
-        const u32 width = std::max(1u, record.width >> level);
-        const u32 height = std::max(1u, record.height >> level);
-        const u64 size = u64{width} * height * kImageBytesPerPixel;
-        image.levels.push_back(ImageLevel{width, height, offset, size});
-        offset += size;
-    }
-    std::optional<std::vector<std::byte>> pixels = reader->records<std::byte>(id(CookedImageSection::Pixels));
-    if (!pixels || pixels->size() != offset)
-    {
-        return damaged(name, "its pixels do not match its size");
-    }
-    image.pixels = std::move(*pixels);
-    return image;
-}
-
 std::optional<CookedScene> readCookedScene(std::span<const std::byte> file, std::string_view name)
 {
     const std::optional<CookedReader> reader = CookedReader::open(file, CookedKind::Scene, name);
@@ -352,7 +310,7 @@ std::optional<CookedScene> readCookedScene(std::span<const std::byte> file, std:
 }
 
 std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::string_view folder,
-                                          const Guid& guid, JobSystem* jobs)
+                                          const Guid& guid, JobSystem* jobs, u32 maxImageSize)
 {
     KAY_PROFILE_ZONE("Load cooked scene");
     const Stopwatch stopwatch;
@@ -404,7 +362,7 @@ std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::stri
             else
             {
                 SceneImage& target = asset.images[i - meshCount];
-                std::optional<Image> image = readCookedImage(*bytes, describe(target.name, partPath));
+                std::optional<Image> image = readKtx2(*bytes, describe(target.name, partPath), maxImageSize);
                 if (!image)
                 {
                     complete = false;
@@ -450,7 +408,8 @@ std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::stri
     return std::move(scene->asset);
 }
 
-std::optional<Image> loadCookedImage(const io::FileSystem& files, std::string_view folder, const Guid& guid)
+std::optional<Image> loadCookedImage(const io::FileSystem& files, std::string_view folder, const Guid& guid,
+                                     u32 maxImageSize)
 {
     const std::string path = cookedPath(folder, guid, CookedKind::Image);
     const std::optional<std::vector<std::byte>> file = files.readFile(path);
@@ -458,7 +417,7 @@ std::optional<Image> loadCookedImage(const io::FileSystem& files, std::string_vi
     {
         return std::nullopt;
     }
-    return readCookedImage(*file, path);
+    return readKtx2(*file, path, maxImageSize);
 }
 
 } // namespace kay::assets

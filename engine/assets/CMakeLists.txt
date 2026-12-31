@@ -8,6 +8,7 @@ target_sources(kay-assets
         src/CookedFile.cpp
         src/CookedIndex.cpp
         src/Image.cpp
+        src/Ktx2.cpp
         src/Mesh.cpp
         src/SceneAsset.cpp
         src/SphereGrid.cpp
@@ -20,6 +21,7 @@ target_sources(kay-assets
             include/kay/assets/CookedIndex.h
             include/kay/assets/CookedRecords.h
             include/kay/assets/Image.h
+            include/kay/assets/Ktx2.h
             include/kay/assets/Mesh.h
             include/kay/assets/SceneAsset.h
             include/kay/assets/SphereGrid.h)

@@ -9,6 +9,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -19,6 +20,7 @@
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/CookedRecords.h"
+#include "kay/assets/Ktx2.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/assets/SphereGrid.h"
@@ -27,6 +29,7 @@
 #include "kay/core/Types.h"
 #include "kay/import/CookedWriter.h"
 #include "kay/import/Gltf.h"
+#include "kay/import/Ktx2Writer.h"
 #include "kay/import/MeshOptimizer.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/Json.h"
@@ -36,12 +39,14 @@ using kay::Hash128;
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::assets::ColorSpace;
 using kay::assets::CookedHeader;
 using kay::assets::CookedKind;
 using kay::assets::CookedReader;
 using kay::assets::Image;
 using kay::assets::MeshPart;
 using kay::assets::MeshVertex;
+using kay::assets::PixelFormat;
 using kay::assets::SceneAsset;
 using kay::assets::SceneMesh;
 using kay::tests::ExpectedErrors;
@@ -83,6 +88,14 @@ constexpr Hash128 kKey{0x1111222233334444ull, 0x5555666677778888ull};
         pixels[i] = static_cast<std::byte>(i * 7);
     }
     return kay::assets::imageFromPixels(13, 7, std::move(pixels), "test");
+}
+
+// The KTX2 file of `image`.
+[[nodiscard]] Bytes ktx2Of(const Image& image)
+{
+    const std::optional<Bytes> file = kay::import::writeKtx2(image, kKey);
+    REQUIRE(file.has_value());
+    return *file;
 }
 
 // The scene of the tests, with every kind of thing in it.
@@ -142,10 +155,29 @@ void checkSameParts(const SceneMesh& actual, const SceneMesh& expected)
     return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(MeshVertex)) == 0;
 }
 
-// `file` with its hash computed again, as if it had been written like this.
-void sign(Bytes& file)
+// `file`, a KTX2, with its hash computed again, when the hash still has its place.
+void signKtx2(Bytes& file)
 {
-    if (file.size() >= sizeof(CookedHeader))
+    const std::string key = std::string(kay::assets::kKtx2HashKey) + '\0';
+    const auto found = std::ranges::search(file, std::as_bytes(std::span(key))).begin();
+    if (static_cast<usize>(file.end() - found) >= key.size() + 32)
+    {
+        const auto at = static_cast<usize>(found - file.begin()) + key.size();
+        const std::span<std::byte> digits = std::span(file).subspan(at, 32);
+        const std::string hash = kay::toString(kay::assets::ktx2ContentHash(file, digits));
+        REQUIRE(hash.size() == digits.size());
+        std::memcpy(digits.data(), hash.data(), digits.size());
+    }
+}
+
+// `file` with its hash computed again, as if it had been written like this.
+void sign(CookedKind kind, Bytes& file)
+{
+    if (kind == CookedKind::Image)
+    {
+        signKtx2(file);
+    }
+    else if (file.size() >= sizeof(CookedHeader))
     {
         const u64 size = file.size();
         std::memcpy(file.data() + offsetof(CookedHeader, fileSize), &size, sizeof(size));
@@ -165,7 +197,7 @@ void sign(Bytes& file)
         case CookedKind::Mesh:
             return kay::assets::readCookedMesh(file, "test").has_value();
         case CookedKind::Image:
-            return kay::assets::readCookedImage(file, "test").has_value();
+            return kay::assets::readKtx2(file, "test").has_value();
     }
     return false;
 }
@@ -180,7 +212,7 @@ struct TestFile
 {
     const SceneAsset scene = testScene();
     return {{CookedKind::Mesh, kay::import::writeCookedMesh(sphereMesh(), kKey)},
-            {CookedKind::Image, kay::import::writeCookedImage(smallImage(), kKey)},
+            {CookedKind::Image, ktx2Of(smallImage())},
             {CookedKind::Scene, kay::import::writeCookedScene(scene, newGuids(scene.meshes.size()),
                                                               newGuids(scene.images.size()), kKey)}};
 }
@@ -237,18 +269,79 @@ TEST_CASE("assets::readCookedMesh: the mesh that was written")
     CHECK(empty->parts.empty());
 }
 
-TEST_CASE("assets::readCookedImage: the image that was written")
+TEST_CASE("assets::readKtx2: the image that was written, in every format")
 {
-    const Image image = smallImage();
-    const std::optional<Image> read =
-        kay::assets::readCookedImage(kay::import::writeCookedImage(image, kKey), "test");
-    REQUIRE(read.has_value());
-    CHECK(read->width == 13);
-    CHECK(read->height == 7);
-    CHECK((read->colorSpace == image.colorSpace));
-    CHECK(read->levels.size() == image.levels.size());
-    CHECK((read->pixels == image.pixels));
-    CHECK(std::ranges::equal(read->levelPixels(2), image.levelPixels(2)));
+    struct Format
+    {
+        PixelFormat format = PixelFormat::Rgba8;
+        ColorSpace colorSpace = ColorSpace::Linear;
+    };
+    for (const Format& format :
+         {Format{PixelFormat::Rgba8, ColorSpace::Srgb}, Format{PixelFormat::Rgba8, ColorSpace::Linear},
+          Format{PixelFormat::Bc4, ColorSpace::Linear}, Format{PixelFormat::Bc5, ColorSpace::Linear},
+          Format{PixelFormat::Bc7, ColorSpace::Linear}, Format{PixelFormat::Bc7, ColorSpace::Srgb}})
+    {
+        CAPTURE(kay::assets::toString(format.format));
+        CAPTURE(static_cast<u32>(format.colorSpace));
+        Image image;
+        image.width = 13;
+        image.height = 70;
+        image.format = format.format;
+        image.colorSpace = format.colorSpace;
+        image.levels = kay::assets::imageLevels(image.format, 13, 70, kay::assets::mipLevelCount(13, 70));
+        REQUIRE(image.levels.size() == 7);
+        image.pixels.resize(static_cast<usize>(image.levels.back().offset + image.levels.back().size));
+        for (usize i = 0; i < image.pixels.size(); ++i)
+        {
+            image.pixels[i] = static_cast<std::byte>(i * 7);
+        }
+        const Bytes file = ktx2Of(image);
+
+        const std::optional<Image> read = kay::assets::readKtx2(file, "test");
+        REQUIRE(read.has_value());
+        CHECK(read->width == 13);
+        CHECK(read->height == 70);
+        CHECK((read->format == image.format));
+        CHECK((read->colorSpace == image.colorSpace));
+        REQUIRE(read->levels.size() == image.levels.size());
+        CHECK((read->pixels == image.pixels));
+
+        // Smaller than asked: the levels from the first that fits, and at least one.
+        const std::array<std::array<u32, 3>, 6> limits = {
+            {{100, 0, 7}, {70, 0, 7}, {69, 1, 6}, {8, 3, 4}, {1, 6, 1}, {0, 6, 1}}};
+        for (const auto& [limit, first, levels] : limits)
+        {
+            CAPTURE(limit);
+            const std::optional<Image> small = kay::assets::readKtx2(file, "test", limit);
+            REQUIRE(small.has_value());
+            CHECK(small->width == image.levels[first].width);
+            CHECK(small->height == image.levels[first].height);
+            REQUIRE(small->levels.size() == levels);
+            for (u32 level = 0; level < levels; ++level)
+            {
+                CHECK(std::ranges::equal(std::as_const(*small).levelPixels(level),
+                                         std::as_const(image).levelPixels(first + level)));
+            }
+        }
+
+        // What it was made from is in its first bytes.
+        const std::span<const std::byte> start =
+            std::span(file).first(std::min<usize>(file.size(), kay::assets::kCookedKeyBytes));
+        CHECK((kay::assets::ktx2Key(start) == kKey));
+        CHECK((kay::assets::cookedKey(start, CookedKind::Image) == kKey));
+        CHECK_FALSE(kay::assets::cookedKey(start, CookedKind::Mesh).has_value());
+        CHECK_FALSE(kay::assets::ktx2Key(start.first(100)).has_value());
+    }
+    // The longest table of levels leaves the key there too.
+    Image line;
+    line.width = 16384;
+    line.height = 1;
+    line.format = PixelFormat::Bc7;
+    line.levels = kay::assets::imageLevels(line.format, 16384, 1, 15);
+    line.pixels.resize(static_cast<usize>(line.levels.back().offset + line.levels.back().size));
+    const Bytes file = ktx2Of(line);
+    CHECK((kay::assets::ktx2Key(
+               std::span(file).first(std::min<usize>(file.size(), kay::assets::kCookedKeyBytes))) == kKey));
 }
 
 TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
@@ -274,7 +367,7 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
     }
     for (usize i = 0; i < images.size(); ++i)
     {
-        save(images[i], CookedKind::Image, kay::import::writeCookedImage(scene.images[i].image, kKey));
+        save(images[i], CookedKind::Image, ktx2Of(scene.images[i].image));
     }
     kay::io::FileSystem files;
     REQUIRE(files.mount("content", scratch.path()));
@@ -419,7 +512,7 @@ TEST_CASE("assets: a cooked file that says false things of itself does no harm")
             {
                 changed.resize(random() % changed.size());
             }
-            sign(changed);
+            sign(file.kind, changed);
             if (!read(file.kind, changed))
             {
                 ++refused;
@@ -430,6 +523,13 @@ TEST_CASE("assets: a cooked file that says false things of itself does no harm")
                 REQUIRE(mesh.has_value());
                 REQUIRE(std::ranges::all_of(mesh->indices,
                                             [&mesh](u32 index) { return index < mesh->vertices.size(); }));
+            }
+            else if (file.kind == CookedKind::Image)
+            {
+                const std::optional<Image> image = kay::assets::readKtx2(changed, "test");
+                REQUIRE(image.has_value());
+                REQUIRE_FALSE(image->levels.empty());
+                REQUIRE(image->levels.back().offset + image->levels.back().size == image->pixels.size());
             }
         }
         CHECK(refused > kTries / 4);

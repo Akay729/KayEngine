@@ -21,6 +21,7 @@
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Image.h"
+#include "kay/assets/Ktx2.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
@@ -33,8 +34,10 @@
 #include "kay/import/CookedWriter.h"
 #include "kay/import/Gltf.h"
 #include "kay/import/ImageFile.h"
+#include "kay/import/Ktx2Writer.h"
 #include "kay/import/LightsFile.h"
 #include "kay/import/MeshOptimizer.h"
+#include "kay/import/TextureBuilder.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/Json.h"
 
@@ -51,7 +54,7 @@ using assets::CookedSource;
 // Goes up when the cooker makes something else of the same source, a better order of the triangles for
 // example: then everything is cooked again. The formats of the files have versions of their own
 // (assets::cookedVersion).
-constexpr u32 kCookerVersion = 2;
+constexpr u32 kCookerVersion = 3;
 
 constexpr std::string_view kContent = "content:/";
 constexpr std::string_view kCooked = "cooked:/";
@@ -157,6 +160,7 @@ struct SourceFiles
         hasher.add(assets::cookedVersion(kind));
     }
     hasher.add(assets::kMaxImageSize);
+    hasher.add(assets::kMaxCompressedImageSize);
     addTo(hasher, meta);
     const auto addFile = [&](const std::string& path)
     {
@@ -201,13 +205,15 @@ struct SourceFiles
 }
 
 // Of an image as its file has it.
-[[nodiscard]] Hash128 imageKey(std::span<const std::byte> encoded, assets::ColorSpace colorSpace)
+[[nodiscard]] Hash128 imageKey(std::span<const std::byte> encoded, const import::TextureOptions& options)
 {
     Hasher hasher;
     hasher.add("image");
     hasher.add(kCookerVersion);
-    hasher.add(static_cast<u32>(colorSpace));
+    hasher.add(assets::cookedVersion(CookedKind::Image));
     hasher.add(assets::kMaxImageSize);
+    hasher.add(assets::kMaxCompressedImageSize);
+    addTo(hasher, options);
     hasher.addBytes(encoded);
     return hasher.finish();
 }
@@ -303,13 +309,13 @@ private:
     {
         const std::string path = cookedPath(guid, kind);
         const std::optional<io::FileInfo> info = m_force ? std::nullopt : m_files.info(path);
-        if (!info || info->size < sizeof(assets::CookedHeader))
+        if (!info)
         {
             return std::nullopt;
         }
-        const std::optional<std::vector<std::byte>> header =
-            m_files.readRange(path, 0, sizeof(assets::CookedHeader));
-        if (!header || assets::cookedKey(*header, kind) != key)
+        const std::optional<std::vector<std::byte>> start =
+            m_files.readRange(path, 0, std::min<u64>(info->size, assets::kCookedKeyBytes));
+        if (!start || assets::cookedKey(*start, kind) != key)
         {
             return std::nullopt;
         }
@@ -342,22 +348,31 @@ private:
 
     [[nodiscard]] std::optional<CookedFileEntry> cookPixels(const Guid& guid,
                                                             std::span<const std::byte> encoded,
-                                                            assets::ColorSpace colorSpace,
+                                                            const import::TextureOptions& options,
                                                             std::string_view name)
     {
-        const Hash128 key = imageKey(encoded, colorSpace);
+        const Hash128 key = imageKey(encoded, options);
         if (std::optional<CookedFileEntry> file = reuse(guid, CookedKind::Image, key))
         {
             return file;
         }
-        assets::ImageLoadOptions options;
-        options.colorSpace = colorSpace;
-        const std::optional<assets::Image> image = import::decodeImage(encoded, name, options);
-        if (!image)
+        // As the file has it: buildTexture makes the levels.
+        assets::ImageLoadOptions asItIs;
+        asItIs.colorSpace = import::colorSpaceOf(options.use);
+        asItIs.generateMips = false;
+        asItIs.maxSize = assets::kAnyImageSize;
+        std::optional<assets::Image> image = import::decodeImage(encoded, name, asItIs);
+        if (image)
         {
-            return std::nullopt; // decodeImage has logged why
+            image = import::buildTexture(std::move(*image), options, name, &m_jobs);
         }
-        return write(guid, CookedKind::Image, import::writeCookedImage(*image, key));
+        const std::optional<std::vector<std::byte>> file =
+            image ? import::writeKtx2(*image, key) : std::nullopt;
+        if (!file)
+        {
+            return std::nullopt; // logged
+        }
+        return write(guid, CookedKind::Image, *file);
     }
 
     // Reads the .gltf or .glb of `cooked`, and fills its dependencies.
@@ -415,7 +430,7 @@ private:
         std::array<UniqueNames, 2> imageNames; // an image can be there twice, once for each color space
         for (const import::EncodedImage& image : images)
         {
-            const bool srgb = image.colorSpace == assets::ColorSpace::Srgb;
+            const bool srgb = import::colorSpaceOf(image.use) == assets::ColorSpace::Srgb;
             guids.push_back(derivedGuid(meta.guid, srgb ? "image, srgb" : "image, linear",
                                         imageNames[srgb ? 0 : 1].next(image.name)));
         }
@@ -434,8 +449,10 @@ private:
                                    else
                                    {
                                        const import::EncodedImage& image = images[i - meshCount];
-                                       files[i] =
-                                           cookPixels(guids[i], image.bytes, image.colorSpace, image.name);
+                                       import::TextureOptions options = meta.textures;
+                                       options.use = image.use;
+                                       options.alphaCutoff = image.alphaCutoff;
+                                       files[i] = cookPixels(guids[i], image.bytes, options, image.name);
                                    }
                                }
                            });
@@ -469,7 +486,7 @@ private:
         }
         cooked.key = *key;
         const std::optional<CookedFileEntry> file =
-            cookPixels(meta.guid, *encoded, meta.colorSpace, cooked.path);
+            cookPixels(meta.guid, *encoded, meta.textures, cooked.path);
         if (!file)
         {
             return false;
@@ -487,7 +504,8 @@ private:
     std::atomic<u32> m_filesReused = 0;
 };
 
-// Removes the cooked files that `index` does not list, and only them: names made by assets::cookedFileName.
+// Removes the cooked files that `index` does not list, and only them: a Guid and ".k" with something after
+// it, which are the names of assets::cookedFileName, in this version of the cooker and in those before.
 [[nodiscard]] u32 removeUnused(const io::FileSystem& files, const CookedIndex& index)
 {
     std::set<std::string> used;
@@ -504,17 +522,13 @@ private:
     {
         const std::string_view name = entry.name;
         const usize dot = name.find('.');
-        if (entry.isDirectory || dot == std::string_view::npos || !name.substr(dot).starts_with(".k"))
+        if (entry.isDirectory || dot == std::string_view::npos || !name.substr(dot).starts_with(".k") ||
+            !guidFromText(name.substr(0, dot)) || used.contains(entry.name))
         {
             continue;
         }
-        const std::optional<Guid> guid = guidFromText(name.substr(0, dot));
-        const std::optional<CookedKind> kind = assets::cookedKindFromText(name.substr(dot + 2));
-        if (!guid || !kind || used.contains(entry.name))
-        {
-            continue;
-        }
-        const std::optional<std::filesystem::path> path = files.nativePath(cookedPath(*guid, *kind));
+        const std::optional<std::filesystem::path> path =
+            files.nativePath(std::format("{}{}", kCooked, entry.name));
         std::error_code error;
         if (path && std::filesystem::remove(*path, error))
         {

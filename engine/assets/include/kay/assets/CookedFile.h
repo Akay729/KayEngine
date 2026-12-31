@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// The container of every cooked file: what kay-cook makes of a source, in the form the engine reads. A
-// header, the table of the sections, and the sections, which are arrays of plain records. Offsets take the
-// place of pointers, so a file is read at once and nothing in it is translated. Numbers are little-endian.
+// The container of the cooked files, what kay-cook makes of a source in the form the engine reads, but for
+// the images, which are KTX2 files (Ktx2.h). A header, the table of the sections, and the sections, which are
+// arrays of plain records. Offsets take the place of pointers, so a file is read at once and nothing in it is
+// translated. Numbers are little-endian.
 //
 // kay::import writes these files (kay/import/CookedWriter.h); CookedReader opens them. The records inside are
 // in CookedRecords.h, and what the engine makes of them in CookedAssets.h.
@@ -30,13 +31,13 @@ enum class CookedKind : u32
 {
     Scene = 1,
     Mesh = 2,
-    Image = 3,
+    Image = 3, // a KTX2 file (Ktx2.h), not one of this container
 };
 
 // "scene", "mesh", "image".
 [[nodiscard]] std::string_view toString(CookedKind kind);
 [[nodiscard]] std::optional<CookedKind> cookedKindFromText(std::string_view text);
-// The name of the file of an asset: its Guid and an extension for its kind, such as "<32 digits>.kmesh".
+// The name of the file of an asset: its Guid and ".kscene", ".kmesh" or, for an image, ".ktx2".
 [[nodiscard]] std::string cookedFileName(const Guid& guid, CookedKind kind);
 
 inline constexpr std::array<char, 4> kCookedMagic = {'K', 'A', 'Y', 'C'};
@@ -45,8 +46,8 @@ inline constexpr u32 kCookedContainerVersion = 1;
 // Where each section starts: a multiple of this.
 inline constexpr usize kCookedAlignment = 16;
 
-// The version of the records of a kind of file: it changes with them. A file with another version is refused,
-// and kay-cook makes it again.
+// The version of what is in a kind of file: it changes with it, and then kay-cook makes the files again. In
+// this container it is in the header too, and a file with another version is refused.
 [[nodiscard]] u32 cookedVersion(CookedKind kind);
 
 struct CookedHeader
@@ -120,8 +121,10 @@ private:
     std::vector<CookedSection> m_sections;
 };
 
-// The key in the header of `file`, without checking the rest: to know whether a cooked file is up to date.
-// nullopt when it is not a cooked file of this kind and of the version this engine reads.
-[[nodiscard]] std::optional<Hash128> cookedKey(std::span<const std::byte> file, CookedKind kind);
+// The key of a cooked file (CookedHeader::key, ktx2Key) from its start, kCookedKeyBytes of it or all of a
+// shorter file, without checking the rest: to know whether it is up to date. nullopt when it is not a cooked
+// file of this kind and of the version this engine reads.
+inline constexpr usize kCookedKeyBytes = 1024;
+[[nodiscard]] std::optional<Hash128> cookedKey(std::span<const std::byte> start, CookedKind kind);
 
 } // namespace kay::assets

@@ -15,66 +15,60 @@ namespace kay::cook
 namespace
 {
 
-using assets::ColorSpace;
 using assets::CookedKind;
 using io::Json;
 using io::JsonMember;
 
 constexpr i64 kMetaVersion = 1;
 
-[[nodiscard]] std::string_view toString(ColorSpace colorSpace)
-{
-    return colorSpace == ColorSpace::Srgb ? "srgb" : "linear";
-}
-
 // The settings that a kind of source has, with their values in `meta`.
 [[nodiscard]] Json settingsToJson(const AssetMeta& meta, CookedKind kind)
 {
+    std::vector<JsonMember> settings;
     if (kind == CookedKind::Scene)
     {
-        return Json::object(
-            {{"levelsOfDetail", meta.meshes.levelsOfDetail}, {"closedParts", meta.meshes.closedParts}});
+        settings = {{"levelsOfDetail", meta.meshes.levelsOfDetail}, {"closedParts", meta.meshes.closedParts}};
     }
-    return Json::object({{"colorSpace", toString(meta.colorSpace)}});
+    else
+    {
+        settings = {{"use", toString(meta.textures.use)}};
+    }
+    settings.push_back({"compressTextures", meta.textures.compress});
+    settings.push_back({"textureReduction", meta.textures.reduction});
+    return Json::object(std::move(settings));
+}
+
+[[nodiscard]] bool readBool(const Json& json, bool& value)
+{
+    const std::optional<bool> read = json.toBool();
+    value = read.value_or(value);
+    return read.has_value();
 }
 
 // Reads one setting into `meta`; false when it does not exist for this kind of source, or its value makes no
 // sense.
 [[nodiscard]] bool readSetting(const JsonMember& setting, CookedKind kind, AssetMeta& meta)
 {
+    if (setting.name == "compressTextures")
+    {
+        return readBool(setting.value, meta.textures.compress);
+    }
+    if (setting.name == "textureReduction")
+    {
+        const f64 value = setting.value.toReal().value_or(-1.0);
+        meta.textures.reduction = static_cast<f32>(value);
+        return value >= 0.0 && value <= f64{import::kMaxTextureReduction};
+    }
     if (kind == CookedKind::Scene)
     {
-        const std::optional<bool> value = setting.value.toBool();
-        if (!value)
-        {
-            return false;
-        }
-        if (setting.name == "levelsOfDetail")
-        {
-            meta.meshes.levelsOfDetail = *value;
-            return true;
-        }
-        if (setting.name == "closedParts")
-        {
-            meta.meshes.closedParts = *value;
-            return true;
-        }
-        return false;
+        return (setting.name == "levelsOfDetail" && readBool(setting.value, meta.meshes.levelsOfDetail)) ||
+               (setting.name == "closedParts" && readBool(setting.value, meta.meshes.closedParts));
     }
-    const std::string* const value = setting.value.string();
-    if (setting.name != "colorSpace" || value == nullptr)
-    {
-        return false;
-    }
-    for (const ColorSpace colorSpace : {ColorSpace::Srgb, ColorSpace::Linear})
-    {
-        if (*value == toString(colorSpace))
-        {
-            meta.colorSpace = colorSpace;
-            return true;
-        }
-    }
-    return false;
+    const std::string* const text = setting.value.string();
+    const std::optional<import::TextureUse> use =
+        setting.name == "use" && text != nullptr ? import::textureUseFromText(*text) : std::nullopt;
+    meta.textures.use = use.value_or(meta.textures.use);
+    return use.has_value();
 }
 
 [[nodiscard]] std::optional<AssetMeta> readMeta(const Json& json, const std::string& path, CookedKind kind)
@@ -148,7 +142,15 @@ void addTo(Hasher& hasher, const AssetMeta& meta)
     hasher.add(meta.guid.low);
     hasher.add(u32{meta.meshes.levelsOfDetail});
     hasher.add(u32{meta.meshes.closedParts});
-    hasher.add(static_cast<u32>(meta.colorSpace));
+    addTo(hasher, meta.textures);
+}
+
+void addTo(Hasher& hasher, const import::TextureOptions& options)
+{
+    hasher.add(static_cast<u32>(options.use));
+    hasher.add(options.alphaCutoff);
+    hasher.add(u32{options.compress});
+    hasher.add(options.reduction);
 }
 
 } // namespace kay::cook

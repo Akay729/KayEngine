@@ -25,6 +25,7 @@
 #include "kay/core/Types.h"
 #include "kay/import/Gltf.h"
 #include "kay/import/ImageFile.h"
+#include "kay/import/TextureBuilder.h"
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 
@@ -46,6 +47,7 @@ using kay::assets::Material;
 using kay::assets::MeshVertex;
 using kay::assets::SceneAsset;
 using kay::assets::SceneMesh;
+using kay::import::TextureUse;
 using kay::math::Aabb;
 using kay::math::Vec3;
 using kay::tests::ExpectedErrors;
@@ -457,13 +459,22 @@ TEST_CASE("import::readGltf: the scene with its images as their files have them,
             const kay::import::EncodedImage& encoded = read->images[i];
             CHECK(encoded.name == loaded->images[i].name);
             kay::assets::ImageLoadOptions options;
-            options.colorSpace = encoded.colorSpace;
+            options.colorSpace = kay::import::colorSpaceOf(encoded.use);
             const std::optional<kay::assets::Image> image =
                 kay::import::decodeImage(encoded.bytes, encoded.name, options);
             REQUIRE(image.has_value());
             CHECK((image->colorSpace == loaded->images[i].image.colorSpace));
             CHECK((image->pixels == loaded->images[i].image.pixels));
         }
+        // What the materials read in each one. The checker is a base color, cut where its alpha is below 0.3,
+        // and an emissive color too, which has no use for the alpha: the image keeps it. The second is the
+        // roughness and the occlusion of the same material.
+        REQUIRE(read->images.size() == 3);
+        CHECK((read->images[0].use == TextureUse::ColorAndAlpha));
+        CHECK(read->images[0].alphaCutoff == doctest::Approx(0.3f));
+        CHECK((read->images[1].use == TextureUse::Data));
+        CHECK(read->images[1].alphaCutoff == 0.0f);
+        CHECK((read->images[2].use == TextureUse::Normals));
         const bool separate = name == "scene.gltf";
         const auto depends = [&](std::string_view file)
         {

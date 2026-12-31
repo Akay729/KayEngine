@@ -16,7 +16,6 @@ namespace kay::import
 namespace
 {
 
-using assets::CookedImageSection;
 using assets::CookedMeshSection;
 using assets::CookedSceneSection;
 using assets::CookedText;
@@ -134,16 +133,6 @@ std::vector<std::byte> writeCookedMesh(const assets::SceneMesh& mesh, const Hash
     writer.add<assets::CookedMeshPart>(id(CookedMeshSection::Parts), parts);
     writer.add<assets::CookedMeshLod>(id(CookedMeshSection::Lods), lods);
     return writer.finish(assets::CookedKind::Mesh, key);
-}
-
-std::vector<std::byte> writeCookedImage(const assets::Image& image, const Hash128& key)
-{
-    const assets::CookedImageInfo info{image.width, image.height, static_cast<u32>(image.levels.size()),
-                                       static_cast<u32>(image.colorSpace)};
-    CookedWriter writer;
-    writer.add(id(CookedImageSection::Info), std::span(&info, 1));
-    writer.add<std::byte>(id(CookedImageSection::Pixels), image.pixels);
-    return writer.finish(assets::CookedKind::Image, key);
 }
 
 std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::span<const Guid> meshes,

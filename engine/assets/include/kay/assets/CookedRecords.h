@@ -51,25 +51,6 @@ struct CookedMeshLod
 };
 static_assert(sizeof(CookedMeshLod) == 12);
 
-// CookedKind::Image.
-enum class CookedImageSection : u32
-{
-    Info = 1,   // one CookedImageInfo
-    Pixels = 2, // u8: RGBA8, every level from the largest, without padding
-};
-
-// The largest side of a cooked image: what every GPU of a desktop takes.
-inline constexpr u32 kMaxCookedImageSize = 16384;
-
-struct CookedImageInfo
-{
-    u32 width = 0;
-    u32 height = 0;
-    u32 levelCount = 0;
-    u32 colorSpace = 0; // ColorSpace
-};
-static_assert(sizeof(CookedImageInfo) == 16);
-
 // CookedKind::Scene.
 enum class CookedSceneSection : u32
 {
