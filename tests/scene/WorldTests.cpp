@@ -37,6 +37,8 @@ static_assert(std::is_trivially_copyable_v<Entity>);
 static_assert(!Entity{}.isValid());
 static_assert(Entity::fromParts(7, 3).index() == 7u && Entity::fromParts(7, 3).generation() == 3u);
 static_assert(Entity::fromParts(7, 3).bits() == 0x0000000300000007u);
+static_assert(Entity::fromBits(0x0000000300000007u) == Entity::fromParts(7, 3));
+static_assert(!Entity::fromBits(0).isValid());
 static_assert(!std::is_copy_constructible_v<World>);
 
 struct Health

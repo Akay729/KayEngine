@@ -1,6 +1,6 @@
 # physics
 
-> **Stato: parziale (M10.4 in corso).** Ci sono il mondo, le forme, i corpi e le query, sopra Jolt Physics; `kay-cook` prepara le forme delle mesh. I corpi non sono ancora collegati alle entità della scena.
+> **Stato: parziale (M10.4 in corso).** Ci sono il mondo, le forme, i corpi e le query, sopra Jolt Physics; `kay-cook` prepara le forme delle mesh, e [game](game.md#qualcosa-di-solido) dà un corpo alle entità della scena. Manca la scena di prova.
 
 | | |
 | --- | --- |
@@ -11,7 +11,7 @@
 
 ## A cosa serve
 
-Fa cadere, urtare e fermare gli oggetti, e risponde alle domande sullo spazio: che cosa c'è in questa direzione, ci passo, chi c'è qui dentro. Non conosce né la scena né i file: riceve forme e pose, e restituisce pose.
+Fa cadere, urtare e fermare gli oggetti, e risponde alle domande sullo spazio: che cosa c'è in questa direzione, ci passo, chi c'è qui dentro. Non conosce né la scena né i file: riceve forme e pose, e restituisce pose. In un gioco si usa quasi sempre attraverso [game](game.md#qualcosa-di-solido), che lega ogni corpo alla sua entità.
 
 ## Come si usa
 
@@ -92,11 +92,23 @@ Un `CollisionLayer` dice con chi un corpo si urta: `Static`, `Dynamic`, `Charact
 - Dopo aver creato i corpi fermi di un livello si chiama `optimize()` una volta.
 - Massa, attrito e rimbalzo sono in `BodyDesc`; le unità sono metri, chilogrammi e secondi.
 
+## Quanto costa
+
+In `release` sul Ryzen 3 5300U, il 31 dicembre 2026, per frame:
+
+| Scena | Corpi | Passo | Memoria |
+| --- | --- | --- | --- |
+| Stanza, tutto fermo | 65 | 0,006 ms | 7,1 MiB |
+| Livello, tutto fermo | 891 | 0,004 ms | 6,7 MiB |
+| Livello, tutti gli oggetti mossi dal gioco | 891 | 0,58 ms | 7,0 MiB |
+
+Della memoria, 4 MiB sono quella in cui lavora un passo (`PhysicsWorldDesc::stepMemoryBytes`). Il resto sono le forme e le tabelle dei corpi e dei contatti, grandi fin dall'inizio quanto i massimi di `PhysicsWorldDesc`.
+
 ## Cosa manca
 
 | Funzione | Quando |
 | --- | --- |
-| Il corpo come componente di un'entità, le forme nel disegno di debug, la scena di prova | M10.4 |
+| La scena di prova | M10.4 |
 | Il personaggio, gli urti come eventi, i materiali del pavimento | M10.5 |
 | Trigger e interazioni | M20.2 |
 | Ragdoll e oggetti da lanciare | M27.3 (v0.6) |

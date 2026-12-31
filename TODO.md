@@ -5001,7 +5001,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 - [x] Jolt in `KayDependencies.cmake`.
 - [x] Il modulo `physics`.
 - [x] Cooker: le forme di collisione.
-- [ ] `game`: il componente del corpo fisico e il sistema che copia tra Jolt e l'ECS.
+- [x] `game`: il componente del corpo fisico e il sistema che copia tra Jolt e l'ECS.
 - [ ] Sandbox: la scena `--scene physics`.
 
 **Test**, in un mondo con un pavimento e un box:
@@ -5037,6 +5037,14 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - I triangoli di area zero si tolgono prima di semplificare. Lungo il vano di una porta della stanza chiudevano il bordo del muro per meshoptimizer, che lo spostava di mezzo metro: un buco in cui passare. Il test `import::buildCollision: a wall keeps the sides of its doorways` riproduce quel muro, e senza la correzione fallisce.
   - Stanza: da 1.153.667 a 38.892 triangoli, 626 KiB di superfici e 94 di solidi, in 0,4 s di un thread. Livello: da 2.902 a 2.626, 61 KiB in tutto.
   - `<nome>.collision` si mette sopra l'oggetto, come le forme `UCX_` di Unreal: `import` la porta nello spazio della mesh, qualunque siano i due nodi.
+- Parte 3, i corpi in `game` e nella sandbox:
+  - `game::Body` è il componente: possiede il corpo, che se ne va con lui. `stepPhysics` è l'ultimo sistema del passo: porta i corpi mossi dal gioco dove dice il loro `Motion`, fa il passo, e scrive nel `Motion` di quelli mossi dalla fisica. Chi dorme non si tocca, e la scena non lo ricalcola.
+  - Un corpo mosso dalla fisica non ha genitore: `addBody` lo stacca, lasciandolo dov'è. La fisica lo muove nel mondo, e il genitore lo muoverebbe due volte.
+  - Le posizioni dei genitori si leggono dai `Motion` (`worldMatrix`), non dal `WorldTransform`, che è quello disegnato: i passi non dipendono dai frame.
+  - Le forme cotte si leggono tutte prima del primo frame, non a pezzi come le mesh: sono 2–3 ms per la stanza, e il pavimento c'è da subito.
+  - Nella sandbox ogni mesh è solida, anche nel cubo, nelle sfere e nelle scene lette dal sorgente (lì le forme si calcolano: 140 ms per la stanza). `--debug-draw collision` le mostra; la sezione "Physics" del pannello dice corpi, passo, memoria e che cosa c'è davanti alla camera.
+  - Misure in `release` su questo portatile (Ryzen 3 5300U), con tutto fermo: 0,006 ms per frame nella stanza (65 corpi) e 0,004 nel livello (891), 7 MiB, di cui 4 riservati al passo. Con gli 891 oggetti del livello che girano (`--spin 90`), 0,58 ms nei frame in cui cade un passo. Disegnare le forme della stanza costa 6 ms di CPU: 117.000 linee.
+  - Le 11 viste di confronto sono identiche al byte a quelle di M10.2.
 
 ### M10.5 · Personaggio in prima e in terza persona, oggetti dinamici (chiude M10)
 

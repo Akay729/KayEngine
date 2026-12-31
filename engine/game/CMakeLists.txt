@@ -6,12 +6,14 @@ target_sources(kay-game
     PRIVATE
         src/ActionMap.cpp
         src/BindingsFile.cpp
+        src/Body.cpp
         src/FixedStepClock.cpp
         src/FlyCamera.cpp
         src/GameCVars.cpp
         src/InputBinding.cpp
         src/InputSettings.cpp
         src/Motion.cpp
+        src/SceneBodies.cpp
         src/SceneView.cpp
     PUBLIC
         FILE_SET HEADERS
@@ -19,16 +21,19 @@ target_sources(kay-game
         FILES
             include/kay/game/ActionMap.h
             include/kay/game/BindingsFile.h
+            include/kay/game/Body.h
             include/kay/game/FixedStepClock.h
             include/kay/game/FlyCamera.h
             include/kay/game/GameCVars.h
             include/kay/game/InputBinding.h
             include/kay/game/InputSettings.h
             include/kay/game/Motion.h
+            include/kay/game/SceneBodies.h
             include/kay/game/SceneView.h)
 
 # game is where the modules that do not know each other meet (ARCHITECTURE.md §3): it moves the entities of
-# scene and copies them into the RenderView of render. It is the last module, and may use all the others.
+# scene, copies them into the RenderView of render, and ties them to the bodies of physics. It is the last module,
+# and may use all the others.
 target_link_libraries(kay-game
-    PUBLIC kay::core kay::math kay::platform kay::io kay::assets kay::scene kay::render
+    PUBLIC kay::core kay::math kay::platform kay::io kay::assets kay::scene kay::render kay::physics
     PRIVATE kay-engine-options)

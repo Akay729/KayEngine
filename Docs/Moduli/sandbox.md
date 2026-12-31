@@ -5,8 +5,8 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin`, ed è la sezione "Game" del pannello; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
-| Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `game`, `import`, gli shader compilati e i file di `content/` |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin`, ed è la sezione "Game" del pannello; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `physics`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
 
@@ -79,7 +79,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--tonemapper NAME` | La [curva](render.md#le-curve) che porta le luci forti dentro lo schermo: `pbr-neutral` (il default), `aces` o `none`. Il pannello la cambia |
 | `--aa NAME` | L'antialiasing: `taa` (il default), l'[antialiasing temporale](render.md#lantialiasing-temporale); `msaa`, quello a [campioni multipli](render.md#lantialiasing-a-campioni-multipli) con 4 campioni, o `msaa2`, `msaa4`, `msaa8`, con 2, 4 o 8 (se la GPU non li supporta, il conteggio supportato più vicino, con un avviso nel log); `none`, l'immagine grezza, con i bordi a scalini. Con `none` il frame è identico a quello di M6.4, quindi serve a confrontare le catture e a misurare gli antialiasing. All'uscita, con l'MSAA, il log dice i campioni usati. Il pannello lo cambia, e con l'MSAA mostra i campioni e la memoria del G-buffer |
 | `--no-culling` | Disegna anche ciò che la camera non può vedere, per misurare quanto fanno risparmiare il [frustum culling](render.md#cosa-si-disegna) e quello [attraverso i portali](scene.md#cosa-si-vede-da-qui): l'immagine è la stessa. `--no-culling --set scene.portalCulling=on` spegne solo il primo, `--set scene.portalCulling=off` solo il secondo. Il pannello lo cambia |
-| `--debug-draw LISTA` | Le forme del [disegno di debug](#il-disegno-di-debug), nomi separati da virgole: `boxes`, `culling`, `lights`, `cells`, oppure `all`. Serve a misurare il pass "DebugDraw" e a catturarlo; il pannello le cambia |
+| `--debug-draw LISTA` | Le forme del [disegno di debug](#il-disegno-di-debug), nomi separati da virgole: `boxes`, `culling`, `lights`, `cells`, `collision`, oppure `all`. Serve a misurare il pass "DebugDraw" e a catturarlo; il pannello le cambia |
 | `--shadow NOME` | La spot che si chiama NOME fa ombra, al posto di quella che sceglie il [file delle luci](#il-file-delle-luci) (vedi [L'ombra della spot](render.md#lombra-della-spot)). Esce con codice 1 se la scena non ha una spot con quel nome. Serve alle misure e alle catture, dove nessuno può scegliere la luce nella [finestra "Scene"](#la-finestra-scene): per la stanza di prova `--shadow "Ceiling spot"` |
 | `--shadow-map LATO` | Il lato della shadow map: `512`, `1024` o `2048` (il default). Con `-single` in fondo la filtra con un confronto solo invece che con 3 × 3: `1024-single`. Serve a misurarne il costo; il pannello li cambia |
 | `--camera X,Y,Z` o `--camera X,Y,Z,YAW,PITCH` | Da dove parte la camera, in metri, e dove guarda, in gradi: `0,0`, il default, è verso -Z; uno yaw positivo gira a sinistra, un pitch positivo guarda in alto (da −89 a 89). Il pannello e il log mostrano la camera in questa forma, da copiare. Serve a misurare e a catturare sempre la stessa vista |
@@ -137,6 +137,7 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - in fondo, dopo le righe della sandbox, la sezione "Shaders" della sandbox: il pulsante "Rebuild (F5)", che fa ciò che fa F5, l'esito dell'ultima ricompilazione e, se è fallita, l'output del compilatore in un riquadro che scorre;
 - la sezione "Content", con le ultime sei [ricariche dei contenuti](#la-ricarica-dei-contenuti) e, se `kay-cook` è fallito, ciò che ha scritto;
 - la sezione ["Game"](#la-sezione-game), chiusa all'avvio, che ferma e rallenta il tempo;
+- la sezione ["Physics"](#la-sezione-physics), chiusa all'avvio, con i corpi e quanto costano;
 - la sezione ["Input"](#la-sezione-input), chiusa all'avvio, con il gamepad, la sensibilità e le azioni;
 - la sezione "Debug" della sandbox, chiusa all'avvio, con le caselle del [disegno di debug](#il-disegno-di-debug).
 
@@ -144,7 +145,7 @@ Le impostazioni valgono dal frame successivo. Quelle della qualità, dell'esposi
 
 ### La sezione "Game"
 
-Ferma e rallenta ciò che si muove, per guardarlo. Oggi si muovono solo gli oggetti di `--spin`; da M10.5 anche quelli della fisica.
+Ferma e rallenta ciò che si muove, per guardarlo. Si muovono gli oggetti di `--spin`.
 
 - **"Pause"** ferma il tempo del gioco. La camera libera continua a volare.
 - **"One step"**, con il gioco in pausa, lo fa avanzare di un passo, cioè 1/60 di secondo.
@@ -152,6 +153,17 @@ Ferma e rallenta ciò che si muove, per guardarlo. Oggi si muovono solo gli ogge
 - Sotto: i passi fatti e il tempo del gioco, i passi al secondo e i millisecondi della CPU per frame, in media sull'ultimo secondo, e il tempo perso nei frame troppo lunghi (sotto i 15 fps il gioco rallenta).
 
 Dalla console e con `--set` sono `game.paused`, `game.speed` e il comando `game.step`. Non si ricordano da un avvio all'altro.
+
+### La sezione "Physics"
+
+Ogni mesh che la sandbox mostra è solida: ferma, con la sua superficie semplificata, o mossa dal gioco, con il suo solido, quando gira con `--spin`.
+
+- **"Bodies" e "moving":** i corpi, e quanti la fisica sta muovendo.
+- **"Step":** i millisecondi della CPU di un passo, in media sull'ultimo secondo, con la copia dei corpi nella scena.
+- **"Memory":** la memoria della fisica, che è anche tra quelle del pannello e del log all'uscita.
+- **"Ahead":** che cosa c'è al centro dell'immagine e a quanti metri, con un raggio dalla camera.
+
+Le forme si vedono con ["Collision shapes"](#il-disegno-di-debug). Una scena cotta le ha già pronte; per una letta dal sorgente, il cubo e le sfere la sandbox le calcola all'avvio. Sono tutte lì prima del primo frame: quelle della stanza si leggono in 2–3 ms.
 
 ### La sezione "Input"
 
@@ -200,6 +212,7 @@ La sezione "Debug" del pannello, o `--debug-draw`, sceglie cosa disegnare sopra 
 - **"Frustum of the culling"** (`culling`): ciò che vede la camera fermata da "Freeze its view", fino a 15 m, in azzurro. Senza quella casella non si disegna: il frustum della camera libera è il bordo dell'immagine.
 - **"Lights"** (`lights`): ogni luce del colore della sua luce, portato al più chiaro. Una piccola sfera dove sta una luce puntiforme o spot; la sfera della portata, se la luce ne ha una; il cono esterno di una spot, lungo quanto la portata o 1,5 m; una freccia di 1,5 m lungo una luce direzionale. Con l'interfaccia visibile, accanto a ogni luce c'è il suo nome; l'interruttore "DebugDraw" del pannello spegne anche i nomi, insieme alle linee. Se una spot fa ombra, anche il frustum della sua shadow map, in giallo, lungo 3 m.
 - **"Cells and portals"** (`cells`): le [celle](scene.md#celle-e-portali) di un livello, con i loro nomi: gli spigoli in blu, in bianco quelli della cella in cui sta la camera, in rosso quelli delle celle che non si vedono, 35 cm dentro il volume, perché sul confine li coprirebbero i pannelli delle pareti. I portali in giallo, con le diagonali; in ciano, appena davanti alla camera, il rettangolo dell'immagine che mostra ogni portale attraversato. "Freeze its view" tiene ferme anche le celle visibili mentre la camera si sposta. In una scena senza celle non disegna nulla.
+- **"Collision shapes"** (`collision`): i triangoli delle [forme della fisica](fisica.md#le-forme) entro 10 m dalla camera, al più 60.000. In blu ciò che non si muove mai, in giallo ciò che muove il gioco, in verde ciò che muove la fisica, in ciano ciò che dorme finché qualcosa non lo tocca. Sono disegnate un poco più vicine alla camera, così coprono la superficie su cui stanno. Nella stanza sono 117.000 linee, e costano 6 ms di CPU per frame.
 
 ### La finestra "Scene"
 
@@ -271,6 +284,7 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 
 - **Frame time:** i millisecondi tra un frame disegnato e il successivo, quindi il ritmo reale, vsync e limite agli fps compresi. Tra parentesi lo stato del vsync e, se c'è, il limite: per esempio "(vsync off, limit 144 fps)". Gli intervalli che comprendono frame saltati, per esempio con la finestra ridotta a icona, non contano: sono pause, non frame. **CPU time** e **GPU time:** i tempi di [rhi](rhi.md#tempi-della-cpu-e-della-gpu). Il primo frame non conta, perché crea anche la swapchain, e gli ultimi due non hanno ancora i tempi quando la sandbox esce.
 - **CPU time of the game** (da M10.2): il tempo della CPU speso nei [passi fissi](game.md) e nell'interpolazione. È compreso in quello della CPU.
+- **CPU time of the physics** (da M10.4): la parte dei passi fissi che va alla [fisica](fisica.md), con la copia dei corpi nella scena. È compreso in quello del gioco.
 - **CPU time of the culling** (da M6.1): il tempo della CPU speso, a ogni frame, a elencare le parti delle mesh e a scegliere quelle che la camera può vedere. È compreso in quello della CPU.
 - **GPU time of pass** e **CPU time of pass:** il tempo della GPU di ogni pass del grafo, dal suo timer, e quello che la CPU ha speso a registrarlo, nell'ordine in cui i pass compaiono. Un pass che manca in alcuni frame, come "ImGui" quando il pannello è nascosto, ha meno frame degli altri.
 - Per ogni serie: media, mediana, 95° e 99° percentile, massimo. I percentili dicono quanto sono regolari i frame: un p99 molto più alto della mediana vuol dire scatti.

@@ -2,6 +2,7 @@
 #include "kay/game/Motion.h"
 
 #include "kay/core/Profile.h"
+#include "kay/game/Body.h"
 #include "kay/scene/Components.h"
 
 namespace kay::game
@@ -10,6 +11,7 @@ namespace kay::game
 void registerComponents(scene::World& world)
 {
     world.registerComponent<Motion>("Motion");
+    world.registerComponent<Body>("Body");
 }
 
 void beginStep(scene::World& world)

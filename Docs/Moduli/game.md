@@ -1,25 +1,26 @@
 # game
 
-> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. La copia da e verso la fisica arriva con M10.4, il personaggio con M10.5.
+> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Il personaggio arriva con M10.5.
 
 | | |
 | --- | --- |
-| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `SceneView.h`, `GameCVars.h` |
+| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `SceneView.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
 ## A cosa serve
 
-- **Lo stesso gioco a ogni frame rate.** La logica, e da M10.4 la fisica, avanzano sempre di 1/60 di secondo alla volta: gli stessi comandi danno lo stesso risultato a 30 come a 144 fps.
+- **Lo stesso gioco a ogni frame rate.** La logica e la fisica avanzano sempre di 1/60 di secondo alla volta: gli stessi comandi danno lo stesso risultato a 30 come a 144 fps.
 - **Un movimento fluido.** Lo schermo non mostra i passi, ma ciò che sta tra gli ultimi due.
 - **Azioni, non tasti.** Il gioco chiede se il giocatore salta, non se preme la barra spaziatrice: quali tasti lo fanno è scritto in un file, e il giocatore può cambiarli.
-- **Un collegamento.** `render` non conosce [scene](scene.md), e la fisica non conoscerà nessuna delle due: la copia dei dati da una parte all'altra sta qui.
+- **Un collegamento.** `render` non conosce [scene](scene.md), e la [fisica](fisica.md) non conosce nessuna delle due: la copia dei dati da una parte all'altra sta qui.
 
 ## Cosa fa già
 
 - **`FixedStepClock`:** trasforma la durata di ogni frame in un numero intero di passi, e dice quanto manca al prossimo (`alpha`). `TimeControl` ferma il tempo, lo rallenta o lo fa avanzare di un passo.
 - **`Motion`:** il componente di ciò che si muove, con la posa prima e dopo l'ultimo passo. `beginStep` e `interpolateMotion` sono i due sistemi che lo usano.
+- **`Body`:** il componente di ciò che è solido, con il suo corpo nella fisica. `stepPhysics` è il sistema che lo usa; `addMeshBodies` lo dà alle mesh di una scena, con le forme di `loadCollision`.
 - **`ActionMap`:** le azioni del giocatore, in contesti che si accendono e si spengono, da tastiera, mouse e gamepad.
 - **`BindingsFile`:** i collegamenti tra tasti e azioni, quelli del gioco e quelli cambiati dal giocatore, in JSON.
 - **`InputSettings`:** sensibilità, inversione, zona morta e curva degli stick.
@@ -49,6 +50,7 @@ for (kay::u32 step = clock.advance(nanoseconds, time); step > 0; --step)
 {
     kay::game::beginStep(scene.world());
     moveThings(scene.world()); // i sistemi del gioco, ognuno per kStepSeconds
+    kay::game::stepPhysics(scene.world(), physics); // per ultimo, se c'è la fisica
 }
 kay::game::interpolateMotion(scene.world(), clock.alpha());
 scene.updateTransforms();
@@ -87,6 +89,46 @@ void moveThings(kay::scene::World& world)
 - La posa è relativa al genitore, come il `Transform`. I figli di chi si muove lo seguono, e non hanno bisogno di un `Motion`.
 - Chi sta fermo costa un confronto per frame, e la scena non lo ricalcola. Senza `Motion`, come i mobili, non costa niente.
 - La [velocity](render.md#il-jitter-e-la-velocity) è già giusta: `updateTransforms` ricorda la trasformazione disegnata nel frame prima.
+
+### Qualcosa di solido
+
+```cpp
+#include "kay/game/Body.h"
+#include "kay/game/SceneBodies.h"
+
+kay::physics::PhysicsWorld physics(jobs); // nato prima della scena, che lo usa fino alla fine
+
+// La stanza: le forme cotte da kay-cook, e un corpo per ogni mesh.
+const auto shapes = kay::game::loadCollision(files, "content:/.cooked", cookedScene);
+kay::game::addMeshBodies(scene.world(), physics, shapes, firstMesh);
+
+// Una cassa che cade.
+kay::physics::BodyDesc desc;
+desc.shape = kay::physics::CollisionShape::box(kay::math::Vec3(0.5f));
+desc.motion = kay::physics::BodyMotion::Dynamic;
+desc.layer = kay::physics::CollisionLayer::Dynamic;
+desc.mass = 20.0f;
+if (!kay::game::addBody(scene.world(), physics, crate, desc)) { /* il log dice perché */ }
+
+// Che cosa c'è davanti?
+if (const auto hit = physics.castRay(eye, forward, 3.0f))
+{
+    const kay::scene::Entity seen = kay::game::entityOf(hit->userData);
+}
+```
+
+| Corpo | Chi muove l'entità | Che cosa fa `stepPhysics` |
+| --- | --- | --- |
+| `Static` | Nessuno | Niente: il corpo resta dov'era l'entità quando l'ha ricevuto |
+| `Kinematic` | Il gioco, con `Motion::move`: porte, piattaforme | Porta il corpo dove dice il `Motion`; spinge e trasporta gli altri |
+| `Dynamic` | La fisica | Scrive nel `Motion` dov'è arrivato il corpo |
+
+- `addBody` mette il corpo dov'è l'entità, con la sua scala, e le dà un `Motion` se si muove e non ne ha uno.
+- Il corpo se ne va con il componente, e quindi con l'entità: `world.destroy(crate)` basta.
+- Un corpo `Dynamic` si muove nel mondo, non dentro un altro oggetto: la sua entità lascia il genitore, restando dov'è.
+- `addMeshBodies` dà la superficie, ferma, alle mesh senza `Motion`, e il solido, `Kinematic`, a quelle che ne hanno uno.
+- Uno `Static` si sposta togliendogli il corpo e ridandoglielo. Se deve muoversi spesso è un `Kinematic`.
+- `worldMatrix` dice dov'è un'entità nel gioco adesso, senza aspettare `updateTransforms`.
 
 ### L'orologio
 
@@ -238,7 +280,8 @@ flyCamera.update(scene.camera(), kay::game::flyCameraInput(actions, camera), nan
 - `registerComponents` si chiama una volta, prima di aggiungere un `Motion`.
 - Contesti e azioni si dichiarano prima di `BindingsFile::load`. Un nome doppio o non valido è un errore di programmazione.
 - I sistemi di un passo usano `kStepSeconds`, mai la durata del frame.
-- `beginStep` di `Motion` è il primo sistema di ogni passo: senza, i frame mostrerebbero la strada di due passi insieme.
+- `beginStep` di `Motion` è il primo sistema di ogni passo: senza, i frame mostrerebbero la strada di due passi insieme. `stepPhysics` è l'ultimo, dopo ciò che muove le entità.
+- Il `PhysicsWorld` nasce prima della scena, muore dopo e non si sposta: i componenti `Body` ne tengono l'indirizzo.
 - Una posa non può contenere un taglio (*shear*): un nodo che ne ha uno lo perde quando riceve un `Motion` ([math](math.md#pose)).
 - Solo dal thread principale, come la scena.
 
@@ -258,7 +301,6 @@ Quasi tutto è l'interpolazione delle rotazioni, a ogni frame. Come ridurla è i
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Copia da e verso la fisica | M10.4 | I corpi scrivono la loro posa nel `Motion` |
 | Personaggio e oggetti dinamici | M10.5 | |
 | Suono delle entità | M11 | |
 | Schermata per cambiare i tasti | v0.5 | Con l'interfaccia di gioco; oggi file e console |

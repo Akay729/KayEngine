@@ -7,6 +7,7 @@
 
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
+#include "kay/game/Body.h"
 #include "kay/game/Motion.h"
 #include "kay/scene/CommandBuffer.h"
 #include "kay/scene/Components.h"
@@ -39,7 +40,8 @@ void updateSpin(scene::World& world)
 
 } // namespace
 
-GameLoop::GameLoop(scene::Scene& scene, game::TimeControl& time) : m_scene(&scene), m_time(&time)
+GameLoop::GameLoop(scene::Scene& scene, game::TimeControl& time, physics::PhysicsWorld* physics)
+    : m_scene(&scene), m_time(&time), m_physics(physics)
 {
     game::registerComponents(scene.world());
     scene.world().registerComponent<Spin>("Spin");
@@ -77,6 +79,7 @@ void GameLoop::update(u64 frameNanoseconds)
 {
     KAY_PROFILE_ZONE("Game");
     const Stopwatch stopwatch;
+    m_physicsMilliseconds = 0.0;
     const u32 steps = m_clock.advance(frameNanoseconds, *m_time);
     for (u32 i = 0; i < steps; ++i)
     {
@@ -89,6 +92,7 @@ void GameLoop::update(u64 frameNanoseconds)
     m_measuring.steps += steps;
     ++m_measuring.frames;
     m_measuring.milliseconds += m_milliseconds;
+    m_measuring.physicsMilliseconds += m_physicsMilliseconds;
     if (m_measuring.nanoseconds >= kAveragesNanoseconds)
     {
         m_shown = m_measuring;
@@ -102,6 +106,17 @@ void GameLoop::step()
     scene::World& world = m_scene->world();
     game::beginStep(world);
     updateSpin(world);
+    if (m_physics != nullptr)
+    {
+        const Stopwatch stopwatch;
+        game::stepPhysics(world, *m_physics);
+        m_physicsMilliseconds += stopwatch.elapsedMilliseconds();
+    }
+}
+
+f64 GameLoop::shownPhysicsMilliseconds() const
+{
+    return m_shown.steps > 0 ? m_shown.physicsMilliseconds / static_cast<f64>(m_shown.steps) : 0.0;
 }
 
 void GameLoop::drawPanelSection()

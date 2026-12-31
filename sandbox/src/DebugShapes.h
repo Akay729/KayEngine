@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 // What the sandbox shows with the debug drawing (render::DebugDraw): the boxes of the parts of the meshes,
-// the frustum of the culling, the lights, and the cells of a level. Chosen in the section "Debug" of the
-// panel, or with
-// --debug-draw.
+// the frustum of the culling, the lights, the cells of a level, and what is solid. Chosen in the section
+// "Debug" of the panel, or with --debug-draw.
 #pragma once
 
 #include <optional>
 #include <string_view>
 
+#include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/physics/PhysicsWorld.h"
 #include "kay/render/DebugDraw.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderView.h"
@@ -32,6 +33,9 @@ struct DebugShapes
     // those that it does not see in red, and the portals between them; around those that it looks through,
     // the rectangle of the image that they show (scene::VisibleCells).
     bool cells = false;
+    // The collision shapes around the camera (kCollisionShapesDistance): blue what never moves, yellow what
+    // the game moves, green what the physics moves, and cyan when it sleeps.
+    bool collision = false;
 
     friend bool operator==(const DebugShapes&, const DebugShapes&) = default;
 };
@@ -49,7 +53,16 @@ inline constexpr f32 kCellInset = 0.35f;
 // near plane.
 inline constexpr f32 kPortalRectDistance = 0.3f;
 
-// The value of --debug-draw: names separated by commas, among boxes, culling, lights and cells, or all.
+// The collision shapes are drawn within this distance from the camera along each axis, in meters, and up to
+// this many triangles: with three lines each, they leave some of render::DebugDraw::kMaxLines to the others.
+inline constexpr f32 kCollisionShapesDistance = 10.0f;
+inline constexpr u32 kMaxCollisionTriangles = 60000;
+// How much nearer than they are they are drawn, as a part of the distance from the eye: they cover the
+// surfaces that they lie on, and stay in the same place in the image.
+inline constexpr f32 kCollisionShapesPull = 0.02f;
+
+// The value of --debug-draw: names separated by commas, among boxes, culling, lights, cells and collision, or
+// all.
 // nullopt for anything else.
 [[nodiscard]] std::optional<DebugShapes> parseDebugShapes(std::string_view list);
 
@@ -70,13 +83,15 @@ struct DebugShapesFrame
     // for them.
     const scene::VisibleCells* visibleCells = nullptr;
     math::Mat4 visibleClipFromWorld{1.0f};
+    const physics::PhysicsWorld* physics = nullptr;
 };
 
 // Adds to `draw`, for one frame, the shapes that `shapes` asks for.
 void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const DebugShapesFrame& frame);
 
 // The parts of the shapes, for addDebugShapes and the tests: the box of each part of the meshes, colored by
-// the frustum of `cullingClipFromWorld` (all green without one), the lights of `scene`, and its cells.
+// the frustum of `cullingClipFromWorld` (all green without one), the lights of `scene`, its cells, and the
+// collision shapes around `eye`.
 void addPartBoxes(render::DebugDraw& draw, const render::RenderView& view, const render::GpuAssets& assets,
                   const std::optional<math::Mat4>& cullingClipFromWorld);
 void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene);
@@ -84,6 +99,7 @@ void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene,
                    const scene::VisibleCells* visible = nullptr);
 void addPortalRects(render::DebugDraw& draw, const scene::VisibleCells& visible,
                     const math::Mat4& clipFromWorld, f32 nearPlane);
+void addCollisionShapes(render::DebugDraw& draw, const physics::PhysicsWorld& physics, const math::Vec3& eye);
 
 // The section "Debug" of the debug panel, within its window: a box for each shape.
 void drawDebugShapesSection(DebugShapes& shapes);

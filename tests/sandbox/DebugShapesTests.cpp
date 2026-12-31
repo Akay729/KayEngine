@@ -23,6 +23,7 @@
 #include "kay/rhi/Device.h"
 #include "kay/scene/Scene.h"
 #include "kay/scene/VisibleCells.h"
+#include "physics/PhysicsFixture.h"
 
 namespace
 {
@@ -57,7 +58,8 @@ TEST_CASE("sandbox::parseDebugShapes reads the list of --debug-draw")
     CHECK(kay::sandbox::parseDebugShapes("lights,culling") == DebugShapes{false, true, true});
     CHECK(kay::sandbox::parseDebugShapes("boxes,lights,boxes") == DebugShapes{true, false, true});
     CHECK(kay::sandbox::parseDebugShapes("cells") == DebugShapes{false, false, false, true});
-    CHECK(kay::sandbox::parseDebugShapes("all") == DebugShapes{true, true, true, true});
+    CHECK(kay::sandbox::parseDebugShapes("collision") == DebugShapes{false, false, false, false, true});
+    CHECK(kay::sandbox::parseDebugShapes("all") == DebugShapes{true, true, true, true, true});
     for (const char* wrong : {"", "box", "boxes,", ",lights", "boxes,,lights", "Lights", "boxes lights"})
     {
         CAPTURE(wrong);
@@ -184,6 +186,53 @@ TEST_CASE("sandbox::addDebugShapes draws the frustum of the shadow map with the 
     CHECK(lines(DebugShapes{false, false, true}).empty());
 }
 
+TEST_CASE("sandbox::addDebugShapes draws the collision shapes around the camera, colored by what moves them")
+{
+    kay::tests::PhysicsFixture physics;
+    kay::scene::Scene scene;
+    const Vec3 eye(0.0f, 2.0f, 0.0f);
+    scene.camera().position = eye;
+    kay::sandbox::DebugShapesFrame frame;
+    frame.scene = &scene;
+    frame.physics = &physics.world;
+    DebugDraw draw;
+    const auto shapes = [&]
+    {
+        kay::sandbox::addDebugShapes(draw, DebugShapes{false, false, false, false, true}, frame);
+        draw.beginFrame(0.0f);
+        return draw.lines();
+    };
+    CHECK(shapes().empty());
+
+    // One too far away, and a cube that falls. Two triangles for each side of a cube.
+    static_cast<void>(physics.addCube({0.0f, 2.0f, -3.0f * kay::sandbox::kCollisionShapesDistance}));
+    const kay::physics::BodyId cube = physics.addCube({0.0f, 2.0f, -4.0f});
+    REQUIRE(shapes().size() == 36u);
+    for (const DebugLine& line : draw.lines())
+    {
+        CHECK(line.color == kay::render::kDebugGreen);
+        // On the line between the eye and a corner of the cube, a little nearer.
+        const Vec3 corner = eye + (line.from - eye) / (1.0f - kay::sandbox::kCollisionShapesPull);
+        const Vec3 local = glm::abs(corner - Vec3(0.0f, 2.0f, -4.0f));
+        CHECK(glm::distance(local, Vec3(0.5f)) < 1e-4f);
+    }
+    // Asleep on the floor.
+    static_cast<void>(physics.addFloor());
+    physics.step(180);
+    CHECK_FALSE(physics.world.isActive(cube));
+    std::vector<kay::render::DebugColor> colors;
+    for (const DebugLine& line : shapes())
+    {
+        if (std::ranges::find(colors, line.color) == colors.end())
+        {
+            colors.push_back(line.color);
+        }
+    }
+    CHECK(colors.size() == 2u);
+    CHECK(std::ranges::find(colors, kay::render::kDebugBlue) != colors.end());
+    CHECK(std::ranges::find(colors, kay::render::kDebugCyan) != colors.end());
+}
+
 TEST_CASE("sandbox::addPartBoxes colors the boxes by the frustum of the culling")
 {
     kay::rhi::DeviceDesc deviceDesc;
@@ -274,6 +323,9 @@ TEST_CASE("sandbox::drawDebugShapesSection: its boxes turn each shape on and off
     press("Cells and portals");
     CHECK((shapes == DebugShapes{false, false, false, true}));
     press("Cells and portals");
+    press("Collision shapes");
+    CHECK((shapes == DebugShapes{false, false, false, false, true}));
+    press("Collision shapes");
     CHECK((shapes == DebugShapes{}));
     ImGui::DestroyContext();
 }

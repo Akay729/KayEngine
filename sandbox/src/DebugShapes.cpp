@@ -5,6 +5,7 @@
 #include <array>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include <imgui.h>
 
@@ -33,6 +34,20 @@ constexpr f32 kLightMarkerRadius = 0.05f;
     return render::DebugColor{byte(hue.r), byte(hue.g), byte(hue.b)};
 }
 
+[[nodiscard]] render::DebugColor bodyColor(physics::BodyMotion motion, bool active)
+{
+    switch (motion)
+    {
+        case physics::BodyMotion::Static:
+            return render::kDebugBlue;
+        case physics::BodyMotion::Kinematic:
+            return render::kDebugYellow;
+        case physics::BodyMotion::Dynamic:
+            return active ? render::kDebugGreen : render::kDebugCyan;
+    }
+    return render::kDebugWhite;
+}
+
 } // namespace
 
 std::optional<DebugShapes> parseDebugShapes(std::string_view list)
@@ -58,9 +73,13 @@ std::optional<DebugShapes> parseDebugShapes(std::string_view list)
         {
             shapes.cells = true;
         }
+        else if (name == "collision")
+        {
+            shapes.collision = true;
+        }
         else if (name == "all")
         {
-            shapes = DebugShapes{true, true, true, true};
+            shapes = DebugShapes{true, true, true, true, true};
         }
         else
         {
@@ -186,6 +205,26 @@ void addPortalRects(render::DebugDraw& draw, const scene::VisibleCells& visible,
     }
 }
 
+void addCollisionShapes(render::DebugDraw& draw, const physics::PhysicsWorld& physics, const math::Vec3& eye)
+{
+    const math::Vec3 reach(kCollisionShapesDistance);
+    std::vector<physics::CollisionTriangle> triangles;
+    physics.collectTriangles({eye - reach, eye + reach}, kMaxCollisionTriangles, triangles);
+    for (const physics::CollisionTriangle& triangle : triangles)
+    {
+        const render::DebugColor color = bodyColor(triangle.motion, triangle.active);
+        std::array<math::Vec3, 3> corners = triangle.corners;
+        for (math::Vec3& corner : corners)
+        {
+            corner = glm::mix(corner, eye, kCollisionShapesPull);
+        }
+        for (usize i = 0; i < corners.size(); ++i)
+        {
+            draw.line(corners[i], corners[(i + 1) % corners.size()], color);
+        }
+    }
+}
+
 void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const DebugShapesFrame& frame)
 {
     KAY_PROFILE_ZONE("Debug shapes");
@@ -215,6 +254,10 @@ void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const De
                            frame.scene->camera().nearPlane);
         }
     }
+    if (shapes.collision && frame.physics != nullptr && frame.scene != nullptr)
+    {
+        addCollisionShapes(draw, *frame.physics, frame.scene->camera().position);
+    }
 }
 
 void drawDebugShapesSection(DebugShapes& shapes)
@@ -231,6 +274,9 @@ void drawDebugShapesSection(DebugShapes& shapes)
     ImGui::Checkbox("Cells and portals", &shapes.cells);
     ImGui::SetItemTooltip("Of a level that has them. White: the cell of the camera. Red: those it does not "
                           "see. Yellow: the portals. Cyan: where the image shows them.");
+    ImGui::Checkbox("Collision shapes", &shapes.collision);
+    ImGui::SetItemTooltip("Around the camera. Blue: they never move. Yellow: the game moves them. Green: the "
+                          "physics does. Cyan: they sleep until something touches them.");
 }
 
 } // namespace kay::sandbox

@@ -13,13 +13,15 @@ add_executable(kay-sandbox
     src/SceneLights.h
     src/SceneLoader.cpp
     src/SceneLoader.h
+    src/ScenePhysics.cpp
+    src/ScenePhysics.h
     src/SceneSetup.cpp
     src/SceneSetup.h
     src/SceneWindow.cpp
     src/SceneWindow.h)
 target_link_libraries(kay-sandbox
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
-            kay::game kay::import kay-engine-options)
+            kay::physics kay::game kay::import kay-engine-options)
 # The sandbox loads its shaders from bin/shaders/ and its content (the cube's texture, the scenes of --scene)
 # from bin/content/.
 add_dependencies(kay-sandbox kay-shaders kay-content)

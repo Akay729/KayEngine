@@ -25,6 +25,14 @@ public:
         entity.m_generation = generation;
         return entity;
     }
+    // The one whose bits() are `bits`; the invalid one for 0.
+    [[nodiscard]] static constexpr Entity fromBits(u64 bits)
+    {
+        Entity entity;
+        entity.m_index = static_cast<u32>(bits);
+        entity.m_generation = static_cast<u32>(bits >> 32);
+        return entity;
+    }
 
     [[nodiscard]] constexpr u32 index() const { return m_index; }
     [[nodiscard]] constexpr u32 generation() const { return m_generation; }

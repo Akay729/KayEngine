@@ -29,12 +29,14 @@ add_executable(kay-tests
     core/VersionTests.cpp
     game/ActionMapTests.cpp
     game/BindingsFileTests.cpp
+    game/BodyTests.cpp
     game/FixedStepClockTests.cpp
     game/FlyCameraTests.cpp
     game/GameCVarsTests.cpp
     game/InputBindingTests.cpp
     game/InputSettingsTests.cpp
     game/MotionTests.cpp
+    game/SceneBodiesTests.cpp
     game/SceneViewTests.cpp
     import/CellsTests.cpp
     import/CollisionBuilderTests.cpp
@@ -112,6 +114,7 @@ add_executable(kay-tests
     sandbox/PlayerInputTests.cpp
     sandbox/SceneLightsTests.cpp
     sandbox/SceneLoaderTests.cpp
+    sandbox/ScenePhysicsTests.cpp
     sandbox/SceneSetupTests.cpp
     sandbox/SceneWindowTests.cpp
     scene/CameraTests.cpp
@@ -142,6 +145,7 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloa
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/PlayerInput.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLoader.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/ScenePhysics.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")

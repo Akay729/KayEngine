@@ -51,6 +51,7 @@
 #include "PlayerInput.h"
 #include "SceneLights.h"
 #include "SceneLoader.h"
+#include "ScenePhysics.h"
 #include "SceneSetup.h"
 #include "SceneWindow.h"
 #include "kay/assets/CookedIndex.h"
@@ -69,11 +70,15 @@
 #include "kay/game/FixedStepClock.h"
 #include "kay/game/FlyCamera.h"
 #include "kay/game/GameCVars.h"
+#include "kay/game/SceneBodies.h"
 #include "kay/game/SceneView.h"
 #include "kay/import/LightsFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/SettingsFile.h"
 #include "kay/math/Math.h"
+#include "kay/physics/CollisionShape.h"
+#include "kay/physics/PhysicsLibrary.h"
+#include "kay/physics/PhysicsWorld.h"
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Process.h"
@@ -274,8 +279,10 @@ constexpr const char* kUsage =
     "                  draw these shapes over the image, names separated by commas: boxes (of the parts\n"
     "                  of the meshes: green drawn, red left out by the culling), culling (the frustum of\n"
     "                  the culling, while it is frozen), lights, cells (the rooms of a level and the\n"
-    "                  portals between them, the one of the camera in white), or all; the debug panel\n"
-    "                  changes them too\n"
+    "                  portals between them, the one of the camera in white), collision (the shapes of\n"
+    "                  the physics around the camera: blue what never moves, yellow what the game moves,\n"
+    "                  green what the physics moves, cyan what sleeps), or all; the debug panel changes\n"
+    "                  them too\n"
     "  --shadow NAME   the spot light named NAME casts the shadow, in place of the one the file of the\n"
     "                  lights names; the window \"Scene\" chooses it too. Exit code 1 if there is none\n"
     "  --shadow-map SIZE\n"
@@ -545,9 +552,8 @@ template <usize Size>
                 i + 1 < argc ? kay::sandbox::parseDebugShapes(argv[i + 1]) : std::nullopt;
             if (!shapes)
             {
-                std::fputs("kay-sandbox: --debug-draw needs a list of boxes, culling, lights, cells or all, "
-                           "separated "
-                           "by commas\n",
+                std::fputs("kay-sandbox: --debug-draw needs a list of boxes, culling, lights, cells, "
+                           "collision or all, separated by commas\n",
                            stderr);
                 return std::nullopt;
             }
@@ -1196,6 +1202,7 @@ struct FrameStatistics
     std::vector<f64> cpuTimes;        // FrameTimings::cpuMilliseconds
     std::vector<f64> gpuTimes;        // FrameTimings::gpuMilliseconds, when the GPU can time its work
     std::vector<f64> gameTimes;       // the steps of the game and the interpolation, on the CPU
+    std::vector<f64> physicsTimes;    // of which the physics
     std::vector<f64> cullingTimes;    // Renderer::cullingMilliseconds
     std::vector<f64> viewTimes;       // the visible cells and the copy of the scene, on the CPU
     std::vector<PassTimes> passTimes; // the passes, in order of appearance
@@ -1223,6 +1230,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
     logTimeStatistics("CPU time of the game", std::move(statistics.gameTimes));
+    logTimeStatistics("CPU time of the physics", std::move(statistics.physicsTimes));
     logTimeStatistics("CPU time of the visible cells and the copy of the scene",
                       std::move(statistics.viewTimes));
     logTimeStatistics("CPU time of the culling", std::move(statistics.cullingTimes));
@@ -1455,6 +1463,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         return 1; // setUpScene has already logged why
     }
+    // What Jolt keeps for the whole process, before the first shape and until after the last body.
+    const kay::physics::PhysicsLibrary physicsLibrary;
+    const kay::Stopwatch shapesStopwatch;
+    std::vector<kay::physics::MeshShapes> collisionShapes =
+        kay::sandbox::collisionShapes(*setup, files, *jobs);
+    const f64 shapesMilliseconds = shapesStopwatch.elapsedMilliseconds();
+
     constexpr std::string_view kEmissiveScale = "r.emissiveScale";
     if (setup->fromFile && kay::sandbox::givesLuminances(setup->asset) &&
         std::ranges::none_of(options.variables,
@@ -1583,7 +1598,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
 
     // The scene: an entity for each node of the asset, one for each light, and the camera. Every frame, what
     // render draws is copied out of the scene into renderView (kay/game/SceneView.h), whose lists keep
-    // their memory.
+    // their memory. Before it the world of the physics, which must outlive the bodies of its entities.
+    kay::physics::PhysicsWorld physicsWorld(*jobs, kay::sandbox::physicsWorldFor(*setup));
     kay::scene::Scene scene;
     kay::scene::AssetPlacement placement;
     placement.firstMesh = *firstMesh;
@@ -1628,12 +1644,20 @@ void applyOptions(const Options& options, RenderSettings& settings)
                      kay::sandbox::kFallbackLightIlluminance);
     }
     // What moves in the scene, in fixed steps.
-    GameLoop game(scene, gameTime);
+    GameLoop game(scene, gameTime, &physicsWorld);
     if (options.spin != 0.0f)
     {
         scene.updateTransforms();
         game.spinMeshes(options.spin);
     }
+    // After --spin, which decides what moves. The bodies keep the shapes they use.
+    const kay::Stopwatch bodiesStopwatch;
+    const u32 meshBodies =
+        kay::game::addMeshBodies(scene.world(), physicsWorld, collisionShapes, placement.firstMesh);
+    collisionShapes = {};
+    kay::logInfo("Physics: {} bodies in {:.1f} ms, their shapes in {:.1f} ms; {:.2f} MiB", meshBodies,
+                 bodiesStopwatch.elapsedMilliseconds(), shapesMilliseconds,
+                 static_cast<f64>(physicsLibrary.memoryBytes()) / kBytesPerMiB);
     // The window "Scene" changes the lights. The GPU and the scene have their copies of the rest: the one in
     // CPU memory is not needed any more.
     SceneWindow sceneWindow(std::move(setup->lightsSavePaths));
@@ -1647,6 +1671,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             SystemMemoryPart{"scene", scene.systemMemoryBytes()},
             SystemMemoryPart{"render", renderer->systemMemoryBytes() + graph.systemMemoryBytes() +
                                            gpuAssets.systemMemoryBytes()},
+            SystemMemoryPart{"physics", physicsLibrary.memoryBytes()},
         };
     };
     kay::render::RenderView renderView;
@@ -1685,6 +1710,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         statistics.cpuTimes.reserve(capacity);
         statistics.gpuTimes.reserve(capacity);
         statistics.gameTimes.reserve(capacity);
+        statistics.physicsTimes.reserve(capacity);
         statistics.cullingTimes.reserve(capacity);
         statistics.viewTimes.reserve(capacity);
     }
@@ -1837,6 +1863,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
                         contentReloader->drawPanelSection();
                     }
                     game.drawPanelSection();
+                    kay::sandbox::drawPhysicsSection(scene, physicsWorld, physicsLibrary,
+                                                     game.shownPhysicsMilliseconds());
                     playerInput.drawPanelSection(input, *platform);
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
@@ -1898,6 +1926,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             debugFrame.shadowClipFromWorld = renderer->shadowClipFromWorld();
             debugFrame.visibleCells = &visibleCells;
             debugFrame.visibleClipFromWorld = visibleClipFromWorld;
+            debugFrame.physics = &physicsWorld;
             kay::sandbox::addDebugShapes(debugDraw, debugShapes, debugFrame);
             const std::optional<kay::render::FrameResult> frame = renderer->addFrame(
                 graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw);
@@ -1942,6 +1971,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             {
                 statistics.frameTimes.push_back(frameStopwatch.elapsedMilliseconds());
                 statistics.gameTimes.push_back(game.milliseconds());
+                statistics.physicsTimes.push_back(game.physicsMilliseconds());
                 statistics.cullingTimes.push_back(renderer->cullingMilliseconds());
                 statistics.viewTimes.push_back(viewMilliseconds);
                 for (u32 pass = 0; pass < graph.passCount(); ++pass)

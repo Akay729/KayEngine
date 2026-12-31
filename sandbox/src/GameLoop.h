@@ -9,6 +9,7 @@
 #include "kay/game/FixedStepClock.h"
 #include "kay/math/Math.h"
 #include "kay/math/Pose.h"
+#include "kay/physics/PhysicsWorld.h"
 #include "kay/scene/Scene.h"
 
 namespace kay::sandbox
@@ -33,9 +34,10 @@ struct Spin
 class GameLoop
 {
 public:
-    // Registers the components of the game in the world of `scene`. The scene and `time`, which the variables
-    // of the engine change too (game::registerCVars), must outlive the loop.
-    GameLoop(scene::Scene& scene, game::TimeControl& time);
+    // Registers the components of the game in the world of `scene`. The scene, `time`, which the variables of
+    // the engine change too (game::registerCVars), and `physics`, where the bodies of the scene are
+    // (game::Body), must outlive the loop; without `physics` nothing is solid.
+    GameLoop(scene::Scene& scene, game::TimeControl& time, physics::PhysicsWorld* physics = nullptr);
 
     // --spin: every mesh that the scene has now begins to turn on itself. The transforms must be up to date
     // (Scene::updateTransforms).
@@ -48,6 +50,10 @@ public:
     [[nodiscard]] const game::FixedStepClock& clock() const { return m_clock; }
     // The CPU time of the last update.
     [[nodiscard]] f64 milliseconds() const { return m_milliseconds; }
+    // Its part for the physics (game::stepPhysics), and the mean of a step over about a second, for the
+    // panel.
+    [[nodiscard]] f64 physicsMilliseconds() const { return m_physicsMilliseconds; }
+    [[nodiscard]] f64 shownPhysicsMilliseconds() const;
 
     // The section "Game", in the current ImGui window.
     void drawPanelSection();
@@ -61,6 +67,7 @@ private:
         u64 steps = 0;
         u32 frames = 0;
         f64 milliseconds = 0.0;
+        f64 physicsMilliseconds = 0.0;
     };
 
     // The systems, in order.
@@ -68,8 +75,10 @@ private:
 
     scene::Scene* m_scene;
     game::TimeControl* m_time;
+    physics::PhysicsWorld* m_physics;
     game::FixedStepClock m_clock;
     f64 m_milliseconds = 0.0;
+    f64 m_physicsMilliseconds = 0.0;
     Averages m_measuring;
     Averages m_shown;
 };
