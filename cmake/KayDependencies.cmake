@@ -6,6 +6,9 @@
 #   vk-bootstrap    instance, device and swapchain creation
 #   VMA             GPU memory allocation (header only)
 #   stb_image       PNG and JPEG decoding (header only)
+#   stb_image_resize2  the mipmaps of the cooked textures (header only)
+#   bc7enc_rdo      the BC7, BC5 and BC4 encoders of the cooked textures (engine/import)
+#   zstd            lossless compression, behind kay/io/Compression.h (engine/io)
 #   cgltf           glTF 2.0 parsing (header only)
 #   GLM             math (header only)
 #   Dear ImGui      the debug interface, built into kay-imgui
@@ -18,8 +21,9 @@
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
-# kay-core, yyjson only by kay-io, meshoptimizer only by kay-assets and kay-import. Each library built into the programs copies its license texts into bin/licenses/
-# (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
+# kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
+# kay-bc7enc only by kay-import (and the tests, for the decoders). Each library built into the programs copies its
+# license texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
 include(KayLicenses)
@@ -120,6 +124,43 @@ kay_add_license(NAME stb VERSION "commit 6b5799b" TERMS "MIT OR Unlicense (publi
     SOURCE_DIR "${stb_SOURCE_DIR}" FILES LICENSE)
 add_library(kay-stb INTERFACE)
 target_include_directories(kay-stb SYSTEM INTERFACE "${stb_SOURCE_DIR}")
+
+# stb_image_resize2, from the same author: it left the stb repository for one of its own. The implementation is
+# compiled once, in engine/import/src/StbImageResize.cpp.
+FetchContent_Declare(stbresize
+    URL https://github.com/nothings/stb_image_resize/archive/7ac3d1fd2d38e4b5969b3c1a472c8e6eb0dfea2b.tar.gz
+    URL_HASH SHA256=8b8faf7f69ce680f6b1d01e6bc480d1051b5f3fb4a2a6ce324e98686052de50f
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(stbresize)
+kay_add_license(NAME stb_image_resize2 VERSION "2.52 (commit 7ac3d1f)" TERMS "MIT OR Unlicense (public domain)"
+    SOURCE_DIR "${stbresize_SOURCE_DIR}" FILES LICENSE)
+add_library(kay-stb-resize INTERFACE)
+target_include_directories(kay-stb-resize SYSTEM INTERFACE "${stbresize_SOURCE_DIR}")
+
+# bc7enc_rdo: the encoders of the BC formats, their decoders (for the tests, and for the reduction of the
+# entropy, which looks at what it makes) and that reduction. Its CMake project builds a command-line program: it
+# stays out of the build (SOURCE_SUBDIR, as for GLM), and with it the sources under other licenses (LodePNG,
+# bc7e.ispc).
+FetchContent_Declare(bc7enc
+    URL https://github.com/richgel999/bc7enc_rdo/archive/b9438627eef73a1157e84201b6fa6eb2ffd6d9f0.tar.gz
+    URL_HASH SHA256=bbb33d1dbb6178a3a2c044956c3cc0b8ea9fc2f2903824379dd86f87d53b64c6
+    SOURCE_SUBDIR kay-no-cmake-project
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(bc7enc)
+kay_add_license(NAME bc7enc_rdo VERSION "commit b943862" TERMS "MIT OR Unlicense (public domain)"
+    SOURCE_DIR "${bc7enc_SOURCE_DIR}" FILES LICENSE)
+add_library(kay-bc7enc STATIC
+    "${bc7enc_SOURCE_DIR}/bc7decomp.cpp"
+    "${bc7enc_SOURCE_DIR}/bc7enc.cpp"
+    "${bc7enc_SOURCE_DIR}/ert.cpp"
+    "${bc7enc_SOURCE_DIR}/rgbcx.cpp")
+target_include_directories(kay-bc7enc SYSTEM PUBLIC "${bc7enc_SOURCE_DIR}")
+if(NOT MSVC)
+    # ert.h uses the integer types without including their header. Its authors build it without strict aliasing.
+    target_compile_options(kay-bc7enc PUBLIC "SHELL:-include cstdint" PRIVATE -fno-strict-aliasing)
+endif()
+target_link_libraries(kay-bc7enc PRIVATE kay-sanitizers)
+kay_optimize_in_debug(kay-bc7enc)
 
 # cgltf, header only and without a CMake project: kay-cgltf only adds its directory as a system include, like
 # kay-stb. The implementation is compiled once, in engine/import/src/Cgltf.cpp.
@@ -234,6 +275,27 @@ FetchContent_Declare(yyjson
 FetchContent_MakeAvailable(yyjson)
 kay_add_license(NAME yyjson VERSION 0.13.0 TERMS "MIT" SOURCE_DIR "${yyjson_SOURCE_DIR}" FILES LICENSE)
 target_link_libraries(yyjson PRIVATE kay-sanitizers)
+
+# zstd, in C, behind kay/io/Compression.h: only engine/io/src/Compression.cpp includes its header. Its CMake
+# project stays out of the build (SOURCE_SUBDIR, as for GLM): the library is its three folders of sources,
+# without its own threads, the formats before 1.0 and the assembly version of a decoder.
+FetchContent_Declare(zstd
+    URL https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
+    URL_HASH SHA256=2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
+    SOURCE_SUBDIR kay-no-cmake-project
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(zstd)
+kay_add_license(NAME zstd VERSION 1.6.0 TERMS "BSD-3-Clause OR GPL-2.0-only"
+    SOURCE_DIR "${zstd_SOURCE_DIR}" FILES LICENSE)
+file(GLOB kay_zstd_sources
+    "${zstd_SOURCE_DIR}/lib/common/*.c"
+    "${zstd_SOURCE_DIR}/lib/compress/*.c"
+    "${zstd_SOURCE_DIR}/lib/decompress/*.c")
+add_library(kay-zstd STATIC ${kay_zstd_sources})
+target_include_directories(kay-zstd SYSTEM PUBLIC "${zstd_SOURCE_DIR}/lib")
+target_compile_definitions(kay-zstd PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0)
+target_link_libraries(kay-zstd PRIVATE kay-sanitizers)
+kay_optimize_in_debug(kay-zstd)
 
 # Tracy, the profiler's client, only with KAY_TRACY (the profile preset). The client is one source file, built
 # into TracyClient, which kay-core links behind kay/core/Profile.h.

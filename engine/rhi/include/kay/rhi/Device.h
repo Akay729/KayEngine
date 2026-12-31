@@ -294,10 +294,10 @@ public:
     // Like destroyBuffer. The texture's bindless index is reused only after the GPU has finished with it.
     void destroyTexture(TextureHandle texture);
     [[nodiscard]] bool isAlive(TextureHandle texture) const;
-    // Uploads one mip level of a Sampled texture: `pixels` holds width * height * formatBytesPerPixel bytes
-    // of that level, rows from the top, without padding. Like uploadBuffer, the copy reaches the GPU at the
-    // next flushUploads, beginFrame or endFrame; afterwards shaders can sample the texture. Returns false
-    // (logged) when the level does not exist or the size is wrong.
+    // Uploads one mip level of a Sampled texture: `pixels` holds the formatImageBytes of that level, rows
+    // from the top (of blocks, for the compressed formats), without padding. Like uploadBuffer, the copy
+    // reaches the GPU at the next flushUploads, beginFrame or endFrame; afterwards shaders can sample the
+    // texture. Returns false (logged) when the level does not exist or the size is wrong.
     [[nodiscard]] bool uploadTexture(TextureHandle texture, u32 level, std::span<const std::byte> pixels);
     // Reads one mip level of a CopySource texture back, in the same layout uploadTexture takes. Waits for the
     // GPU to finish all submitted work first: slow, for tests and tools. nullopt (logged) when the level does

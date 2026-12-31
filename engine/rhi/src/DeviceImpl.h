@@ -142,7 +142,7 @@ struct TextureRecord
     u32 height = 0;
     u32 mipLevels = 1;
     u32 samples = 1;
-    u32 bytesPerPixel = 0;
+    FormatBlock block;
     TextureUsage usage = TextureUsage::None;
     // Layout of every mip level: rhi always moves all the levels together.
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;

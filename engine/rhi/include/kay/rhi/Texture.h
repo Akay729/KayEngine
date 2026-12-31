@@ -28,10 +28,26 @@ enum class Format : u8
     R16Float,    // R16_SFLOAT: one value, such as the ambient occlusion at half resolution
     R32Float,    // R32_SFLOAT: one precise value, such as a copy of the depth
     D32Float,    // D32_SFLOAT: depth, with reversed Z
+    // Compressed by who made the image, in blocks of 4 x 4 pixels that the GPU decompresses as it samples
+    // them. Only for textures that shaders read: nothing can be drawn into them. Every desktop GPU has them.
+    Bc4Unorm, // BC4_UNORM, 8 bytes a block: one value from 0 to 1, in red
+    Bc5Unorm, // BC5_UNORM, 16 bytes: two values, in red and green, such as the x and y of a normal map
+    Bc7Unorm, // BC7_UNORM, 16 bytes: four values, such as roughness and metallic
+    Bc7Srgb,  // BC7_SRGB, 16 bytes: colors, read already converted to linear, and alpha
 };
 
-// Bytes of one pixel of `format`; 0 for Undefined.
+// How a format stores its pixels: one by one, or in blocks of 4 x 4 for the compressed formats.
+struct FormatBlock
+{
+    u32 size = 0; // pixels on a side: 1 or 4; 0 for Undefined
+    u32 bytes = 0;
+};
+[[nodiscard]] FormatBlock formatBlock(Format format);
+// Bytes of one pixel of `format`; 0 for Undefined and for the compressed formats, which have no such number.
 [[nodiscard]] u32 formatBytesPerPixel(Format format);
+// Bytes of an image, or of a mip level, of `width` x `height` pixels: whole blocks, also where the image ends
+// in the middle of one.
+[[nodiscard]] u64 formatImageBytes(Format format, u32 width, u32 height);
 // True for the depth formats (D32Float).
 [[nodiscard]] bool isDepthFormat(Format format);
 

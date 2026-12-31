@@ -888,7 +888,7 @@ bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
         record.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
         record.width = swapchain.extent.width;
         record.height = swapchain.extent.height;
-        record.bytesPerPixel = formatBytesPerPixel(backbufferFormat);
+        record.block = formatBlock(backbufferFormat);
         record.usage = TextureUsage::ColorAttachment;
         record.swapchainImage = true;
         swapchainTextures.push_back(textures.emplace(record));

@@ -2,6 +2,8 @@
 add_executable(kay-tests
     AllocationCounter.cpp
     AllocationCounter.h
+    BlockDecoder.cpp
+    BlockDecoder.h
     main.cpp
     ScopedLogLevel.h
     ScratchDirectory.h
@@ -29,6 +31,7 @@ add_executable(kay-tests
     import/ImageFileTests.cpp
     import/LightsFileTests.cpp
     import/MeshOptimizerTests.cpp
+    io/CompressionTests.cpp
     io/FileSystemTests.cpp
     io/JsonTests.cpp
     io/SettingsFileTests.cpp
@@ -65,6 +68,7 @@ add_executable(kay-tests
     render/TonemapReference.h
     render/TonemapTests.cpp
     rhi/BufferTests.cpp
+    rhi/CompressedTextureTests.cpp
     rhi/DeviceTests.cpp
     rhi/DrawTests.cpp
     rhi/MarkerTests.cpp
@@ -88,7 +92,7 @@ add_executable(kay-tests
 # reach this target.
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render kay::import
-            doctest::doctest meshoptimizer kay-warnings kay-sanitizers kay-architecture)
+            doctest::doctest kay-bc7enc meshoptimizer kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
@@ -113,7 +117,8 @@ kay_add_shaders(kay-test-shaders
             shaders/frame_test.slang shaders/fullscreen_test.slang shaders/gbuffer_fill_test.slang
             shaders/graph_test.slang shaders/mesh_test.slang shaders/reload_green.slang
             shaders/reload_red.slang shaders/sampling_test.slang shaders/shadow_compare_test.slang
-            shaders/texel_read_test.slang shaders/timer_test.slang shaders/tonemap_test.slang)
+            shaders/texel_read_test.slang shaders/texture_read_test.slang shaders/timer_test.slang
+            shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
 # subfolders hold the test files, and of cmake, the program the platform::Process tests run; the version of

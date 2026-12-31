@@ -15,17 +15,27 @@
 
 namespace kay::rhi
 {
+namespace
+{
 
-u32 formatBytesPerPixel(Format format)
+// The blocks that `pixels` pixels take, along one side of an image.
+[[nodiscard]] u32 blockCount(u32 pixels, const FormatBlock& block)
+{
+    return block.size == 0 ? 0 : pixels / block.size + (pixels % block.size != 0 ? 1 : 0);
+}
+
+} // namespace
+
+FormatBlock formatBlock(Format format)
 {
     switch (format)
     {
         case Format::Undefined:
-            return 0;
+            return {};
         case Format::R8Unorm:
-            return 1;
+            return {1, 1};
         case Format::R16Float:
-            return 2;
+            return {1, 2};
         case Format::Rgba8Unorm:
         case Format::Rgba8Srgb:
         case Format::Bgra8Srgb:
@@ -33,11 +43,29 @@ u32 formatBytesPerPixel(Format format)
         case Format::Rg16Float:
         case Format::R32Float:
         case Format::D32Float:
-            return 4;
+            return {1, 4};
         case Format::Rgba16Float:
-            return 8;
+            return {1, 8};
+        case Format::Bc4Unorm:
+            return {4, 8};
+        case Format::Bc5Unorm:
+        case Format::Bc7Unorm:
+        case Format::Bc7Srgb:
+            return {4, 16};
     }
-    return 0;
+    return {};
+}
+
+u32 formatBytesPerPixel(Format format)
+{
+    const FormatBlock block = formatBlock(format);
+    return block.size == 1 ? block.bytes : 0;
+}
+
+u64 formatImageBytes(Format format, u32 width, u32 height)
+{
+    const FormatBlock block = formatBlock(format);
+    return u64{blockCount(width, block)} * blockCount(height, block) * block.bytes;
 }
 
 bool isDepthFormat(Format format)
@@ -71,6 +99,14 @@ VkFormat toVkFormat(Format format)
             return VK_FORMAT_R32_SFLOAT;
         case Format::D32Float:
             return VK_FORMAT_D32_SFLOAT;
+        case Format::Bc4Unorm:
+            return VK_FORMAT_BC4_UNORM_BLOCK;
+        case Format::Bc5Unorm:
+            return VK_FORMAT_BC5_UNORM_BLOCK;
+        case Format::Bc7Unorm:
+            return VK_FORMAT_BC7_UNORM_BLOCK;
+        case Format::Bc7Srgb:
+            return VK_FORMAT_BC7_SRGB_BLOCK;
     }
     return VK_FORMAT_UNDEFINED;
 }
@@ -639,7 +675,7 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
     record.height = desc.height;
     record.mipLevels = desc.mipLevels;
     record.samples = desc.samples;
-    record.bytesPerPixel = formatBytesPerPixel(desc.format);
+    record.block = formatBlock(desc.format);
     record.usage = desc.usage;
     const VkResult created =
         vmaCreateImage(impl.allocator, &imageInfo, &allocation, &record.image, &record.allocation, nullptr);
@@ -770,11 +806,14 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
     }
     const u32 width = levelExtent(record->width, level);
     const u32 height = levelExtent(record->height, level);
-    const u64 rowBytes = u64{width} * record->bytesPerPixel;
-    if (pixels.size() != rowBytes * height)
+    // Rows of blocks: a block is one pixel, or 4 x 4 for the compressed formats.
+    const FormatBlock block = record->block;
+    const u32 rowCount = blockCount(height, block);
+    const u64 rowBytes = u64{blockCount(width, block)} * block.bytes;
+    if (pixels.size() != rowBytes * rowCount)
     {
         logError("uploadTexture: level {} is {}x{}, {} bytes, not {}", level, width, height,
-                 rowBytes * height, pixels.size());
+                 rowBytes * rowCount, pixels.size());
         return false;
     }
     KAY_ASSERT(rowBytes <= kStagingBufferSize); // 32 MiB: far beyond any row the size limits allow
@@ -786,7 +825,7 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
     // Whole rows at a time: each copy fills a band of the level. A full staging buffer is submitted and
     // reused, as in uploadBuffer.
     u32 row = 0;
-    while (row < height)
+    while (row < rowCount)
     {
         if (kStagingBufferSize - impl.stagingOffset < rowBytes)
         {
@@ -802,7 +841,7 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
                                    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         }
         const u64 fittingRows = (kStagingBufferSize - impl.stagingOffset) / rowBytes;
-        const auto rows = static_cast<u32>(std::min<u64>(height - row, fittingRows));
+        const auto rows = static_cast<u32>(std::min<u64>(rowCount - row, fittingRows));
         const u64 bytes = rowBytes * rows;
         std::memcpy(impl.staging.mapped + impl.stagingOffset, pixels.data() + rowBytes * row,
                     static_cast<usize>(bytes));
@@ -812,8 +851,10 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
         region.bufferRowLength = 0; // rows are tightly packed
         region.bufferImageHeight = 0;
         region.imageSubresource = {record->aspect, level, 0, 1};
-        region.imageOffset = {0, static_cast<i32>(row), 0};
-        region.imageExtent = {width, rows, 1};
+        // In pixels: the last row of blocks may go past the end of the level, the copy must not.
+        const u32 firstPixelRow = row * block.size;
+        region.imageOffset = {0, static_cast<i32>(firstPixelRow), 0};
+        region.imageExtent = {width, std::min(rows * block.size, height - firstPixelRow), 1};
         vkCmdCopyBufferToImage(impl.immediateCommands, impl.staging.buffer, record->image,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
         impl.stagingOffset = alignUp(impl.stagingOffset + bytes, kStagingAlignment);
@@ -840,7 +881,8 @@ std::optional<std::vector<std::byte>> Device::readTexture(TextureHandle texture,
     }
     const u32 width = levelExtent(checked->width, level);
     const u32 height = levelExtent(checked->height, level);
-    const u64 size = u64{width} * height * checked->bytesPerPixel;
+    const u64 size =
+        u64{blockCount(width, checked->block)} * blockCount(height, checked->block) * checked->block.bytes;
 
     // Pending uploads and frames in flight may still write the texture.
     flushUploads();
