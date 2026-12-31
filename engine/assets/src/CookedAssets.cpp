@@ -177,6 +177,54 @@ private:
     return true;
 }
 
+[[nodiscard]] bool convertCells(const std::vector<CookedCell>& records,
+                                const std::vector<CookedPlane>& planes, const Strings& strings,
+                                SceneAsset& asset)
+{
+    asset.cells.reserve(records.size());
+    for (const CookedCell& record : records)
+    {
+        Cell& cell = asset.cells.emplace_back();
+        if (!strings.read(record.name, cell.name) ||
+            !isRange(record.firstPlane, record.planeCount, planes.size()))
+        {
+            return false;
+        }
+        for (const CookedPlane& plane : std::span(planes).subspan(record.firstPlane, record.planeCount))
+        {
+            cell.planes.push_back(
+                math::Plane{math::Vec3(plane.normal[0], plane.normal[1], plane.normal[2]), plane.offset});
+        }
+        cell.bounds.min = {record.boundsMin[0], record.boundsMin[1], record.boundsMin[2]};
+        cell.bounds.max = {record.boundsMax[0], record.boundsMax[1], record.boundsMax[2]};
+    }
+    return true;
+}
+
+// After the cells, which the portals join.
+[[nodiscard]] bool convertPortals(const std::vector<CookedPortal>& records,
+                                  const std::vector<CookedPoint>& corners, const Strings& strings,
+                                  SceneAsset& asset)
+{
+    asset.portals.reserve(records.size());
+    for (const CookedPortal& record : records)
+    {
+        Portal& portal = asset.portals.emplace_back();
+        if (!strings.read(record.name, portal.name) || record.cells[0] >= asset.cells.size() ||
+            record.cells[1] >= asset.cells.size() || record.cells[0] == record.cells[1] ||
+            record.cornerCount < 3 || !isRange(record.firstCorner, record.cornerCount, corners.size()))
+        {
+            return false;
+        }
+        portal.cells = record.cells;
+        for (const CookedPoint& corner : std::span(corners).subspan(record.firstCorner, record.cornerCount))
+        {
+            portal.corners.emplace_back(corner.position[0], corner.position[1], corner.position[2]);
+        }
+    }
+    return true;
+}
+
 // The path of the file of an asset in `folder`.
 [[nodiscard]] std::string cookedPath(std::string_view folder, const Guid& guid, CookedKind kind)
 {
@@ -330,7 +378,12 @@ std::optional<CookedScene> readCookedScene(std::span<const std::byte> file, std:
     const auto images = reader->records<CookedReference>(id(CookedSceneSection::Images));
     const auto materials = reader->records<CookedMaterial>(id(CookedSceneSection::Materials));
     const auto lights = reader->records<CookedLight>(id(CookedSceneSection::Lights));
-    if (!characters || !nodes || !meshes || !images || !materials || !lights)
+    const auto cells = reader->records<CookedCell>(id(CookedSceneSection::Cells));
+    const auto planes = reader->records<CookedPlane>(id(CookedSceneSection::CellPlanes));
+    const auto portals = reader->records<CookedPortal>(id(CookedSceneSection::Portals));
+    const auto corners = reader->records<CookedPoint>(id(CookedSceneSection::PortalCorners));
+    if (!characters || !nodes || !meshes || !images || !materials || !lights || !cells || !planes ||
+        !portals || !corners)
     {
         return damaged(name, "one of its lists is missing");
     }
@@ -368,6 +421,11 @@ std::optional<CookedScene> readCookedScene(std::span<const std::byte> file, std:
     if (!convertNodes(*nodes, strings, scene.asset))
     {
         return damaged(name, "one of its nodes refers to something that is not there");
+    }
+    if (!convertCells(*cells, *planes, strings, scene.asset) ||
+        !convertPortals(*portals, *corners, strings, scene.asset))
+    {
+        return damaged(name, "one of its cells or portals makes no sense");
     }
     return scene;
 }

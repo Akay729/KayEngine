@@ -6,6 +6,8 @@ target_sources(kay-import
     PRIVATE
         src/BlockCompressor.cpp
         src/BlockCompressor.h
+        src/Cells.cpp
+        src/Cells.h
         src/Cgltf.cpp
         src/Cgltf.h
         src/CookedWriter.cpp

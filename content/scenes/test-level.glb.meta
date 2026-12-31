@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "guid": "6082382cba7243ae8a401ecd18641c41",
+    "import": {
+        "levelsOfDetail": true,
+        "closedParts": true,
+        "compressTextures": true,
+        "textureReduction": 0.0
+    }
+}

@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 30 dicembre 2026, con M7.4 (memoria di sistema dopo il caricamento).
+Ultimo aggiornamento: 31 dicembre 2026, con M9.1 (le celle degli oggetti che si muovono).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -86,6 +86,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Memoria di sistema dopo il caricamento](#memoria-di-sistema-dopo-il-caricamento) | RAM del processo | Nella stanza 180 MiB sul picco e 100–125 dopo | Piccolo | Quando si vuole |
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Da misurare | Grande, già pianificato | M9.2, M24 |
 | [Dati delle istanze](#dati-delle-istanze-a-ogni-frame) e [disegni uno per uno](#disegni-registrati-uno-per-uno) | CPU del frame | Niente oggi; conta da qualche migliaio di parti | Medio | M7, M24 |
+| [Celle degli oggetti che si muovono](#le-celle-degli-oggetti-che-si-muovono) | CPU del frame, nei livelli con centinaia di stanze | Niente con una ventina di celle; 2 ms ogni mille oggetti in movimento con 900 | Piccolo | Con gli oggetti dinamici (M10.5), se servono livelli così grandi |
 | [Durata dei test](#durata-dei-test) | Il lavoro di ogni giorno | Da un minuto a una ventina di secondi | Piccolo | Quando si vuole |
 | [Sovrapposizione del disegno di debug](#la-sovrapposizione-del-disegno-di-debug) | "Tonemap" con le linee, sulla 610M | 0,16–0,22 ms, solo nel debug | Piccolo | Se dà fastidio |
 | [Memoria delle temporanee](#memoria-delle-temporanee) | Memoria video, soprattutto con l'MSAA | Da misurare con M6.6 | Medio | Dopo M6.6 |
@@ -495,6 +496,15 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 1. **Disegni indiretti:** tutte le mesh in un solo buffer dei vertici e uno degli indici, e una lista di disegni in un buffer (`vkCmdDrawIndexedIndirect`; il device chiede già `multiDrawIndirect`). Una chiamata per pipeline. È la base del culling sulla GPU (M24.2).
 2. **Istanze:** una chiamata per tutte le copie di una mesh. Nella stanza renderebbe poco, perché una mesh sola è usata due volte.
 3. **Più thread che registrano:** fatto in M7.7, da 1024 disegni in su ([Già fatte](#già-fatte)).
+
+### Le celle degli oggetti che si muovono
+
+**Oggi.** `scene::CellGraph::findCells` confronta il box di un oggetto con ogni cella del livello, a ogni frame in cui l'oggetto si muove (M9.1). Con 25 celle fa 0,09 µs per oggetto. Con 938 celle fa 1,9 µs: mille oggetti in movimento costerebbero 2 ms, e i 30.000 del livello, al caricamento, 58 ms (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026). Ciò che sta fermo non costa nulla.
+
+**Soluzioni.**
+
+1. **Partire dalle celle di prima:** un oggetto che si muove resta nella sua cella o passa in una vicina. Si provano le celle dell'ultimo frame e quelle oltre i loro portali, e tutto il livello solo se non basta.
+2. **Una griglia sul piano**, con in ogni quadrato le celle che lo toccano: serve anche al caricamento.
 
 ### Ricostruzione della swapchain
 

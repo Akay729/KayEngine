@@ -53,6 +53,8 @@ struct Plane
 
     // Meters from the plane to `point`, negative behind it.
     [[nodiscard]] f32 distance(const Vec3& point) const { return glm::dot(normal, point) + offset; }
+
+    [[nodiscard]] bool operator==(const Plane& other) const = default;
 };
 
 // What a camera sees: the space between the four planes through the sides of its image and beyond its near

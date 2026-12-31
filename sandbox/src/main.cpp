@@ -257,7 +257,9 @@ constexpr const char* kUsage =
     "  --debug-draw LIST\n"
     "                  draw these shapes over the image, names separated by commas: boxes (of the parts\n"
     "                  of the meshes: green drawn, red left out by the culling), culling (the frustum of\n"
-    "                  the culling, while it is frozen), lights, or all; the debug panel changes them too\n"
+    "                  the culling, while it is frozen), lights, cells (the rooms of a level and the\n"
+    "                  portals between them, the one of the camera in white), or all; the debug panel\n"
+    "                  changes them too\n"
     "  --shadow NAME   the spot light named NAME casts the shadow, in place of the one the file of the\n"
     "                  lights names; the window \"Scene\" chooses it too. Exit code 1 if there is none\n"
     "  --shadow-map SIZE\n"
@@ -324,7 +326,8 @@ constexpr u64 kMaxThreads = 256;
 constexpr u64 kMinWindowSide = 320;
 constexpr u64 kMaxWindowSide = 7680;
 // RenderSettings::emissiveScale for the scene files: the glTF files that programs without an exposure
-// write give their lamps an emissive color of 1, the white of the screen. 100 cd/m² is that of a screen.
+// write give their lamps an emissive color of 1, the white of the screen. 100 cd/m² is that of a screen. Not
+// for those that say how bright their lamps are (SceneSetup.h, givesLuminances).
 constexpr f32 kSceneEmissiveScale = 100.0f;
 // Height of the panel's box with the output of a failed shader build, in pixels.
 constexpr f32 kShaderErrorsHeight = 200.0f;
@@ -529,10 +532,10 @@ template <usize Size>
                 i + 1 < argc ? kay::sandbox::parseDebugShapes(argv[i + 1]) : std::nullopt;
             if (!shapes)
             {
-                std::fputs(
-                    "kay-sandbox: --debug-draw needs a list of boxes, culling, lights or all, separated "
-                    "by commas\n",
-                    stderr);
+                std::fputs("kay-sandbox: --debug-draw needs a list of boxes, culling, lights, cells or all, "
+                           "separated "
+                           "by commas\n",
+                           stderr);
                 return std::nullopt;
             }
             ++i;
@@ -1422,6 +1425,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         return 1; // setUpScene has already logged why
     }
+    constexpr std::string_view kEmissiveScale = "r.emissiveScale";
+    if (setup->fromFile && kay::sandbox::givesLuminances(setup->asset) &&
+        std::ranges::none_of(options.variables,
+                             [&](const auto& variable) { return variable.first == kEmissiveScale; }))
+    {
+        settings.emissiveScale = 1.0f;
+    }
 
     WindowDesc windowDesc;
     windowDesc.title = "KayEngine Sandbox";
@@ -1731,6 +1741,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
                         sceneLoader->drawPanelSection();
                     }
                     ImGui::Text("Camera %s", cameraArgument(camera).c_str());
+                    if (const kay::scene::CellGraph& level = scene.cells(); !level.isEmpty())
+                    {
+                        const kay::u32 cell = level.cellAt(camera.position);
+                        ImGui::Text("Cell %s of %zu",
+                                    cell != kay::scene::kNoCell ? level.cells()[cell].name.c_str() : "none",
+                                    level.cells().size());
+                    }
                     // Of the previous frame: the parts of the meshes drawn and those out of view, and the
                     // time to tell them apart; the triangles; the lights of the scene, and those the pass
                     // "Lighting" used; the parts drawn into the shadow map, when a light casts it.

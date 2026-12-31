@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <random>
@@ -35,7 +36,9 @@
 #include "kay/io/AsyncReader.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/Json.h"
+#include "kay/math/Math.h"
 
+using kay::f32;
 using kay::Guid;
 using kay::Hash128;
 using kay::u32;
@@ -51,6 +54,7 @@ using kay::assets::MeshVertex;
 using kay::assets::PixelFormat;
 using kay::assets::SceneAsset;
 using kay::assets::SceneMesh;
+using kay::math::Vec3;
 using kay::tests::ExpectedErrors;
 using kay::tests::ScratchDirectory;
 
@@ -107,6 +111,28 @@ constexpr Hash128 kKey{0x1111222233334444ull, 0x5555666677778888ull};
     std::optional<SceneAsset> scene =
         kay::import::loadGltf(std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" / "scene.gltf");
     REQUIRE(scene.has_value());
+    // Two cells with a different number of planes, which need not make sense, and two portals.
+    for (const char* const name : {"room-01", "room-02"})
+    {
+        kay::assets::Cell& cell = scene->cells.emplace_back();
+        cell.name = name;
+        const f32 side = 3.0f + static_cast<f32>(scene->cells.size());
+        cell.bounds = {Vec3(-side), Vec3(side, 2.0f, 0.5f)};
+        for (usize i = 0; i < 3 + scene->cells.size(); ++i)
+        {
+            cell.planes.push_back({Vec3(0.0f, static_cast<f32>(i), 1.0f), side});
+        }
+    }
+    for (const u32 corners : {3u, 5u})
+    {
+        kay::assets::Portal& portal = scene->portals.emplace_back();
+        portal.name = std::format("room-01.room-02.{}", corners);
+        portal.cells = {corners == 3 ? 0u : 1u, corners == 3 ? 1u : 0u};
+        for (u32 i = 0; i < corners; ++i)
+        {
+            portal.corners.emplace_back(static_cast<f32>(i), 0.25f, static_cast<f32>(corners));
+        }
+    }
     return std::move(*scene);
 }
 
@@ -395,6 +421,8 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
             CHECK((read->nodes[i].localTransform == scene.nodes[i].localTransform));
             CHECK((read->nodes[i].worldTransform == scene.nodes[i].worldTransform));
         }
+        CHECK((read->cells == scene.cells));
+        CHECK((read->portals == scene.portals));
         REQUIRE(read->meshes.size() == scene.meshes.size());
         for (usize i = 0; i < scene.meshes.size(); ++i)
         {
@@ -582,7 +610,7 @@ TEST_CASE("assets: a cooked file that says false things of itself does no harm")
     {
         CAPTURE(kay::assets::toString(file.kind));
         // The header and the table are few bytes and decide everything: half of the changes go there.
-        const usize tableEnd = std::min<usize>(file.bytes.size(), 64 + 6 * 32);
+        const usize tableEnd = std::min<usize>(file.bytes.size(), 64 + 10 * 32);
         u32 refused = 0;
         constexpr u32 kTries = 3000;
         for (u32 i = 0; i < kTries; ++i)
@@ -616,6 +644,19 @@ TEST_CASE("assets: a cooked file that says false things of itself does no harm")
                 REQUIRE(image.has_value());
                 REQUIRE_FALSE(image->levels.empty());
                 REQUIRE(image->levels.back().offset + image->levels.back().size == image->pixels.size());
+            }
+            else
+            {
+                const std::optional<kay::assets::CookedScene> scene =
+                    kay::assets::readCookedScene(changed, "test");
+                REQUIRE(scene.has_value());
+                const usize cells = scene->asset.cells.size();
+                REQUIRE(std::ranges::all_of(scene->asset.portals,
+                                            [cells](const kay::assets::Portal& portal)
+                                            {
+                                                return std::max(portal.cells[0], portal.cells[1]) < cells &&
+                                                       portal.corners.size() >= 3;
+                                            }));
             }
         }
         CHECK(refused > kTries / 4);

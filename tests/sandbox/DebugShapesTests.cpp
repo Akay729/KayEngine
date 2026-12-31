@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The shapes that the sandbox draws with the debug drawing (sandbox/src/DebugShapes.h): the list of
-// --debug-draw, the lights of a scene, and the boxes of the parts colored by the frustum of the culling.
+// --debug-draw, the lights and the cells of a scene, and the boxes of the parts colored by the frustum of the
+// culling.
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -53,7 +55,8 @@ TEST_CASE("sandbox::parseDebugShapes reads the list of --debug-draw")
     CHECK(kay::sandbox::parseDebugShapes("boxes") == DebugShapes{true, false, false});
     CHECK(kay::sandbox::parseDebugShapes("lights,culling") == DebugShapes{false, true, true});
     CHECK(kay::sandbox::parseDebugShapes("boxes,lights,boxes") == DebugShapes{true, false, true});
-    CHECK(kay::sandbox::parseDebugShapes("all") == DebugShapes{true, true, true});
+    CHECK(kay::sandbox::parseDebugShapes("cells") == DebugShapes{false, false, false, true});
+    CHECK(kay::sandbox::parseDebugShapes("all") == DebugShapes{true, true, true, true});
     for (const char* wrong : {"", "box", "boxes,", ",lights", "boxes,,lights", "Lights", "boxes lights"})
     {
         CAPTURE(wrong);
@@ -86,6 +89,47 @@ TEST_CASE("sandbox::addLightShapes draws every light with its shape and its name
     // The arrow of the directional light points along -Z, the direction it shines.
     const DebugLine& arrow = draw.lines()[draw.lines().size() - 5];
     CHECK(glm::length(arrow.to - arrow.from - Vec3(0.0f, 0.0f, -kay::sandbox::kLightShapeLength)) < 1e-5f);
+}
+
+TEST_CASE("sandbox::addCellShapes draws the cells, the one of the camera in white, and the portals")
+{
+    kay::assets::SceneAsset level;
+    for (const f32 x : {0.0f, 4.0f})
+    {
+        kay::assets::Cell& cell = level.cells.emplace_back();
+        cell.name = x == 0.0f ? "a" : "b";
+        cell.bounds = {Vec3(x, 0.0f, 0.0f), Vec3(x + 4.0f, 3.0f, 3.0f)};
+        cell.planes = {{Vec3(1.0f, 0.0f, 0.0f), -x},   {Vec3(-1.0f, 0.0f, 0.0f), x + 4.0f},
+                       {Vec3(0.0f, 1.0f, 0.0f), 0.0f}, {Vec3(0.0f, -1.0f, 0.0f), 3.0f},
+                       {Vec3(0.0f, 0.0f, 1.0f), 0.0f}, {Vec3(0.0f, 0.0f, -1.0f), 3.0f}};
+    }
+    kay::assets::Portal& portal = level.portals.emplace_back();
+    portal.cells = {0, 1};
+    portal.corners = {{4.0f, 0.0f, 1.0f}, {4.0f, 0.0f, 2.0f}, {4.0f, 2.0f, 2.0f}, {4.0f, 2.0f, 1.0f}};
+    kay::scene::Scene scene;
+    static_cast<void>(scene.addAsset(level));
+    scene.camera().position = Vec3(6.0f, 1.0f, 1.0f); // in b
+    kay::sandbox::DebugShapesFrame frame;
+    frame.scene = &scene;
+    DebugDraw draw;
+    kay::sandbox::addDebugShapes(draw, DebugShapes{false, false, false, true}, frame);
+    draw.beginFrame(0.0f);
+    // Twelve edges for each cell; the four sides of the portal and its two diagonals.
+    REQUIRE(draw.lines().size() == 12u + 12u + 6u);
+    CHECK(draw.lines()[0].color == kay::render::kDebugBlue);
+    CHECK(draw.lines()[12].color == kay::render::kDebugWhite);
+    CHECK(draw.lines()[24].color == kay::render::kDebugYellow);
+    // The edges are inside the cell, close to its walls.
+    for (const DebugLine& line : draw.lines().subspan(12, 12))
+    {
+        CHECK(scene.cells().cellAt(line.from) == 1u);
+        CHECK(line.from.x > 4.01f);
+        CHECK(std::min(line.from.x - 4.0f, 8.0f - line.from.x) < kay::sandbox::kCellInset);
+    }
+    REQUIRE(draw.labels().size() == 2u);
+    CHECK(draw.labels()[0].text == "a");
+    CHECK(draw.labels()[1].text == "b");
+    CHECK(draw.labels()[1].position == Vec3(6.0f, 1.5f, 1.5f));
 }
 
 TEST_CASE("sandbox::addDebugShapes draws the frustum of the shadow map with the lights")
@@ -194,6 +238,9 @@ TEST_CASE("sandbox::drawDebugShapesSection: its boxes turn each shape on and off
     press("Frustum of the culling");
     CHECK((shapes == DebugShapes{false, false, true}));
     press("Lights");
+    press("Cells and portals");
+    CHECK((shapes == DebugShapes{false, false, false, true}));
+    press("Cells and portals");
     CHECK((shapes == DebugShapes{}));
     ImGui::DestroyContext();
 }

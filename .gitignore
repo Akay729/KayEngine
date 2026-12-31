@@ -19,10 +19,12 @@ imgui.ini
 # Contenuti cotti da kay-cook: si rigenerano dai sorgenti
 /content/.cooked/
 
-# Scene di prova: le scarica content/scenes/download.cmake, non entrano nel repository; le loro luci e i loro .meta sì
+# Scene di prova: la stanza la scarica content/scenes/download.cmake, il livello lo fa make_test_level.py. Non entrano
+# nel repository; le loro luci e i loro .meta sì
 /content/scenes/*
 !/content/scenes/README.md
 !/content/scenes/download.cmake
+!/content/scenes/make_test_level.py
 !/content/scenes/*.lights.gltf
 !/content/scenes/*.meta
 

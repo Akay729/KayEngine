@@ -97,6 +97,23 @@ Con la stanza di prova (M4.4: un `.glb` da 63 MB, 1,15 milioni di triangoli, 74 
 
 Il caricamento fallisce, con il motivo nel log, se il file o uno dei suoi buffer non si legge, se il file non è glTF 2.0 valido, o se richiede un'estensione che l'engine non legge, come la compressione Draco o meshopt. Le estensioni lette sono `KHR_lights_punctual`, `KHR_materials_emissive_strength` e `KHR_mesh_quantization`; le altre, se il file le usa senza richiederle, si ignorano, come glTF permette (`KHR_texture_transform` con un avviso).
 
+### Celle e portali
+
+I nodi di un livello con questi nomi non si disegnano: diventano le celle e i portali della `SceneAsset` ([a cosa servono](scene.md#celle-e-portali)). La convenzione vale per qualsiasi programma, Blender compreso.
+
+| Nome del nodo | La sua mesh | Diventa |
+| --- | --- | --- |
+| `cell.<nome>` | Un solido convesso: di solito un box, grande come l'interno della stanza | Una cella |
+| `portal.<cella>.<cella>` | Un poligono convesso e piatto: di solito un rettangolo, grande come l'apertura | Un portale tra le due celle, in qualunque ordine |
+| `portal.<cella>.<cella>.<altro>` | Come sopra | Un altro portale tra le stesse celle: `portal.atrio.sala.2`, o il `.001` che Blender mette alle copie |
+
+- Il nome di una cella non ha punti, e ogni cella ha il suo. Una stanza a L si divide in due celle, con un portale tra loro.
+- Il verso delle facce e il materiale non contano. Nemmeno l'ordine dei nodi: un portale può venire prima delle sue celle.
+- I nodi restano nella scena, senza mesh; le mesh che solo loro usavano spariscono.
+- Un file con un portale verso una cella che non c'è, una cella non convessa, un portale non piatto o un nome sbagliato **non si carica**: il log dice quale nodo e perché, e `kay-cook` si ferma lì. Un livello con le celle sbagliate avrebbe stanze che spariscono, un errore molto più difficile da trovare.
+- Un portale a più di mezzo metro da una delle sue celle dà un avviso: di solito è nel posto sbagliato.
+- Un errore di 5 mm nella convessità e nella planarità si accetta.
+
 ### Leggere un glTF senza decodificare le immagini
 
 `readGltf(path)` dà un `GltfFile`: la scena (`asset`) con i soli nomi delle immagini, e in `images` i byte di ognuna come stanno nel loro file (`EncodedImage`), con ciò che i materiali ci leggono (`use`, [qui sotto](#preparare-una-texture)) e la soglia dell'alpha più alta tra quelle dei materiali che la ritagliano (`alphaCutoff`). Un'immagine usata in due modi nello stesso spazio colore tiene ciò che serve a entrambi: `ColorAndAlpha` o `Data`. `dependencies` elenca gli altri file della scena (il `.bin`, le immagini), rispetto alla cartella del glTF. `complete` è falso se un'immagine non si trova: a differenza di `loadGltf`, che la lascia vuota, chi cuoce la scena deve saperlo. Lo usa `kay-cook`, che decodifica solo le immagini cambiate.

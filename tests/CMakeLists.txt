@@ -27,6 +27,7 @@ add_executable(kay-tests
     core/FileTests.cpp
     core/TimeTests.cpp
     core/VersionTests.cpp
+    import/CellsTests.cpp
     import/CookedWriterTests.cpp
     import/GltfTests.cpp
     import/ImageFileTests.cpp
@@ -93,7 +94,9 @@ add_executable(kay-tests
     sandbox/SceneViewTests.cpp
     sandbox/SceneWindowTests.cpp
     scene/CameraTests.cpp
+    scene/CellGraphTests.cpp
     scene/SceneTests.cpp
+    scene/TestLevelTests.cpp
     shaders/ShaderBuildTests.cpp)
 
 # The tests take the warnings, the sanitizers and the target architecture but not kay-engine-options: they keep
@@ -172,6 +175,16 @@ if(TARGET kay-content)
     add_dependencies(kay-package-check kay-content)
     add_test(NAME kay-package-check COMMAND kay-package-check "${CMAKE_BINARY_DIR}/bin/content.kpak")
     set(kay_package_tests kay-package-check)
+endif()
+
+# The level that the tests read is what the script makes. Without Python 3 the check is not there: the file is.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME kay-test-level
+        COMMAND "${CMAKE_COMMAND}" "-DKAY_PYTHON=${Python3_EXECUTABLE}"
+            "-DKAY_SCRIPT=${PROJECT_SOURCE_DIR}/content/scenes/make_test_level.py"
+            "-DKAY_LEVEL=${CMAKE_CURRENT_SOURCE_DIR}/scene/data/level.glb"
+            "-DKAY_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/level.glb" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckTestLevel.cmake")
 endif()
 
 # Cases that need a changed environment: skipped in the normal run, each one run in an entry of its own.

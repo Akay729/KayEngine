@@ -1239,7 +1239,7 @@ Dopo la [TAA](#lantialiasing-temporale) le texture fini sono un po' più morbide
 
 ### L'unità dell'emissivo
 
-glTF la fissa: un colore emissivo di 1 è una luminanza di 1 cd/m², e `KHR_materials_emissive_strength` la moltiplica. Molti file però sono fatti per programmi senza esposizione, dove 1 è il bianco dello schermo: accanto a luci in candele le loro lampade sembrano spente. `RenderSettings::emissiveScale` moltiplica tutto l'emissivo della scena. La sandbox usa 100 con `--scene`; il globo opaco di una lampadina da 800 lumen ha davvero tra 800 e 2000 cd/m².
+glTF la fissa: un colore emissivo di 1 è una luminanza di 1 cd/m², e `KHR_materials_emissive_strength` la moltiplica. Molti file però sono fatti per programmi senza esposizione, dove 1 è il bianco dello schermo: accanto a luci in candele le loro lampade sembrano spente. `RenderSettings::emissiveScale` moltiplica tutto l'emissivo della scena. La sandbox usa 100 con `--scene`, tranne per i file con un materiale che usa quell'estensione, che le unità giuste le ha già; il globo opaco di una lampadina da 800 lumen ha davvero tra 800 e 2000 cd/m².
 
 ### Costo dell'esposizione e del tonemapping
 

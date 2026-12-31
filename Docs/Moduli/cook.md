@@ -60,7 +60,7 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 
 **Cosa cuoce:**
 
-- ogni `.gltf` e `.glb` è una scena, con un file per ogni sua mesh e per ogni sua immagine;
+- ogni `.gltf` e `.glb` è una scena, con un file per ogni sua mesh e per ogni sua immagine. Le [celle e i portali](import.md#celle-e-portali) di un livello stanno nel file della scena; se uno è sbagliato, per esempio un portale verso una cella che non c'è, la scena non si cuoce;
 - ogni `.png`, `.jpg` e `.jpeg` che nessuna scena usa è un'immagine;
 - i file `<nome>.lights.gltf` ([le luci salvate](import.md#salvare-le-luci)), i nomi che iniziano con un punto e tutto il resto si lasciano stare.
 

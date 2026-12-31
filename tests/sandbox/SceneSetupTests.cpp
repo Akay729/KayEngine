@@ -158,6 +158,57 @@ TEST_CASE("sandbox::startingView: inside a room, in front of an object")
     }
 }
 
+TEST_CASE("sandbox::levelView: standing in the first cell, in front of its first portal")
+{
+    const f32 fov = kay::math::radians(60.0f);
+    SceneAsset asset;
+    checkNear(kay::sandbox::levelView(asset, fov).position, Vec3(0.0f));
+    asset.cells.emplace_back().bounds = box(Vec3(2.0f, 1.0f, 0.0f), Vec3(6.0f, 5.0f, 8.0f));
+    asset.cells.emplace_back().bounds = box(Vec3(6.0f, 1.0f, 0.0f), Vec3(9.0f, 5.0f, 8.0f));
+    StartingView view = kay::sandbox::levelView(asset, fov);
+    CHECK(view.verticalFov == fov);
+    checkNear(view.position, Vec3(4.0f, 2.7f, 4.0f));
+    checkNear(view.target, Vec3(4.0f, 2.7f, 3.0f)); // no portal: along -Z
+
+    kay::assets::Portal& elsewhere = asset.portals.emplace_back();
+    elsewhere.cells = {1, 1};
+    elsewhere.corners = {Vec3(0.0f), Vec3(1.0f), Vec3(2.0f)};
+    kay::assets::Portal& portal = asset.portals.emplace_back();
+    portal.cells = {1, 0};
+    portal.corners = {{6.0f, 1.0f, 1.0f}, {6.0f, 1.0f, 3.0f}, {6.0f, 3.0f, 3.0f}, {6.0f, 3.0f, 1.0f}};
+    view = kay::sandbox::levelView(asset, fov);
+    checkNear(view.target, Vec3(6.0f, 2.7f, 2.0f)); // level, whatever the height of the door
+
+    asset.cells[0].bounds.max.y = 2.0f; // a duct: at half its height
+    checkNear(kay::sandbox::levelView(asset, fov).position, Vec3(4.0f, 1.5f, 4.0f));
+}
+
+TEST_CASE("sandbox::givesLuminances: only a scene with a material that has an emissive strength")
+{
+    SceneAsset asset;
+    CHECK_FALSE(kay::sandbox::givesLuminances(asset));
+    asset.materials.emplace_back().emissiveFactor = {1.0f, 1.0f, 1.0f};
+    CHECK_FALSE(kay::sandbox::givesLuminances(asset));
+    asset.materials.emplace_back().emissiveStrength = 60.0f;
+    CHECK(kay::sandbox::givesLuminances(asset));
+}
+
+TEST_CASE("sandbox::setUpScene: a level starts in its first room")
+{
+    const kay::tests::ScratchDirectory scratch("kay-level");
+    const std::filesystem::path file =
+        std::filesystem::path(KAY_TEST_DATA_DIR) / "scene" / "data" / "level.glb";
+    const std::optional<SceneSetup> setup =
+        kay::sandbox::setUpScene(file.string(), {scratch.path(), scratch.path()});
+    REQUIRE(setup.has_value());
+    REQUIRE_FALSE(setup->asset.cells.empty());
+    const Aabb& room = setup->asset.cells.front().bounds;
+    CHECK(setup->start.position.x == doctest::Approx(room.center().x));
+    CHECK(setup->start.position.y == doctest::Approx(kay::sandbox::kEyeHeight));
+    CHECK(setup->start.position.z == doctest::Approx(room.center().z));
+    CHECK_FALSE(setup->lights.empty());
+}
+
 TEST_CASE("sandbox::frontView: straight in front of the box, with its front face in view")
 {
     const f32 fov = kay::math::radians(20.0f);

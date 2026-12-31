@@ -206,7 +206,8 @@ void ContentReloader::loadScene()
     assets::CookedScene& old = m_content.parts;
     // The parts that are drawn have their places on the GPU and in the scene: another list needs a new start.
     bool sameNodes = scene->meshes == old.meshes && scene->asset.nodes == old.asset.nodes &&
-                     scene->asset.lights == old.asset.lights;
+                     scene->asset.lights == old.asset.lights && scene->asset.cells == old.asset.cells &&
+                     scene->asset.portals == old.asset.portals;
     for (usize i = 0; i < m_meshTimes.size() && sameNodes; ++i)
     {
         sameNodes = fileTime(old.meshes[i], assets::CookedKind::Mesh) == m_meshTimes[i];

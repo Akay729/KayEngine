@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "Cells.h"
 #include "Cgltf.h"
 #include "kay/assets/Image.h"
 #include "kay/assets/Mesh.h"
@@ -916,8 +917,12 @@ std::optional<assets::SceneAsset> loadGltf(const std::filesystem::path& path, Jo
     SceneAsset asset;
     ImageLoader images(*data, path.parent_path());
     convert(*data, images, [&] { return images.decode(jobs, asset.images); }, asset);
-
     const std::string pathText = toUtf8String(path);
+    if (!extractCells(asset, pathText))
+    {
+        return std::nullopt; // logged
+    }
+
     if (data->animations_count > 0 || data->skins_count > 0 || data->cameras_count > 0)
     {
         logDebug("{}: {} animations, {} skins and {} cameras are not read", pathText, data->animations_count,
@@ -945,6 +950,10 @@ std::optional<GltfFile> readGltf(const std::filesystem::path& path)
     GltfFile file;
     ImageLoader images(*data, path.parent_path());
     convert(*data, images, [&] { return images.copy(file.images); }, file.asset);
+    if (!extractCells(file.asset, toUtf8String(path)))
+    {
+        return std::nullopt; // logged
+    }
     file.complete = file.images.size() == images.requestCount();
     for (const EncodedImage& image : file.images)
     {

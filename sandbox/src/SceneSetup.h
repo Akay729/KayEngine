@@ -43,6 +43,10 @@ namespace kay::sandbox
 // mesh with a box.
 [[nodiscard]] math::Aabb sceneBounds(const assets::SceneAsset& asset);
 
+// True when a material of `asset` says how bright it is, with KHR_materials_emissive_strength: then its light
+// is in cd/m², as glTF wants. In the files that never do, an emissive color of 1 is the white of the screen.
+[[nodiscard]] bool givesLuminances(const assets::SceneAsset& asset);
+
 // Where the camera starts, the point it looks at, and its vertical field of view (radians).
 struct StartingView
 {
@@ -60,6 +64,14 @@ inline constexpr f32 kMinWalkableSize = 2.0f;
 // right and above, far enough for the whole box to fit in `verticalFov` (radians), and looks at its center.
 // An empty box gives the view from the origin along -Z.
 [[nodiscard]] StartingView startingView(const math::Aabb& bounds, f32 verticalFov);
+
+// The height of the eyes of who stands on the floor, in meters.
+inline constexpr f32 kEyeHeight = 1.7f;
+
+// The view of a level with cells: from the middle of its first cell, with the eyes at kEyeHeight from its
+// floor, or at half its height in a lower one, towards the first portal of the cell; along -Z when it has
+// none.
+[[nodiscard]] StartingView levelView(const assets::SceneAsset& asset, f32 verticalFov);
 
 // The view of the box from straight in front, towards -Z, with a little more than its height in `verticalFov`
 // (radians): the smaller the angle, the farther the camera and the less the perspective stretches the

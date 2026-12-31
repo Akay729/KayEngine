@@ -27,11 +27,16 @@ namespace kay::import
 //   needs them; missing uvs are zero. The bounds are computed from the vertices, not read from the file;
 // - images are PNG or JPEG files, or PNG and JPEG data inside a .glb, decoded with mipmaps. One that cannot
 //   be loaded is logged as an error and leaves empty the texture slots that use it;
+// - a node called "cell.<name>" is a cell of the level (assets::Cell) and one called "portal.<cell>.<cell>",
+//   or "portal.<cell>.<cell>.<anything>", an opening between two of them (assets::Portal). Their meshes, a
+//   convex volume and a flat, convex polygon, give the shape and are not drawn: those that nothing else uses
+//   are left out;
 // - the extensions read are KHR_lights_punctual, KHR_materials_emissive_strength and KHR_mesh_quantization.
 //   Others are ignored when the file only uses them, as glTF allows (KHR_texture_transform with a
 //   warning).
 // Returns nullopt, after logging why, when the file or one of its buffers cannot be read, the file is not
-// valid glTF 2.0, or it requires an extension that is not read, such as Draco or meshopt compression.
+// valid glTF 2.0, it requires an extension that is not read, such as Draco or meshopt compression, or a cell
+// or a portal makes no sense, for example because a portal names a cell that is not there.
 // With `jobs` the images are decoded on the threads of the job system, one job each, which is where the time
 // of a scene goes; without, one after the other. The result is the same; the call returns when everything is
 // loaded.

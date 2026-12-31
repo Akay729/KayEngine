@@ -60,6 +60,10 @@ enum class CookedSceneSection : u32
     Images = 4, // CookedReference
     Materials = 5,
     Lights = 6,
+    Cells = 7,
+    CellPlanes = 8, // CookedPlane: those of the first cell, then those of the second...
+    Portals = 9,
+    PortalCorners = 10, // CookedPoint: in the same way
 };
 
 // A mesh that the scene uses, with its box: a program knows how large the scene is before the meshes arrive.
@@ -126,5 +130,37 @@ struct CookedLight
     u32 castsShadow = 0;
 };
 static_assert(sizeof(CookedLight) == 44);
+
+struct CookedCell
+{
+    CookedText name;
+    u32 firstPlane = 0;
+    u32 planeCount = 0;
+    std::array<f32, 3> boundsMin{};
+    std::array<f32, 3> boundsMax{};
+};
+static_assert(sizeof(CookedCell) == 40);
+
+struct CookedPlane
+{
+    std::array<f32, 3> normal{};
+    f32 offset = 0.0f;
+};
+static_assert(sizeof(CookedPlane) == 16);
+
+struct CookedPortal
+{
+    CookedText name;
+    std::array<u32, 2> cells{}; // into the section Cells
+    u32 firstCorner = 0;
+    u32 cornerCount = 0;
+};
+static_assert(sizeof(CookedPortal) == 24);
+
+struct CookedPoint
+{
+    std::array<f32, 3> position{};
+};
+static_assert(sizeof(CookedPoint) == 12);
 
 } // namespace kay::assets

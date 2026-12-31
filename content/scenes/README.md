@@ -1,12 +1,13 @@
 # Scene di prova
 
-Le scene glTF che la sandbox carica con `--scene`, e le loro luci. Le scene non stanno nel repository: si scaricano dalla fonte con
+Le scene glTF che la sandbox carica con `--scene`, e le loro luci. I file delle scene non stanno nel repository. La stanza si scarica dalla fonte, il livello lo genera uno script:
 
 ```sh
-cmake -P content/scenes/download.cmake
+cmake -P content/scenes/download.cmake             # shapespark-example-room.glb
+python3 -I content/scenes/make_test_level.py       # test-level.glb
 ```
 
-Lo script mette i file in questa cartella e ne controlla lo SHA256; un file già scaricato non si scarica di nuovo. La build successiva le cuoce con [`kay-cook`](../../Docs/Moduli/cook.md), in `content/.cooked/`, e la sandbox le trova per nome:
+Il primo mette i file in questa cartella e ne controlla lo SHA256; un file già scaricato non si scarica di nuovo. La build successiva le cuoce con [`kay-cook`](../../Docs/Moduli/cook.md), in `content/.cooked/`, e la sandbox le trova per nome:
 
 ```sh
 ./build/release/bin/kay-sandbox --scene shapespark-example-room.glb
@@ -15,6 +16,31 @@ Lo script mette i file in questa cartella e ne controlla lo SHA256; un file già
 Accanto a ogni scena c'è il suo file `.meta`, che sta nel repository anche se la scena non ci sta: contiene il GUID dell'asset e come cuocerlo.
 
 Le luci invece sono nostre e stanno nel repository. Ogni scena può avere accanto un file `<nome>.lights.gltf`, un glTF di sole luci: la sandbox lo carica con la scena, e le sue luci prendono il posto di quelle del file. Lo scrive il pulsante "Save lights" della finestra "Scene" della sandbox, in questa cartella ([scheda della sandbox](../../Docs/Moduli/sandbox.md#il-file-delle-luci)).
+
+## Livello di prova
+
+`test-level.glb`: un livello di fantascienza di più stanze, unite da corridoi. Serve alle celle e ai portali, alle molte luci e ai materiali trasparenti (M9), e poi alla fisica, all'audio e all'editor. È nostro, con la licenza del progetto (MIT), e lo script usa solo la libreria standard di Python 3.
+
+| Opzione | Default | Effetto |
+| --- | --- | --- |
+| `--rooms N` | 12 | Quante stanze |
+| `--lights N` | quelle delle stanze | Quante luci, almeno: oltre a quelle dei soffitti e dei corridoi, puntiformi colorate |
+| `--seed N` | 1 | Un altro livello. Le stesse opzioni danno sempre lo stesso file, byte per byte |
+| `--texture-size N` | 512 | Il lato delle texture, in pixel |
+| `--plain` | | Un box al posto di ogni pezzo e niente texture: è il file dei test (`tests/scene/data/level.glb`) |
+| `--output FILE` | in questa cartella | Dove scrivere |
+
+| Contenuto, con i default | |
+| --- | --- |
+| Celle e portali | 25 celle (12 stanze e 13 corridoi) e 26 portali, dai nomi dei nodi ([convenzione](../../Docs/Moduli/import.md#celle-e-portali)) |
+| Geometria | 891 oggetti da 19 mesh, 2902 triangoli in tutto |
+| Materiali | 12: metalli, pannelli, un pavimento con la normal map, schermi e luci emissive in cd/m², un vetro `BLEND` |
+| Luci | 48: spot nei soffitti, puntiformi nei corridoi |
+| Dimensione | 0,8 MiB |
+
+**Aggiungere un pezzo:** una funzione con `@piece` che restituisce una `Mesh`, fatta di pannelli, box e cilindri con il loro materiale; poi la si colloca in `Level.furnish` (gli oggetti nelle stanze) o in `Level.add_walls` (le pareti). Tutto è in metri, su una griglia di quadrati da 3 m.
+
+Chi cambia lo script rifà anche il file dei test, altrimenti la voce di ctest `kay-test-level` fallisce e scrive il comando da lanciare.
 
 ## Shapespark example room
 

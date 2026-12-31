@@ -9,6 +9,7 @@
 #include "kay/assets/Mesh.h"
 #include "kay/core/Types.h"
 #include "kay/math/Bounds.h"
+#include "kay/math/Math.h"
 
 namespace kay::assets
 {
@@ -147,6 +148,27 @@ struct Node
     [[nodiscard]] bool operator==(const Node& other) const = default;
 };
 
+// A cell of a level: a room or a corridor, the convex space behind its planes. Together with the portals it
+// says what can be seen from where (scene::CellGraph). In the space of the scene.
+struct Cell
+{
+    std::string name;                // without dots; no other cell has it
+    std::vector<math::Plane> planes; // their normals point inside
+    math::Aabb bounds;               // around the volume
+
+    [[nodiscard]] bool operator==(const Cell& other) const = default;
+};
+
+// An opening between two cells, such as a door: a flat, convex polygon. In the space of the scene.
+struct Portal
+{
+    std::string name;
+    std::array<u32, 2> cells{};      // into SceneAsset::cells, not the same twice
+    std::vector<math::Vec3> corners; // at least three, in order around it
+
+    [[nodiscard]] bool operator==(const Portal& other) const = default;
+};
+
 // What a glTF file holds for the engine, in CPU memory: the nodes of its scene, and every mesh, material,
 // light and used image of the file. Units and axes are glTF's, which are also the engine's: meters,
 // right-handed, Y up.
@@ -157,6 +179,9 @@ struct SceneAsset
     std::vector<Material> materials;
     std::vector<SceneImage> images;
     std::vector<Light> lights;
+    // Of a level divided into rooms; both empty for the other scenes.
+    std::vector<Cell> cells;
+    std::vector<Portal> portals;
 };
 
 // The bytes of system memory that `asset` holds, those it has reserved included: nearly all are the pixels of

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M8 è chiusa: con M7 è unita a `main` dal 31 dicembre 2026, e i tag `v0.1.1` e `v0.1.2` vanno chiesti. La prossima è M9.1, il livello di più stanze con celle e portali).
+Ultimo aggiornamento: 31 dicembre 2026 (M9.1 è chiusa, sul branch `m9`: il livello di prova di più stanze, con celle e portali. La prossima è M9.2, il culling attraverso i portali. M7 e M8 sono unite a `main`; i tag `v0.1.1` e `v0.1.2` vanno chiesti).
 
 ## Come si usa
 
@@ -80,7 +80,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M8.4 Pacchetti e thread di I/O | fatta |
 | | M8.5 Caricamento asincrono sulla GPU | fatta |
 | | M8.6 Ricarica a caldo dei contenuti | fatto |
-| M9 | M9.1 Livello di più stanze, celle e portali | da fare |
+| M9 | M9.1 Livello di più stanze, celle e portali | fatta |
 | | M9.2 Culling attraverso i portali | da fare |
 | | M9.3 Luci clustered | da fare |
 | | M9.4 Pass dei trasparenti | da fare |
@@ -4493,7 +4493,7 @@ Criterio della tappa:
 
 ### M9.1 · Livello di più stanze, celle e portali
 
-**Stato:** da fare
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Lo script genera il livello di prova sci-fi. `scene` ha il grafo delle celle: celle e portali, la cella di ogni istanza, di ogni luce e della camera. Il disegno di debug mostra celle e portali.
 
@@ -4511,7 +4511,7 @@ Criterio della tappa:
   - un portale è un poligono convesso tra due celle;
   - `cellAt(punto)` dice in quale cella si trova un punto.
 - **Assegnazione alle celle:**
-  - un'istanza appartiene alla cella che contiene il centro del suo box;
+  - un'istanza appartiene alla cella che contiene il centro del suo box (cambiato: a tutte quelle in cui il box entra, vedi le note);
   - una luce, a tutte le celle che il suo raggio tocca;
   - ciò che non sta in nessuna cella, come le pareti esterne, si disegna sempre.
 - **Dati cotti:** il cooker riconosce celle e portali dai nomi e li scrive nella scena cotta di M8.2.
@@ -4519,10 +4519,10 @@ Criterio della tappa:
 
 **Lavoro**
 
-- [ ] `content/scenes/make_test_level.py`.
-- [ ] Cooker: celle e portali.
-- [ ] `scene`: `CellGraph`.
-- [ ] Sandbox: il disegno di debug delle celle.
+- [x] `content/scenes/make_test_level.py`.
+- [x] Cooker: celle e portali.
+- [x] `scene`: `CellGraph`.
+- [x] Sandbox: il disegno di debug delle celle.
 
 **Test**
 
@@ -4545,6 +4545,16 @@ Criterio della tappa:
 **Note di lavoro**
 
 - **ASan e UBSan, prima di cominciare.** `libasan` e `libubsan` ora ci sono su workstation1. La suite intera, 489 casi, gira pulita sul codice di M8 con la Radeon e con llvmpipe. Le segnalazioni venivano dal contatore di allocazioni dei test e da due controlli di UBSan che qui non valgono, non dall'engine: ARCHITECTURE.md §9, "Note tecniche".
+- **Il livello.** Stanze da 3 a 5 moduli da 3 m per lato, su una mappa a quadrati, unite da corridoi: prima quelli che servono per arrivare ovunque, poi qualcuno in più, che chiude degli anelli (servono ai test di M9.2). Le pareti, i soffitti e gli oggetti sono 19 pezzi ripetuti. Con i default 25 celle, 26 portali, 891 oggetti, 48 luci, 0,8 MiB, generati in 2,7 s. Le opzioni sono nel [README delle scene](content/scenes/README.md#livello-di-prova).
+- **Le istanze stanno in tutte le celle che toccano**, non solo in quella del centro, come raccomandava il piano: una porta sta in due stanze, e una mesh grande quanto l'edificio sparirebbe da quasi tutte. Il margine è di un centimetro (`kCellMargin`): un muro appoggiato al confine resta solo nella sua.
+- **I nomi sbagliati fermano il caricamento**, e quindi `kay-cook`: cella che non c'è, cella non convessa o senza volume, portale non piatto, nomi ripetuti o con un punto. Ogni caso ha il suo test, e il log è stato letto caso per caso: ognuno è rifiutato per il motivo giusto.
+- **Il formato delle scene cotte è alla versione 3**, con quattro sezioni nuove: celle, piani, portali, angoli. Le scene cotte prima si rifanno da sole.
+- **L'emissivo.** Le luci colorate del livello uscivano bianche: la sandbox moltiplica per 100 l'emissivo dei file di `--scene`, scritto di solito senza unità. Ora non lo fa se il file usa `KHR_materials_emissive_strength`.
+- **I bordi delle celle** si disegnano 35 cm dentro il volume: sul confine, e anche a 5 cm, li coprivano i pannelli delle pareti.
+- **Costi** (Ryzen 3 5300U, `release`): le celle di tutto il livello in 0,1 ms, `cellAt` in 0,03 µs. La prima versione ripassava tutte le istanze a ogni frame anche a scena ferma: 1,2 ms con 30.000 oggetti. Ora solo se qualcosa si è mosso. Il confronto con tutte le celle resta lento nei livelli enormi: [ottimizzazioni](Docs/ottimizzazioni.md#le-celle-degli-oggetti-che-si-muovono).
+- **Punto di partenza per M9.2 e M9.3:** dalla prima stanza, a 1280×720 con la TAA, il frame dura 15,2 ms, di cui 6,6 di "Lighting" e 3,6 di "GBuffer" (Radeon "Lucienne"). "Lighting" usa le prime 32 luci su 48, con un avviso.
+- **Controlli:** 502 casi su 502 in `debug`, `release` e `profile`, con ASan e UBSan e con ThreadSanitizer, ogni volta sulla Radeon "Lucienne" e su llvmpipe, più le altre 13 voci di ctest. Nessun warning, nemmeno in `debug` con Tracy. La cattura di riferimento della stanza è identica al byte a quella di prima: chi non ha celle non cambia. Il livello si carica dal pacchetto, dai file cotti e dal sorgente, e le prime due catture sono identiche.
+- **Da provare:** la RTX 4060; il livello esplorato con mouse e tastiera su una finestra vera, con i nomi delle celle, che nelle catture non ci sono perché li disegna ImGui.
 
 ### M9.2 · Culling attraverso i portali
 

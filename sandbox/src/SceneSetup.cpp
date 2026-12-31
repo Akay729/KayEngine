@@ -204,7 +204,16 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
     }
 
     const math::Aabb bounds = sceneBounds(setup.asset);
-    setup.start = startingView(bounds, scene::Camera{}.verticalFov);
+    const f32 verticalFov = scene::Camera{}.verticalFov;
+    if (setup.asset.cells.empty())
+    {
+        setup.start = startingView(bounds, verticalFov);
+    }
+    else
+    {
+        setup.start = levelView(setup.asset, verticalFov);
+        logInfo("A level of {} cells and {} portals", setup.asset.cells.size(), setup.asset.portals.size());
+    }
     logInfo("Scene bounds from ({:.2f}, {:.2f}, {:.2f}) to ({:.2f}, {:.2f}, {:.2f}) m; the camera starts at "
             "({:.2f}, {:.2f}, {:.2f})",
             bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z,
@@ -239,6 +248,12 @@ math::Aabb sceneBounds(const assets::SceneAsset& asset)
     return bounds;
 }
 
+bool givesLuminances(const assets::SceneAsset& asset)
+{
+    return std::ranges::any_of(asset.materials, [](const assets::Material& material)
+                               { return material.emissiveStrength != 1.0f; });
+}
+
 StartingView startingView(const math::Aabb& bounds, f32 verticalFov)
 {
     StartingView view;
@@ -264,6 +279,32 @@ StartingView startingView(const math::Aabb& bounds, f32 verticalFov)
     const math::Vec3 direction = glm::normalize(math::Vec3(1.0f, 0.8f, 1.5f));
     view.position = center + direction * distance;
     view.target = center;
+    return view;
+}
+
+StartingView levelView(const assets::SceneAsset& asset, f32 verticalFov)
+{
+    StartingView view;
+    view.verticalFov = verticalFov;
+    if (asset.cells.empty())
+    {
+        return view;
+    }
+    const math::Aabb& bounds = asset.cells.front().bounds;
+    view.position = bounds.center();
+    view.position.y = std::min(bounds.min.y + kEyeHeight, view.position.y);
+    view.target = view.position + math::Vec3(0.0f, 0.0f, -1.0f);
+    const auto portal = std::ranges::find_if(asset.portals, [](const assets::Portal& candidate)
+                                             { return candidate.cells[0] == 0 || candidate.cells[1] == 0; });
+    if (portal != asset.portals.end())
+    {
+        view.target = math::Vec3(0.0f);
+        for (const math::Vec3& corner : portal->corners)
+        {
+            view.target += corner / static_cast<f32>(portal->corners.size());
+        }
+        view.target.y = view.position.y;
+    }
     return view;
 }
 

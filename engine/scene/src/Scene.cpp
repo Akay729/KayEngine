@@ -141,11 +141,13 @@ void Scene::updateTransforms()
     KAY_PROFILE_ZONE("Update transforms");
     // Parents come first in m_order, so a parent's `changed` is already up to date when its children are
     // reached.
+    bool moved = false;
     for (const NodeHandle handle : m_order)
     {
         NodeRecord& record = nodeRecord(handle);
         const NodeRecord* const parentRecord = record.parent.isValid() ? &nodeRecord(record.parent) : nullptr;
         record.changed = record.dirty || (parentRecord != nullptr && parentRecord->changed);
+        moved = moved || record.changed;
         record.previousWorld = record.world;
         if (record.changed)
         {
@@ -158,12 +160,58 @@ void Scene::updateTransforms()
         }
         record.dirty = false;
     }
+    if (!m_cells.isEmpty())
+    {
+        updateCells(moved);
+    }
 }
 
-MeshInstanceHandle Scene::createMeshInstance(NodeHandle node, u32 mesh)
+void Scene::updateCells(bool moved)
+{
+    KAY_PROFILE_ZONE("Update cells");
+    if (moved || m_newInstances || m_cellsChanged)
+    {
+        m_meshInstances.forEach(
+            [this](MeshInstanceHandle, MeshInstanceRecord& instance)
+            {
+                const NodeRecord& placedBy = nodeRecord(instance.node);
+                if (!instance.placed || placedBy.changed || m_cellsChanged)
+                {
+                    m_cells.findCells(math::transform(placedBy.world, instance.bounds), instance.cells);
+                    instance.placed = true;
+                }
+            });
+        m_newInstances = false;
+    }
+    m_lights.forEach(
+        [this](LightHandle, LightRecord& light)
+        {
+            const NodeRecord& placedBy = nodeRecord(light.node);
+            const f32 range =
+                light.light.type == assets::LightType::Directional ? 0.0f : std::max(light.light.range, 0.0f);
+            if (range == light.cellRange && !placedBy.changed && !m_cellsChanged)
+            {
+                return;
+            }
+            light.cellRange = range;
+            light.cells.clear();
+            if (range > 0.0f)
+            {
+                m_cells.findCells(math::Sphere{math::Vec3(placedBy.world[3]), range}, light.cells);
+            }
+        });
+    m_cellsChanged = false;
+}
+
+MeshInstanceHandle Scene::createMeshInstance(NodeHandle node, u32 mesh, const math::Aabb& bounds)
 {
     KAY_ASSERT_MSG(m_nodes.contains(node), "createMeshInstance: invalid or stale node handle");
-    return m_meshInstances.emplace(MeshInstanceRecord{node, mesh});
+    MeshInstanceRecord record;
+    record.node = node;
+    record.mesh = mesh;
+    record.bounds = bounds;
+    m_newInstances = true;
+    return m_meshInstances.emplace(std::move(record));
 }
 
 void Scene::destroyMeshInstance(MeshInstanceHandle instance)
@@ -193,7 +241,10 @@ u32 Scene::mesh(MeshInstanceHandle instance) const
 LightHandle Scene::createLight(NodeHandle node, const assets::Light& light)
 {
     KAY_ASSERT_MSG(m_nodes.contains(node), "createLight: invalid or stale node handle");
-    return m_lights.emplace(LightRecord{node, light});
+    LightRecord record;
+    record.node = node;
+    record.light = light;
+    return m_lights.emplace(std::move(record));
 }
 
 void Scene::destroyLight(LightHandle light)
@@ -227,6 +278,20 @@ const assets::Light& Scene::light(LightHandle light) const
     return record->light;
 }
 
+std::span<const u32> Scene::cellsOf(MeshInstanceHandle instance) const
+{
+    const MeshInstanceRecord* const record = m_meshInstances.get(instance);
+    KAY_ASSERT_MSG(record != nullptr, "Scene: invalid or stale mesh instance handle");
+    return record->cells;
+}
+
+std::span<const u32> Scene::cellsOf(LightHandle light) const
+{
+    const LightRecord* const record = m_lights.get(light);
+    KAY_ASSERT_MSG(record != nullptr, "Scene: invalid or stale light handle");
+    return record->cells;
+}
+
 std::vector<NodeHandle> Scene::addAsset(const assets::SceneAsset& asset, const AssetPlacement& placement)
 {
     KAY_ASSERT_MSG(!placement.parent.isValid() || m_nodes.contains(placement.parent),
@@ -254,7 +319,8 @@ std::vector<NodeHandle> Scene::addAsset(const assets::SceneAsset& asset, const A
         {
             KAY_ASSERT_MSG(source.mesh < asset.meshes.size(),
                            "addAsset: a node places a mesh that does not exist");
-            static_cast<void>(createMeshInstance(node, placement.firstMesh + source.mesh));
+            static_cast<void>(createMeshInstance(node, placement.firstMesh + source.mesh,
+                                                 asset.meshes[source.mesh].bounds));
         }
         if (source.light != assets::kNoIndex)
         {
@@ -263,16 +329,25 @@ std::vector<NodeHandle> Scene::addAsset(const assets::SceneAsset& asset, const A
             static_cast<void>(createLight(node, asset.lights[source.light]));
         }
     }
+    if (!asset.cells.empty())
+    {
+        m_cells.add(asset.cells, asset.portals,
+                    placement.parent.isValid() ? worldTransform(placement.parent) : math::Mat4(1.0f));
+        m_cellsChanged = true;
+    }
     return nodes;
 }
 
 u64 Scene::systemMemoryBytes() const
 {
-    u64 bytes = m_nodes.heapBytes() + heapBytes(m_order) + m_meshInstances.heapBytes() + m_lights.heapBytes();
+    u64 bytes = m_nodes.heapBytes() + heapBytes(m_order) + m_meshInstances.heapBytes() +
+                m_lights.heapBytes() + m_cells.systemMemoryBytes();
     m_nodes.forEach([&bytes](NodeHandle, const NodeRecord& node)
                     { bytes += heapBytes(node.name) + heapBytes(node.children); });
+    m_meshInstances.forEach([&bytes](MeshInstanceHandle, const MeshInstanceRecord& instance)
+                            { bytes += heapBytes(instance.cells); });
     m_lights.forEach([&bytes](LightHandle, const LightRecord& light)
-                     { bytes += heapBytes(light.light.name); });
+                     { bytes += heapBytes(light.light.name) + heapBytes(light.cells); });
     return bytes;
 }
 

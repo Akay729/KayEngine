@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What the sandbox shows with the debug drawing (render::DebugDraw): the boxes of the parts of the meshes,
-// the frustum of the culling and the lights. Chosen in the section "Debug" of the panel, or with
+// the frustum of the culling, the lights, and the cells of a level. Chosen in the section "Debug" of the
+// panel, or with
 // --debug-draw.
 #pragma once
 
@@ -26,6 +27,9 @@ struct DebugShapes
     // The lights: a small sphere where they are, the sphere of their range, the cone of a spot, an arrow
     // along a directional light, and their names.
     bool lights = false;
+    // The cells of the level (scene::CellGraph) with their names, the one where the camera is in white, and
+    // the portals between them.
+    bool cells = false;
 
     friend bool operator==(const DebugShapes&, const DebugShapes&) = default;
 };
@@ -37,8 +41,11 @@ inline constexpr f32 kLightShapeLength = 1.5f;
 // How far the frustum of the shadow map reaches along the light's axis, in meters.
 inline constexpr f32 kShadowFrustumLength = 3.0f;
 
-// The value of --debug-draw: names separated by commas, among boxes, culling and lights, or all. nullopt for
-// anything else.
+// How far inside a cell its corners are drawn, in meters: on its border the walls would hide the edges.
+inline constexpr f32 kCellInset = 0.35f;
+
+// The value of --debug-draw: names separated by commas, among boxes, culling, lights and cells, or all.
+// nullopt for anything else.
 [[nodiscard]] std::optional<DebugShapes> parseDebugShapes(std::string_view list);
 
 // The shapes of one frame. `cullingClipFromWorld` is the view and projection of the camera whose frustum the
@@ -60,10 +67,11 @@ struct DebugShapesFrame
 void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const DebugShapesFrame& frame);
 
 // The parts of the shapes, for addDebugShapes and the tests: the box of each part of the meshes, colored by
-// the frustum of `cullingClipFromWorld` (all green without one), and the lights of `scene`.
+// the frustum of `cullingClipFromWorld` (all green without one), the lights of `scene`, and its cells.
 void addPartBoxes(render::DebugDraw& draw, const render::RenderView& view, const render::GpuAssets& assets,
                   const std::optional<math::Mat4>& cullingClipFromWorld);
 void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene);
+void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene);
 
 // The section "Debug" of the debug panel, within its window: a box for each shape.
 void drawDebugShapesSection(DebugShapes& shapes);

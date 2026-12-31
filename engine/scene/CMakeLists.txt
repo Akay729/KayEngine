@@ -5,12 +5,14 @@ add_library(kay::scene ALIAS kay-scene)
 target_sources(kay-scene
     PRIVATE
         src/Camera.cpp
+        src/CellGraph.cpp
         src/Scene.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
             include/kay/scene/Camera.h
+            include/kay/scene/CellGraph.h
             include/kay/scene/Scene.h)
 
 # scene knows neither platform nor the GPU (ARCHITECTURE.md §3): the program translates keys and mouse into

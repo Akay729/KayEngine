@@ -33,7 +33,8 @@ void computeBounds(SceneMesh& mesh)
 u64 systemMemoryBytes(const SceneAsset& asset)
 {
     u64 bytes = heapBytes(asset.nodes) + heapBytes(asset.meshes) + heapBytes(asset.materials) +
-                heapBytes(asset.images) + heapBytes(asset.lights);
+                heapBytes(asset.images) + heapBytes(asset.lights) + heapBytes(asset.cells) +
+                heapBytes(asset.portals);
     for (const Node& node : asset.nodes)
     {
         bytes += heapBytes(node.name);
@@ -54,6 +55,14 @@ u64 systemMemoryBytes(const SceneAsset& asset)
     for (const Light& light : asset.lights)
     {
         bytes += heapBytes(light.name);
+    }
+    for (const Cell& cell : asset.cells)
+    {
+        bytes += heapBytes(cell.name) + heapBytes(cell.planes);
+    }
+    for (const Portal& portal : asset.portals)
+    {
+        bytes += heapBytes(portal.name) + heapBytes(portal.corners);
     }
     return bytes;
 }

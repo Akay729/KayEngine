@@ -71,7 +71,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--tonemapper NAME` | La [curva](render.md#le-curve) che porta le luci forti dentro lo schermo: `pbr-neutral` (il default), `aces` o `none`. Il pannello la cambia |
 | `--aa NAME` | L'antialiasing: `taa` (il default), l'[antialiasing temporale](render.md#lantialiasing-temporale); `msaa`, quello a [campioni multipli](render.md#lantialiasing-a-campioni-multipli) con 4 campioni, o `msaa2`, `msaa4`, `msaa8`, con 2, 4 o 8 (se la GPU non li supporta, il conteggio supportato più vicino, con un avviso nel log); `none`, l'immagine grezza, con i bordi a scalini. Con `none` il frame è identico a quello di M6.4, quindi serve a confrontare le catture e a misurare gli antialiasing. All'uscita, con l'MSAA, il log dice i campioni usati. Il pannello lo cambia, e con l'MSAA mostra i campioni e la memoria del G-buffer |
 | `--no-culling` | Disegna anche ciò che la camera non può vedere, per misurare quanto fa risparmiare il [frustum culling](render.md#cosa-si-disegna): l'immagine è la stessa. Il pannello lo cambia |
-| `--debug-draw LISTA` | Le forme del [disegno di debug](#il-disegno-di-debug), nomi separati da virgole: `boxes`, `culling`, `lights`, oppure `all`. Serve a misurare il pass "DebugDraw" e a catturarlo; il pannello le cambia |
+| `--debug-draw LISTA` | Le forme del [disegno di debug](#il-disegno-di-debug), nomi separati da virgole: `boxes`, `culling`, `lights`, `cells`, oppure `all`. Serve a misurare il pass "DebugDraw" e a catturarlo; il pannello le cambia |
 | `--shadow NOME` | La spot che si chiama NOME fa ombra, al posto di quella che sceglie il [file delle luci](#il-file-delle-luci) (vedi [L'ombra della spot](render.md#lombra-della-spot)). Esce con codice 1 se la scena non ha una spot con quel nome. Serve alle misure e alle catture, dove nessuno può scegliere la luce nella [finestra "Scene"](#la-finestra-scene): per la stanza di prova `--shadow "Ceiling spot"` |
 | `--shadow-map LATO` | Il lato della shadow map: `512`, `1024` o `2048` (il default). Con `-single` in fondo la filtra con un confronto solo invece che con 3 × 3: `1024-single`. Serve a misurarne il costo; il pannello li cambia |
 | `--camera X,Y,Z` o `--camera X,Y,Z,YAW,PITCH` | Da dove parte la camera, in metri, e dove guarda, in gradi: `0,0`, il default, è verso -Z; uno yaw positivo gira a sinistra, un pitch positivo guarda in alto (da −89 a 89). Il pannello e il log mostrano la camera in questa forma, da copiare. Serve a misurare e a catturare sempre la stessa vista |
@@ -166,6 +166,7 @@ La sezione "Debug" del pannello, o `--debug-draw`, sceglie cosa disegnare sopra 
 - **"Boxes of the parts"** (`boxes`): il box nel mondo di ogni parte delle mesh, quello che il frustum culling confronta con l'inquadratura. Verde se il pass "GBuffer" disegna la parte, rosso se il culling la lascia fuori. Con il culling attivo e libero i rossi sono fuori dall'immagine: si vedono fermando l'inquadratura ("Freeze its view") e spostandosi.
 - **"Frustum of the culling"** (`culling`): ciò che vede la camera fermata da "Freeze its view", fino a 15 m, in azzurro. Senza quella casella non si disegna: il frustum della camera libera è il bordo dell'immagine.
 - **"Lights"** (`lights`): ogni luce del colore della sua luce, portato al più chiaro. Una piccola sfera dove sta una luce puntiforme o spot; la sfera della portata, se la luce ne ha una; il cono esterno di una spot, lungo quanto la portata o 1,5 m; una freccia di 1,5 m lungo una luce direzionale. Con l'interfaccia visibile, accanto a ogni luce c'è il suo nome; l'interruttore "DebugDraw" del pannello spegne anche i nomi, insieme alle linee. Se una spot fa ombra, anche il frustum della sua shadow map, in giallo, lungo 3 m.
+- **"Cells and portals"** (`cells`): le [celle](scene.md#celle-e-portali) di un livello, con i loro nomi: gli spigoli in blu, in bianco quelli della cella in cui sta la camera, 35 cm dentro il volume, perché sul confine li coprirebbero i pannelli delle pareti. I portali in giallo, con le diagonali. In una scena senza celle non disegna nulla.
 
 ### La finestra "Scene"
 
@@ -297,10 +298,26 @@ cmake --build --preset release               # la copia in build/release/bin/con
 - Il log avvisa per ognuno dei 9 materiali `BLEND`, che si disegnano come maschere (vedi [assets](assets.md)), e dal sorgente anche per ognuna delle 17 immagini più grandi di 1024 pixel, che si riducono: quelle cotte arrivano a 2048.
 - Il file non ha luci: le sue lampade sono accese da un [file delle luci](#il-file-delle-luci) che sta nel repository. In ognuna delle cinque lampade c'è una luce dal colore caldo: tre puntiformi da 64 candele, cioè lampadine da circa 800 lumen, e due spot rivolte verso il basso. Una spot dal soffitto, "Ceiling spot", illumina il divano e il tappeto, ed è quella che fa ombra: per darla a un'altra spot servono `--shadow Lamp_04`, per esempio, o la casella "Casts the shadow" nella finestra "Scene". L'elenco completo è nel [README delle scene](../../content/scenes/README.md#le-luci-della-stanza).
 - Nessuna luce fa ancora ombra: la luce attraversa i paralumi, i mobili e i muri. Il paralume di una lampada accesa non si illumina da dentro, perché il suo materiale non lascia passare la luce.
-- L'unico materiale emissivo è quello dei globi della lampada da tavolo. Vale 1, che in glTF è 1 cd/m², molto meno di un globo acceso: con `--scene` la sandbox moltiplica l'emissivo per 100 (`kSceneEmissiveScale`, "Emissive" nel pannello), e i globi escono bianchi ([render](render.md#lunità-dellemissivo)).
+- L'unico materiale emissivo è quello dei globi della lampada da tavolo. Vale 1, che in glTF è 1 cd/m², molto meno di un globo acceso: con `--scene` la sandbox moltiplica l'emissivo per 100 (`kSceneEmissiveScale`, "Emissive" nel pannello), e i globi escono bianchi ([render](render.md#lunità-dellemissivo)). Non lo fa con i file che dichiarano quanto brillano i loro materiali, come il livello di prova (`sandbox::givesLuminances`).
 - Sulla Radeon 610M, a 1280×720 in `release`, senza vsync e con il portatile a batteria, la stanza gira a circa 60 fps, 88 con l'occlusione ambientale spenta: il pass "GBuffer" costa circa 6 ms, l'occlusione 4,7, "Lighting" 3 con le sei luci. Usa 211 MiB di memoria video (15 dicembre 2026, note di M5.5 in [TODO.md](../../TODO.md)).
 - Sulla RTX 4060, in `release` e con il frustum culling (M6.1), la stanza gira a circa 1130 fps a 1280×720 e a 320 a 2560×1440. Usa 206 e 288 MiB di memoria video (15 dicembre 2026).
 - Il file non ha mappe di occlusione: la vista "Map occlusion" è tutta bianca. In "Ambient occlusion" si vedono gli angoli, i libri, il divano, i quadri sul muro e le gambe delle sedie; nell'immagine finale l'effetto è leggero vicino alle lampade, la cui luce l'occlusione non tocca, e si vede meglio dove arriva quasi solo la luce ambiente.
+
+### Il livello di prova
+
+Un livello di fantascienza di più stanze, unite da corridoi, con celle e portali. È nostro (MIT) e lo genera uno script, con la sola libreria standard di Python:
+
+```sh
+python3 -I content/scenes/make_test_level.py                      # 12 stanze, 48 luci
+cmake --build --preset release                                     # lo cuoce
+./build/release/bin/kay-sandbox --scene test-level.glb --debug-draw cells
+```
+
+- `--rooms N` e `--lights N` arrivano alle centinaia, per le prove di carico: con `--rooms 400 --lights 2000` sono 938 celle e 30.000 oggetti. `--seed N` dà un altro livello, e le stesse opzioni danno sempre lo stesso file.
+- La camera parte al centro della prima stanza, a 1,7 m da terra (`kEyeHeight`), rivolta verso la sua prima porta (`sandbox::levelView`). Il pannello dice in quale cella sta.
+- Le stanze sono fatte di pezzi che si ripetono: 19 mesh per 891 oggetti. Come se ne aggiunge uno è scritto in testa allo script e nel [README delle scene](../../content/scenes/README.md#livello-di-prova).
+- I vetri sono materiali `BLEND`: finché non c'è il pass dei trasparenti (M9.4) non si vedono.
+- Delle 48 luci il pass "Lighting" usa le prime 32, con un avviso: le stanze lontane restano più buie, fino a M9.2 e M9.3.
 
 ### Il caricamento della scena
 
@@ -333,7 +350,7 @@ La camera parte dalla vista di `sandbox::startingView`, calcolata sul box della 
 - davanti a un oggetto più piccolo sta fuori, davanti, a destra e in alto, alla distanza a cui la sfera attorno al box riempie il campo verticale, e guarda il centro;
 - una scena senza mesh lascia la camera nell'origine, verso -Z.
 
-Le camere dei file glTF non si leggono ancora.
+Un livello con le celle comincia invece nella prima (`sandbox::levelView`, [qui sopra](#il-livello-di-prova)). Le camere dei file glTF non si leggono ancora.
 
 ## Le luci
 

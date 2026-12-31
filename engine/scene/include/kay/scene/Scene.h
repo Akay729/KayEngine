@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <span>
 #include <string>
 #include <vector>
 
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Handle.h"
 #include "kay/core/Types.h"
+#include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Camera.h"
+#include "kay/scene/CellGraph.h"
 
 namespace kay::scene
 {
@@ -79,13 +82,15 @@ public:
     // velocity); for a node created since the one before, its world transform.
     [[nodiscard]] const math::Mat4& previousWorldTransform(NodeHandle node) const;
     // Recomputes the world transforms that changed since the last call: those of the nodes whose local
-    // transform was set, and of their descendants. Call it once per frame, after moving nodes and before
-    // reading world transforms.
+    // transform was set, and of their descendants; and the cells of what has moved. Call it once per frame,
+    // after moving nodes and before reading world transforms and cells.
     void updateTransforms();
 
     // Mesh instances: a mesh placed by a node. `mesh` is the program's number for the mesh, for example its
-    // index in the list of meshes it loaded on the GPU; the scene only passes it on.
-    [[nodiscard]] MeshInstanceHandle createMeshInstance(NodeHandle node, u32 mesh);
+    // index in the list of meshes it loaded on the GPU; the scene only passes it on. `bounds` is the box
+    // around the mesh, in the space of the node, which says in which cells it is: without one, in none.
+    [[nodiscard]] MeshInstanceHandle createMeshInstance(NodeHandle node, u32 mesh,
+                                                        const math::Aabb& bounds = {});
     // Invalid and stale handles are ignored.
     void destroyMeshInstance(MeshInstanceHandle instance);
     [[nodiscard]] bool isAlive(MeshInstanceHandle instance) const;
@@ -104,13 +109,26 @@ public:
     [[nodiscard]] assets::Light& light(LightHandle light);
     [[nodiscard]] const assets::Light& light(LightHandle light) const;
 
+    // The rooms of the level and the openings between them: those of the assets that have been added. Empty
+    // for a scene without them.
+    [[nodiscard]] const CellGraph& cells() const { return m_cells; }
+    // The cells where an instance is, in order, as of the last updateTransforms: all those its box goes into.
+    // None when it is outside of every cell, such as the outer walls of a building, or its size is not known:
+    // it can be seen from anywhere.
+    [[nodiscard]] std::span<const u32> cellsOf(MeshInstanceHandle instance) const;
+    // The cells that a light reaches with its range. None when it is outside of every cell or has no limits,
+    // as a directional light: it can light anything.
+    [[nodiscard]] std::span<const u32> cellsOf(LightHandle light) const;
+
     // The camera the frame is seen from.
     [[nodiscard]] Camera& camera() { return m_camera; }
     [[nodiscard]] const Camera& camera() const { return m_camera; }
 
     // Adds the nodes of `asset`, in its order, with an instance for each node that places a mesh and a light
-    // for each node that places one; the materials stay in the asset, with its meshes. Returns the new nodes,
-    // one for each of asset.nodes, in the same order. `placement.parent` must be alive when valid.
+    // for each node that places one; the materials stay in the asset, with its meshes. Its cells join those
+    // of the scene, where the parent is now: they do not follow it, and stay when the nodes are destroyed.
+    // Returns the new nodes, one for each of asset.nodes, in the same order. `placement.parent` must be alive
+    // when valid.
     std::vector<NodeHandle> addAsset(const assets::SceneAsset& asset, const AssetPlacement& placement = {});
 
     // The bytes of system memory that the scene holds, those it has reserved included. Not for every frame:
@@ -151,15 +169,24 @@ private:
     {
         NodeHandle node;
         u32 mesh = 0;
+        math::Aabb bounds; // in the space of the node
+        std::vector<u32> cells;
+        bool placed = false; // updateCells has found `cells` at least once
     };
     struct LightRecord
     {
         NodeHandle node;
         assets::Light light;
+        std::vector<u32> cells;
+        f32 cellRange = -1.0f; // the range that `cells` are of, 0 without limits; negative: none yet
     };
 
     [[nodiscard]] const NodeRecord& nodeRecord(NodeHandle node) const;
     [[nodiscard]] NodeRecord& nodeRecord(NodeHandle node);
+    // Finds again the cells of the instances and of the lights that updateTransforms has moved, of the new
+    // ones and of the lights that reach farther or less far than before; of all when the cells changed.
+    // `moved` is false when no node has: then only the lights are looked at, which can change at any time.
+    void updateCells(bool moved);
 
     HandlePool<NodeRecord, NodeTag> m_nodes;
     // Every live node, parents before children: the order updateTransforms walks. A parent is fixed at
@@ -167,6 +194,9 @@ private:
     std::vector<NodeHandle> m_order;
     HandlePool<MeshInstanceRecord, MeshInstanceTag> m_meshInstances;
     HandlePool<LightRecord, LightTag> m_lights;
+    CellGraph m_cells;
+    bool m_cellsChanged = false; // since the last updateCells
+    bool m_newInstances = false; // some are not `placed` yet
     Camera m_camera;
 };
 

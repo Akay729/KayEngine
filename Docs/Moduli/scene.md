@@ -1,6 +1,6 @@
 # scene
 
-> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2; da M5.4 la camera ha apertura, tempo e ISO, da cui viene la sua esposizione. Mancano portali e celle (v0.2).
+> **Stato: parziale.** La `Scene` (da M4.2) tiene i nodi con le trasformazioni in gerarchia, le mesh e le luci che i nodi collocano, e la camera; si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` e il suo movimento libero sono di M2; da M5.4 la camera ha apertura, tempo e ISO, da cui viene la sua esposizione. Da M9.1 un livello ha celle e portali, e la scena sa in quali celle sta ogni oggetto; scegliere cosa disegnare in base a loro è di M9.2.
 
 | | |
 | --- | --- |
@@ -17,6 +17,7 @@ Descrive il mondo del gioco:
 - **Istanze:** una mesh collocata da un nodo. I materiali stanno nelle parti della mesh ([assets](assets.md)), non nell'istanza.
 - **Luci:** direzionali, puntiformi e spot collocate da un nodo, con l'intensità in unità fisiche: candele, e lux per quelle direzionali.
 - **Camera:** la posizione, la direzione e l'esposizione, come in una macchina fotografica: apertura, tempo e ISO.
+- **Celle e portali:** le stanze di un livello e le aperture tra loro, che dicono da dove si vede cosa.
 
 A ogni frame il programma copia da `scene` ciò che serve in una struttura semplice, `RenderView` (camera, istanze, luci), e la passa a [render](render.md), che non conosce `scene`. Così il renderer si può provare da solo, e in futuro potrà girare su un altro thread.
 
@@ -26,6 +27,7 @@ A ogni frame il programma copia da `scene` ciò che serve in una struttura sempl
 
 - **`Scene`:** nodi con la trasformazione locale e quella nel mondo, aggiornata solo dove qualcosa è cambiato; istanze di mesh e luci collocate dai nodi; la camera della scena. Distruggere un nodo distrugge tutto ciò che ne dipende. `addAsset` aggiunge i nodi, le istanze e le luci di una `SceneAsset`: dalla stanza di prova di M4.4, 65 nodi e 64 istanze, che la sandbox carica con `--scene` ([sandbox](sandbox.md#la-stanza-di-prova)).
 - **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita. Da apertura, tempo e ISO dà l'esposizione in EV100.
+- **`CellGraph`** (M9.1): le celle e i portali di un livello; in quale cella sta un punto, e quali celle toccano un box o una sfera. La `Scene` ne ha uno, che `addAsset` riempie.
 - **Movimento libero:** `applyFlyInput` gira e sposta la camera a partire da un `FlyCameraInput`, cioè da ciò che il giocatore chiede in un frame.
 
 ## Come si usa
@@ -67,7 +69,7 @@ scene.updateTransforms();
 
 Le matrici sono per colonne, con le convenzioni di [math](math.md): metri, sistema destrorso, Y in alto.
 
-**Istanze di mesh.** `createMeshInstance(nodo, mesh)` colloca una mesh nel punto del nodo. `mesh` è un numero del programma: la scena lo passa avanti senza interpretarlo, e di solito è la posizione della mesh nell'elenco di quelle caricate sulla GPU. `destroyMeshInstance`, `node(istanza)`, `mesh(istanza)` e `meshInstanceCount()` completano l'insieme.
+**Istanze di mesh.** `createMeshInstance(nodo, mesh, box)` colloca una mesh nel punto del nodo. `mesh` è un numero del programma: la scena lo passa avanti senza interpretarlo, e di solito è la posizione della mesh nell'elenco di quelle caricate sulla GPU. `box`, nello spazio del nodo, è il box della mesh, da cui si sa in quali [celle](#celle-e-portali) sta l'istanza; senza, in nessuna. `destroyMeshInstance`, `node(istanza)`, `mesh(istanza)` e `meshInstanceCount()` completano l'insieme.
 
 **Luci.** `createLight(nodo, luce)` colloca una luce, descritta da un `assets::Light`: tipo, colore, intensità (candele, o lux per le direzionali), portata e coni degli spot. La luce sta nell'origine del nodo e illumina lungo il suo asse -Z. `light(handle)` la restituisce modificabile, per cambiarne colore o intensità mentre il programma gira; `node(handle)` dà il nodo che la colloca, da spostare o girare con `setLocalTransform`. Distruggere quel nodo toglie anche la luce.
 
@@ -83,6 +85,28 @@ La sandbox aggiunge ogni luce su un nodo radice suo, così spostarla non sposta 
 **Ogni frame verso render.** `forEachMeshInstance(fn)` e `forEachLight(fn)` chiamano `fn` per ogni istanza e ogni luce, insieme alla trasformazione nel mondo del loro nodo. Con queste il programma riempie la `RenderView` di [render](render.md#renderview); la sandbox lo fa in `sandbox/src/SceneView.cpp`, un esempio da copiare.
 
 **La camera della scena.** `scene.camera()` restituisce la `Camera` da cui si guarda il frame, descritta qui sotto.
+
+### Celle e portali
+
+Una **cella** è lo spazio dentro una stanza o un corridoio: un volume convesso, descritto dai suoi piani. Un **portale** è l'apertura tra due celle: un poligono convesso. Vengono dai nodi `cell.<nome>` e `portal.<cella>.<cella>` del file glTF ([import](import.md#celle-e-portali)), e `addAsset` li aggiunge a quelli della scena, spostati come il nodo `placement.parent` in quel momento. Da lì non si muovono più: un livello non si sposta.
+
+```cpp
+const kay::scene::CellGraph& level = scene.cells();
+if (const kay::u32 cell = level.cellAt(scene.camera().position); cell != kay::scene::kNoCell)
+{
+    kay::logInfo("La camera è in {}, con {} porte", level.cells()[cell].name, level.portalsOf(cell).size());
+}
+for (const kay::u32 cell : scene.cellsOf(istanza)) { /* le celle in cui sta un oggetto */ }
+```
+
+- `cellAt(punto)` dà il numero di una cella, da 0, o `kNoCell`. Sul confine tra due vale la prima; un millimetro di tolleranza chiude le fessure tra celle che si toccano.
+- `cells()` e `portals()` danno gli elenchi, `portalsOf(cella)` i portali di una cella, `edgesOf(cella)` gli spigoli del suo volume, per disegnarli.
+- `findCells(box, celle)` e `findCells(sfera, celle)` danno tutte le celle che il volume tocca.
+- **`cellsOf(istanza)`:** le celle in cui il box dell'istanza entra per più di un centimetro. Una porta sta in entrambe le stanze; un muro appoggiato al confine solo nella sua.
+- **`cellsOf(luce)`:** le celle che la portata della luce raggiunge.
+- **Un elenco vuoto vuol dire "dappertutto"**, non "da nessuna parte": un oggetto fuori da ogni cella, come i muri esterni, una luce senza portata o una direzionale. Va sempre disegnato.
+
+Gli elenchi li aggiorna `updateTransforms()`, solo per ciò che si è mosso, per gli oggetti nuovi e per le luci la cui portata è cambiata: a scena ferma non costano nulla. Nel livello di prova (891 istanze, 25 celle) trovarli tutti richiede 0,1 ms, e `cellAt` 0,03 µs (Ryzen 3 5300U, `release`, 31 dicembre 2026).
 
 ### La camera
 
@@ -156,6 +180,7 @@ kay::scene::applyFlyInput(camera, fly, deltaSeconds); // secondi dal frame prece
 | --- | --- | --- |
 | Spostare un nodo sotto un altro genitore | Quando serve | Oggi il genitore si sceglie alla creazione; per cambiarlo si ricrea il nodo |
 | Traslazione, rotazione e scala separate | Con l'editor | Oggi la trasformazione locale è una matrice, come nei nodi glTF che la danno così |
-| Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`) |
-| Portali e celle | M9 | Le stanze che non si vedono vengono scartate prima del rendering |
+| Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`), o nella prima cella (`sandbox::levelView`) |
+| Le celle che si vedono | M9.2 | Dalla cella della camera, attraverso i portali inquadrati: il resto non si disegna |
+| Portali chiusi | Quando il gioco avrà le porte | Oggi un portale è sempre aperto |
 | ECS | M10.1 | Deciso il 16 dicembre 2026: la scena diventa un ECS scritto da noi. Entità con handle, componenti in array compatti per tipo (trasformazione, genitore, mesh, luce, camera), query eseguite nei lavori del job system, gerarchia come sistema. Il nucleo sta qui; `game` aggiunge i suoi componenti |

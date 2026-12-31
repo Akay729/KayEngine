@@ -72,8 +72,11 @@ Le parti di una `SceneAsset` si collegano con indici `u32`; `kNoIndex` vuol dire
 | `materials` | Tutti i materiali del file, nel loro ordine |
 | `images` | Le immagini usate dai materiali, con le mipmap: una per ogni immagine del file e spazio colore. Dal sorgente sono RGBA8, dai file cotti compresse |
 | `lights` | Tutte le luci di `KHR_lights_punctual`, nel loro ordine |
+| `cells`, `portals` | Le stanze di un livello e le aperture tra loro ([come si scrivono](import.md#celle-e-portali)); vuoti in una scena che non le ha |
 
 **Nodi** (`Node`): `name`, `parent` (un nodo precedente, o `kNoIndex` per le radici), `localTransform` e `worldTransform` (matrici 4×4 per colonne, rispetto al genitore e rispetto alla scena), `mesh` e `light` (gli indici di ciò che il nodo colloca, o `kNoIndex`). Una luce illumina lungo l'asse -Z del suo nodo.
+
+**Celle e portali**, nello spazio della scena: una `Cell` ha `name`, `planes` (i piani del volume, con le normali verso l'interno) e `bounds`; un `Portal` ha `name`, `cells` (gli indici delle due celle che unisce) e `corners` (gli angoli del poligono, in ordine). Li usa [scene](scene.md#celle-e-portali).
 
 **Mesh** (`SceneMesh`): `name`, `vertices` (`MeshVertex`), `indices` (a 32 bit, tre per triangolo, riferiti direttamente a `vertices`), `parts` e `bounds`. Una parte (`MeshPart`) è una primitiva del glTF: un intervallo di indici (`firstIndex`, `indexCount`) disegnato con un materiale (`material`, oppure `kNoIndex` per il materiale di default del glTF), con il suo box (`bounds`). Si disegna con `drawIndexed(part.indexCount, 1, part.firstIndex)`. Le mesh cotte hanno in più, per ogni parte, `closed` e i livelli di dettaglio: vedi [sotto](#livelli-di-dettaglio-e-solidi-chiusi).
 
@@ -153,4 +156,4 @@ Le sfere hanno il raggio di 10 cm e i centri a 25 cm l'uno dall'altro. Il nodo, 
 
 ## Da decidere
 
-- Una scena di prova con le normal map: la [stanza di prova](sandbox.md#la-stanza-di-prova) non ne ha, quindi oggi le tangenti le provano solo i test.
+- Niente, per ora. La scena di prova con le normal map c'è da M9.1: il pavimento del [livello di prova](sandbox.md#il-livello-di-prova).

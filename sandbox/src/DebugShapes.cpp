@@ -53,9 +53,13 @@ std::optional<DebugShapes> parseDebugShapes(std::string_view list)
         {
             shapes.lights = true;
         }
+        else if (name == "cells")
+        {
+            shapes.cells = true;
+        }
         else if (name == "all")
         {
-            shapes = DebugShapes{true, true, true};
+            shapes = DebugShapes{true, true, true, true};
         }
         else
         {
@@ -121,6 +125,40 @@ void addLightShapes(render::DebugDraw& draw, const scene::Scene& scene)
         });
 }
 
+void addCellShapes(render::DebugDraw& draw, const scene::Scene& scene)
+{
+    const scene::CellGraph& graph = scene.cells();
+    const u32 cameraCell = graph.cellAt(scene.camera().position);
+    for (u32 i = 0; i < graph.cells().size(); ++i)
+    {
+        const assets::Cell& cell = graph.cells()[i];
+        const render::DebugColor color = i == cameraCell ? render::kDebugWhite : render::kDebugBlue;
+        const math::Vec3 center = cell.bounds.center();
+        const auto inside = [&center](const math::Vec3& corner)
+        {
+            return corner + glm::normalize(center - corner) * kCellInset;
+        };
+        for (const scene::CellGraph::Edge& edge : graph.edgesOf(i))
+        {
+            draw.line(inside(edge[0]), inside(edge[1]), color);
+        }
+        draw.label(center, cell.name, color);
+    }
+    for (const assets::Portal& portal : graph.portals())
+    {
+        // The outline, and a line from each corner to the one across: an opening, not a door.
+        const usize count = portal.corners.size();
+        for (usize i = 0; i < count; ++i)
+        {
+            draw.line(portal.corners[i], portal.corners[(i + 1) % count], render::kDebugYellow);
+            if (i < count / 2)
+            {
+                draw.line(portal.corners[i], portal.corners[i + count / 2], render::kDebugYellow);
+            }
+        }
+    }
+}
+
 void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const DebugShapesFrame& frame)
 {
     KAY_PROFILE_ZONE("Debug shapes");
@@ -141,6 +179,10 @@ void addDebugShapes(render::DebugDraw& draw, const DebugShapes& shapes, const De
     {
         draw.frustum(*frame.shadowClipFromWorld, kShadowFrustumLength, render::kDebugYellow);
     }
+    if (shapes.cells && frame.scene != nullptr)
+    {
+        addCellShapes(draw, *frame.scene);
+    }
 }
 
 void drawDebugShapesSection(DebugShapes& shapes)
@@ -154,6 +196,8 @@ void drawDebugShapesSection(DebugShapes& shapes)
     ImGui::Checkbox("Frustum of the culling", &shapes.culling);
     ImGui::SetItemTooltip("Drawn while \"Freeze its view\" holds it: move the camera away to see it.");
     ImGui::Checkbox("Lights", &shapes.lights);
+    ImGui::Checkbox("Cells and portals", &shapes.cells);
+    ImGui::SetItemTooltip("Of a level that has them. White: the cell of the camera. Yellow: the portals.");
 }
 
 } // namespace kay::sandbox

@@ -200,6 +200,32 @@ std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::sp
         record.outerConeAngle = light.outerConeAngle;
         record.castsShadow = light.castsShadow ? 1 : 0;
     }
+    std::vector<assets::CookedCell> cells;
+    std::vector<assets::CookedPlane> planes;
+    for (const assets::Cell& cell : scene.cells)
+    {
+        assets::CookedCell& record = cells.emplace_back();
+        record.name = strings.add(cell.name);
+        record.firstPlane = static_cast<u32>(planes.size());
+        record.planeCount = static_cast<u32>(cell.planes.size());
+        record.boundsMin = {cell.bounds.min.x, cell.bounds.min.y, cell.bounds.min.z};
+        record.boundsMax = {cell.bounds.max.x, cell.bounds.max.y, cell.bounds.max.z};
+        for (const math::Plane& plane : cell.planes)
+        {
+            planes.push_back({{plane.normal.x, plane.normal.y, plane.normal.z}, plane.offset});
+        }
+    }
+    std::vector<assets::CookedPortal> portals;
+    std::vector<assets::CookedPoint> corners;
+    for (const assets::Portal& portal : scene.portals)
+    {
+        portals.push_back({strings.add(portal.name), portal.cells, static_cast<u32>(corners.size()),
+                           static_cast<u32>(portal.corners.size())});
+        for (const math::Vec3& corner : portal.corners)
+        {
+            corners.push_back({{corner.x, corner.y, corner.z}});
+        }
+    }
     CookedWriter writer;
     writer.add<char>(id(CookedSceneSection::Strings), strings.characters());
     writer.add<assets::CookedNode>(id(CookedSceneSection::Nodes), nodes);
@@ -207,6 +233,10 @@ std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::sp
     writer.add<assets::CookedReference>(id(CookedSceneSection::Images), imageRecords);
     writer.add<assets::CookedMaterial>(id(CookedSceneSection::Materials), materials);
     writer.add<assets::CookedLight>(id(CookedSceneSection::Lights), lights);
+    writer.add<assets::CookedCell>(id(CookedSceneSection::Cells), cells);
+    writer.add<assets::CookedPlane>(id(CookedSceneSection::CellPlanes), planes);
+    writer.add<assets::CookedPortal>(id(CookedSceneSection::Portals), portals);
+    writer.add<assets::CookedPoint>(id(CookedSceneSection::PortalCorners), corners);
     return writer.finish(assets::CookedKind::Scene, key);
 }
 
