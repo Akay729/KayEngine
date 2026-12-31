@@ -97,9 +97,11 @@ add_executable(kay-tests
     sandbox/SceneWindowTests.cpp
     scene/CameraTests.cpp
     scene/CellGraphTests.cpp
+    scene/CommandBufferTests.cpp
     scene/SceneTests.cpp
     scene/TestLevelTests.cpp
     scene/VisibleCellsTests.cpp
+    scene/WorldTests.cpp
     shaders/ShaderBuildTests.cpp)
 
 # The tests take the warnings, the sanitizers and the target architecture but not kay-engine-options: they keep

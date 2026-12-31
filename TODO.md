@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M9.4 è chiusa, sul branch `m9`: i vetri si disegnano trasparenti. Con lei si chiudono M9 e la v0.1.3. La prossima è M10.1, l'ECS. M7 e M8 sono unite a `main`; vanno chiesti l'unione di `m9` e i tag `v0.1.1`, `v0.1.2` e `v0.1.3`).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. È in corso M10.1, l'ECS, sul branch `m10`: il nucleo c'è, la scena ci passa sopra con la seconda parte).
 
 ## Come si usa
 
@@ -84,7 +84,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M9.2 Culling attraverso i portali | fatta |
 | | M9.3 Luci clustered | fatta |
 | | M9.4 Pass dei trasparenti | fatta |
-| M10 | M10.1 ECS: la scena diventa un mondo di entità | da fare |
+| M10 | M10.1 ECS: la scena diventa un mondo di entità | in corso |
 | | M10.2 Modulo game e passo fisso | da fare |
 | | M10.3 Gamepad e input ad azioni | da fare |
 | | M10.4 Fisica con Jolt | da fare |
@@ -3968,7 +3968,7 @@ Non verificato:
 - la CPU del frame è misurata con uno e con più thread, sulla scena con molte istanze e sulla stanza;
 - le misure della v0.1.1 sono in ARCHITECTURE.md §9.
 
-Il branch `m7` è pronto per l'unione e per il tag `v0.1.1`, che vanno chiesti.
+Il branch `m7` è unito a `main`, con il tag `v0.1.1` (31 dicembre 2026).
 
 **Documenti:**
 
@@ -4435,7 +4435,7 @@ Misure sulla stanza, 95 file, `release`, 1280×720, senza vsync, Ryzen 3 5300U c
 - le tabelle prima e dopo M8 (caricamento, disco, memoria video) sono in ARCHITECTURE.md §9;
 - la versione in `CMakeLists.txt` è `0.1.2`.
 
-L'unione di `m8` a `main` è già approvata (31 dicembre 2026). Il tag `v0.1.2` va chiesto.
+Il branch `m8` è unito a `main`, con il tag `v0.1.2` (31 dicembre 2026).
 
 **Documenti:**
 
@@ -4723,7 +4723,7 @@ Criterio della tappa:
 - il livello è misurato con molte stanze e molte luci (sulla Radeon "Lucienne": la 610M non è più disponibile, la RTX 4060 manca);
 - la versione in `CMakeLists.txt` è `0.1.3`.
 
-Il branch `m9` è pronto per l'unione e per il tag `v0.1.3`, che vanno chiesti.
+Il branch `m9` è unito a `main`, con il tag `v0.1.3` (31 dicembre 2026).
 
 **Documenti:**
 
@@ -4770,7 +4770,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.1 · ECS: la scena diventa un mondo di entità
 
-**Stato:** da fare
+**Stato:** in corso (parte 1 fatta: il nucleo)
 
 **Obiettivo.** `scene` diventa un ECS scritto da noi. Un'entità è un handle; i componenti stanno in array compatti per tipo; le query scorrono le entità che hanno certi componenti, e i sistemi le eseguono nei lavori del job system. Trasformazione, genitore, mesh, luce e camera diventano componenti, e la gerarchia è un sistema che calcola le trasformazioni nel mondo. La sandbox mostra la stanza come prima.
 
@@ -4795,7 +4795,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Lavoro**
 
-- [ ] `scene`: `World`, entità, archivio, query, comandi differiti, gerarchia.
+- [x] `scene`: `World`, entità, archivio, query, comandi differiti, gerarchia (parte 1).
 - [ ] `addAsset` e la copia nella `RenderView` sull'ECS.
 - [ ] Sandbox e finestra "Scene" sull'ECS; il pannello mostra entità e componenti.
 
@@ -4820,7 +4820,11 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 **Note di lavoro**
 
-—
+- **Parte 1, il nucleo** (31 dicembre 2026): `Entity`, `ComponentStore`, `World`, `CommandBuffer` e `Transform`, con 14 casi di test. La `Scene` di oggi non è ancora cambiata.
+- Il tipo di un componente si riconosce dall'indirizzo di una costante, una per tipo: niente RTTI e niente stato globale. Il mondo cerca il tipo tra quelli registrati a ogni `get`; nei cicli che cercano entità per entità si prende prima lo `store`.
+- La gerarchia la scrive solo il mondo (`World::setParent`, `World::destroy`): il componente `Hierarchy` tiene il genitore e i legami tra i figli, in lettura per tutti. Così distruggere un'entità, anche da un `CommandBuffer`, distrugge ciò che ne dipende senza cercarlo tra tutte.
+- Un sistema dichiara cosa legge e cosa scrive nella query stessa: `each<const A, B>` legge A e scrive B, e lo controlla il compilatore.
+- `CommandBuffer::create` dà subito l'handle vero, anche da più thread, così i componenti nuovi possono nominare un'entità che nasce con loro.
 
 
 ### M10.2 · Modulo game e passo fisso
