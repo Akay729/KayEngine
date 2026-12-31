@@ -6,6 +6,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include "kay/core/Assert.h"
@@ -93,22 +94,6 @@ void downsample(std::span<const std::byte> source, u32 sourceWidth, u32 sourceHe
     }
 }
 
-// Keeps the levels from `first` on: they become levels 0, 1, ...
-void dropLevelsBefore(Image& image, usize first)
-{
-    KAY_ASSERT(first < image.levels.size());
-    const u64 removedBytes = image.levels[first].offset;
-    image.pixels.erase(image.pixels.begin(),
-                       image.pixels.begin() + static_cast<std::ptrdiff_t>(removedBytes));
-    image.levels.erase(image.levels.begin(), image.levels.begin() + static_cast<std::ptrdiff_t>(first));
-    for (ImageLevel& level : image.levels)
-    {
-        level.offset -= removedBytes;
-    }
-    image.width = image.levels.front().width;
-    image.height = image.levels.front().height;
-}
-
 } // namespace
 
 std::string_view toString(PixelFormat format)
@@ -171,6 +156,25 @@ u32 mipLevelCount(u32 width, u32 height)
     return static_cast<u32>(std::bit_width(std::max(width, height)));
 }
 
+void limitSize(Image& image, u32 maxSize)
+{
+    KAY_ASSERT(!image.levels.empty());
+    // Those that stay become levels 0, 1, ...
+    const auto first =
+        std::find_if(image.levels.begin(), std::prev(image.levels.end()), [maxSize](const ImageLevel& level)
+                     { return level.width <= maxSize && level.height <= maxSize; });
+    const u64 removedBytes = first->offset;
+    image.pixels.erase(image.pixels.begin(),
+                       image.pixels.begin() + static_cast<std::ptrdiff_t>(removedBytes));
+    image.levels.erase(image.levels.begin(), first);
+    for (ImageLevel& level : image.levels)
+    {
+        level.offset -= removedBytes;
+    }
+    image.width = image.levels.front().width;
+    image.height = image.levels.front().height;
+}
+
 void generateMips(Image& image)
 {
     KAY_PROFILE_ZONE("Generate mips");
@@ -216,13 +220,7 @@ Image imageFromPixels(u32 width, u32 height, std::vector<std::byte> pixels, std:
     }
     if (tooLarge)
     {
-        const auto fits = [&options](const ImageLevel& level)
-        {
-            return level.width <= options.maxSize && level.height <= options.maxSize;
-        };
-        const auto first = std::find_if(image.levels.begin(), image.levels.end(), fits);
-        KAY_ASSERT(first != image.levels.end()); // the last level is 1x1
-        dropLevelsBefore(image, static_cast<usize>(first - image.levels.begin()));
+        limitSize(image, options.maxSize);
         logWarn("Image {} is {}x{}, more than {} pixels per side: its {}x{} level is used instead", name,
                 width, height, options.maxSize, image.width, image.height);
     }

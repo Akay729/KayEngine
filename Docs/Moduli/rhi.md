@@ -218,6 +218,9 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [import](import.md#car
 | `R16Float` | Un valore con la virgola, render target: l'occlusione ambientale filtrata a mezza risoluzione (M7.0) | 2 |
 | `R32Float` | Un valore con la virgola a piena precisione, render target: la copia della profondità a mezza risoluzione per l'occlusione ambientale (M7.0) | 4 |
 | `D32Float` | Profondità, con la Z invertita | 4 |
+| `Bc7Srgb`, `Bc7Unorm` | Colori, o fino a quattro numeri, compressi (M8.3): solo da leggere negli shader | 1 |
+| `Bc5Unorm` | Due numeri compressi, in rosso e verde: x e y di una normal map (M8.3) | 1 |
+| `Bc4Unorm` | Un numero compresso, nel rosso: una maschera (M8.3) | 0,5 |
 
 | `TextureUsage` | Permette di |
 | --- | --- |
@@ -232,7 +235,7 @@ Gli usi si combinano con `|`. Chiedi solo quelli che servono: su alcune GPU un u
 **Più campioni per pixel** (MSAA, M6.6): `TextureDesc::samples` vale 1 (il default), 2, 4 o 8. Una texture a più campioni ha un livello di mipmap, è un target (`ColorAttachment` o `DepthAttachment`, più `Sampled` per leggerla negli shader) e non può essere `Storage` né `CopySource`: non si carica e non si rilegge. I suoi pixel arrivano in una texture a un campione con il resolve di `beginRendering` ([Disegnare](#disegnare)). `supportedSampleCounts(formato)` dà i conteggi che la GPU supporta per quel formato, come target e come texture letta dagli shader, in una maschera con un bit per conteggio (il bit 4 per 4 campioni): Vulkan garantisce 1 e 4. Un conteggio non supportato fa fallire `createTexture` con un messaggio.
 
 - `createTexture` controlla la descrizione e il supporto del formato sulla GPU; se qualcosa non va, scrive il motivo nel log e restituisce un handle non valido. Una texture `Sampled` o `Storage` riceve subito il suo posto negli array bindless.
-- `uploadTexture(texture, livello, pixel)` vuole esattamente i byte di quel livello: larghezza × altezza × byte per pixel, righe dall'alto, senza spazi. Come `uploadBuffer`, la copia arriva alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame`; dopo, gli shader possono leggere la texture. Un livello più grande del buffer di staging viene copiato a fasce di righe.
+- `uploadTexture(texture, livello, pixel)` vuole esattamente i byte di quel livello, `formatImageBytes(formato, larghezza, altezza)`: larghezza × altezza × byte per pixel, righe dall'alto, senza spazi. Nei formati BC sono blocchi interi di 4 × 4 pixel, anche per un livello di 1 × 1 (`formatBlock` ne dà lato e byte). Come `uploadBuffer`, la copia arriva alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame`; dopo, gli shader possono leggere la texture. Un livello più grande del buffer di staging viene copiato a fasce di righe.
 - `readTexture(texture, livello)` restituisce i byte di un livello, nello stesso formato di `uploadTexture`. Aspetta la GPU: serve a test e strumenti. Vuole l'uso `CopySource`.
 - `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures`, `gStorageTexturesRgba16f` e, per quelle a più campioni, `gTexturesMultisampled`, in [shader](shader.md#texture-bindless)).
 - `destroyTexture(texture)` funziona come `destroyBuffer`. In più, l'indice bindless torna libero solo quando la GPU ha finito con la texture: un frame in volo non legge mai un descriptor riscritto.

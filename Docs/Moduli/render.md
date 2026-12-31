@@ -314,6 +314,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | --- | --- | --- |
 | `vsync` | `true` | `rhi::Device::setVsync` |
 | `anisotropy` | `8` | `rhi::Device::setAnisotropy`: 1 la spegne, il limite della GPU la ferma |
+| `textureMaxSize` | `2048` | Il lato massimo delle texture: 256, 512, 1024 o 2048 (`kTextureSizes`). I livelli più grandi restano su disco. Vale da quando il programma carica una scena, che lo passa a chi legge i file ([assets](assets.md#leggere-i-file-cotti)): quelle già sulla GPU non cambiano |
 | `frameRateLimit` | `FrameRateLimit::Off` | Il limite agli fps: `Off`, nessuno; `Display`, la frequenza del monitor su cui sta la finestra; `Custom`, il valore di `customFrameRate` |
 | `customFrameRate` | `60` | Fps per `Custom`, da `kMinFrameRate` (10) a `kMaxFrameRate` (1000) |
 | `resolutionScale` | `1.0` | Frazione di ogni lato dell'uscita a cui si disegna l'immagine 3D, da `kMinResolutionScale` (0,25) a 1 |
@@ -400,7 +401,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 
 | Variabili | Flag |
 | --- | --- |
-| `r.vsync`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy` | `Saved` |
+| `r.vsync`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy`, `r.textureMaxSize` | `Saved` |
 | `r.antiAliasing`, `r.taa.sharpness`, `r.msaa.samples` | `Saved` |
 | `r.ambientOcclusion.quality`, `.halfResolution`, `.multipleBounces`, `.radius`, `.intensity`; `r.pass.AmbientOcclusion` | `Saved` |
 | `r.shadow.resolution`, `.filter`; `r.pass.Shadow` | `Saved` |
@@ -409,7 +410,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 | `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`, `r.recording.parallel`, `.minDraws`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
 
 - Un campo nuovo di `RenderSettings` va aggiunto anche in `RenderCVars.cpp`, con la sua riga nel test.
-- `r.anisotropy`, `r.msaa.samples` e `r.shadow.resolution` accettano solo i numeri della loro lista (`help NOME` la mostra).
+- `r.anisotropy`, `r.textureMaxSize`, `r.msaa.samples` e `r.shadow.resolution` accettano solo i numeri della loro lista (`help NOME` la mostra).
 
 ### La console
 
@@ -627,7 +628,7 @@ scene.addAsset(*asset, placement);
 `addAsset` porta sulla GPU tutto ciò che serve per disegnare una `SceneAsset`:
 
 - **mesh:** per ognuna un buffer dei vertici (`assets::MeshVertex`, letti dagli shader tramite l'indirizzo) e uno degli indici a 32 bit, con le sue parti (`GpuMeshPart`: intervallo di indici, materiale e box). Le mesh si numerano da 0 nell'ordine in cui arrivano; `addAsset` restituisce il numero della prima, da dare alla scena come `firstMesh`. Una mesh senza triangoli non ha buffer;
-- **immagini:** texture campionate del set bindless, con tutte le mipmap, `Rgba8Srgb` o `Rgba8Unorm` come dice il loro spazio colore;
+- **immagini:** texture campionate del set bindless, con tutte le mipmap, nel formato e nello spazio colore dell'immagine: BC7, BC5 e BC4 per quelle cotte, `Rgba8Srgb` o `Rgba8Unorm` per le altre;
 - **materiali:** una tabella in un buffer della GPU (`Material` in `shaders/common/gbuffer.slang`), con i fattori e gli indici bindless delle texture. Il materiale 0 è quello di default del glTF, per le parti che non ne nominano uno. La tabella si riscrive intera a ogni `addAsset`, e la vecchia se ne va quando i frame in volo hanno finito di leggerla.
 
 Le copie arrivano alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame` del device. Se un buffer o una texture non si crea, `addAsset` scrive il motivo nel log, distrugge ciò che aveva creato per quell'asset e restituisce `nullopt`. Non si chiama dentro `Device::submitImmediate`. Il distruttore distrugge buffer e texture; il device li libera quando la GPU ha finito.
@@ -750,7 +751,7 @@ gbufferPass->addPass(graph, gbuffer, constants, geometry, gpuAssets, params);
 
 - Le pipeline sono diciotto: sei, una per ogni `PartVariant` di `shaders/gbuffer.slang`, le stesse sei che scrivono la velocity e le stesse sei con il target della velocity che lo lasciano com'è (`rhi::GraphicsPipelineDesc::keptColorTargets`). Le varianti: facce dietro scartate; facce davanti scartate, per le istanze la cui matrice specchia la mesh (determinante negativo), che rende orarie le facce visibili; nessuna faccia scartata, per i materiali a doppia faccia. Ognuna esiste opaca e con l'alpha mask, perché `discard` toglierebbe il test di profondità anticipato anche ai materiali opachi. Quando `GBufferTargets::velocity` è valido il pass usa quelle che la scrivono, e con `velocityOfMovingPartsOnly` solo per le parti che si muovono ([Il jitter e la velocity](#il-jitter-e-la-velocity)).
 - **L'ordine dei disegni.** Le parti si disegnano nell'ordine di `FrameGeometry::parts`, raggruppate per pipeline; con `velocityOfMovingPartsOnly`, dentro ogni variante, quelle che si muovono dopo quelle ferme, così ogni pipeline si lega una volta sola. Ordinarle per distanza dalla camera è stato provato in M7.0 e scartato: sulla Radeon 610M la camera che gira costava 1,4–1,8 ms in più in "GBuffer" ([ottimizzazioni](../ottimizzazioni.md#ordine-dei-disegni)).
-- Le normal map si usano solo se la mesh ha le tangenti (`tangent.w` diverso da 0). In un'istanza specchiata si inverte anche l'orientamento dello spazio tangente.
+- Le normal map si usano solo se la mesh ha le tangenti (`tangent.w` diverso da 0). Della texture contano x e y: z è `sqrt(1 - x² - y²)`, e `normalScale` moltiplica x e y dopo, come chiede glTF. In un'istanza specchiata si inverte anche l'orientamento dello spazio tangente.
 - `drawCount()` conta le chiamate di disegno dell'ultimo `addPass`, `culledCount()` le parti lasciate fuori.
 - Fino a M5.1 il pass scriveva in `hdr` anche una luce ambiente costante (`GBufferPassParams::ambient` × albedo × occlusione). Da M5.2 la luce ambiente la aggiunge il pass "Lighting", con la BRDF, e il parametro non c'è più (ARCHITECTURE.md §8).
 - Con `drawInstances` a `false` il pass pulisce soltanto: è l'interruttore del pannello di debug.

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -21,6 +22,7 @@ using kay::usize;
 using kay::assets::ColorSpace;
 using kay::assets::Image;
 using kay::assets::ImageLoadOptions;
+using kay::assets::PixelFormat;
 using kay::tests::ExpectedErrors;
 
 // RGBA8 pixels from a list of channel values.
@@ -125,5 +127,46 @@ TEST_CASE("assets: an image larger than 1024 pixels keeps only the levels that f
         checkLevelLayout(single);
         // A flat image stays flat.
         CHECK(std::ranges::all_of(single.pixels, [](std::byte value) { return value == std::byte{0x80}; }));
+    }
+}
+
+TEST_CASE("assets::limitSize: the levels that are too large go, whatever the format")
+{
+    for (const PixelFormat format : {PixelFormat::Rgba8, PixelFormat::Bc4, PixelFormat::Bc7})
+    {
+        CAPTURE(kay::assets::toString(format));
+        Image image;
+        image.width = 40;
+        image.height = 12;
+        image.format = format;
+        image.levels = kay::assets::imageLevels(format, 40, 12, 6);
+        image.pixels.resize(static_cast<usize>(image.levels.back().offset + image.levels.back().size));
+        for (usize i = 0; i < image.pixels.size(); ++i)
+        {
+            image.pixels[i] = static_cast<std::byte>(i * 13);
+        }
+        const Image whole = image;
+        kay::assets::limitSize(image, 40);
+        CHECK(image.levels.size() == 6);
+        CHECK((image.pixels == whole.pixels));
+
+        kay::assets::limitSize(image, 19); // 40, 20, then 10 x 3
+        CHECK(image.width == 10);
+        CHECK(image.height == 3);
+        REQUIRE(image.levels.size() == 4);
+        for (u32 level = 0; level < 4; ++level)
+        {
+            CAPTURE(level);
+            CHECK(image.levels[level].width == whole.levels[level + 2].width);
+            CHECK(std::ranges::equal(std::as_const(image).levelPixels(level),
+                                     std::as_const(whole).levelPixels(level + 2)));
+        }
+        CHECK(image.pixels.size() == image.levels.back().offset + image.levels.back().size);
+
+        // One stays in any case.
+        kay::assets::limitSize(image, 0);
+        CHECK(image.levels.size() == 1);
+        CHECK(image.width == 1);
+        CHECK(image.pixels.size() == kay::assets::pixelBytes(format, 1, 1));
     }
 }

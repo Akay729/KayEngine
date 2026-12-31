@@ -74,7 +74,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Occlusione ambientale](#occlusione-ambientale) | I pass del GTAO | Le soluzioni 1 e 3 fatte in M7.0 (metà del costo a 1080p sulla 610M); restano la 2, la 5 e la 6 | Da piccolo a medio | Quando si vuole |
 | [Il pass della TAA](#il-pass-della-taa) | "TAA", soprattutto sulla 610M | Una parte dei 2,3–2,6 ms che il pass costa sulla 610M dopo il passaggio al compute | Medio | Quando si vuole |
 | [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 2,6–2,8 ms sulla 610M, 0,19 sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.5 |
-| [Texture compresse](#texture-compresse) | Memoria video, banda | 90 MiB su 206 | Medio, già pianificato | M8.3 |
+| [Texture compresse](#texture-compresse) | Memoria video, banda | Fatte in M8.3: le texture della stanza da 144 a 88 MiB, con quattro volte i pixel | Piccolo: i preset | M17.3 |
 | [Ordine dei disegni](#ordine-dei-disegni) | "GBuffer" | Dall'1 al 18% del pass sulla RTX 4060 da ferma; sulla 610M peggio in movimento, scartato in M7.0 | Piccolo | Da riprovare con la camera in movimento |
 | [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Fatto in M8.2 per i solidi chiusi; il resto sta nei modelli | Piccolo, per modello | Con i contenuti nuovi |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | Poco nella stanza, molto in un livello | Medio, già pianificato | M9.3 |
@@ -420,16 +420,21 @@ La stanza usa 206 MiB di memoria video a 1280×720 e 288 a 2560×1440 (misurato 
 
 | Cosa | Oggi | Possibile |
 | --- | --- | --- |
-| Texture (31, con le mipmap) | 120 MiB | 30 MiB in BC7 |
+| Texture (31, con le mipmap) | 88 MiB in BC7 con il lato fino a 2048 (M8.3); erano 144 in RGBA8 fino a 1024 | 38 MiB con `r.textureMaxSize=1024` |
 | Vertici (860.000) | 39 MiB | 13–16 MiB |
 | Indici | 13 MiB | 8 MiB, o meno con i livelli di dettaglio |
 | Target a 1280×720, occlusione compresa | 26 MiB | vedi [Memoria delle temporanee](#memoria-delle-temporanee) |
 
 ### Texture compresse
 
-**Oggi.** Quattro byte per pixel, e per questo il limite di 1024×1024, che riduce 17 immagini della stanza su 31.
+**Oggi.** Fatte in M8.3: BC7, BC5 e BC4 calcolate dal cooker, con il lato fino a 2048. Sulla stanza le texture passano da 144 a 88 MiB pur avendo fino a quattro volte i pixel; la lettura scende da 94 a 57 ms. Il tempo del frame della GPU non cambia in modo misurabile sulla Radeon "Lucienne" (31 dicembre 2026).
 
-**Soluzione.** BC7, BC5 e BC4 calcolate dal cooker (M8.3), già nel piano: un quarto della memoria. Il limite sale a 2048, e la 610M, che legge le texture dalla RAM di sistema, usa un quarto della banda.
+**Cosa resta.**
+
+1. **`r.textureMaxSize` a 1024 nel preset delle GPU deboli** (M17.3): 38 MiB invece di 88, con la stessa nitidezza di prima di M8.3. Sulla 610M la banda risparmiata va misurata, se tornerà disponibile.
+2. **Streaming per livello di mipmap** (M15.3): in memoria solo i livelli che si vedono.
+3. **Meno disco** con `textureReduction` nel `.meta`: a 0,25 l'8% in meno per 0,8 dB. Conviene solo se il disco o il download pesano.
+4. **Cottura più veloce:** 9,3 s per la stanza, sei dei quali per la BC7. Un encoder vettoriale (ISPC, `bc7e`) la farebbe in una frazione del tempo, ma è una dipendenza e un compilatore in più. Se ne riparla quando i contenuti saranno molti: oggi si ricuoce solo ciò che cambia.
 
 ### Vertici e indici più piccoli
 
@@ -522,7 +527,7 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 
 1. **Mipmap più veloci:** una tabella al posto di `pow` e un ciclo apposta per i lati pari, in `downsample` (`engine/assets/src/Image.cpp`). Provato fuori dal repository il 15 dicembre 2026 su immagini delle stesse misure: da 1119 a 341 ms, con gli stessi byte. È piccola e si somma alle altre.
 2. **Un lavoro per immagine** nel job system (M7.2), già nel piano: le immagini sono indipendenti. Con 8 core, stimato sotto il mezzo secondo; l'immagine più grande da sola ne prende 0,16.
-3. **Il cooker** (M8.2, M8.3): a runtime si leggono texture già compresse e con le mipmap, senza decodificare nulla. Il tempo diventa quello del disco.
+3. **Il cooker** (M8.2, M8.3), fatto: a runtime si leggono texture già compresse e con le mipmap, e resta solo zstd da decomprimere. La stanza si legge in 57 ms.
 4. **Caricare mentre il gioco gira** (M8.5), già nel piano: non si aspetta più.
 
 ### Memoria di sistema dopo il caricamento
@@ -626,6 +631,7 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 | La velocity solo per ciò che si muove; per il resto la TAA la ricava dalla profondità, con una matrice calcolata dalla CPU | `GBufferPass`, `FrameGeometry`, `taa.slang`, `TaaPass`, `rhi::GraphicsPipelineDesc::keptColorTargets`, M7.0 | "GBuffer" con la TAA −0,5 ms dalla spot, −1,5 dall'angolo, −0,6 con la camera che gira e −0,8 camminando dal divano; "TAA" uguale da ferma, +0,2 ms in movimento (610M a 1920×1080, 16 dicembre 2026, a batteria) |
 | I disegni di "GBuffer" e "Shadow" registrati su più thread, con almeno 512 disegni per thread | `RenderGraph`, `rhi::CommandList::beginPart`, M7.7 | CPU di "GBuffer" −36% e del frame −13% con 10.000 cubi, a 1280×720; niente nella stanza, che ne disegna 56 (Ryzen 3 5300U, Radeon "Lucienne") |
 | Mesh riordinate, livelli di dettaglio e solidi chiusi, calcolati dal cooker | `import::optimizeMesh`, `FrameGeometry::partsInside`, M8.2 | GPU del frame −0,8 e −1,1 ms a 1280×720 rispetto alla scena letta dal sorgente (Radeon "Lucienne", 31 dicembre 2026) |
+| Texture compresse in BC7, BC5 e BC4, con zstd sul disco | `import::buildTexture`, `assets::readKtx2`, `rhi`, M8.3 | Memoria delle texture della stanza da 144 a 88 MiB, con il lato fino a 2048 invece di 1024; lettura da 94 a 57 ms (Ryzen 3 5300U, Radeon "Lucienne", 31 dicembre 2026) |
 | Immagini già decodificate e con le mipmap, lette dai file cotti | `kay-cook`, `assets::loadCookedScene`, M8.2 | Lettura della stanza da 573 a 67 ms, memoria di sistema dopo il caricamento da 229 a 98 MiB (Ryzen 3 5300U) |
 
 ## Provate e scartate

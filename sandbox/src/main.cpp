@@ -1348,8 +1348,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     sceneFolders.content = platform->basePath() / "content";
     sceneFolders.source = KAY_CONTENT_DIR;
     sceneFolders.cooked = options.cookedContent ? &files : nullptr;
-    std::optional<SceneSetup> setup =
-        kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs, options.copies);
+    std::optional<SceneSetup> setup = kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs,
+                                                               options.copies, settings.textureMaxSize);
     if (!setup)
     {
         return 1; // setUpScene has already logged why

@@ -154,7 +154,7 @@ tar xzf slang-2026.24-linux-x86_64.tar.gz -C ~/.local/opt/slang-2026.24
 ln -sfn ~/.local/opt/slang-2026.24 ~/.local/opt/slang
 ```
 
-Se SDL3 non è installato, CMake lo scarica e lo compila da solo. Gli header Vulkan, volk, vk-bootstrap, Vulkan Memory Allocator, stb_image, cgltf, GLM e Dear ImGui vengono sempre scaricati alla versione fissata: il Vulkan SDK non serve. Ogni build copia i testi delle loro licenze in `build/<preset>/bin/licenses/`, con un indice in `README.txt`.
+Se SDL3 non è installato, CMake lo scarica e lo compila da solo. Gli header Vulkan, volk, vk-bootstrap, Vulkan Memory Allocator, stb_image, cgltf, GLM, Dear ImGui e le altre librerie elencate in [ARCHITECTURE.md §2](ARCHITECTURE.md) vengono sempre scaricati alla versione fissata: il Vulkan SDK non serve. Ogni build copia i testi delle loro licenze in `build/<preset>/bin/licenses/`, con un indice in `README.txt`.
 
 I test creano un device Vulkan e aprono le finestre con il driver `offscreen` di SDL, quindi non serve un display: basta anche llvmpipe. Nelle build Debug la validation è attiva, e ogni suo messaggio fa fallire test e sandbox.
 

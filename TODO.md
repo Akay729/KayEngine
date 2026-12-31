@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M8.1 e M8.2 fatte sul branch `m8`; la prossima è M8.3, le texture compresse. M7 è chiusa e la v0.1.1 è pronta sul branch `m7`, da unire a `main`).
+Ultimo aggiornamento: 31 dicembre 2026 (da M8.1 a M8.3 fatte sul branch `m8`; la prossima è M8.4, i pacchetti e il thread di I/O. M7 è chiusa e unita a `main` dal 31 dicembre 2026; il tag `v0.1.1` va chiesto).
 
 ## Come si usa
 
@@ -76,7 +76,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M7.7 Comandi registrati su più thread | fatto |
 | M8 | M8.1 Modulo io, JSON e impostazioni salvate | fatto |
 | | M8.2 Cooker, database degli asset e mesh | fatta |
-| | M8.3 Texture compresse BC in KTX2 | da fare |
+| | M8.3 Texture compresse BC in KTX2 | fatta |
 | | M8.4 Pacchetti e thread di I/O | da fare |
 | | M8.5 Caricamento asincrono sulla GPU | da fare |
 | | M8.6 Ricarica a caldo dei contenuti | da fare |
@@ -4180,7 +4180,7 @@ Struttura:
 
 ### M8.3 · Texture compresse BC in KTX2
 
-**Stato:** da fare
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Il cooker comprime le texture in BC7, BC5 e BC4, con mipmap di qualità, e le scrive in file KTX2 con la supercompressione zstd. `rhi` carica i formati BC, e stb_image esce dal runtime. La memoria video della stanza scende.
 
@@ -4191,7 +4191,7 @@ Struttura:
 - `shaders/gbuffer.slang` (lettura della normal map);
 - M8.2.
 
-**Decisioni da prendere**, con la raccomandazione:
+**Decisioni prese**, come raccomandato (ARCHITECTURE.md §8):
 
 - **Formati per uso:**
 
@@ -4213,11 +4213,11 @@ Struttura:
 
 **Lavoro**
 
-- [ ] bc7enc_rdo, zstd e stb_image_resize2 in `KayDependencies.cmake`.
-- [ ] Cooker: le texture.
-- [ ] KTX2: scrittura nel cooker, lettura in `assets`.
-- [ ] `rhi`: i formati BC.
-- [ ] Shader: la normale da BC5.
+- [x] bc7enc_rdo, zstd e stb_image_resize2 in `KayDependencies.cmake`.
+- [x] Cooker: le texture.
+- [x] KTX2: scrittura nel cooker, lettura in `assets`.
+- [x] `rhi`: i formati BC.
+- [x] Shader: la normale da BC5.
 
 **Test**
 
@@ -4243,7 +4243,14 @@ Struttura:
 
 **Note di lavoro**
 
-—
+- **Le parti.** `57928c1`: zstd in `io` (`io::compress`) e i formati BC in `rhi`. `5ea4094`: KTX2, mipmap e compressione nel cooker, la z della normale nello shader. L'ultima: `r.textureMaxSize` (47 variabili in tutto), misure e documenti.
+- **stb_image_resize2 ha un repository suo**, `nothings/stb_image_resize`, dalla versione 2.52.
+- **Cosa dice l'uso di un'immagine:** in una scena i materiali (`import::EncodedImage::use`), per un'immagine sola il campo `use` del `.meta`, che ha preso il posto di `colorSpace`. Un `.meta` con `colorSpace` è un errore: i due del repository sono aggiornati.
+- **Un errore trovato dai test nuovi:** `rgbcx`, l'encoder di BC4 e BC5, va inizializzato una volta (`rgbcx::init`), altrimenti in `debug` un suo assert ferma il cooker alla prima normal map. I blocchi sono gli stessi anche senza (provato su 1000 blocchi casuali). La stanza non lo mostrava, perché ha solo texture di colore.
+- **Le GPU non decodificano BC4 e BC5 tutte uguali:** arrotondano i pesi a modo loro, fino a 1,7/255 dal valore esatto sulla Radeon e 1,4 su llvmpipe. Il test tollera 2/255. BC7 è esatto.
+- **`ktx validate`** accetta tutti i 32 file della stanza; con `-e` i due avvisi per le voci nostre diventano errori.
+- **Misure** (Ryzen 3 5300U, Radeon "Lucienne", `release`): lettura da 94 a 57 ms, texture da 144 a 88 MiB (38 con `r.textureMaxSize=1024`), disco 67 MiB (erano 140 in M8.2, senza zstd), cottura da 2,4 a 9,3 s, frame della GPU uguale. PSNR della cattura: 49 dB rispetto ai sorgenti. La stanza letta dai sorgenti è identica byte per byte a quella di M7.7.
+- **Prove:** quattro preset, 452 casi su GPU e su llvmpipe; ThreadSanitizer sull'intera suite. Non provate: la RTX 4060; ASan, che qui non c'è, sui file rovinati. Il test che li altera a caso, 3000 volte per tipo di file, passa.
 
 ### M8.4 · Pacchetti e thread di I/O
 

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "kay/assets/Ktx2.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
 #include "kay/import/LightsFile.h"
@@ -100,15 +101,16 @@ struct SceneFolders
 // - nothing (an empty argument): the cube, with textures/checker.png of the content;
 // - kSphereGridName: the grid, seen from the front through a long lens;
 // - anything else: a glTF file, where resolveScenePath finds it in scenes/ of the content. One of the content
-// is
-//   read as it was cooked, one with a path of its own is always converted from the source. When there is a
+//   is read as it was cooked, one with a path of its own is always converted from the source. When there is a
 //   lights file beside it (lightsPath), its lights replace those of the scene.
 // nullopt, after logging why, when a file cannot be loaded, the lights file included. With `jobs` the files
 // of a scene are decoded in parallel. With `copies` more than 1, the cube or the spheres are there that many
 // times (at most kMaxCopiedNodes objects), side by side in rows and columns with the same meshes and
 // materials, seen from the front: many draws, to measure what recording them costs. A file has no copies:
-// nullopt.
+// nullopt. The levels of the images larger than `maxImageSize` pixels are left out
+// (render::RenderSettings::textureMaxSize).
 [[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolders& folders,
-                                                   JobSystem* jobs = nullptr, u32 copies = 1);
+                                                   JobSystem* jobs = nullptr, u32 copies = 1,
+                                                   u32 maxImageSize = assets::kAnyImageSize);
 
 } // namespace kay::sandbox

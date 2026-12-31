@@ -1,6 +1,6 @@
 # assets
 
-> **Stato: parziale.** Descrive in memoria scene, mesh, materiali e immagini, e legge i file che [kay-cook](cook.md) prepara (da M8.2). Genera le mipmap, il cubo, la sfera e la griglia di sfere con cui si controllano i materiali. La lettura di glTF, PNG e JPEG sta in [import](import.md). Mancano le texture compresse (M8.3) e il caricamento a pezzi (M8.5).
+> **Stato: parziale.** Descrive in memoria scene, mesh, materiali e immagini, e legge i file che [kay-cook](cook.md) prepara (da M8.2). Genera le mipmap, il cubo, la sfera e la griglia di sfere con cui si controllano i materiali. La lettura di glTF, PNG e JPEG sta in [import](import.md). Le immagini cotte sono texture compresse in file KTX2 (da M8.3). Manca il caricamento a pezzi (M8.5).
 
 | | |
 | --- | --- |
@@ -35,26 +35,30 @@ std::optional<kay::assets::SceneAsset> scene =
 
 - `loadCookedScene` legge la scena, le sue mesh e le sue immagini, sui thread del job system se c'è, e dà la stessa `SceneAsset` che darebbe `import::loadGltf`, più ciò che il cooker ha migliorato. `loadCookedImage` legge un'immagine sola.
 - Ogni file si controlla prima dell'uso: versione, hash del contenuto, posizione e dimensione di ogni sezione, indici dentro le loro liste. Un file rovinato dà un errore nel log e `std::nullopt`, mai un crash; `kay-cook --force` lo rifà.
-- Un file porta il nome del suo GUID: 32 cifre esadecimali e `.kscene`, `.kmesh` o `.kimage`.
+- Un file porta il nome del suo GUID: 32 cifre esadecimali e `.kscene`, `.kmesh` o, per un'immagine, `.ktx2`.
+- L'ultimo parametro di `loadCookedScene` e di `loadCookedImage` è il lato massimo delle immagini: i livelli più grandi restano nel file, senza nemmeno decomprimerli. Serve alle GPU con poca memoria (`r.textureMaxSize` in [render](render.md)).
+- `readKtx2` (`kay/assets/Ktx2.h`) legge un'immagine cotta già in memoria. Accetta solo i KTX2 di [kay-cook](cook.md): texture 2D nei formati di `PixelFormat`, con i livelli compressi da zstd e con l'hash del contenuto. Gli altri li rifiuta.
 
 ### L'immagine in memoria
 
 | Campo di `Image` | Contenuto |
 | --- | --- |
 | `width`, `height` | Dimensioni del livello 0 |
+| `format` | Come sono scritti i pixel (`PixelFormat`): `Rgba8`, o uno dei formati compressi a blocchi di 4 × 4 pixel che solo la GPU legge, `Bc4`, `Bc5` e `Bc7` ([quale per cosa](import.md#preparare-una-texture)) |
 | `colorSpace` | `Srgb` per i colori, `Linear` per i dati |
 | `levels` | Un `ImageLevel` per livello, dal più grande: larghezza, altezza, posizione (`offset`) e dimensione (`size`) in byte dentro `pixels` |
-| `pixels` | Tutti i livelli uno dopo l'altro, in RGBA8, righe dall'alto, senza spazi tra le righe |
+| `pixels` | Tutti i livelli uno dopo l'altro, senza spazi: righe di pixel dall'alto, o righe di blocchi nei formati compressi |
 
-`levelPixels(livello)` restituisce i byte di un livello. Ogni livello dimezza il precedente, arrotondando per difetto e mai sotto 1: un'immagine 16×8 ha i livelli 16×8, 8×4, 4×2, 2×1 e 1×1. `mipLevelCount(larghezza, altezza)` dice quanti sono.
+`levelPixels(livello)` restituisce i byte di un livello. Ogni livello dimezza il precedente, arrotondando per difetto e mai sotto 1: un'immagine 16×8 ha i livelli 16×8, 8×4, 4×2, 2×1 e 1×1. `mipLevelCount(larghezza, altezza)` dice quanti sono, `imageLevels(formato, larghezza, altezza, quanti)` dove cominciano, e `pixelBytes(formato, larghezza, altezza)` quanti byte occupa un livello: nei formati compressi sempre blocchi interi, anche se l'immagine finisce a metà di uno.
 
 ### Altre funzioni per le immagini
 
 - `imageFromPixels(larghezza, altezza, pixel, nome, opzioni)` costruisce un'immagine da pixel RGBA8 già pronti, per esempio generati dal programma, e applica le opzioni ([quali](import.md#opzioni)).
-- `generateMips(image)` ricostruisce tutti i livelli a partire dal livello 0. Il filtro è un box; per i colori la media si fa in spazio lineare, come la farebbe la GPU: la media di un pixel nero e uno bianco è 188, non 128.
+- `limitSize(image, lato)` toglie i livelli più grandi di `lato`, in qualsiasi formato; l'ultimo resta sempre.
+- `generateMips(image)` ricostruisce tutti i livelli di un'immagine RGBA8 a partire dal livello 0. Il filtro è un box; per i colori la media si fa in spazio lineare, come la farebbe la GPU: la media di un pixel nero e uno bianco è 188, non 128.
 - `srgbToLinear(valore)` e `linearToSrgb(valore)` sono le curve sRGB (IEC 61966-2-1), le stesse che la GPU applica alle texture `*_SRGB`: servono quando un colore scelto a schermo diventa quello, lineare, di una luce o di un materiale, e viceversa.
 
-Un'immagine con un lato oltre 1024 pixel (`kMaxImageSize`) perde i livelli più grandi, con un avviso nel log: finché le texture non sono compresse (M8.3), è il limite deciso per la memoria video della GPU minima ([ARCHITECTURE.md §5](../../ARCHITECTURE.md#5-rendering-della-v01)).
+Un'immagine con un lato oltre 1024 pixel (`kMaxImageSize`) perde i livelli più grandi, con un avviso nel log: è il limite di ciò che non è compresso, deciso per la memoria video della GPU minima ([ARCHITECTURE.md §5](../../ARCHITECTURE.md#5-rendering-della-v01)). Le texture cotte arrivano a 2048 (`kMaxCompressedImageSize`).
 
 ### Una scena in memoria
 
@@ -65,7 +69,7 @@ Le parti di una `SceneAsset` si collegano con indici `u32`; `kNoIndex` vuol dire
 | `nodes` | I nodi della scena mostrata (quella di default del file, o la prima), in un ordine in cui ogni genitore viene prima dei figli: le trasformazioni nel mondo si calcolano in un solo passaggio. I nodi fuori dalla scena non ci sono |
 | `meshes` | Tutte le mesh del file, nel loro ordine |
 | `materials` | Tutti i materiali del file, nel loro ordine |
-| `images` | Le immagini usate dai materiali, decodificate con le mipmap: una per ogni immagine del file e spazio colore |
+| `images` | Le immagini usate dai materiali, con le mipmap: una per ogni immagine del file e spazio colore. Dal sorgente sono RGBA8, dai file cotti compresse |
 | `lights` | Tutte le luci di `KHR_lights_punctual`, nel loro ordine |
 
 **Nodi** (`Node`): `name`, `parent` (un nodo precedente, o `kNoIndex` per le radici), `localTransform` e `worldTransform` (matrici 4×4 per colonne, rispetto al genitore e rispetto alla scena), `mesh` e `light` (gli indici di ciò che il nodo colloca, o `kNoIndex`). Una luce illumina lungo l'asse -Z del suo nodo.
@@ -144,7 +148,6 @@ Le sfere hanno il raggio di 10 cm e i centri a 25 cm l'uno dall'altro. Il nodo, 
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Texture compresse | M8.3 | BC7, BC5 e BC4 dentro file KTX2, al posto dell'RGBA8 di oggi |
 | Un file solo per tutti i contenuti | M8.4 | I pacchetti, al posto della cartella `.cooked/` |
 | Vertici più piccoli | Se le misure lo chiedono | Vedi [ottimizzazioni](../ottimizzazioni.md) |
 

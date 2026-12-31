@@ -146,7 +146,8 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
 
 // setUpScene for the glTF file in `path`; `inContent` when it is the one of the content folder.
 [[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path, bool inContent,
-                                                       const SceneFolders& folders, JobSystem* jobs)
+                                                       const SceneFolders& folders, JobSystem* jobs,
+                                                       u32 maxImageSize)
 {
     const Stopwatch stopwatch;
     const std::optional<Guid> cooked =
@@ -154,11 +155,15 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
                                assets::CookedKind::Scene)
                   : std::nullopt;
     std::optional<assets::SceneAsset> asset =
-        cooked ? assets::loadCookedScene(*folders.cooked, kCookedPath, *cooked, jobs)
+        cooked ? assets::loadCookedScene(*folders.cooked, kCookedPath, *cooked, jobs, maxImageSize)
                : import::loadGltf(path, jobs);
     if (!asset)
     {
         return std::nullopt; // logged
+    }
+    for (assets::SceneImage& image : asset->images)
+    {
+        assets::limitSize(image.image, maxImageSize); // those of a source: the cooked ones already are
     }
     logInfo("Scene {}, {}: read in {:.0f} ms", toUtf8String(path.filename()),
             cooked ? "cooked" : "from its source", stopwatch.elapsedMilliseconds());
@@ -267,7 +272,7 @@ bool namesSceneFile(std::string_view argument)
 }
 
 std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolders& folders, JobSystem* jobs,
-                                     u32 copies)
+                                     u32 copies, u32 maxImageSize)
 {
     KAY_PROFILE_ZONE("Set up scene");
     if (copies > 1 && namesSceneFile(argument))
@@ -293,12 +298,13 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolde
         const std::optional<Guid> cooked =
             findCooked(folders, "textures/checker.png", assets::CookedKind::Image);
         std::optional<assets::Image> checker =
-            cooked ? assets::loadCookedImage(*folders.cooked, kCookedPath, *cooked)
+            cooked ? assets::loadCookedImage(*folders.cooked, kCookedPath, *cooked, maxImageSize)
                    : import::loadImage(folders.content / "textures" / "checker.png");
         if (!checker)
         {
             return std::nullopt; // logged
         }
+        assets::limitSize(*checker, maxImageSize);
         SceneSetup setup;
         setup.asset = makeCubeAsset(std::move(*checker));
         setup.name = "cube";
@@ -335,8 +341,8 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolde
     }
     const std::filesystem::path scenesFolder = folders.content / "scenes";
     const std::filesystem::path path = resolveScenePath(argument, scenesFolder);
-    std::optional<SceneSetup> setup =
-        setUpSceneFile(path, path == scenesFolder / std::filesystem::path(argument), folders, jobs);
+    std::optional<SceneSetup> setup = setUpSceneFile(
+        path, path == scenesFolder / std::filesystem::path(argument), folders, jobs, maxImageSize);
     if (setup)
     {
         setup->lightsSavePaths = lightsSavePaths(path, scenesFolder, folders.source / "scenes");

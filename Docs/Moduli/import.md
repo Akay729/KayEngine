@@ -1,14 +1,14 @@
 # import
 
-> **Stato: completo per la v0.1.2.** Nato in M8.2 dalla divisione di [assets](assets.md): legge i formati sorgente (glTF, PNG, JPEG), salva le luci di una scena, ottimizza le mesh e scrive i formati cotti. In M8.3 arrivano le texture compresse.
+> **Stato: completo per la v0.1.2.** Nato in M8.2 dalla divisione di [assets](assets.md): legge i formati sorgente (glTF, PNG, JPEG), salva le luci di una scena, ottimizza le mesh, prepara e comprime le texture e scrive i formati cotti.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::import` (porta con sé `kay::assets`) |
-| Header | `kay/import/Gltf.h` per le scene glTF; `kay/import/ImageFile.h` per PNG e JPEG; `kay/import/LightsFile.h` per salvare le luci; `kay/import/MeshOptimizer.h` per le mesh; `kay/import/CookedWriter.h` per scrivere i file cotti |
+| Header | `kay/import/Gltf.h` per le scene glTF; `kay/import/ImageFile.h` per PNG e JPEG; `kay/import/LightsFile.h` per salvare le luci; `kay/import/MeshOptimizer.h` per le mesh; `kay/import/TextureBuilder.h` per le texture; `kay/import/CookedWriter.h` e `kay/import/Ktx2Writer.h` per scrivere i file cotti |
 | Namespace | `kay::import` |
 | Dipende da | `core`, `math`, `io`, `assets` |
-| Librerie | stb_image 2.34 (commit `6b5799b`), cgltf 1.15, meshoptimizer 1.0 |
+| Librerie | stb_image 2.34 (commit `6b5799b`), stb_image_resize2 2.52, cgltf 1.15, meshoptimizer 1.0, bc7enc_rdo (commit `b943862`) |
 
 ## A cosa serve
 
@@ -54,7 +54,7 @@ for (kay::u32 level = 0; level < desc.mipLevels; ++level)
 | --- | --- | --- |
 | `colorSpace` | `ColorSpace::Srgb` | `Srgb` per i colori (albedo, interfaccia); `Linear` per i dati (normal map, rugosità, maschere), che si mediano così come sono |
 | `generateMips` | `true` | Genera tutti i livelli fino a 1×1; con `false` l'immagine ha solo il livello 0 |
-| `maxSize` | `kMaxImageSize` (1024) | Lato massimo; oltre, si scartano i livelli più grandi |
+| `maxSize` | `kMaxImageSize` (1024) | Lato massimo; oltre, si scartano i livelli più grandi. Le texture cotte arrivano a 2048, perché sono compresse ([Preparare una texture](#preparare-una-texture)) |
 
 Lo spazio colore va scelto in base al contenuto, non al file: una normal map salvata come PNG è `Linear`, e sulla GPU diventa una texture `Rgba8Unorm`.
 
@@ -99,7 +99,7 @@ Il caricamento fallisce, con il motivo nel log, se il file o uno dei suoi buffer
 
 ### Leggere un glTF senza decodificare le immagini
 
-`readGltf(path)` dà un `GltfFile`: la scena (`asset`) con i soli nomi delle immagini, e in `images` i byte di ognuna come stanno nel loro file (`EncodedImage`), con lo spazio colore che il loro uso chiede. `dependencies` elenca gli altri file della scena (il `.bin`, le immagini), rispetto alla cartella del glTF. `complete` è falso se un'immagine non si trova: a differenza di `loadGltf`, che la lascia vuota, chi cuoce la scena deve saperlo. Lo usa `kay-cook`, che decodifica solo le immagini cambiate.
+`readGltf(path)` dà un `GltfFile`: la scena (`asset`) con i soli nomi delle immagini, e in `images` i byte di ognuna come stanno nel loro file (`EncodedImage`), con ciò che i materiali ci leggono (`use`, [qui sotto](#preparare-una-texture)) e la soglia dell'alpha più alta tra quelle dei materiali che la ritagliano (`alphaCutoff`). Un'immagine usata in due modi nello stesso spazio colore tiene ciò che serve a entrambi: `ColorAndAlpha` o `Data`. `dependencies` elenca gli altri file della scena (il `.bin`, le immagini), rispetto alla cartella del glTF. `complete` è falso se un'immagine non si trova: a differenza di `loadGltf`, che la lascia vuota, chi cuoce la scena deve saperlo. Lo usa `kay-cook`, che decodifica solo le immagini cambiate.
 
 ### Salvare le luci
 
@@ -142,9 +142,55 @@ I triangoli e i loro vertici restano gli stessi. Cambiano l'ordine degli indici 
 
 `MeshOptimizerOptions` spegne i livelli (`levelsOfDetail`) o la ricerca dei solidi (`closedParts`).
 
+### Preparare una texture
+
+```cpp
+#include "kay/import/TextureBuilder.h"
+
+kay::import::TextureOptions options;
+options.use = kay::import::TextureUse::Normals;
+std::optional<kay::assets::Image> texture =
+    kay::import::buildTexture(std::move(image), options, "muro_normal.png", &jobs); // un'Image RGBA8
+```
+
+`buildTexture` parte dal livello 0 di un'immagine RGBA8, rifà tutte le mipmap con cura e la comprime nel formato adatto a ciò che gli shader ci leggono:
+
+| `TextureUse` | Nel `.meta` | Contenuto | Formato | Byte per pixel |
+| --- | --- | --- | --- | --- |
+| `Color` | `"color"` | Colori sRGB; l'alpha non la legge nessuno e diventa 1 | BC7 sRGB | 1 |
+| `ColorAndAlpha` | `"colorAndAlpha"` | Colori sRGB e quanto sono opachi | BC7 sRGB | 1 |
+| `Data` | `"data"` | Fino a quattro numeri senza legami, come rugosità e metallo | BC7 | 1 |
+| `Normals` | `"normals"` | Una normal map: x e y, da cui lo shader calcola z | BC5 | 1 |
+| `Mask` | `"mask"` | Un numero solo, nel rosso, come l'occlusione | BC4 | 0,5 |
+
+**Le mipmap** si filtrano tutte dal livello 0 (filtro di Mitchell), e oltre un bordo c'è il bordo opposto, perché i sampler dell'engine ripetono le texture. In più:
+
+- i colori si mediano in spazio lineare;
+- con `ColorAndAlpha` un colore pesa quanto è opaco: il verde nascosto sotto un pixel trasparente non sporca i bordi delle foglie;
+- con `alphaCutoff` sopra 0, per i materiali che ritagliano la superficie, ogni livello tiene la stessa parte di superficie del primo. Con la sola media le foglie e le reti spariscono in lontananza;
+- le normali tornano lunghe 1.
+
+**Il limite del lato** è 2048 pixel (`assets::kMaxCompressedImageSize`), e 1024 senza compressione (`kMaxImageSize`): una 2048 compressa occupa quanto una 1024 in RGBA8. Un'immagine più grande si dimezza finché ci sta.
+
+| Campo di `TextureOptions` | Default | Significato |
+| --- | --- | --- |
+| `use` | `ColorAndAlpha` | La tabella qui sopra |
+| `alphaCutoff` | `0` | La soglia del materiale `Mask` che la usa; 0 se nessuno la ritaglia |
+| `compress` | `true` | Spenta, dà RGBA8: serve a confrontare |
+| `reduction` | `0` | Rende uguali i blocchi che si somigliano, e zstd fa file più piccoli. La memoria video non cambia, la qualità scende: vedi le misure |
+
+**Quanto si perde.** Misurato il 31 dicembre 2026 su 11 texture della stanza, 17,9 milioni di pixel, con 8 thread (Ryzen 3 5300U):
+
+- BC7 dà in media 41,7 dB di PSNR rispetto all'originale, 35 nell'immagine peggiore, in 1,6 s. Con più impegno dell'encoder si arriva a 41,8 in 2,9 s: non ne vale la pena;
+- `reduction` a 0,25, 0,5, 1 e 2 toglie dal disco l'8, il 14, il 20 e il 27%, e porta il PSNR a 40,9, 39,6, 36,9 e 32,9 dB. Il tempo si moltiplica per 15. Per questo di default è spenta.
+
+Il risultato non cambia con il numero di thread.
+
 ### Scrivere i file cotti
 
-`writeCookedMesh`, `writeCookedImage` e `writeCookedScene` (`CookedWriter.h`) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
+`writeCookedMesh` e `writeCookedScene` (`CookedWriter.h`) e `writeKtx2` (`Ktx2Writer.h`, per le immagini) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
+
+Le immagini sono file **KTX2**, un formato di Khronos che altri programmi sanno aprire. Si controllano con `ktx validate` di KTX-Software, se è installato: dà solo due avvisi, per le due voci nostre (`KayKey`, da cosa è stato fatto il file, e `KayHash`, l'hash del resto). Con l'opzione `-e` gli avvisi diventano errori.
 
 ## Regole
 
@@ -155,7 +201,6 @@ I triangoli e i loro vertici restano gli stessi. Cambiano l'ordine degli indici 
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Texture compresse (BC in KTX2) | M8.3 | Oggi le immagini cotte sono RGBA8 con le mipmap |
 | Camere del glTF | Se servono | Oggi si ignorano: la sandbox usa la sua camera libera |
 | Altre estensioni glTF | Quando i contenuti le chiedono | `KHR_texture_transform`, `KHR_materials_*` oltre all'emissivo, `TEXCOORD_1`, le immagini KTX2 e WebP, `EXT_mesh_gpu_instancing` |
 | Scheletri, animazioni, morph target | Dopo la v0.1 | Vedi [animazioni](animazioni.md) |

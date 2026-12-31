@@ -235,7 +235,16 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     REQUIRE(cube->asset.meshes.size() == 1);
     CHECK((cube->asset.meshes[0].bounds == box(Vec3(-0.5f), Vec3(0.5f))));
     CHECK((cube->asset.meshes[0].parts[0].bounds == cube->asset.meshes[0].bounds));
-    CHECK(cube->asset.images.size() == 1);
+    REQUIRE(cube->asset.images.size() == 1);
+    CHECK(cube->asset.images[0].image.width == 2);
+    CHECK(cube->asset.images[0].image.levels.size() == 2);
+    // Without its largest level.
+    const std::optional<SceneSetup> small =
+        kay::sandbox::setUpScene("", {scratch.path(), scratch.path()}, nullptr, 1, 1);
+    REQUIRE(small.has_value());
+    REQUIRE(small->asset.images.size() == 1);
+    CHECK(small->asset.images[0].image.width == 1);
+    CHECK(small->asset.images[0].image.levels.size() == 1);
     CHECK(cube->lights.empty());
     CHECK(cube->lightsSavePaths.empty());
 

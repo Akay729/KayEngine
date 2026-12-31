@@ -90,6 +90,10 @@ struct ImageLoadOptions
 [[nodiscard]] Image imageFromPixels(u32 width, u32 height, std::vector<std::byte> pixels,
                                     std::string_view name, const ImageLoadOptions& options = {});
 
+// Leaves out the levels of `image` larger than `maxSize` pixels on either side, but for the last one. In
+// every format.
+void limitSize(Image& image, u32 maxSize);
+
 // Rebuilds every level after the first of an RGBA8 image from level 0, with a box filter: each pixel is the
 // average of the pixels it covers in the level above (2x2, or up to 3x3 where a side is odd). sRGB images are
 // averaged in linear space. Fast, for the images read from their sources; the cooker has better filters

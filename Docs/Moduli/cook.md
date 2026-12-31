@@ -1,6 +1,6 @@
 # cook
 
-> **Stato: completo per scene, mesh e immagini (M8.2).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato. Le texture compresse arrivano in M8.3, i pacchetti in M8.4.
+> **Stato: completo per scene, mesh e texture (M8.2, M8.3).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato. I pacchetti arrivano in M8.4.
 
 | | |
 | --- | --- |
@@ -10,19 +10,34 @@
 
 ## A cosa serve
 
-I programmi di grafica esportano formati comodi per loro: un glTF con dentro JPEG e PNG va decodificato, le mipmap calcolate, i triangoli riordinati. Farlo a ogni avvio costa tempo e memoria. `kay-cook` lo fa una volta, sulla macchina di chi sviluppa.
+I programmi di grafica esportano formati comodi per loro: un glTF con dentro JPEG e PNG va decodificato, le mipmap calcolate, le texture compresse, i triangoli riordinati. Farlo a ogni avvio costa tempo e memoria. `kay-cook` lo fa una volta, sulla macchina di chi sviluppa.
 
 Con la [stanza di prova](sandbox.md#la-stanza-di-prova), su un Ryzen 3 5300U con la Radeon integrata "Lucienne", build `release`, 31 dicembre 2026 (mediana di tre prove):
 
 | | Dal `.glb` | Cotta |
 | --- | --- | --- |
-| Lettura della scena | 573 ms | 67 ms |
-| Memoria di sistema a scena letta | 356 MiB | 181 MiB |
-| Memoria di sistema dopo il caricamento | 229 MiB | 98 MiB |
-| Memoria video | 259,9 MiB | 267,7 MiB |
-| Su disco | 60 MiB | 140 MiB |
+| Lettura della scena | 573 ms | 57 ms |
+| Copia sulla GPU | 66 ms | 52 ms |
+| Memoria di sistema a scena letta | 356 MiB | 132 MiB |
+| Memoria di sistema dopo il caricamento | 229 MiB | 93 MiB |
+| Memoria video | 259,9 MiB | 210,7 MiB |
+| di cui le texture | 144 MiB | 88 MiB |
+| Lato massimo delle texture | 1024 pixel | 2048 pixel |
+| Su disco | 60 MiB | 67 MiB |
 
-La memoria video in più sono gli indici dei livelli di dettaglio; il disco in più sono le immagini, che fino a M8.3 non sono compresse. Quanto si guadagna nel disegno è in [render](render.md#cosa-si-disegna). Cuocere la stanza richiede 2,4 s con 8 thread e 5,5 con uno; se nulla è cambiato, 0,06 s.
+Le texture cotte hanno fino a quattro volte i pixel di quelle lette dal `.glb`, e occupano meno. L'immagine ha un PSNR di 49 dB rispetto a quella letta dal `.glb`. Quanto si guadagna nel disegno con i livelli di dettaglio è in [render](render.md#cosa-si-disegna).
+
+Cuocere la stanza richiede 9,3 s con 8 thread, quasi tutti per comprimere in BC7 (3,4 s con `compressTextures` spenta); se nulla è cambiato, 0,06 s.
+
+**Le stesse immagini, con e senza compressione** (stessa macchina e stesso giorno, tre prove alternate da due camere, 1280×720):
+
+| | RGBA8, lato 1024 | BC, lato 2048 | BC, `r.textureMaxSize=1024` |
+| --- | --- | --- | --- |
+| Lettura | 94 ms | 57 ms | 44 ms |
+| Copia sulla GPU | 68–84 ms | 52–54 ms | 33–36 ms |
+| Memoria delle texture | 144 MiB | 88 MiB | 38 MiB |
+| Frame della GPU | 7,70 e 7,90 ms | 7,64 e 7,68 ms | 7,57 e 7,68 ms |
+| Su disco | 65 MiB | 67 MiB | 67 MiB |
 
 ## Come si usa
 
@@ -60,7 +75,9 @@ Accanto a ogni sorgente, `stanza.glb.meta` per `stanza.glb`. Nasce alla prima co
     "guid": "0f94beb8817c40c4a1f998db70650bf4",
     "import": {
         "levelsOfDetail": true,
-        "closedParts": true
+        "closedParts": true,
+        "compressTextures": true,
+        "textureReduction": 0.0
     }
 }
 ```
@@ -69,7 +86,9 @@ Accanto a ogni sorgente, `stanza.glb.meta` per `stanza.glb`. Nasce alla prima co
 | --- | --- | --- | --- |
 | `levelsOfDetail` | scene | `true` | Calcola le versioni più semplici di ogni parte |
 | `closedParts` | scene | `true` | Cerca le parti che sono solidi chiusi, di cui non si disegnano le facce interne. Si spegne se la camera deve entrare in uno di quei solidi e vederne l'interno |
-| `colorSpace` | immagini | `"srgb"` | `"srgb"` per i colori, `"linear"` per i dati, come le normal map. Le immagini di una scena prendono quello che il loro uso chiede |
+| `use` | immagini | `"colorAndAlpha"` | Ciò che gli shader leggono nell'immagine: `"color"`, `"colorAndAlpha"`, `"data"`, `"normals"` o `"mask"`. Decide il formato e come si fanno le mipmap ([tabella](import.md#preparare-una-texture)). Per le immagini di una scena lo dicono i materiali |
+| `compressTextures` | scene e immagini | `true` | Comprime le texture nei formati BC. Spenta, restano RGBA8 con il lato fino a 1024: serve a confrontare |
+| `textureReduction` | scene e immagini | `0` | Da 0 a 10: file più piccoli in cambio di qualità, e una cottura 15 volte più lunga ([quanto](import.md#preparare-una-texture)) |
 
 Regole:
 
@@ -81,7 +100,7 @@ Regole:
 ## Cosa si rifà e cosa no
 
 - Ogni sorgente ha una chiave: l'hash dei suoi byte, dei file da cui dipende, delle impostazioni e della versione del cooker. Se è la stessa, e i file cotti ci sono, il sorgente non si legge nemmeno.
-- Se un sorgente cambia, si rifanno solo le mesh e le immagini che sono davvero diverse: ognuna porta la propria chiave nell'intestazione del file.
+- Se un sorgente cambia, si rifanno solo le mesh e le immagini che sono davvero diverse: ognuna porta la propria chiave nel file, tra i primi byte.
 - I file cotti che nessun sorgente usa più si cancellano. Tutto il resto della cartella non si tocca.
 - Se un sorgente non si riesce a cuocere, gli altri proseguono, e di lui resta la versione di prima.
 - Due cotture della stessa cartella si aspettano: tutte le cartelle di build usano la stessa `content/.cooked/`.
@@ -92,7 +111,6 @@ Regole:
 
 | Funzione | Quando |
 | --- | --- |
-| Texture compresse BC7, BC5 e BC4 | M8.3 |
 | Un pacchetto solo al posto di tanti file | M8.4 |
 | Cuocere mentre la sandbox gira, e ricaricare | M8.6 |
 | Il lucchetto sulla cartella anche su Windows | M18 |

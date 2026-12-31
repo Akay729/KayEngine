@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "kay/assets/Image.h"
 #include "kay/core/CVar.h"
 #include "kay/core/Types.h"
 #include "kay/render/AmbientOcclusionPass.h"
@@ -18,6 +19,8 @@ namespace kay::render
 {
 namespace
 {
+
+static_assert(RenderSettings::kTextureSizes.back() == assets::kMaxCompressedImageSize);
 
 constexpr CVarFlags kSaved = CVarFlags::Saved;
 constexpr CVarFlags kDevelopment = CVarFlags::Development;
@@ -69,6 +72,10 @@ void registerFrame(CVarRegistry& registry, RenderSettings& settings)
     addChoice(registry,
               {"r.anisotropy", "Sharpness of the textures seen at a grazing angle: 1 is off", kSaved},
               settings.anisotropy, kAnisotropies);
+    addChoice(
+        registry,
+        {"r.textureMaxSize", "Largest side of the textures, in pixels, from the next scene loaded", kSaved},
+        settings.textureMaxSize, RenderSettings::kTextureSizes);
     registry.addBool({"r.frustumCulling", "Leaves out what the camera cannot see", kDevelopment},
                      settings.frustumCulling);
     registry.addBool(

@@ -39,7 +39,7 @@ Un soggiorno con balcone, esportato da Blender 3.2. L'interno misura circa 8 × 
 Cosa ne fa l'engine:
 
 - `kay-cook` ne riordina i triangoli, calcola i livelli di dettaglio di 84 primitive e ne riconosce 18 come solidi chiusi, di cui non si disegnano le facce interne anche se i materiali sono double-sided;
-- le 17 immagini con un lato oltre 1024 pixel perdono i livelli più grandi, con un avviso ciascuna (`assets::kMaxImageSize`);
+- `kay-cook` comprime le 31 immagini in BC7, con il lato fino a 2048 pixel, che nessuna supera. Letta dal sorgente, le 17 con un lato oltre 1024 perdono i livelli più grandi, con un avviso ciascuna (`assets::kMaxImageSize`);
 - i 9 materiali `BLEND` si disegnano come maschere con soglia 0,5, con un avviso ciascuno, finché non ci sarà un pass per le superfici trasparenti;
 - il vetro delle finestre e quello dei bicchieri sono materiali `OPAQUE` con alpha 0,1 e 0,02: glTF ignora l'alpha dei materiali opachi, e l'engine li disegna opachi;
 - `KHR_materials_clearcoat` e il secondo set di coordinate UV (`TEXCOORD_1`, in 17 primitive) si ignorano;

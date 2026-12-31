@@ -77,6 +77,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.customFrameRate 72",
                                         "r.resolutionScale 0.5",
                                         "r.anisotropy 4",
+                                        "r.textureMaxSize 512",
                                         "r.frustumCulling off",
                                         "r.freezeCulling on",
                                         "r.levelsOfDetail off",
@@ -125,6 +126,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     CHECK(settings.customFrameRate == 72u);
     CHECK(settings.resolutionScale == 0.5f);
     CHECK(settings.anisotropy == 4u);
+    CHECK(settings.textureMaxSize == 512u);
     CHECK_FALSE(settings.frustumCulling);
     CHECK_FALSE(settings.levelsOfDetail);
     CHECK(settings.maxDetailError == 4.0f);
@@ -162,7 +164,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 5u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 46u);
+    CHECK(program.registry.variables().size() == 47u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")

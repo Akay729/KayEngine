@@ -450,6 +450,18 @@ TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")
         }
     }
 
+    // Without the largest levels of its images: the second one is 16 x 8.
+    const std::optional<SceneAsset> small = kay::assets::loadCookedScene(files, "content:/", guid, &*jobs, 4);
+    REQUIRE(small.has_value());
+    REQUIRE(small->images.size() == scene.images.size());
+    CHECK(small->images[0].image.width == scene.images[0].image.width);
+    CHECK(small->images[1].image.width == 4);
+    CHECK(small->images[1].image.height == 2);
+    CHECK(small->images[1].image.levels.size() == 3);
+    const std::optional<Image> image = kay::assets::loadCookedImage(files, "content:/", images[1], 4);
+    REQUIRE(image.has_value());
+    CHECK((image->pixels == small->images[1].image.pixels));
+
     // One file missing, and there is no scene.
     std::error_code error;
     REQUIRE(std::filesystem::remove(

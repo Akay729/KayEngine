@@ -1,11 +1,11 @@
 # io
 
-> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni. I pacchetti e il thread di I/O arrivano in M8.4.
+> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, e da M8.3 la compressione. I pacchetti e il thread di I/O arrivano in M8.4.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::io` (porta con sé `kay::core`) |
-| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h` |
+| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h`, `kay/io/Compression.h` |
 | Namespace | `kay::io` |
 | Dipende da | `core` |
 
@@ -16,6 +16,7 @@
 - **`FileSystem`:** i file hanno un percorso logico, come `content:/textures/muro.png`, e il programma decide quale cartella c'è dietro ogni nome. Chi legge un file non sa dov'è sul disco: in M8.4 dietro lo stesso percorso ci sarà un pacchetto.
 - **`Json`:** legge e scrive JSON, per i file che anche una persona apre: le impostazioni, i file `.meta` e l'indice degli asset ([cook](cook.md)), i livelli (M12).
 - **`SettingsFile`:** ricorda da un avvio all'altro le [variabili](core.md#variabili-e-comandi) con il flag `Saved`.
+- **`compress` e `decompress`:** rendono più piccoli i byte che vanno su disco, con zstd.
 
 ## Come si usa
 
@@ -109,6 +110,23 @@ impostazioni.save();
 - **Un file rovinato** non ferma il programma: valgono i default, il log lo dice, e una copia resta accanto con `.bad` in fondo. Lo stesso per un file di una versione più nuova, che non viene toccato finché l'utente non cambia qualcosa. Le variabili sconosciute e i valori sbagliati si ignorano, con un avviso; gli altri si leggono.
 - **Le versioni:** quando una variabile cambia nome o significato, il programma alza `SettingsFileDesc::version` e dà una funzione `upgrade`, che riceve i valori del file vecchio e la sua versione, e li corregge.
 - Due copie del programma aperte insieme scrivono lo stesso file: resta l'ultima.
+
+### La compressione
+
+```cpp
+#include "kay/io/Compression.h"
+
+std::optional<std::vector<std::byte>> piccolo = kay::io::compress(dati); // livello 9, dei 19 di zstd
+std::vector<std::byte> grande(dati.size());                              // la dimensione va saputa
+if (!piccolo || !kay::io::decompress(*piccolo, grande))
+{
+    return false; // memoria finita, o dati rovinati: il chiamante lo scrive nel log
+}
+```
+
+- `decompress` riempie esattamente lo spazio che riceve: se i dati ne danno di più o di meno, o sono rovinati, restituisce `false`. Chi scrive il file ci mette anche la dimensione originale.
+- Decomprimere costa lo stesso a ogni livello; comprimere no. Il livello 9 è il compromesso scelto sulle texture: il 19 toglie un altro 2% e ci mette molto di più.
+- I file più piccoli sono anche più veloci da leggere, se il disco è più lento della CPU. La usano le texture cotte ([import](import.md#scrivere-i-file-cotti)), e in M8.4 i pacchetti.
 
 ## Cosa manca
 
