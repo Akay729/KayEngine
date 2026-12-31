@@ -9,6 +9,7 @@ target_sources(kay-game
         src/Body.cpp
         src/Character.cpp
         src/CharacterCameras.cpp
+        src/ContactSounds.cpp
         src/FixedStepClock.cpp
         src/FlyCamera.cpp
         src/GameCVars.cpp
@@ -17,6 +18,7 @@ target_sources(kay-game
         src/Motion.cpp
         src/SceneBodies.cpp
         src/SceneView.cpp
+        src/SoundEmitter.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -27,6 +29,7 @@ target_sources(kay-game
             include/kay/game/Character.h
             include/kay/game/CharacterCameras.h
             include/kay/game/CharacterSettings.h
+            include/kay/game/ContactSounds.h
             include/kay/game/FixedStepClock.h
             include/kay/game/FlyCamera.h
             include/kay/game/GameCVars.h
@@ -34,11 +37,13 @@ target_sources(kay-game
             include/kay/game/InputSettings.h
             include/kay/game/Motion.h
             include/kay/game/SceneBodies.h
-            include/kay/game/SceneView.h)
+            include/kay/game/SceneView.h
+            include/kay/game/SoundEmitter.h)
 
 # game is where the modules that do not know each other meet (ARCHITECTURE.md §3): it moves the entities of
-# scene, copies them into the RenderView of render, and ties them to the bodies of physics. It is the last module,
-# and may use all the others.
+# scene, copies them into the RenderView of render, ties them to the bodies of physics, and gives them the sounds of
+# audio. It is the last module, and may use all the others.
 target_link_libraries(kay-game
     PUBLIC kay::core kay::math kay::platform kay::io kay::assets kay::scene kay::render kay::physics
+           kay::audio
     PRIVATE kay-engine-options)

@@ -58,6 +58,7 @@
 #include "SceneLoader.h"
 #include "ScenePhysics.h"
 #include "SceneSetup.h"
+#include "SceneSounds.h"
 #include "SceneWindow.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/core/CVar.h"
@@ -1754,9 +1755,14 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // Who walks, in place of the free camera, when the key P or --player says so.
     Player player(scene, physicsWorld, playerInput, characterSettings, *playerMesh);
     game.setPlayer(&player);
-    // What it all sounds like, for the panel.
+    // What it all sounds like, and the same for the panel.
+    game.setSounds(&audio.contacts());
     kay::sandbox::GameEvents gameEvents(setup->asset.materials);
     game.setEvents(&gameEvents);
+    if (const u32 sources = kay::sandbox::addSceneSounds(scene.world(), audio.player()); sources > 0)
+    {
+        kay::logInfo("{} objects make a sound of their own", sources);
+    }
     if (options.player && !player.enter(*options.player))
     {
         kay::logError("--player: there is no place to stand under the camera");
@@ -1909,7 +1915,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             camera.yaw = std::remainder(camera.yaw + kay::math::radians(options.cameraMove->yawDegrees),
                                         2.0f * kay::math::kPi);
         }
-        audio.update(camera, window->hasFocus());
+        audio.update(scene.world(), camera, window->hasFocus());
 
         // The settings changed by the panel or the console in the previous iteration: a new present mode
         // takes effect in this beginFrame, a new anisotropy waits for the GPU first, a new frame-rate limit

@@ -6,13 +6,25 @@
 #include <imgui_internal.h>
 
 #include "GameAudio.h"
+#include "GameLoop.h"
+#include "SceneSounds.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
 #include "audio/AudioFixture.h"
 #include "kay/core/CVar.h"
+#include "kay/game/Body.h"
+#include "kay/game/FixedStepClock.h"
+#include "kay/game/Motion.h"
+#include "kay/game/SoundEmitter.h"
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
+#include "kay/physics/CollisionShape.h"
+#include "kay/physics/PhysicsWorld.h"
+#include "kay/physics/Surface.h"
 #include "kay/scene/Camera.h"
+#include "kay/scene/Components.h"
+#include "kay/scene/Scene.h"
+#include "physics/PhysicsFixture.h"
 
 using namespace kay;
 using kay::math::Vec3;
@@ -56,22 +68,24 @@ TEST_CASE("sandbox::GameAudio: plays an event at the start, with the volumes of 
     CHECK(audio.memoryBytes() > u64{20} * audio::kSampleRate * sizeof(i16));
 
     // Where the camera is, and only once.
+    scene::World world;
+    game::registerComponents(world);
     scene::Camera camera;
     camera.position = {100.0f, 0.0f, 0.0f};
-    audio.update(camera, true);
+    audio.update(world, camera, true);
     CHECK(audio.player().instanceCount() == 1);
     CHECK(audio.player().realCount() == 1);
     CHECK(audio.mixer().statistics().voices == 1);
     CHECK(audio.mixer().busVolume(audio::Bus::Main) == doctest::Approx(0.25f));
-    audio.update(camera, true);
+    audio.update(world, camera, true);
     CHECK(audio.player().instanceCount() == 1);
     // The camera goes away from it, and comes back.
-    audio.update({}, true);
+    audio.update(world, {}, true);
     CHECK(audio.player().realCount() == 0);
-    audio.update(camera, true);
+    audio.update(world, camera, true);
     CHECK(audio.player().realCount() == 1);
     // Nothing is heard in the background, so nothing is mixed.
-    audio.update(camera, false);
+    audio.update(world, camera, false);
     CHECK(audio.mixer().busVolume(audio::Bus::Main) == 0.0f);
     CHECK(audio.player().realCount() == 0);
     CHECK(audio.player().instanceCount() == 1);
@@ -110,11 +124,13 @@ TEST_CASE("sandbox::GameAudio: the section of the panel plays the events")
     io.DisplaySize = ImVec2(1280.0f, 720.0f);
     io.DeltaTime = 1.0f / 60.0f;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // the fonts need no texture here
+    scene::World world;
+    game::registerComponents(world);
     const auto frame = [&](const Vec3& position)
     {
         scene::Camera camera;
         camera.position = position;
-        audio.update(camera, true);
+        audio.update(world, camera, true);
         ImGui::NewFrame();
         if (ImGui::Begin("Panel"))
         {
@@ -146,4 +162,66 @@ TEST_CASE("sandbox::GameAudio: the section of the panel plays the events")
     CHECK(audio.player().realCount() == 1);
     CHECK(audio.player().instanceCount() == 2);
     ImGui::DestroyContext();
+}
+
+TEST_CASE("sandbox::addSceneSounds: the objects that make a sound, in the middle of each")
+{
+    // Where the vent is heard says where it is: 0.1 less for each meter after the first.
+    tests::EventsFixture sounds(R"("Ambience.Vent": {"sounds": ["long.wav"], "loops": true,
+        "distance": [1, 11], "attenuation": "linear"})");
+    scene::Scene scene;
+    game::registerComponents(scene.world());
+    const math::Aabb bounds{Vec3(4.0f, 0.0f, 0.0f), Vec3(6.0f, 0.0f, 0.0f)};
+    for (const char* const name : {"wall_vents", "wall_vents", "wall_door", "tank"})
+    {
+        scene::EntityDesc desc;
+        desc.name = name;
+        const scene::Entity entity = scene.createEntity(desc);
+        scene.world().add(entity, scene::MeshInstance(0, bounds));
+    }
+    // The tanks have no event here.
+    CHECK(kay::sandbox::addSceneSounds(scene.world(), *sounds.player) == 2);
+    game::updateSounds(scene.world(), *sounds.player, {});
+    sounds.player->update();
+    REQUIRE(sounds.playing("Ambience.Vent").size() == 2);
+    CHECK(sounds.playing("Ambience.Vent").front().loudness == doctest::Approx(0.6f));
+}
+
+TEST_CASE("sandbox::GameAudio: what falls in the game is heard")
+{
+    const tests::ScratchDirectory scratch;
+    io::FileSystem files;
+    writeSounds(files, scratch,
+                R"({"version": 1, "events": {"Hit.metal": {"sounds": ["long.wav"], "distance": [2, 25]}}})");
+    GameAudio audio;
+    REQUIRE(audio.start(files, nullptr, true));
+
+    tests::PhysicsFixture physics;
+    scene::Scene scene;
+    game::TimeControl time;
+    kay::sandbox::GameLoop game(scene, time, &physics.world);
+    game.setSounds(&audio.contacts());
+    physics.addFloor();
+    scene::EntityDesc desc;
+    desc.transform = glm::translate(math::Mat4(1.0f), Vec3(0.0f, 1.0f, -5.0f));
+    physics::BodyDesc crate;
+    crate.shape = physics::CollisionShape::box(Vec3(0.2f), Vec3(0.0f), physics::surfaceId("metal"));
+    crate.motion = physics::BodyMotion::Dynamic;
+    crate.layer = physics::CollisionLayer::Dynamic;
+    crate.mass = 10.0f;
+    REQUIRE(game::addBody(scene.world(), physics.world, scene.createEntity(desc), crate));
+
+    const auto run = [&](u32 frames)
+    {
+        for (u32 i = 0; i < frames; ++i)
+        {
+            game.update(game::kStepNanoseconds);
+            audio.update(scene.world(), scene::Camera{}, true);
+        }
+    };
+    run(10); // 0.17 s: it is still falling
+    CHECK(audio.player().instanceCount() == 0);
+    run(50);
+    CHECK(audio.player().instanceCount() >= 1);
+    CHECK(audio.mixer().statistics().voices >= 1);
 }

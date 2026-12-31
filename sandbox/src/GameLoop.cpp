@@ -128,6 +128,10 @@ void GameLoop::step()
         {
             m_events->collect(world, *m_physics);
         }
+        if (m_sounds != nullptr)
+        {
+            m_sounds->play(world, *m_physics);
+        }
     }
 }
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// What there is to hear in the game: footsteps, landings and hits. Until they have a sound (M11), the section
-// "Events" of the debug panel shows the last ones. Compiled into the tests too (tests/sandbox/).
+// What there is to hear in the game: footsteps, landings and hits. game::ContactSounds plays them, and the
+// section "Events" of the debug panel shows the last ones. Compiled into the tests too (tests/sandbox/).
 
 #include <array>
 #include <span>

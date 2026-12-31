@@ -72,7 +72,7 @@ void GameEvents::drawPanelSection(const scene::World& world) const
     {
         return;
     }
-    ImGui::SetItemTooltip("What will have a sound: the last is the first.");
+    ImGui::SetItemTooltip("What has a sound: the last is the first.");
     const auto surface = [this](physics::SurfaceId id)
     {
         const std::string_view name = nameOf(id);

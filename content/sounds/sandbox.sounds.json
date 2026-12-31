@@ -34,6 +34,167 @@
             "maxInstances": 1,
             "loops": true,
             "streams": true
+        },
+        "Footstep": {
+            "sounds": ["footsteps/stone_1.wav", "footsteps/stone_2.wav", "footsteps/stone_3.wav"],
+            "volume": [0.55, 0.75],
+            "pitch": [0.95, 1.05],
+            "priority": 40,
+            "maxInstances": 4,
+            "distance": [2, 15]
+        },
+        "Footstep.wood": {
+            "sounds": ["footsteps/wood_1.wav", "footsteps/wood_2.wav", "footsteps/wood_3.wav"],
+            "volume": [0.55, 0.75],
+            "pitch": [0.95, 1.05],
+            "priority": 40,
+            "maxInstances": 4,
+            "distance": [2, 15]
+        },
+        "Footstep.carpet": {
+            "sounds": ["footsteps/carpet_1.wav", "footsteps/carpet_2.wav", "footsteps/carpet_3.wav"],
+            "volume": [0.55, 0.75],
+            "pitch": [0.95, 1.05],
+            "priority": 40,
+            "maxInstances": 4,
+            "distance": [2, 15]
+        },
+        "Footstep.metal": {
+            "sounds": ["footsteps/metal_1.wav", "footsteps/metal_2.wav", "footsteps/metal_3.wav"],
+            "volume": [0.35, 0.5],
+            "pitch": [0.95, 1.05],
+            "priority": 40,
+            "maxInstances": 4,
+            "distance": [2, 15]
+        },
+        "Landing": {
+            "sounds": ["footsteps/stone_1.wav", "footsteps/stone_2.wav", "footsteps/stone_3.wav"],
+            "volume": 1.0,
+            "pitch": [0.75, 0.85],
+            "priority": 45,
+            "maxInstances": 2,
+            "distance": [2, 20]
+        },
+        "Landing.wood": {
+            "sounds": ["footsteps/wood_1.wav", "footsteps/wood_2.wav", "footsteps/wood_3.wav"],
+            "volume": 1.0,
+            "pitch": [0.75, 0.85],
+            "priority": 45,
+            "maxInstances": 2,
+            "distance": [2, 20]
+        },
+        "Landing.carpet": {
+            "sounds": ["footsteps/carpet_1.wav", "footsteps/carpet_2.wav", "footsteps/carpet_3.wav"],
+            "volume": 1.0,
+            "pitch": [0.75, 0.85],
+            "priority": 45,
+            "maxInstances": 2,
+            "distance": [2, 20]
+        },
+        "Landing.metal": {
+            "sounds": ["footsteps/metal_1.wav", "footsteps/metal_2.wav", "footsteps/metal_3.wav"],
+            "volume": 0.7,
+            "pitch": [0.75, 0.85],
+            "priority": 45,
+            "maxInstances": 2,
+            "distance": [2, 20]
+        },
+        "Hit": {
+            "sounds": ["hits/plastic_1.wav", "hits/plastic_2.wav", "hits/plastic_3.wav"],
+            "volume": [0.6, 0.75],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.wood": {
+            "sounds": ["hits/wood_1.wav", "hits/wood_2.wav", "hits/wood_3.wav"],
+            "volume": [0.6, 0.75],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.metal": {
+            "sounds": ["hits/metal_1.wav", "hits/metal_2.wav", "hits/metal_3.wav"],
+            "volume": [0.4, 0.5],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.stone": {
+            "sounds": ["hits/stone_1.wav", "hits/stone_2.wav", "hits/stone_3.wav"],
+            "volume": [0.6, 0.75],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.plaster": {
+            "sounds": ["hits/stone_1.wav", "hits/stone_2.wav", "hits/stone_3.wav"],
+            "volume": [0.6, 0.75],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.ceramic": {
+            "sounds": ["hits/ceramic_1.wav", "hits/ceramic_2.wav", "hits/ceramic_3.wav"],
+            "volume": [0.6, 0.75],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.glass": {
+            "sounds": ["hits/glass_1.wav", "hits/glass_2.wav", "hits/glass_3.wav"],
+            "volume": [0.4, 0.5],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.fabric": {
+            "sounds": ["hits/soft_1.wav", "hits/soft_2.wav", "hits/soft_3.wav"],
+            "volume": [0.6, 0.75],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Hit.carpet": {
+            "sounds": ["hits/soft_1.wav", "hits/soft_2.wav", "hits/soft_3.wav"],
+            "volume": [0.6, 0.75],
+            "pitch": [0.92, 1.08],
+            "maxInstances": 4,
+            "whenFull": "stop-quietest",
+            "distance": [2, 25]
+        },
+        "Ambience.Vent": {
+            "sounds": ["vent.ogg"],
+            "volume": 0.5,
+            "bus": "ambience",
+            "priority": 20,
+            "distance": [1, 7],
+            "loops": true
+        },
+        "Ambience.Fan": {
+            "sounds": ["vent.ogg"],
+            "volume": 0.2,
+            "pitch": 1.5,
+            "bus": "ambience",
+            "priority": 20,
+            "distance": [0.5, 4],
+            "loops": true
+        },
+        "Ambience.Machine": {
+            "sounds": ["hum.wav"],
+            "volume": 0.35,
+            "bus": "ambience",
+            "priority": 20,
+            "distance": [1, 8],
+            "loops": true
         }
     }
 }

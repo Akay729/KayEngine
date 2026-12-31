@@ -61,7 +61,7 @@ struct SoundInstanceInfo
 //
 //     SoundPlayer player(mixer);
 //     if (!player.load(files, "content:/sounds/game.sounds.json")) { ... }
-//     const std::optional<SoundEventId> hit = player.find("Hit.Wood"); // once
+//     const std::optional<SoundEventId> hit = player.find("Hit.wood"); // once
 //     player.play(*hit, {.position = where, .volume = 0.5f});
 //     // at each frame:
 //     player.setListener(camera.viewMatrix());

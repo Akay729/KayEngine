@@ -1,11 +1,11 @@
 # game
 
-> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Da M10.5 fa camminare un personaggio, visto in prima o in terza persona.
+> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Da M10.5 fa camminare un personaggio, visto in prima o in terza persona. Da M11.3 fa sentire i passi, gli urti e le entità che suonano.
 
 | | |
 | --- | --- |
-| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `SceneView.h`, `GameCVars.h` |
+| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::audio`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
@@ -14,7 +14,7 @@
 - **Lo stesso gioco a ogni frame rate.** La logica e la fisica avanzano sempre di 1/60 di secondo alla volta: gli stessi comandi danno lo stesso risultato a 30 come a 144 fps.
 - **Un movimento fluido.** Lo schermo non mostra i passi, ma ciò che sta tra gli ultimi due.
 - **Azioni, non tasti.** Il gioco chiede se il giocatore salta, non se preme la barra spaziatrice: quali tasti lo fanno è scritto in un file, e il giocatore può cambiarli.
-- **Un collegamento.** `render` non conosce [scene](scene.md), e la [fisica](fisica.md) non conosce nessuna delle due: la copia dei dati da una parte all'altra sta qui.
+- **Un collegamento.** `render` non conosce [scene](scene.md), e la [fisica](fisica.md) e l'[audio](audio.md) non conoscono nessuna delle due: la copia dei dati da una parte all'altra sta qui.
 
 ## Cosa fa già
 
@@ -27,6 +27,8 @@
 - **`FlyCamera`:** la camera libera, per gli strumenti e il debug.
 - **`Character`:** il componente di chi cammina: velocità, corsa, salto, accovacciamento, e i suoi passi. Lo muove `stepPhysics`.
 - **`ThirdPersonCamera`:** la camera dietro il personaggio, che i muri avvicinano. In prima persona basta `Character::eyes`.
+- **`ContactSounds`:** i suoni di ciò che si tocca, cioè passi, atterraggi e urti, scelti dalla superficie.
+- **`SoundEmitter`:** il componente di ciò che suona, con il sistema `updateSounds`.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
 - **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
 
@@ -307,6 +309,45 @@ behind.update(camera, character.eyes(clock.alpha()), physics, view, seconds);
 - **In terza persona** una sfera va dagli occhi indietro: se incontra qualcosa la camera si avvicina subito, e quando la strada è libera torna indietro piano. `restart` la mette alla distanza giusta quando la vista cambia.
 - `CharacterSettings` riunisce ciò che si regola, con i suoi limiti: `registerCVars` ne fa le variabili `player.*`. Il campo visivo e la posizione della camera si ricordano, le velocità no.
 
+### I suoni del gioco
+
+```cpp
+#include "kay/game/ContactSounds.h"
+#include "kay/game/SoundEmitter.h"
+
+kay::game::ContactSounds contacts(player); // un audio::SoundPlayer che ha già letto i suoi eventi
+
+// Una macchina che ronza, finché esiste:
+scene.world().add(machine, kay::game::SoundEmitter(player, *player.find("Ambience.Machine")));
+
+// Dopo ogni passo, cioè dopo stepPhysics:
+contacts.play(scene.world(), physics);
+
+// A ogni frame, dopo i passi, con la camera che ascolta:
+kay::game::updateSounds(scene.world(), player, camera);
+player.update();
+mixer.update();
+```
+
+**Passi, atterraggi e urti** suonano da soli, se il [file degli eventi](audio.md#il-file-degli-eventi) ha quelli giusti. Il nome finisce con la [superficie](fisica.md#le-superfici), scritta come nel [`.meta`](cook.md#il-file-meta):
+
+| Evento | Quando | Più forte quando | Al massimo da |
+| --- | --- | --- | --- |
+| `Footstep.wood` | Un piede si posa sul legno | Si va più veloci | 5,5 m/s, la corsa |
+| `Landing.wood` | Si atterra sul legno | Si cade da più in alto | 6 m/s, circa 2 m |
+| `Hit.wood` | Un oggetto urta, e uno dei due è di legno | L'urto è più forte | 20 N·s, una sedia che cade |
+
+- **Senza il nome della superficie** (`Footstep`, `Landing`, `Hit`) un evento vale per tutte quelle che non hanno il loro. Se manca anche questo, silenzio.
+- **Un urto suona due volte** quando i due oggetti sono di cose diverse: una pentola sul legno fa `Hit.metal` e `Hit.wood`.
+- **Gli urti insieme possono essere centinaia:** dai a quegli eventi un `maxInstances` e `"whenFull": "stop-quietest"`.
+- `ContactSounds` trova gli eventi quando nasce: crealo dopo `SoundPlayer::load`.
+
+**Un `SoundEmitter`** suona dov'è la sua entità, la segue e tace quando il componente o l'entità non ci sono più. Un evento che non si ripete suona una volta sola. Il punto da cui esce il suono si può spostare dall'origine dell'entità (`offset`): l'origine di una mesh può essere ovunque.
+
+- **Con molte macchine uguali** basta la `distance` dell'evento: quelle lontane sono [virtuali](audio.md#le-voci-virtuali) e non costano quasi nulla. Se vuoi anche un `maxInstances`, usa `stop-quietest`: si sentono le più vicine, e cambiano mentre cammini.
+- Il `SoundPlayer` nasce prima della scena, muore dopo e non si sposta, come il `PhysicsWorld`.
+- **I muri non fermano i suoni:** una ventola si sente anche dalla stanza accanto, entro la sua distanza.
+
 ### La copia per render
 
 `fillRenderView(scene, aspect, view, &visibili)` svuota la `RenderView` e vi copia la camera, le luci e le istanze, nel mondo, come le ha lasciate l'ultimo `updateTransforms`.
@@ -337,11 +378,20 @@ Un frame del gioco, con tutti gli oggetti che girano su sé stessi (`--spin 90`)
 
 Quasi tutto è l'interpolazione delle rotazioni, a ogni frame. Come ridurla è in [ottimizzazioni](../ottimizzazioni.md#linterpolazione-di-ciò-che-si-muove). Un frame non alloca memoria.
 
+I suoni (Ryzen 3 5300U, `release`, tempi per frame):
+
+| Caso | Thread principale | Thread dell'audio |
+| --- | --- | --- |
+| Camminare | 0,7 µs | 11 µs, lo 0,07% di un core |
+| Camminare in mezzo a 41 entità che suonano | 4 µs | 31 µs, lo 0,2% di un core |
+| 200 casse che cadono insieme | 5 µs | 80 µs, lo 0,5% di un core |
+
 ## Cosa manca
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Un personaggio animato | v0.6 | Oggi una capsula |
-| Il suono dei passi, degli urti e delle entità | M11.3 | I passi sono in `Character::footstep`, gli urti in [`PhysicsWorld::impacts`](fisica.md#gli-urti) |
+| Il suono di ciò che striscia o rotola | Non pianificato | Un urto suona solo quando due oggetti si incontrano |
+| Suoni che si fermano con la pausa e rallentano con il tempo | v0.5 *(proposta)* | Oggi in pausa non ne nascono di nuovi, e quelli che ci sono continuano |
 | Usare ciò che si ha davanti | M20.2 | L'azione `Interact` c'è; oggi la [sandbox](sandbox.md#la-sezione-player) mostra soltanto che cosa si toccherebbe |
 | Schermata per cambiare i tasti | v0.5 | Con l'interfaccia di gioco; oggi file e console |

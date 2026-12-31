@@ -9,6 +9,7 @@
 
 #include "kay/audio/Bus.h"
 #include "kay/core/Log.h"
+#include "kay/game/SoundEmitter.h"
 
 namespace kay::sandbox
 {
@@ -54,11 +55,12 @@ bool GameAudio::start(const io::FileSystem& files, JobSystem* jobs, bool silent,
             return false;
         }
     }
+    m_contacts.emplace(*m_player);
     m_output = std::make_unique<audio::Output>(*m_mixer, audio::OutputDesc{.silent = silent});
     return true;
 }
 
-void GameAudio::update(const scene::Camera& camera, bool windowHasFocus)
+void GameAudio::update(scene::World& world, const scene::Camera& camera, bool windowHasFocus)
 {
     m_listener = camera.position;
     audio::applySettings(*m_mixer, m_settings, windowHasFocus);
@@ -67,7 +69,7 @@ void GameAudio::update(const scene::Camera& camera, bool windowHasFocus)
         m_player->play(*m_playedFirst, {.position = m_listener});
         m_playedFirst.reset();
     }
-    m_player->setListener(camera.viewMatrix());
+    game::updateSounds(world, *m_player, camera);
     m_player->update();
     m_mixer->update();
     m_output->update();

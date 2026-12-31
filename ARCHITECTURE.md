@@ -87,7 +87,7 @@ sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel spirv-tools vulkan-loa
 | `render` | render graph, pass, materiali, upload su GPU, interfaccia ImGui | `core`, `math`, `platform`, `rhi`, `assets` |
 | `physics` | corpi, passo e query (raggio, sweep, sovrapposizione); il personaggio contro muri, gradini e pendenze; gli urti; forme di collisione e di che cosa sono fatte (unico a usare Jolt) | `core`, `math` |
 | `audio` | gli eventi sonori con le loro voci, i suoni in memoria, il mixer a bus, l'uscita sul dispositivo del sistema, i volumi (unico a usare miniaudio) | `core`, `math`, `io` |
-| `game` | il ciclo a passo fisso, ciò che si muove tra un passo e l'altro, i corpi fisici delle entità, le azioni del giocatore, chi cammina e le camere, la copia della scena nella `RenderView` | tutti i precedenti |
+| `game` | il ciclo a passo fisso, ciò che si muove tra un passo e l'altro, i corpi fisici delle entità, le azioni del giocatore, chi cammina e le camere, i suoni dei passi, degli urti e delle entità, la copia della scena nella `RenderView` | tutti i precedenti |
 | `import` | lettura dei formati sorgente (glTF, PNG, JPEG), forme di collisione e scrittura dei formati cotti. Nessun modulo lo usa: lo collegano gli strumenti e i programmi che lo vogliono | `core`, `math`, `io`, `assets`, `physics` |
 | `sandbox` | eseguibile: ciclo principale, scene di prova, pannelli | tutti |
 
@@ -290,6 +290,7 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2026-12-31 | M11.3, passi e urti scelgono l'evento dal nome: `Footstep.`, `Landing.` o `Hit.` seguito dalla superficie, e senza la superficie per tutte le altre. Un urto suona una volta per ognuna delle due superfici | Chi cura i suoni aggiunge una superficie scrivendo un evento, senza toccare il codice né una tabella a parte. Un evento per ogni coppia di superfici crescerebbe con il quadrato |
 | 2026-12-31 | M11.3, la musica in streaming tiene in memoria il file compresso, e un job decodifica mezzo secondo di anticipo in un anello che il thread dell'audio svuota senza lock. `kay-cook` decodifica ogni suono fino in fondo, e `stb_vorbis.c` si compila senza i suoi `assert` | Un'ora di musica è 48 MiB: leggerla dal disco a pezzi costerebbe un thread e un formato, per poco. Un file rovinato rompe un `assert` di stb_vorbis prima di arrivare all'errore, e senza il programma continua: circa 16.000 file rovinati a caso, sotto ASan e UBSan, non hanno dato errori di memoria |
 | 2026-12-31 | M11.3, la direzione di un suono la dà uno stadio nostro tra la voce e il suo bus (`Spatializer`), con guadagni a potenza costante, e non lo `ma_spatializer` di miniaudio. Niente effetto Doppler | È il punto in cui Steam Audio prende un blocco con un canale e ne restituisce uno con due: si cambierà solo quello. La distanza la calcola già `SoundPlayer`, che deve conoscerla per scegliere le voci, e il Doppler farebbe ricampionare ogni voce, otto volte più cara |
 | 2026-12-31 | M11.2, un file di eventi sonori (`*.sounds.json`) resta JSON anche nel pacchetto, e l'engine rilegge ciò che `kay-cook` ha controllato | Lo legge una volta, all'avvio, e 300 eventi costano 0,5 ms (Ryzen 3 5300U); un formato binario sarebbe un altro da mantenere. Gli errori, anche un suono che manca, si vedono già nella build |

@@ -1,6 +1,6 @@
 # audio
 
-> **Stato: parziale.** Ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV (M11.1), gli eventi con varianti, limiti e priorità (M11.2), la direzione da cui arrivano e la musica in Ogg Vorbis, decodificata mentre suona (M11.3). I suoni del gioco arrivano con il resto di M11.3.
+> **Stato: parziale.** Ci sono l'uscita sul dispositivo del sistema, il mixer con i suoi bus e i suoni in WAV (M11.1), gli eventi con varianti, limiti e priorità (M11.2), la direzione da cui arrivano e la musica in Ogg Vorbis, decodificata mentre suona (M11.3). I passi, gli urti e le entità che suonano sono in [game](game.md#i-suoni-del-gioco).
 
 | | |
 | --- | --- |
@@ -216,10 +216,9 @@ I test non aprono mai il dispositivo: chiamano `Mixer::render` e guardano i camp
 
 | Funzione | Quando | Come fare intanto |
 | --- | --- | --- |
-| Un componente per le entità che suonano | M11.3 | `SoundInstanceId` e `setPosition` |
 | Leggere la musica dal disco un pezzo per volta, senza tenere il file in memoria | Non pianificato | Il file compresso è piccolo: un'ora a 112 kbit/s occupa 48 MiB |
 | Due musiche che si danno il cambio sfumando | v0.5 *(proposta)* | `setVolume` a ogni frame sulle due istanze |
-| I suoni di passi, urti e ambienti | M11.3 | Passi e urti sono già [eventi](game.md) da ascoltare |
+| Un limitatore sul bus principale: molti suoni forti insieme superano il massimo e si sentono distorti | Non pianificato | Tieni sotto 0,75 il volume degli eventi che suonano insieme, e limitane le istanze |
 | Volumi che si abbassano da soli quando qualcuno parla (ducking) e insiemi di volumi per situazione | v0.5 *(proposta)* | `setBusVolume` |
 | Riverbero per stanza, muri che attutiscono, suoni dai portali | M23 *(proposta)* | — |
 | Steam Audio, con l'HRTF per le cuffie | M31.4 *(proposta)* | — |

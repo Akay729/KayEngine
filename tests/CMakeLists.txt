@@ -39,6 +39,7 @@ add_executable(kay-tests
     game/BindingsFileTests.cpp
     game/BodyTests.cpp
     game/CharacterTests.cpp
+    game/ContactSoundsTests.cpp
     game/FixedStepClockTests.cpp
     game/FlyCameraTests.cpp
     game/GameCVarsTests.cpp
@@ -47,6 +48,7 @@ add_executable(kay-tests
     game/MotionTests.cpp
     game/SceneBodiesTests.cpp
     game/SceneViewTests.cpp
+    game/SoundEmitterTests.cpp
     import/CellsTests.cpp
     import/CollisionBuilderTests.cpp
     import/CollisionNodesTests.cpp
@@ -165,6 +167,7 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloa
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLoader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/ScenePhysics.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSounds.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # And everything of kay-cook but its command line (tests/cook/).

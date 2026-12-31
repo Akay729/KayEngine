@@ -112,7 +112,7 @@ if (ground.state == Ground::State::Walkable)
 
 ### Gli urti
 
-`impacts()` dà gli urti dell'ultimo passo: i due corpi, il punto, di che cosa sono fatti lì, la velocità con cui si sono incontrati e l'impulso. Servono ai suoni e ai danni.
+`impacts()` dà gli urti dell'ultimo passo: i due corpi, il punto, di che cosa sono fatti lì, la velocità con cui si sono incontrati e l'impulso. Servono ai danni e ai suoni, che [`game`](game.md#i-suoni-del-gioco) fa sentire.
 
 - Ce n'è uno per coppia di corpi, il più forte, e solo quando il contatto nasce: chi resta appoggiato non urta di nuovo.
 - Sotto `PhysicsWorldDesc::minImpactImpulse` (0,5 N·s) non si contano.

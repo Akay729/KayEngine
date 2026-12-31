@@ -6,13 +6,21 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
+#include <doctest/doctest.h>
+
+#include "ScratchDirectory.h"
 #include "kay/audio/Mixer.h"
 #include "kay/audio/SoundData.h"
+#include "kay/audio/SoundPlayer.h"
 #include "kay/core/Memory.h"
 #include "kay/core/Types.h"
+#include "kay/io/FileSystem.h"
 
 namespace kay::tests
 {
@@ -117,5 +125,39 @@ namespace kay::tests
     }
     return largest;
 }
+
+// Plays the events that a test writes, and says which are playing.
+struct EventsFixture
+{
+    ScratchDirectory scratch;
+    io::FileSystem files;
+    std::optional<audio::Mixer> mixer = audio::Mixer::create();
+    std::optional<audio::SoundPlayer> player;
+
+    // `events` are the members of "events" in a file of them (kay/audio/SoundBank.h). Their sounds can be
+    // "long.wav", 10 s, and "short.wav", 0.1 s: a sine at 0.5.
+    explicit EventsFixture(std::string_view events)
+    {
+        REQUIRE(mixer.has_value());
+        REQUIRE(files.mount("content", scratch.path(), io::MountAccess::ReadWrite));
+        REQUIRE(files.writeFileAtomic("content:/long.wav", wavFile(sineSound(10.0))));
+        REQUIRE(files.writeFileAtomic("content:/short.wav", wavFile(sineSound(0.1))));
+        const std::string text = std::string(R"({"version": 1, "events": {)") + std::string(events) + "}}";
+        REQUIRE(files.writeTextAtomic("content:/test.sounds.json", text));
+        player.emplace(*mixer);
+        REQUIRE(player->load(files, "content:/test.sounds.json"));
+    }
+
+    // Those of the event with this name, as of the last update of the player, those that matter more first.
+    [[nodiscard]] std::vector<audio::SoundInstanceInfo> playing(std::string_view event) const
+    {
+        const std::optional<audio::SoundEventId> id = player->find(event);
+        REQUIRE(id.has_value());
+        std::vector<audio::SoundInstanceInfo> infos;
+        player->describe(infos);
+        std::erase_if(infos, [&id](const audio::SoundInstanceInfo& info) { return info.event != *id; });
+        return infos;
+    }
+};
 
 } // namespace kay::tests

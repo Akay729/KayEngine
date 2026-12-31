@@ -62,7 +62,7 @@ struct SoundEventDesc
 {
     static constexpr u32 kMaxPriority = 100;
 
-    std::string name; // "Footstep.Concrete"
+    std::string name; // "Footstep.wood"
     // The files, WAV or Ogg Vorbis, one of which is picked each time, and never the same twice in a row:
     // logical paths, such as "content:/sounds/knock_1.wav".
     std::vector<std::string> sounds;
@@ -87,8 +87,8 @@ inline constexpr std::string_view kSoundBankSuffix = ".sounds.json";
 //     {
 //         "version": 1,
 //         "events": {
-//             "Footstep.Concrete": {
-//                 "sounds": ["concrete_1.wav", "concrete_2.wav"],
+//             "Footstep.wood": {
+//                 "sounds": ["wood_1.wav", "wood_2.wav"],
 //                 "volume": [0.8, 1.0],
 //                 "pitch": [0.95, 1.05],
 //                 "bus": "effects",

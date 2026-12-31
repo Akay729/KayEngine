@@ -25,6 +25,8 @@ add_executable(kay-sandbox
     src/ScenePhysics.h
     src/SceneSetup.cpp
     src/SceneSetup.h
+    src/SceneSounds.cpp
+    src/SceneSounds.h
     src/SceneWindow.cpp
     src/SceneWindow.h)
 target_link_libraries(kay-sandbox

@@ -6,6 +6,7 @@
 // (tests/sandbox/).
 
 #include "kay/core/Types.h"
+#include "kay/game/ContactSounds.h"
 #include "kay/game/FixedStepClock.h"
 #include "kay/math/Math.h"
 #include "kay/math/Pose.h"
@@ -46,6 +47,8 @@ public:
     void setPlayer(Player* player) { m_player = player; }
     // Who hears what each step makes (GameEvents::collect), until the last update; nobody without it.
     void setEvents(GameEvents* events) { m_events = events; }
+    // What plays them (game::ContactSounds::play), until the last update; silence without it.
+    void setSounds(game::ContactSounds* sounds) { m_sounds = sounds; }
 
     // --spin: every mesh that the scene has now begins to turn on itself. The transforms must be up to date
     // (Scene::updateTransforms).
@@ -86,6 +89,7 @@ private:
     physics::PhysicsWorld* m_physics;
     Player* m_player = nullptr;
     GameEvents* m_events = nullptr;
+    game::ContactSounds* m_sounds = nullptr;
     game::FixedStepClock m_clock;
     f64 m_milliseconds = 0.0;
     f64 m_physicsMilliseconds = 0.0;

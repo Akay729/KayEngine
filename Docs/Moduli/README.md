@@ -52,7 +52,7 @@ Ogni modulo usa solo quelli che lo precedono:
 - `render` usa `core`, `math`, `platform` (l'input per ImGui), `rhi` e `assets`, ma non `scene`: a ogni frame riceve una descrizione semplice di ciò che deve disegnare, la `RenderView`;
 - `physics` usa `core` e `math` ed è l'unico che usa Jolt;
 - `audio` usa `core`, `math` e `io` ed è l'unico che usa miniaudio;
-- `game` usa tutti i precedenti: fa avanzare il gioco, dà un corpo alle entità e copia la scena nella `RenderView`;
+- `game` usa tutti i precedenti: fa avanzare il gioco, dà un corpo e un suono alle entità e copia la scena nella `RenderView`;
 - `import` usa `core`, `math`, `io` e `assets`, e nessun modulo dell'engine lo usa: legge i formati sorgente per `kay-cook` e per i programmi che vogliono aprirli;
 - il tuo programma, come la sandbox, li usa tutti.
 

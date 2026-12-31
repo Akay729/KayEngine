@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo, i volumi e gli eventi, ed è la sezione "Audio"; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo, i volumi e gli eventi, ed è la sezione "Audio"; `SceneSounds.cpp` dà un suono al portatile della stanza e alle macchine del livello; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `physics`, `audio`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -205,7 +205,7 @@ Con il mouse preso dalla vista il pannello non si può toccare: Tab lo libera. D
 
 ### La sezione "Events"
 
-Gli ultimi otto eventi che da M11.3 avranno un suono, il più recente in alto:
+Gli ultimi otto eventi che [si sentono](game.md#i-suoni-del-gioco), il più recente in alto:
 
 - **i passi e gli atterraggi** di chi cammina, con la superficie e la velocità: "Footstep on wood, 3.0 m/s";
 - **gli urti** tra gli oggetti, con i loro nomi, di che cosa sono fatti e l'impulso: "__chair01__02 (fabric) on Table (wood), 21.2 N s".
@@ -221,6 +221,17 @@ Le superfici vengono dal `.meta` della scena ([cook](cook.md#il-file-meta)): dov
 - **Gli eventi** di `content/sounds/sandbox.sounds.json`, ognuno con "Play". Chi ha una distanza resta dov'è la camera in quel momento: allontanati per sentirlo calare.
 - **Ciò che suona:** l'evento, quale dei suoi suoni, quanto forte arriva all'orecchio e "Stop". Le istanze virtuali sono in grigio.
 
+Ciò che suona da solo nelle scene:
+
+| Dove | Cosa si sente |
+| --- | --- |
+| Ovunque si cammini (tasto P, o `--player`) | I passi, su legno, pietra, tappeto o metallo, e gli atterraggi |
+| Ovunque si spostino oggetti | Gli urti di legno, metallo, pietra, ceramica, vetro, tessuto e plastica |
+| La stanza (`shapespark-example-room.glb`) | La ventola del portatile, sulla scrivania: si sente da vicino |
+| Il livello (`test-level.glb`) | Le bocchette dell'aria nei muri e i serbatoi, che ronzano |
+
+La musica non parte da sola: `--sound Test.Music`, o "Play" qui sopra.
+
 | Evento di prova | Cos'è | Cosa fa provare |
 | --- | --- | --- |
 | `Test.Bell` | Una campanella | Il bus dell'interfaccia: si sente uguale dappertutto |
@@ -228,7 +239,7 @@ Le superfici vengono dal `.meta` della scena ([cook](cook.md#il-file-meta)): dov
 | `Test.Hum` | Il ronzio di una macchina, che continua | Le voci virtuali: oltre gli 8 m diventa virtuale, e tornando riprende |
 | `Test.Music` | Quattro accordi lenti con qualche nota, 32 secondi che si ripetono | La [musica](audio.md#la-musica) decodificata mentre suona, sul suo bus |
 
-I suoni li genera `python3 content/sounds/make_sounds.py`; con `--vorbis` rifà anche la musica, e allora serve `oggenc` (su Fedora `sudo dnf install vorbis-tools`).
+I suoni li genera `python3 content/sounds/make_sounds.py`; con `--vorbis` rifà anche la musica e la ventola, e allora serve `oggenc` (su Fedora `sudo dnf install vorbis-tools`).
 
 ### La sezione "Input"
 

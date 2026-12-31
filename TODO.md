@@ -271,11 +271,11 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M11 | Audio | *Decisa il 31 dicembre 2026:* miniaudio, con il modulo pronto a ricevere Steam Audio (HRTF e occlusione), che si misura e si aggiunge più avanti (M31.4). L'audio delle stanze lo scriviamo noi, nella v0.5 | D9 |
 | M11 | Uscita audio | *Decisa il 31 dicembre 2026:* miniaudio parla direttamente con il sistema: PulseAudio, anche quella che offre PipeWire, o ALSA su Linux, e WASAPI su Windows | D10 |
 | M11 | Formati audio | *Decisa il 31 dicembre 2026:* effetti in WAV, musica e voci in Vorbis, con stb_vorbis 1.25 da M11.3 | D11 |
-| M11 | Suoni di prova | Generati da uno script per i test; per la sandbox, suoni CC0 scaricati come la stanza, oppure generati | — |
-| M12 | Reflection | Macro, con un formato della descrizione che la riflessione di C++26 potrà generare | D5 |
-| M12 | Formato dei livelli | JSON scritto dall'editor (`.level.json`), cotto in binario nei pacchetti; il glTF resta il formato di import | — |
-| M13 | Editor: programma separato o modalità del gioco | Programma separato che contiene il gioco, con "gioca nell'editor" | D17 |
-| M13 | Selezione nell'editor | Un ID buffer scritto dal pass "GBuffer" solo nell'editor | — |
+| M11 | Suoni di prova | *Decisa il 31 dicembre 2026:* generati da uno script, per i test e per la sandbox (`content/sounds/make_sounds.py`) | — |
+| M12 | Reflection | *Decisa il 1º gennaio 2027:* macro, con un formato della descrizione che la riflessione di C++26 potrà generare | D5 |
+| M12 | Formato dei livelli | *Decisa il 1º gennaio 2027:* JSON scritto dall'editor (`content/levels/<nome>.level.json`), cotto in binario (`.klevel`) nei pacchetti; il glTF resta il formato di import, e le luci di `<nome>.lights.gltf` passano nel livello | — |
+| M13 | Editor: programma separato o modalità del gioco | *Decisa il 1º gennaio 2027:* programma separato, `kay-editor` in `tools/editor/`, che contiene il gioco, con "gioca nell'editor" | D17 |
+| M13 | Selezione nell'editor | *Decisa il 1º gennaio 2027:* un ID buffer scritto dal pass "GBuffer" solo nell'editor | — |
 | M14 | Rappresentazione delle lightmap | Irradianza direzionale: L0 in BC6H più la direzione della luminanza in BC7, circa 2 byte per texel | — |
 | M14 | Denoiser | Open Image Denoise 2, pacchetto binario, solo negli strumenti | — |
 | M14 | Codificatore BC6H | Un compute shader nostro; Compressonator come riferimento nei test | — |
@@ -333,8 +333,8 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | M10 | Jolt Physics 5.7 o successiva | MIT | Fisica e controller del personaggio | Approvata il 31 dicembre 2026. Ha uno stato globale (factory, allocatore), chiuso in `physics::PhysicsLibrary`: è un'eccezione, scritta in ARCHITECTURE.md §8 |
 | M11 | miniaudio | Pubblico dominio o MIT-0 | Dispositivo, mixer, decodifica, suono 3D | Approvata il 31 dicembre 2026 (0.11.26) |
 | M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | Approvata il 31 dicembre 2026 (1.25), entra in M11.3. Ha avuto falle con i file malformati, oggi chiuse: `kay-cook` controlla ogni file prima del gioco |
-| M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
-| M13 | ImGuizmo | MIT | Gizmo di traslazione, rotazione e scala | Solo nell'editor |
+| M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | **Approvata il 1º gennaio 2027.** Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
+| M13 | ImGuizmo 1.10 | MIT | Gizmo di traslazione, rotazione e scala | **Approvata il 1º gennaio 2027.** Solo in `kay-editor`, dietro un nostro file: tiene il suo stato in una variabile globale e usa parti interne di ImGui, quindi si ricontrolla a ogni aggiornamento di ImGui |
 | M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | Solo nel cooker |
 | M14 | Open Image Denoise 2 | Apache 2.0 | Toglie il rumore dalle lightmap | Solo negli strumenti; pacchetto binario ufficiale, che contiene TBB (Apache 2.0) |
 | M16 | SMAA, implementazione di riferimento | MIT | Antialiasing morfologico (M16.2) | Shader HLSL e texture precalcolate `AreaTex` e `SearchTex`, compilati con Slang come pass del grafo |
@@ -5315,7 +5315,7 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 ### M11.3 · Suono 3D, streaming e collegamento al gioco (chiude M11 e la v0.2)
 
-**Stato:** in corso (parti 1 e 2 fatte: la direzione dei suoni, lo streaming)
+**Stato:** in corso (parti 1, 2 e 3 fatte: la direzione dei suoni, lo streaming, i suoni del gioco)
 
 **Obiettivo.**
 
@@ -5339,9 +5339,9 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 
 **Lavoro**
 
-- [ ] `audio`: ascoltatore, emettitori e streaming.
-- [ ] `game`: il collegamento con la scena e gli eventi di M10.5.
-- [ ] Suoni nella stanza e nel livello.
+- [x] `audio`: ascoltatore, emettitori e streaming.
+- [x] `game`: il collegamento con la scena e gli eventi di M10.5.
+- [x] Suoni nella stanza e nel livello.
 
 **Test**, leggendo il risultato del mixer:
 
@@ -5385,6 +5385,16 @@ Il modulo nuovo `audio` usa `core`, `math`, `io` e `assets`. Il riverbero per st
 - **Costi** (Ryzen 3 5300U, `release`): un pezzo si decodifica in 0,11 ms; aprire il file costa 0,7 ms, su un job; il thread principale paga 3 µs a frame. Una voce occupa 0,4 MiB, metà dei quali del decodificatore, che il pannello non conta.
 - **La musica di prova** la compone `make_sounds.py`; con `--vorbis` la codifica `oggenc`, che serve solo a rifarla.
 - **Controlli:** 760 test su 760 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche. Sul dispositivo vero la musica è stata suonata a circa −53 dB per 15 secondi, senza pezzi in ritardo.
+
+*Parte 3, i suoni del gioco* (1º gennaio 2027)
+
+- **In `game`** ci sono `ContactSounds`, che dopo ogni passo fa suonare passi, atterraggi e urti, e il componente `SoundEmitter`, con il sistema `updateSounds`. Ora `game` collega `audio`.
+- **L'evento si sceglie dal nome:** `Footstep.wood`, `Landing.stone`, `Hit.metal`. Senza la superficie il nome vale per tutte le altre. Un urto suona una volta per ognuna delle due superfici.
+- **Nelle scene:** la ventola del portatile nella stanza; nel livello 41 tra bocchette e serbatoi. Le sceglie la sandbox dal nome dell'oggetto (`SceneSounds.cpp`): con il formato dei livelli (M12.3) una sorgente potrà stare nel livello.
+- **I suoni** li fa `make_sounds.py`: passi su quattro superfici e urti di sette, tre varianti ognuno.
+- **Troppo forti insieme:** camminando tra gli oggetti che cadono il segnale arrivava a 1,08 volte il massimo, cioè distorto. Gli urti ora sono più bassi e al massimo quattro per superficie: si arriva a 0,80. Il mixer non ha un limitatore, e la scheda `audio.md` lo dice.
+- **Costi** (Ryzen 3 5300U, `release`, per frame): camminare 0,7 µs sul thread principale e 11 µs su quello dell'audio; con 41 entità che suonano 4 e 31; con 200 casse che cadono 5 e 80, lo 0,5% di un core.
+- **Controlli:** 773 test su 773 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche. Nel livello si è camminato per 600 frame con il dispositivo vero, a volume zero.
 
 ---
 
