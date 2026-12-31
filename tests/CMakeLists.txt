@@ -102,6 +102,7 @@ add_executable(kay-tests
     sandbox/ContentReloaderTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/GameLoopTests.cpp
+    sandbox/PlayerInputTests.cpp
     sandbox/SceneLightsTests.cpp
     sandbox/SceneLoaderTests.cpp
     sandbox/SceneSetupTests.cpp
@@ -131,6 +132,7 @@ target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameLoop.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/PlayerInput.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLights.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneLoader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"

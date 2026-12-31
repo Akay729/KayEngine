@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1 e M10.2 sono chiuse, sul branch `m10`: la scena è un ECS, e il gioco avanza a passo fisso con il modulo `game`. La prossima è M10.3, gamepad e input ad azioni).
+Ultimo aggiornamento: 31 dicembre 2026 (M7, M8 e M9 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`. M10.1, M10.2 e M10.3 sono chiuse, sul branch `m10`: la scena è un ECS, il gioco avanza a passo fisso con il modulo `game`, e si guida con azioni collegate a tastiera, mouse e gamepad. La prossima è M10.4, la fisica con Jolt, da approvare prima di cominciare).
 
 ## Come si usa
 
@@ -86,7 +86,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M9.4 Pass dei trasparenti | fatta |
 | M10 | M10.1 ECS: la scena diventa un mondo di entità | fatta |
 | | M10.2 Modulo game e passo fisso | fatta |
-| | M10.3 Gamepad e input ad azioni | in corso |
+| | M10.3 Gamepad e input ad azioni | fatta |
 | | M10.4 Fisica con Jolt | da fare |
 | | M10.5 Personaggio in prima e in terza persona, oggetti dinamici | da fare |
 | M11 | M11.1 Modulo audio, dispositivo e mixer | da fare |
@@ -4895,7 +4895,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 ### M10.3 · Gamepad e input ad azioni
 
-**Stato:** in corso
+**Stato:** fatta il 31 dicembre 2026
 
 **Obiettivo.** Il gioco non legge più tasti, legge azioni: "Move", "Look", "Jump", "Interact". Ogni azione è collegata a tastiera, mouse e gamepad, dentro contesti con priorità. `platform` gestisce i gamepad.
 
@@ -4924,7 +4924,7 @@ Moduli nuovi, come propone il documento sui sottosistemi:
 
 - [x] `platform`: i gamepad.
 - [x] `game`: le azioni.
-- [ ] La camera libera passa alle azioni.
+- [x] La camera libera passa alle azioni.
 
 **Test**
 
@@ -4956,6 +4956,12 @@ Moduli nuovi, come propone il documento sui sottosistemi:
   - Una combinazione ha un solo modificatore. Mentre è tenuto, il suo tasto non muove le altre azioni.
   - I `.json` di `content/` entrano nel pacchetto com'è: `kay-cook` controlla solo che siano validi.
   - I comandi `input.list`, `input.bind` e `input.reset` tengono il posto della schermata per cambiare i tasti fino alla v0.5.
+- Parte 3, sandbox:
+  - `sandbox/src/PlayerInput.h` tiene azioni, collegamenti e sensibilità, ed è la sezione "Input" del pannello. F1, F2, F5, Esc e Spazio restano tasti: sono della sandbox, non del giocatore.
+  - Il cursore si nasconde mentre un'azione segue il movimento del mouse (`ActionMap::isMouseFollowed`): cambiando il collegamento di `camera.Look` cambia anche quando succede.
+  - Con `--frames` i tasti cambiati dall'utente non si leggono, come le impostazioni.
+  - Test: `tests/platform/GamepadTests.cpp`, `tests/game/` (azioni, testi dei collegamenti, file, comandi, stick), `tests/sandbox/PlayerInputTests.cpp` (dal joystick virtuale di SDL alla camera, e il pannello), `tests/cook/CookerTests.cpp` (i `.json` nel pacchetto).
+  - Da provare a mano: un gamepad vero, con la vibrazione e lo scollegamento; la camera con mouse e tastiera in una finestra vera; la sezione "Input".
 
 ### M10.4 · Fisica con Jolt
 

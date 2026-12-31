@@ -18,9 +18,9 @@
 // scene and saves them into a file beside it; a scene without lights gets a directional light from above
 // (SceneLights.h). The console (F2) shows the log and changes the same settings by name, as --set does. What
 // moves in the scene (--spin) advances in fixed steps and is drawn between the last two (GameLoop.h). A free
-// camera explores the scene with mouse and keyboard, when ImGui does not want them. The title shows the
-// frame rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without
-// restarting.
+// camera explores the scene with a gamepad, or with mouse and keyboard when ImGui does not want them
+// (PlayerInput.h). The title shows the frame rate and the times of the frame. F5 rebuilds the shaders and
+// reloads the pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -48,6 +48,7 @@
 #include "ContentReloader.h"
 #include "DebugShapes.h"
 #include "GameLoop.h"
+#include "PlayerInput.h"
 #include "SceneLights.h"
 #include "SceneLoader.h"
 #include "SceneSetup.h"
@@ -115,7 +116,6 @@ using kay::f64;
 using kay::u32;
 using kay::u64;
 using kay::usize;
-using kay::game::FlyCameraInput;
 using kay::io::FileSystem;
 using kay::io::MountAccess;
 using kay::io::SettingsFile;
@@ -124,7 +124,6 @@ using kay::math::Vec3;
 using kay::platform::Extent2D;
 using kay::platform::Input;
 using kay::platform::Key;
-using kay::platform::MouseButton;
 using kay::platform::Platform;
 using kay::platform::PlatformDesc;
 using kay::platform::Process;
@@ -160,6 +159,7 @@ using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
 using kay::sandbox::ContentReloader;
 using kay::sandbox::GameLoop;
+using kay::sandbox::PlayerInput;
 using kay::sandbox::SceneLoader;
 using kay::sandbox::SceneSetup;
 using kay::sandbox::SceneWindow;
@@ -306,15 +306,17 @@ constexpr const char* kUsage =
     "  --help          show this help and exit\n"
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up,\n"
-    "Shift to go faster; Space brightens the background; Esc quits. The ImGui windows take the mouse and\n"
-    "the keyboard while the cursor is over them or a text field is active; F1 hides and shows them. F2\n"
-    "opens and closes the console: the log, and the variables of --set, to read and change. The\n"
-    "debug panel changes vsync, the frame limit, anisotropy, the resolution of the 3D image, the view of\n"
-    "the G-buffer, the frustum culling, the exposure and the tonemapping, the antialiasing, the emitted\n"
-    "and the ambient light with its occlusion, and turns the passes \"GBuffer\", \"AmbientOcclusion\" and\n"
-    "\"Lighting\" off; the window Scene, at the top right, changes the lights and saves them. F5 rebuilds\n"
-    "the shaders with the build folder the sandbox comes from and reloads the pipelines whose SPIR-V has\n"
-    "changed; the panel shows the compiler's errors.\n";
+    "Shift to go faster. With a gamepad: the right stick looks around, the left one moves and, pressed,\n"
+    "goes faster, the triggers go down and up. The command input.bind of the console changes them all.\n"
+    "Space brightens the background; Esc quits. The ImGui windows take the mouse and the keyboard while\n"
+    "the cursor is over them or a text field is active; F1 hides and shows them. F2 opens and closes the\n"
+    "console: the log, and the variables of --set, to read and change. The debug panel changes vsync, the\n"
+    "frame limit, anisotropy, the resolution of the 3D image, the view of the G-buffer, the frustum\n"
+    "culling, the exposure and the tonemapping, the antialiasing, the emitted and the ambient light with\n"
+    "its occlusion, how the mouse and the sticks feel, and turns the passes \"GBuffer\",\n"
+    "\"AmbientOcclusion\" and \"Lighting\" off; the window Scene, at the top right, changes the lights and\n"
+    "saves them. F5 rebuilds the shaders with the build folder the sandbox comes from and reloads the\n"
+    "pipelines whose SPIR-V has changed; the panel shows the compiler's errors.\n";
 
 // Pause after an iteration that drew nothing (minimized window, no swapchain image), so the loop does not
 // spin. Drawn frames need no pause: vsync or the frame-rate limit paces the loop, or nothing does, on
@@ -324,11 +326,6 @@ constexpr std::chrono::milliseconds kIdleSleep{16};
 constexpr std::chrono::milliseconds kProfilerPollInterval{10};
 // Frame times kept for the statistics of --frames, at most.
 constexpr usize kMaxFrameTimes = 1'000'000;
-
-// Camera controls.
-constexpr f32 kLookRadiansPerPixel = 0.0025f; // about 0.14 degrees per pixel of mouse motion
-constexpr f32 kMoveSpeed = 3.0f;              // meters per second
-constexpr f32 kFastMoveSpeed = 12.0f;         // with Shift
 
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
@@ -1015,30 +1012,6 @@ template <usize Size>
     return options;
 }
 
-// The keys and the mouse, translated into what the camera understands. The mouse turns the camera only while
-// the right button is held (`looking`); the keys move it only while ImGui does not want them (`keysFree`).
-[[nodiscard]] FlyCameraInput flyInputFrom(const Input& input, bool looking, bool keysFree)
-{
-    const auto axis = [&input](Key negative, Key positive)
-    {
-        return (input.isKeyDown(positive) ? 1.0f : 0.0f) - (input.isKeyDown(negative) ? 1.0f : 0.0f);
-    };
-    FlyCameraInput fly;
-    if (keysFree)
-    {
-        fly.move = Vec3(axis(Key::A, Key::D), axis(Key::Q, Key::E), axis(Key::S, Key::W));
-    }
-    if (looking)
-    {
-        // Moving the mouse right turns right, moving it down looks down.
-        fly.yawDelta = -input.mouseDeltaX() * kLookRadiansPerPixel;
-        fly.pitchDelta = -input.mouseDeltaY() * kLookRadiansPerPixel;
-    }
-    fly.speed =
-        input.isKeyDown(Key::LeftShift) || input.isKeyDown(Key::RightShift) ? kFastMoveSpeed : kMoveSpeed;
-    return fly;
-}
-
 // --capture: writes `texture`, an image of `size` pixels in render::kCaptureFormat, to `path` as a binary
 // PPM; alpha is dropped. False (logged) when it cannot be read or written.
 [[nodiscard]] bool writeCapture(Device& device, kay::rhi::TextureHandle texture, Extent2D size,
@@ -1357,6 +1330,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
         kay::logInfo("Log file: {}", kay::toUtf8String(logFile->path()));
     }
 
+    // The files of the sandbox under logical paths: user:/ here, content:/ once SDL says where it is.
+    FileSystem files;
+    const bool userMounted = userData && files.mount("user", *userData, MountAccess::ReadWrite);
+    // Whether what the user changes is read from the runs before, and written for those after.
+    const bool rememberSettings = userMounted && options.rememberSettings.value_or(
+                                                     options.frameLimit == std::numeric_limits<u64>::max());
+
     // The settings, which the debug panel changes, and their variables, which the console and --set change by
     // name. The defaults of the variables are those of the engine and of the scene: the options come after.
     // First of all, so that a mistake in --set shows at once.
@@ -1370,6 +1350,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::JobSystemDesc jobSystemDesc;
     bool gpuMarkers = true;
     kay::game::TimeControl gameTime;
+    PlayerInput playerInput(files, rememberSettings);
     kay::CVarRegistry variables;
     kay::render::registerCVars(variables, settings);
     variables.addInt({"jobs.maxThreads", "The most threads of the job system, read at the start only",
@@ -1383,13 +1364,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
                        kay::CVarFlags::Development},
                       portalCulling);
     kay::game::registerCVars(variables, gameTime);
-    // The files of the sandbox under logical paths: user:/ here, content:/ once SDL says where it is.
-    FileSystem files;
-    const bool userMounted = userData && files.mount("user", *userData, MountAccess::ReadWrite);
+    playerInput.registerCVars(variables);
     // The variables that the user changed in the runs before; the options come after, for this run only.
     SettingsFile settingsFile(files, variables, {"user:/settings.json", kSettingsVersion, {}});
-    const bool rememberSettings = userMounted && options.rememberSettings.value_or(
-                                                     options.frameLimit == std::numeric_limits<u64>::max());
     if (rememberSettings)
     {
         settingsFile.load();
@@ -1443,6 +1420,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::logInfo("Content: {}", options.content == ContentFrom::Source ? "the sources"
                                 : usePackage                           ? "the package content.kpak"
                                                                        : "the folder of the cooked files");
+    if (!playerInput.load())
+    {
+        return 1; // already logged why
+    }
 
     // Read before the window opens, like the scene, so that a broken build or a missing scene does not flash
     // an empty window on screen. The Renderer reads the shaders of its passes from the same folder. The
@@ -1679,7 +1660,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
     kay::game::FlyCamera flyCamera; // with a clock of its own: it flies around a paused game too
-    bool looking = false; // right mouse button held: relative mouse mode, the mouse turns the camera
+    bool mouseHeld = false; // by the camera, which it turns: the pointer is hidden, and does not leave
 
     Input input;
     kay::Stopwatch clock;
@@ -1751,18 +1732,17 @@ void applyOptions(const Options& options, RenderSettings& settings)
         // The game advances by whole steps, and what moves is placed between the last two.
         game.update(capturing ? kay::game::kStepNanoseconds : frameNanoseconds);
 
-        // Looking around starts with a press of the right button outside ImGui's windows and lasts while the
-        // button is held.
-        const bool startLooking = !looking && input.wasMouseButtonPressed(MouseButton::Right) &&
-                                  input.isMouseButtonDown(MouseButton::Right) &&
-                                  !(interfaceShown && imgui->wantsMouse());
-        const bool stopLooking = looking && !input.isMouseButtonDown(MouseButton::Right);
-        if (startLooking || stopLooking)
+        // The mouse turns the camera when its button goes down outside ImGui's windows, and until it goes up.
+        kay::game::InputAccess access;
+        access.keyboard = keyboardFree;
+        access.mouse = mouseHeld || !interfaceShown || !imgui->wantsMouse();
+        playerInput.update(input, frameNanoseconds, access);
+        if (playerInput.holdsMouse() != mouseHeld)
         {
-            looking = startLooking;
-            window->setRelativeMouseMode(looking); // logs on failure; the mouse then still turns the camera
+            mouseHeld = !mouseHeld;
+            window->setRelativeMouseMode(mouseHeld); // logs on failure; the mouse then still turns the camera
         }
-        flyCamera.update(camera, flyInputFrom(input, looking, keyboardFree), frameNanoseconds);
+        flyCamera.update(camera, playerInput.camera(), frameNanoseconds);
         // --camera-move: the same step at every frame, drawn or not, as --frames counts them: a run with
         // --frames ends at the same place every time.
         if (options.cameraMove)
@@ -1796,7 +1776,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             {
                 KAY_PROFILE_ZONE("Interface");
                 imgui->beginFrame(input, {window->size(), window->pixelSize(),
-                                          static_cast<f32>(imguiStopwatch.elapsedSeconds()), !looking});
+                                          static_cast<f32>(imguiStopwatch.elapsedSeconds()), !mouseHeld});
                 imguiStopwatch.reset();
                 panel.draw(*device, settings, renderer->exposure());
                 if (ImGui::Begin(DebugPanel::kWindowName))
@@ -1857,6 +1837,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                         contentReloader->drawPanelSection();
                     }
                     game.drawPanelSection();
+                    playerInput.drawPanelSection(input, *platform);
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
                 ImGui::End();

@@ -210,7 +210,7 @@ void BindingsFile::loadUser()
             ++changed;
         }
     }
-    logInfo("Input: the bindings of {} actions from {}", changed, m_desc.user);
+    logInfo("Input: {} from {}", changed, m_desc.user);
 }
 
 void BindingsFile::save() const

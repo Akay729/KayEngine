@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// What the hands of the player do in the sandbox: the actions of the free camera (game::ActionMap), their
+// bindings, how the mouse and the sticks feel, and the section "Input" of the debug panel, which shows and
+// changes them. The keys of the sandbox itself (F1, F2, F5, Space, Esc) are not actions: the main loop reads
+// them. Compiled into the tests too (tests/sandbox/).
+
+#include "kay/core/CVar.h"
+#include "kay/core/Types.h"
+#include "kay/game/ActionMap.h"
+#include "kay/game/BindingsFile.h"
+#include "kay/game/FlyCamera.h"
+#include "kay/game/InputSettings.h"
+#include "kay/io/FileSystem.h"
+#include "kay/platform/Input.h"
+#include "kay/platform/Platform.h"
+
+namespace kay::sandbox
+{
+
+class PlayerInput
+{
+public:
+    // The bindings are those of content:/input/default.json, and, when `remembersBindings`, those that the
+    // user has changed, in user:/input.json. `files` must outlive it.
+    PlayerInput(const io::FileSystem& files, bool remembersBindings);
+    // The variables and the commands keep its address.
+    PlayerInput(const PlayerInput&) = delete;
+    PlayerInput& operator=(const PlayerInput&) = delete;
+    PlayerInput(PlayerInput&&) = delete;
+    PlayerInput& operator=(PlayerInput&&) = delete;
+    ~PlayerInput() = default;
+
+    // The variables and the commands input.*, which must not be used after its end.
+    void registerCVars(CVarRegistry& registry);
+    // Reads the bindings, once content:/ is mounted. False (logged) when those of the content are wrong.
+    [[nodiscard]] bool load();
+
+    // Once per frame, `frameNanoseconds` after the last call.
+    void update(const platform::Input& input, u64 frameNanoseconds, game::InputAccess access);
+    [[nodiscard]] game::FlyCameraInput camera() const;
+    // Whether the mouse turns the camera: the pointer is then hidden, and is not ImGui's.
+    [[nodiscard]] bool holdsMouse() const { return m_actions.isMouseFollowed(); }
+
+    // The section "Input", in the current ImGui window.
+    void drawPanelSection(const platform::Input& input, platform::Platform& platform);
+
+private:
+    game::InputSettings m_settings;
+    game::ActionMap m_actions;
+    game::FlyCameraActions m_camera;
+    game::BindingsFile m_bindings;
+};
+
+} // namespace kay::sandbox

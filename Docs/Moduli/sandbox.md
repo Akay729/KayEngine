@@ -1,11 +1,11 @@
 # sandbox
 
-> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna una scena glTF, per esempio la [stanza di prova](#la-stanza-di-prova) con le sue lampade, la [griglia di sfere](#la-griglia-di-sfere) con cui si controllano i materiali, oppure un cubo con texture. Il frame è quello standard di [render](render.md#il-frame-standard), attraverso il render graph: G-buffer, ombra della spot, occlusione ambientale, illuminazione, antialiasing temporale (TAA), esposizione e tonemapping. La scena si esplora con una camera libera, con mouse e tastiera, e ogni target del G-buffer si può guardare a schermo. Il [disegno di debug](#il-disegno-di-debug) mostra i box delle parti delle mesh, il frustum del culling e le luci. Le luci si cambiano dalla [finestra "Scene"](#la-finestra-scene), che sceglie anche la spot che fa ombra, e si salvano in un file accanto alla scena. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer, antialiasing, frustum culling, luce ambiente, occlusione ambientale, ombra, esposizione, tonemapping e i pass "GBuffer", "Shadow", "AmbientOcclusion" e "Lighting" mentre la sandbox gira. La [console](#la-console) (F2) mostra il log e cambia le stesse impostazioni per nome, come `--set` all'avvio. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
+> **Stato: funzionante.** È il programma di esempio dell'engine: apre una finestra e disegna una scena glTF, per esempio la [stanza di prova](#la-stanza-di-prova) con le sue lampade, la [griglia di sfere](#la-griglia-di-sfere) con cui si controllano i materiali, oppure un cubo con texture. Il frame è quello standard di [render](render.md#il-frame-standard), attraverso il render graph: G-buffer, ombra della spot, occlusione ambientale, illuminazione, antialiasing temporale (TAA), esposizione e tonemapping. La scena si esplora con una camera libera, con mouse e tastiera o con un gamepad, e ogni target del G-buffer si può guardare a schermo. Il [disegno di debug](#il-disegno-di-debug) mostra i box delle parti delle mesh, il frustum del culling e le luci. Le luci si cambiano dalla [finestra "Scene"](#la-finestra-scene), che sceglie anche la spot che fa ombra, e si salvano in un file accanto alla scena. Nel titolo mostra gli fps, quelli che la macchina potrebbe raggiungere e i tempi della CPU e della GPU; il pannello di debug, fatto con Dear ImGui, mostra anche i tempi di ogni pass e cambia vsync, limite agli fps, anisotropia, risoluzione dell'immagine 3D, vista del G-buffer, antialiasing, frustum culling, luce ambiente, occlusione ambientale, ombra, esposizione, tonemapping e i pass "GBuffer", "Shadow", "AmbientOcclusion" e "Lighting" mentre la sandbox gira. La [console](#la-console) (F2) mostra il log e cambia le stesse impostazioni per nome, come `--set` all'avvio. F5 ricompila gli shader e la sandbox li usa subito, senza riavviarla. A ogni tappa mostra ciò che l'engine sa fare.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin`, ed è la sezione "Game" del pannello; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin`, ed è la sezione "Game" del pannello; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -33,19 +33,26 @@ La texture è una scacchiera 256×256 con un riquadro rosso nell'angolo in alto 
 
 ## Comandi
 
+La camera segue [azioni](game.md#le-azioni), nel contesto `camera`, che la console può collegare ad altri tasti (`input.bind`):
+
+| Azione | Tastiera e mouse | Gamepad | Effetto |
+| --- | --- | --- | --- |
+| `Look` | Il mouse, con il tasto destro tenuto premuto | Stick destro | Gira la camera: a destra e a sinistra, in alto e in basso. Il cursore sparisce finché il tasto resta premuto |
+| `Move` | W, A, S, D | Stick sinistro | Avanti, a sinistra, indietro, a destra. Avanti segue lo sguardo, anche verso l'alto o il basso. Con lo stick la velocità segue la corsa |
+| `Ascend` | E, Q | Grilletto destro, sinistro | Sale e scende, in verticale |
+| `Fast` | Shift, tenuto premuto | Stick sinistro premuto | Velocità di 12 m/s invece di 3 |
+
+Gli altri tasti sono della sandbox, e non si cambiano:
+
 | Comando | Effetto |
 | --- | --- |
-| Tasto destro del mouse, tenuto premuto | Il mouse gira la camera: a destra e a sinistra, in alto e in basso. Il cursore sparisce finché il tasto resta premuto |
-| W, A, S, D | Avanti, a sinistra, indietro, a destra. Avanti segue lo sguardo, anche verso l'alto o il basso |
-| E, Q | Sale e scende, in verticale |
-| Shift, tenuto premuto | Velocità di 12 m/s invece di 3 |
 | Spazio, tenuto premuto | Schiarisce lo sfondo: mostra che la tastiera arriva al ciclo |
 | F1 | Nasconde e mostra l'interfaccia di ImGui: il pannello di debug, la finestra "Scene" e la console. Nascosta, il pass "ImGui" non c'è e il suo costo sparisce. Funziona anche mentre ImGui ha la tastiera |
 | F2 | Apre e chiude la [console](#la-console); se l'interfaccia è nascosta la fa tornare. Funziona anche mentre ImGui ha la tastiera |
 | F5 | Ricompila gli shader e ricarica le pipeline il cui SPIR-V è cambiato, mentre la sandbox continua a disegnare (vedi [Ricompilare gli shader](#ricompilare-gli-shader-f5)). Funziona anche mentre ImGui ha la tastiera |
 | Esc | Chiude la sandbox. Nella console svuota la riga, poi chiude la console |
 
-Mouse e tastiera vanno a ImGui quando li vuole: il mouse mentre il cursore è sopra una sua finestra, la tastiera mentre un suo campo di testo è attivo. In quei momenti la camera li ignora, ed Esc e Spazio non agiscono. Il tasto destro fa guardare intorno solo se premuto fuori dalle finestre di ImGui, e mentre si guarda ImGui non vede il mouse.
+Mouse e tastiera vanno a ImGui quando li vuole: il mouse mentre il cursore è sopra una sua finestra, la tastiera mentre un suo campo di testo è attivo. In quei momenti la camera li ignora, ed Esc e Spazio non agiscono; il gamepad è sempre della camera. Il tasto destro fa guardare intorno solo se premuto fuori dalle finestre di ImGui, e mentre si guarda ImGui non vede il mouse.
 
 I tasti sono posizioni fisiche: su una tastiera francese i tasti di W, A e Q sono Z, Q e A. Lo sguardo non supera ±89° in alto e in basso. Se la sandbox si blocca per un attimo (per esempio trascinando la finestra), al frame dopo la camera si sposta al massimo di 0,1 secondi di movimento, senza saltare via. Le regole del movimento sono in [game](game.md#la-camera-libera).
 
@@ -130,6 +137,7 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 - in fondo, dopo le righe della sandbox, la sezione "Shaders" della sandbox: il pulsante "Rebuild (F5)", che fa ciò che fa F5, l'esito dell'ultima ricompilazione e, se è fallita, l'output del compilatore in un riquadro che scorre;
 - la sezione "Content", con le ultime sei [ricariche dei contenuti](#la-ricarica-dei-contenuti) e, se `kay-cook` è fallito, ciò che ha scritto;
 - la sezione ["Game"](#la-sezione-game), chiusa all'avvio, che ferma e rallenta il tempo;
+- la sezione ["Input"](#la-sezione-input), chiusa all'avvio, con il gamepad, la sensibilità e le azioni;
 - la sezione "Debug" della sandbox, chiusa all'avvio, con le caselle del [disegno di debug](#il-disegno-di-debug).
 
 Le impostazioni valgono dal frame successivo. Quelle della qualità, dell'esposizione, del vsync e degli fps si ricordano da un avvio all'altro ([sotto](#le-impostazioni-ricordate)); le altre tornano ai valori di default. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
@@ -145,6 +153,13 @@ Ferma e rallenta ciò che si muove, per guardarlo. Oggi si muovono solo gli ogge
 
 Dalla console e con `--set` sono `game.paused`, `game.speed` e il comando `game.step`. Non si ricordano da un avvio all'altro.
 
+### La sezione "Input"
+
+- **Il gamepad:** il nome di quello usato per ultimo, e "Rumble", che lo fa vibrare. Si collega e si scollega mentre la sandbox gira.
+- **La sensibilità:** del mouse e dello stick, l'inversione di ciascuno, la zona morta e la curva degli stick ([cosa vogliono dire](game.md#sensibilità-e-stick)). Se la camera si muove da sola con lo stick fermo, alza "Stick dead zone".
+- **Le azioni:** cosa muove ciascuna, e il suo valore in questo momento. È il posto in cui guardare se un tasto o un gamepad non risponde.
+- **"Default bindings"** toglie i collegamenti cambiati con `input.bind`.
+
 ### Le impostazioni ricordate
 
 Ciò che cambi dal pannello o dalla console, se la variabile ha il flag [`Saved`](render.md#le-variabili), si ritrova all'avvio dopo: sta in `settings.json`, nella [cartella dei dati utente](#file-che-scrive), scritto un secondo dopo l'ultimo cambiamento e all'uscita ([io](io.md#le-impostazioni-salvate)).
@@ -152,7 +167,8 @@ Ciò che cambi dal pannello o dalla console, se la variabile ha il flag [`Saved`
 - **Le opzioni** (`--no-vsync`, `--aa`, `--set` e le altre) vincono sul file, ma valgono solo per quella volta: non finiscono nel file, e la scelta di prima resta.
 - **Con `--frames`** il file non si legge e non si scrive, perché una misura o una cattura deve partire sempre dagli stessi valori. `--settings on` e `--settings off` decidono diversamente.
 - **L'esposizione** ha un default diverso per scena: automatica per un file, quella della camera per il cubo e le sfere. Una volta scelta vale per tutte; `reset r.exposure.mode` nella console la rimette al default.
-- Per ripartire da zero si cancella `settings.json`.
+- **I tasti cambiati** con `input.bind` stanno in un file loro, `input.json`, con le stesse regole: con `--frames` valgono quelli del gioco.
+- Per ripartire da zero si cancellano `settings.json` e `input.json`.
 
 ### La console
 
@@ -165,6 +181,9 @@ r.shadow.filter single   la cambia; anche r.shadow.filter = single
 r.vsync                  la mostra
 reset r.shadow.filter    il default
 clear                    svuota la console
+input.list               le azioni e i tasti che le muovono
+input.bind camera.Fast Space   cambia i tasti di un'azione
+input.reset              rimette quelli del gioco
 ```
 
 - Tab completa nomi e valori, su e giù richiamano le righe scritte prima, Esc svuota la riga e poi chiude la console.
@@ -402,6 +421,7 @@ La sandbox salva i suoi file nella cartella dei dati utente (`Platform::userData
 
 - `kay-sandbox.log`, che in caso di [crash](core.md#stack-e-crash) finisce con lo stack del thread: una copia del log ([`kay::LogFile`](core.md#log-su-file)), aperta prima di tutto il resto, così ha anche la versione, il commit e le righe di SDL. Il file della volta prima diventa `kay-sandbox.log.old`. Chi prova la sandbox su un'altra macchina può mandare i due file: dicono GPU, driver, versione, errori e, con `--frames`, i tempi.
 - `pipeline-cache.bin`, la cache delle pipeline. Al secondo avvio la pipeline del cubo si crea in 0,3 ms invece di 30: il log, a livello debug, riporta entrambe le cose.
+- `input.json`, i [collegamenti cambiati](game.md#il-file-dei-collegamenti), e `input.json.bad`, una copia del file se era rovinato;
 - `settings.json`, le [impostazioni ricordate](#le-impostazioni-ricordate), e `settings.json.bad`, una copia del file se era rovinato.
 - `imgui.ini`, posizione e dimensione delle finestre di ImGui, scritto da ImGui stessa.
 
