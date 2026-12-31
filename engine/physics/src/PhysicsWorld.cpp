@@ -255,6 +255,11 @@ u64 PhysicsWorld::userData(BodyId body) const
     return m_impl->body(body).GetUserData();
 }
 
+math::Vec3 PhysicsWorld::gravity() const
+{
+    return m_impl->gravity;
+}
+
 std::optional<QueryHit> PhysicsWorld::castRay(const math::Vec3& origin, const math::Vec3& direction,
                                               f32 maxDistance, LayerMask layers) const
 {

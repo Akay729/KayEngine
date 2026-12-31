@@ -82,6 +82,29 @@ bool isWalkable(const Character& character)
 
 } // namespace
 
+TEST_CASE("physics::Character: a ceiling and a wall do not hold it")
+{
+    PhysicsFixture fixture;
+    fixture.addFloor();
+    addBox(fixture, {2.0f, 0.1f, 2.0f}, {0.0f, 2.1f, 0.0f});   // from y = 2
+    addBox(fixture, {0.1f, 4.0f, 2.0f}, {-0.45f, 4.0f, 0.0f}); // its side is at x = -0.35
+    Character character(fixture.world, {});
+    // Up until it touches, and against the wall, then down a little at a time.
+    for (u32 i = 0; i < 10; ++i)
+    {
+        character.move({-1.0f, 2.0f, 0.0f}, kStep);
+    }
+    const f32 highest = character.position().y;
+    CHECK(highest > 0.15f);
+    CHECK_FALSE(isWalkable(character));
+    for (const f32 x : {-1.0f, 1.0f, 1.0f, 0.0f})
+    {
+        const f32 before = character.position().y;
+        character.move({x, -1.0f, 0.0f}, kStep);
+        CHECK(character.position().y == doctest::Approx(before - kStep).epsilon(0.05));
+    }
+}
+
 TEST_CASE("physics::Character: it stands where it is put and stops at a wall")
 {
     PhysicsFixture fixture;
@@ -112,7 +135,8 @@ TEST_CASE("physics::Character: it stands where it is put and stops at a wall")
 
 TEST_CASE("physics::Character: it climbs a low step and not a high one")
 {
-    for (const auto& [height, climbs] : {std::pair{0.25f, true}, std::pair{0.5f, false}})
+    for (const auto& [height, climbs] : {std::pair{0.1f, true}, std::pair{0.25f, true}, std::pair{0.3f, true},
+                                         std::pair{0.35f, false}, std::pair{0.5f, false}})
     {
         CAPTURE(height);
         PhysicsFixture fixture;
@@ -216,18 +240,25 @@ TEST_CASE("physics::Character: it moves with the platform that carries it")
 
 TEST_CASE("physics::Character: it pushes a crate, and not one that is too heavy")
 {
-    for (const auto& [mass, moves] : {std::pair{10.0f, true}, std::pair{500.0f, false}})
+    // With a force of 300 N, and a friction of half the weight: up to 61 kg. A low crate, on which it also
+    // tries to step, and one as high as its chest.
+    for (const f32 half : {0.25f, 0.6f})
     {
-        CAPTURE(mass);
-        PhysicsFixture fixture;
-        fixture.addFloor();
-        const BodyId crate = addBox(fixture, Vec3(0.4f), {1.0f, 0.4f, 0.0f}, mass);
-        Character character(fixture.world, {});
-        walk(fixture, character, {kWalkSpeed, 0.0f, 0.0f}, 60);
-        const f32 way = fixture.world.pose(crate).position.x - 1.0f;
-        CAPTURE(way);
-        CHECK((way > 0.5f) == moves);
-        CHECK((way < 0.05f) != moves);
+        for (const auto& [mass, moves] : {std::pair{10.0f, true}, std::pair{50.0f, true},
+                                          std::pair{75.0f, false}, std::pair{500.0f, false}})
+        {
+            CAPTURE(half);
+            CAPTURE(mass);
+            PhysicsFixture fixture;
+            fixture.addFloor();
+            const BodyId crate = addBox(fixture, Vec3(half), {1.0f, half, 0.0f}, mass);
+            Character character(fixture.world, {});
+            walk(fixture, character, {kWalkSpeed, 0.0f, 0.0f}, 60);
+            const f32 way = fixture.world.pose(crate).position.x - 1.0f;
+            CAPTURE(way);
+            CHECK((way > 0.3f) == moves);
+            CHECK((way < 0.03f) != moves);
+        }
     }
 }
 

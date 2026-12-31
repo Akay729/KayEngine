@@ -7,6 +7,8 @@ target_sources(kay-game
         src/ActionMap.cpp
         src/BindingsFile.cpp
         src/Body.cpp
+        src/Character.cpp
+        src/CharacterCameras.cpp
         src/FixedStepClock.cpp
         src/FlyCamera.cpp
         src/GameCVars.cpp
@@ -22,6 +24,9 @@ target_sources(kay-game
             include/kay/game/ActionMap.h
             include/kay/game/BindingsFile.h
             include/kay/game/Body.h
+            include/kay/game/Character.h
+            include/kay/game/CharacterCameras.h
+            include/kay/game/CharacterSettings.h
             include/kay/game/FixedStepClock.h
             include/kay/game/FlyCamera.h
             include/kay/game/GameCVars.h

@@ -54,7 +54,8 @@ std::optional<LookedAt> lookAhead(const scene::Scene& scene, const physics::Phys
 {
     const scene::Camera& camera = scene.camera();
     const std::optional<physics::QueryHit> hit =
-        physics.castRay(camera.position, camera.forward(), kLookDistance);
+        physics.castRay(camera.position, camera.forward(), kLookDistance,
+                        physics::kSolidLayers.without(physics::CollisionLayer::Character));
     if (!hit)
     {
         return std::nullopt;
@@ -68,9 +69,19 @@ std::optional<LookedAt> lookAhead(const scene::Scene& scene, const physics::Phys
     return seen;
 }
 
+void throwBall(PhysicsPlayground& playground, const scene::Scene& scene, const Player* player)
+{
+    if (player != nullptr && player->isWalking())
+    {
+        playground.throwBall(player->hand(PhysicsPlayground::kBallRadius), scene.camera().forward());
+        return;
+    }
+    playground.throwBall(scene.camera());
+}
+
 void drawPhysicsSection(const scene::Scene& scene, const physics::PhysicsWorld& physics,
                         const physics::PhysicsLibrary& library, f64 stepMilliseconds,
-                        PhysicsPlayground* playground)
+                        PhysicsPlayground* playground, const Player* player)
 {
     if (!ImGui::CollapsingHeader("Physics"))
     {
@@ -80,9 +91,9 @@ void drawPhysicsSection(const scene::Scene& scene, const physics::PhysicsWorld& 
     {
         if (ImGui::Button("Throw a ball"))
         {
-            playground->throwBall(scene.camera());
+            throwBall(*playground, scene, player);
         }
-        ImGui::SetItemTooltip("From the camera, where it looks. The keys are in the section \"Input\".");
+        ImGui::SetItemTooltip("Where the camera looks. The keys are in the section \"Input\".");
         ImGui::SameLine();
         if (ImGui::Button("Put everything back"))
         {

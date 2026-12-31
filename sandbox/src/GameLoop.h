@@ -29,8 +29,10 @@ struct Spin
     f32 angle = 0.0f;            // since the start, within [-pi, pi]
 };
 
-// Runs the fixed steps of each frame and places what they move. The camera is not part of the game: it flies
-// around it on its own (game::FlyCamera).
+class Player;
+
+// Runs the fixed steps of each frame and places what they move. The free camera is not part of the game: it
+// flies around it on its own (game::FlyCamera).
 class GameLoop
 {
 public:
@@ -38,6 +40,9 @@ public:
     // the engine change too (game::registerCVars), and `physics`, where the bodies of the scene are
     // (game::Body), must outlive the loop; without `physics` nothing is solid.
     GameLoop(scene::Scene& scene, game::TimeControl& time, physics::PhysicsWorld* physics = nullptr);
+
+    // Who walks (Player::step), which must outlive the loop; nobody without it.
+    void setPlayer(Player* player) { m_player = player; }
 
     // --spin: every mesh that the scene has now begins to turn on itself. The transforms must be up to date
     // (Scene::updateTransforms).
@@ -76,6 +81,7 @@ private:
     scene::Scene* m_scene;
     game::TimeControl* m_time;
     physics::PhysicsWorld* m_physics;
+    Player* m_player = nullptr;
     game::FixedStepClock m_clock;
     f64 m_milliseconds = 0.0;
     f64 m_physicsMilliseconds = 0.0;

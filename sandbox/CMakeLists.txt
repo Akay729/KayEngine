@@ -9,6 +9,8 @@ add_executable(kay-sandbox
     src/GameLoop.h
     src/PhysicsScene.cpp
     src/PhysicsScene.h
+    src/Player.cpp
+    src/Player.h
     src/PlayerInput.cpp
     src/PlayerInput.h
     src/SceneLights.cpp

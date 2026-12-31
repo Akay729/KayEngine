@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "kay/game/FlyCamera.h"
 
-#include <algorithm>
-#include <cmath>
+#include "kay/game/CharacterCameras.h"
 
 namespace kay::game
 {
@@ -35,8 +34,7 @@ FlyCameraInput flyCameraInput(const ActionMap& actions, const FlyCameraActions& 
 
 void FlyCamera::update(scene::Camera& camera, const FlyCameraInput& input, u64 frameNanoseconds)
 {
-    camera.yaw = std::remainder(camera.yaw + input.yawDelta, 2.0f * math::kPi);
-    camera.pitch = std::clamp(camera.pitch + input.pitchDelta, -scene::kMaxPitch, scene::kMaxPitch);
+    turnCamera(camera, {-input.yawDelta, input.pitchDelta});
 
     if (camera.position != m_drawn)
     {

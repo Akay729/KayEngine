@@ -61,8 +61,9 @@ bool addBody(scene::World& world, physics::PhysicsWorld& physics, scene::Entity 
 [[nodiscard]] math::Mat4 worldMatrix(const scene::World& world, scene::Entity entity);
 
 // The system that moves the bodies by a fixed step (kStepSeconds), after beginStep and after the systems that
-// move entities: the kinematic bodies go where the Motion of their entities is, and the entities of the
-// dynamic ones where the step has brought them.
+// move entities: the kinematic bodies go where the Motion of their entities is, then the characters
+// (game::Character) go where they are asked to, and the entities of the dynamic bodies where the step has
+// brought them.
 void stepPhysics(scene::World& world, physics::PhysicsWorld& physics);
 
 } // namespace kay::game

@@ -7,6 +7,19 @@
             "Look": ["Mouse.Right+Mouse.Motion", "Gamepad.RightStick"],
             "Fast": ["LeftShift", "RightShift", "Gamepad.LeftStickPress"]
         },
+        "player": {
+            "Move": ["A,D,S,W", "Gamepad.LeftStick"],
+            "Look": ["Mouse.Motion", "Gamepad.RightStick"],
+            "Jump": ["Space", "Gamepad.South"],
+            "Crouch": ["C", "LeftCtrl", "Gamepad.East"],
+            "Run": ["LeftShift", "RightShift", "Gamepad.LeftStickPress"],
+            "Interact": ["E", "Gamepad.West"],
+            "SwitchView": ["V", "Gamepad.RightStickPress"]
+        },
+        "sandbox": {
+            "Walk": ["P", "Gamepad.Back"],
+            "FreeMouse": ["Tab"]
+        },
         "playground": {
             "Throw": ["Mouse.Left", "F", "Gamepad.RightShoulder"],
             "Reset": ["R", "Gamepad.North"]

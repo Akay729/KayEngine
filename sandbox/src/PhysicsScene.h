@@ -3,8 +3,9 @@
 
 // The scene of --scene physics, made by the program as the spheres are: a place to see what the physics does
 // and to put one's hands on it. Crates that fall and that wait to be knocked over, balls, capsules and convex
-// solids that roll down a ramp, a platform that carries what is on it, and balls to throw. Compiled into the
-// tests too (tests/sandbox/).
+// solids that roll down a ramp, a platform that carries what is on it, and balls to throw; and, in front, a
+// course for who walks (Player.h), with steps, stairs, slopes, a low passage and crates to push. Compiled
+// into the tests too (tests/sandbox/).
 
 #include <span>
 #include <string>
@@ -63,7 +64,9 @@ public:
     void update();
     // Everything goes back to its place, and the balls go away.
     void reset();
-    // Throws a ball from the camera, where it looks.
+    // Throws a ball that starts from `from`, its center, towards `direction`, which is unit.
+    void throwBall(const math::Vec3& from, const math::Vec3& direction);
+    // The same from the camera, where it looks.
     void throwBall(const scene::Camera& camera);
 
     [[nodiscard]] u32 objectCount() const { return static_cast<u32>(m_objects.size()); }

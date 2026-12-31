@@ -160,6 +160,7 @@ public:
     // False for a body that sleeps, and for a static one.
     [[nodiscard]] bool isActive(BodyId body) const;
     [[nodiscard]] u64 userData(BodyId body) const;
+    [[nodiscard]] math::Vec3 gravity() const; // m/s²
 
     // The first body of `layers` that a ray meets within `maxDistance` meters; `direction` is unit. A ray
     // that starts inside a solid shape meets it at distance 0; both sides of a mesh stop it.

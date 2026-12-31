@@ -16,6 +16,7 @@
 #include "kay/game/Motion.h"
 #include "kay/import/LightsFile.h"
 #include "kay/math/Pose.h"
+#include "kay/physics/Character.h"
 #include "kay/scene/Components.h"
 
 namespace kay::sandbox
@@ -34,6 +35,11 @@ constexpr f32 kFloorThickness = 0.2f;
 constexpr f32 kBorderHeight = 0.4f;
 constexpr f32 kWallHeight = 3.4f;
 constexpr f32 kWallThickness = 0.2f;
+// In front of the border, which one can step over, a course for who walks (Player.h): a floor as wide, with a
+// border of its own.
+constexpr f32 kCourseStartZ = 0.5f * kFloorDepth + kWallThickness;
+constexpr f32 kCourseDepth = 14.0f;
+constexpr f32 kCourseEndZ = kCourseStartZ + kCourseDepth;
 // What goes over them, and falls below this height, does not come back.
 constexpr f32 kLowestY = -10.0f;
 
@@ -75,6 +81,11 @@ enum class Mesh : u32
     Gem,  // twenty faces
     Drum, // a prism with ten sides
     Platform,
+    // Cubes with sides of 1 m, which the nodes stretch: what is only in the way, what who walks can climb,
+    // and what they cannot.
+    Block,
+    EasyBlock,
+    HardBlock,
     Ball,
 };
 
@@ -297,6 +308,72 @@ void addNode(assets::SceneAsset& asset, std::string name, Mesh mesh, const Mat4&
     return placed;
 }
 
+// A box of `size` whose lower side is around `foot`.
+[[nodiscard]] Mat4 blockAt(const Vec3& foot, const Vec3& size)
+{
+    return glm::scale(at(foot + Vec3(0.0f, 0.5f * size.y, 0.0f)), size);
+}
+
+// What who walks can try: steps of several heights, stairs up to a ledge, slopes, and a passage where only
+// who crouches goes through. What to push is with what moves (PhysicsPlayground::placeObjects).
+void addCourse(assets::SceneAsset& asset)
+{
+    const physics::CharacterDesc walker;
+    const f32 middleZ = kCourseStartZ + 0.5f * kCourseDepth;
+    addNode(asset, "Course floor", Mesh::Block,
+            blockAt({0.0f, -kFloorThickness, middleZ}, {kFloorWidth, kFloorThickness, kCourseDepth}));
+    for (const f32 side : {-1.0f, 1.0f})
+    {
+        addNode(asset, side < 0.0f ? "Course left border" : "Course right border", Mesh::Block,
+                blockAt({side * 0.5f * (kFloorWidth + kWallThickness), -kFloorThickness, middleZ},
+                        {kWallThickness, kBorderHeight, kCourseDepth}));
+    }
+    addNode(asset, "Course border", Mesh::Block,
+            blockAt({0.0f, -kFloorThickness, kCourseEndZ + 0.5f * kWallThickness},
+                    {kFloorWidth + 2.0f * kWallThickness, kBorderHeight, kWallThickness}));
+
+    for (u32 i = 0; i < 5; ++i)
+    {
+        const f32 height = 0.1f * static_cast<f32>(i + 1);
+        const bool easy = height <= walker.maxStep + 0.001f;
+        addNode(asset, std::format("Step of {} cm", 10 * (i + 1)), easy ? Mesh::EasyBlock : Mesh::HardBlock,
+                blockAt({-7.0f + 1.25f * static_cast<f32>(i), 0.0f, 17.4f}, {1.0f, height, 1.2f}));
+    }
+    constexpr u32 kStairs = 8;
+    constexpr f32 kRise = 0.2f;
+    constexpr f32 kRun = 0.3f;
+    for (u32 i = 0; i < kStairs; ++i)
+    {
+        addNode(asset, std::format("Stair {}", i + 1), Mesh::EasyBlock,
+                blockAt({1.2f, 0.0f, 14.0f + kRun * static_cast<f32>(i)},
+                        {1.6f, kRise * static_cast<f32>(i + 1), kRun}));
+    }
+    addNode(asset, "Ledge", Mesh::Block,
+            blockAt({1.2f, 0.0f, 14.0f + kRun * (static_cast<f32>(kStairs) - 0.5f) + 1.0f},
+                    {2.4f, kRise * static_cast<f32>(kStairs), 2.0f}));
+    const std::array<f32, 5> slopes = {15.0f, 30.0f, 40.0f, 50.0f, 60.0f};
+    for (u32 i = 0; i < slopes.size(); ++i)
+    {
+        // It goes up towards +Z, from its lower edge.
+        constexpr Vec3 kSize{0.9f, 0.1f, 2.6f};
+        const f32 angle = math::radians(slopes[i]);
+        const Mat4 edge =
+            glm::rotate(at({3.5f + static_cast<f32>(i), 0.0f, 13.5f}), -angle, Vec3(1.0f, 0.0f, 0.0f));
+        addNode(asset, std::format("Slope of {:.0f} degrees", slopes[i]),
+                angle < walker.maxSlope ? Mesh::EasyBlock : Mesh::HardBlock,
+                glm::scale(edge * at({0.0f, -0.5f * kSize.y, 0.5f * kSize.z}), kSize));
+    }
+    constexpr f32 kPassageHeight = 1.3f;
+    constexpr Vec3 kPassage{-4.8f, 0.0f, 12.6f};
+    addNode(asset, "Low ceiling", Mesh::Block,
+            blockAt(kPassage + Vec3(0.0f, kPassageHeight, 0.0f), {2.0f, 0.3f, 2.4f}));
+    for (const f32 side : {-1.0f, 1.0f})
+    {
+        addNode(asset, side < 0.0f ? "Left of the passage" : "Right of the passage", Mesh::Block,
+                blockAt(kPassage + Vec3(side * 1.1f, 0.0f, 0.0f), {0.2f, kPassageHeight + 0.3f, 2.4f}));
+    }
+}
+
 [[nodiscard]] physics::BodyDesc fallingBody(f32 mass)
 {
     physics::BodyDesc desc;
@@ -340,6 +417,9 @@ SceneSetup makePhysicsScene()
     addGem(asset, 1.15f * kRollerRadius, violet);
     addDrum(asset, 1.1f * kRollerRadius, 0.18f, yellow);
     addBox(asset, Mesh::Platform, "Platform", kPlatformSize, blue);
+    addBox(asset, Mesh::Block, "Block", Vec3(1.0f), concrete);
+    addBox(asset, Mesh::EasyBlock, "Easy block", Vec3(1.0f), green);
+    addBox(asset, Mesh::HardBlock, "Hard block", Vec3(1.0f), red);
     addRound(asset, Mesh::Ball, "Ball", PhysicsPlayground::kBallRadius, 0.0f, {white, blue});
 
     addNode(asset, "Floor", Mesh::Floor, at({0.0f, -0.5f * kFloorThickness, 0.0f}));
@@ -355,8 +435,10 @@ SceneSetup makePhysicsScene()
                 rampFrame() * at({side * 0.5f * (kRampWidth + 0.1f), 0.1f, 0.0f}));
     }
     addNode(asset, "Ramp", Mesh::Ramp, rampFrame() * at({0.0f, -0.05f, 0.0f}));
+    addCourse(asset);
 
-    // The first casts the shadow; the other only fills it, from the opposite side.
+    // The first casts the shadow; the second only fills it, from the opposite side. The third is for the
+    // course.
     import::PlacedLight lamp = light("Lamp", assets::LightType::Spot, 24000.0f, {1.0f, 0.93f, 0.82f},
                                      {3.0f, 10.0f, 4.5f}, {0.0f, 0.0f, 0.0f});
     lamp.light.innerConeAngle = math::radians(46.0f);
@@ -365,6 +447,11 @@ SceneSetup makePhysicsScene()
     setup.lights.push_back(std::move(lamp));
     setup.lights.push_back(light("Sky", assets::LightType::Directional, 45.0f, {0.75f, 0.86f, 1.0f},
                                  {-4.0f, 8.0f, 3.0f}, Vec3(0.0f)));
+    import::PlacedLight courseLamp = light("Course lamp", assets::LightType::Spot, 16000.0f,
+                                           {1.0f, 0.95f, 0.88f}, {0.0f, 9.0f, 14.0f}, {0.0f, 0.0f, 14.2f});
+    courseLamp.light.innerConeAngle = math::radians(38.0f);
+    courseLamp.light.outerConeAngle = math::radians(50.0f);
+    setup.lights.push_back(std::move(courseLamp));
 
     setup.start.position = {0.4f, 4.4f, 10.8f};
     setup.start.target = {0.0f, 0.7f, -1.0f};
@@ -416,20 +503,25 @@ void PhysicsPlayground::reset()
 
 void PhysicsPlayground::throwBall(const scene::Camera& camera)
 {
+    // Far enough for the ball not to be cut by the near plane.
+    throwBall(camera.position + camera.forward() * 0.5f, camera.forward());
+}
+
+void PhysicsPlayground::throwBall(const Vec3& from, const Vec3& direction)
+{
     if (m_balls.size() == kMaxBalls)
     {
         m_scene->world().destroy(m_balls.front());
         m_balls.erase(m_balls.begin());
     }
-    const Vec3 forward = camera.forward();
     physics::BodyDesc desc = fallingBody(kBallMass);
     desc.fast = true;
     desc.restitution = 0.3f;
-    const scene::Entity ball = add("Ball", indexOf(Mesh::Ball), at(camera.position + forward * 0.5f), desc);
+    const scene::Entity ball = add("Ball", indexOf(Mesh::Ball), at(from), desc);
     m_balls.push_back(ball);
     if (const auto* const body = m_scene->world().get<game::Body>(ball))
     {
-        m_physics->setLinearVelocity(body->id(), forward * kBallSpeed);
+        m_physics->setLinearVelocity(body->id(), direction * kBallSpeed);
     }
 }
 
@@ -503,6 +595,13 @@ void PhysicsPlayground::placeObjects()
             }
             addObject(std::format("{} {}", name, i + 1), mesh, frame, fallingBody(4.0f));
         }
+    }
+    // What to push: the last two are too heavy.
+    const std::array<f32, 4> masses = {5.0f, 25.0f, 80.0f, 200.0f};
+    for (u32 i = 0; i < masses.size(); ++i)
+    {
+        addObject(std::format("Crate of {:.0f} kg", masses[i]), crate(i),
+                  at({3.8f + 1.2f * static_cast<f32>(i), 0.5f * kCrateSide, 9.4f}), fallingBody(masses[i]));
     }
     // The platform, and what it carries.
     Shuttle shuttle;

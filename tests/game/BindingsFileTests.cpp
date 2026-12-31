@@ -13,6 +13,7 @@
 #include "kay/core/CVar.h"
 #include "kay/game/ActionMap.h"
 #include "kay/game/BindingsFile.h"
+#include "kay/game/Character.h"
 #include "kay/game/FlyCamera.h"
 #include "kay/game/GameCVars.h"
 #include "kay/io/FileSystem.h"
@@ -283,13 +284,20 @@ TEST_CASE("game::addFlyCameraActions: the bindings of the content move the camer
     ActionMap actions;
     const kay::game::FlyCameraActions camera = kay::game::addFlyCameraActions(actions);
     // The other actions of that file, which every program that reads it declares.
-    kay::game::ActionContextDesc playgroundDesc;
-    playgroundDesc.name = "playground";
-    const kay::game::ActionContextId playground = actions.addContext(playgroundDesc);
-    for (const char* const name : {"Throw", "Reset"})
+    const kay::game::CharacterActions player = kay::game::addCharacterActions(actions);
+    const auto addButtons = [&actions](const char* context, std::initializer_list<const char*> names)
     {
-        actions.addAction(playground, name, kay::game::ActionType::Button);
-    }
+        kay::game::ActionContextDesc desc;
+        desc.name = context;
+        const kay::game::ActionContextId id = actions.addContext(desc);
+        for (const char* const name : names)
+        {
+            actions.addAction(id, name, kay::game::ActionType::Button);
+        }
+    };
+    addButtons("sandbox", {"Walk", "FreeMouse"});
+    addButtons("playground", {"Throw", "Reset"});
+    actions.setEnabled(player.context, false);
     BindingsFile file(files, actions, {"content:/input/default.json", ""});
     REQUIRE(file.load());
 

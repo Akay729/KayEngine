@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -20,6 +22,7 @@
 #include "ScopedLogLevel.h"
 #include "kay/core/Types.h"
 #include "kay/game/Body.h"
+#include "kay/game/Character.h"
 #include "kay/game/FixedStepClock.h"
 #include "kay/game/Motion.h"
 #include "kay/game/SceneBodies.h"
@@ -121,7 +124,7 @@ TEST_CASE("sandbox::makePhysicsScene: a scene that the program makes, with its l
     CHECK_FALSE(setup.fromFile);
     CHECK_FALSE(setup.toLoad);
     CHECK(setup.lightsSavePaths.empty());
-    REQUIRE(setup.lights.size() == 2u);
+    REQUIRE(setup.lights.size() == 3u);
     CHECK(setup.lights[0].light.castsShadow);
     CHECK(setup.start.position.y > 1.0f);
     for (const kay::assets::SceneMesh& mesh : setup.asset.meshes)
@@ -205,7 +208,8 @@ TEST_CASE("sandbox::PhysicsPlayground: the tower falls, the pyramid stands, the 
     {
         CHECK(place[3].y > -0.25f);
         CHECK(std::abs(place[3].x) < 8.3f);
-        CHECK(std::abs(place[3].z) < 7.3f);
+        CHECK(place[3].z > -7.3f);
+        CHECK(place[3].z < 21.5f);
     }
 }
 
@@ -261,8 +265,8 @@ TEST_CASE("sandbox::PhysicsPlayground: the balls knock the pyramid over, and the
     playground.objects->reset();
 
     // Out of the scene, over the border: gone.
-    camera.position = Vec3(0.0f, 3.0f, 6.0f);
-    camera.lookAt(Vec3(0.0f, 3.0f, 10.0f));
+    camera.position = Vec3(0.0f, 3.0f, 20.0f);
+    camera.lookAt(Vec3(0.0f, 3.0f, 24.0f));
     playground.objects->throwBall(camera);
     playground.run(1.0f);
     playground.objects->update();
@@ -271,6 +275,66 @@ TEST_CASE("sandbox::PhysicsPlayground: the balls knock the pyramid over, and the
     playground.objects->update();
     CHECK(playground.objects->ballCount() == 0u);
     CHECK(playground.physics.world.stats().bodyCount == bodies);
+}
+
+TEST_CASE("sandbox::makePhysicsScene: who walks climbs what is green, and not what is red")
+{
+    Playground playground;
+    const auto walkFrom = [&playground](const Vec3& feet, u32 steps, bool crouches = false)
+    {
+        kay::scene::World& world = playground.scene.world();
+        kay::scene::EntityDesc desc;
+        desc.transform = glm::translate(Mat4(1.0f), feet);
+        const Entity walker = playground.scene.createEntity(desc);
+        kay::game::addCharacter(world, playground.physics.world, walker);
+        kay::game::CharacterInput input;
+        input.move = {0.0f, 1.0f};
+        input.yaw = kay::math::kPi; // towards +Z
+        input.crouch = crouches;
+        world.get<kay::game::Character>(walker)->setInput(input);
+        for (u32 i = 0; i < steps; ++i)
+        {
+            kay::game::beginStep(world);
+            kay::game::stepPhysics(world, playground.physics.world);
+        }
+        const Vec3 end = world.get<kay::game::Motion>(walker)->current().position;
+        world.destroy(walker);
+        return end;
+    };
+    // In front of each step, and then on it, or still in front.
+    for (u32 i = 0; i < 5; ++i)
+    {
+        CAPTURE(i);
+        const Vec3 end = walkFrom({-7.0f + 1.25f * static_cast<f32>(i), 0.0f, 16.0f}, 30);
+        const f32 height = i < 3 ? 0.1f * static_cast<f32>(i + 1) : 0.0f;
+        CHECK(end.y == doctest::Approx(height).epsilon(0.05));
+    }
+    // Up the stairs, and down from the ledge.
+    CHECK(walkFrom({1.2f, 0.0f, 13.0f}, 80).y == doctest::Approx(1.6f).epsilon(0.02));
+    const Vec3 landed = walkFrom({1.2f, 1.62f, 17.6f}, 60);
+    CHECK(std::abs(landed.y) < 0.03f);
+    CHECK(landed.z > 18.3f);
+    for (u32 i = 0; i < 5; ++i)
+    {
+        CAPTURE(i);
+        const Vec3 end = walkFrom({3.5f + static_cast<f32>(i), 0.0f, 13.0f}, 45);
+        CHECK((end.y > 0.35f) == (i < 3));
+    }
+    // Under the low ceiling only who crouches.
+    CHECK(walkFrom({-4.8f, 0.0f, 10.8f}, 120).z < 11.4f);
+    CHECK(walkFrom({-4.8f, 0.0f, 10.8f}, 140, true).z > 13.0f);
+    // The light crates go away, the heavy ones stay.
+    for (const auto& [name, moves] :
+         {std::pair{"Crate of 5 kg", true}, std::pair{"Crate of 25 kg", true},
+          std::pair{"Crate of 80 kg", false}, std::pair{"Crate of 200 kg", false}})
+    {
+        CAPTURE(std::string(name));
+        const Vec3 before = playground.positionOf(name);
+        static_cast<void>(walkFrom(before - Vec3(0.0f, before.y, 1.0f), 90));
+        const f32 way = playground.positionOf(name).z - before.z;
+        CAPTURE(way);
+        CHECK((moves ? way > 0.5f : way < 0.05f));
+    }
 }
 
 TEST_CASE("sandbox::drawPhysicsSection: the buttons of the scene of the physics")

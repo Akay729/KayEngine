@@ -16,8 +16,9 @@ struct CharacterDesc
     // Of the capsule that it is, standing along Y: the height is more than twice the radius.
     f32 radius = 0.3f;
     f32 height = 1.8f;
-    f32 mass = 75.0f;       // kilograms: how much it weighs on what it stands on
-    f32 pushForce = 300.0f; // newtons, against the dynamic bodies that it walks into
+    f32 mass = 75.0f; // kilograms: how much it weighs on what it stands on
+    // Newtons, against each dynamic body that it walks into: 300 move a crate of 60 kg on a common floor.
+    f32 pushForce = 300.0f;
     // The steepest ground on which it stands and walks, in radians from the horizontal.
     f32 maxSlope = math::radians(45.0f);
     f32 maxStep = 0.3f; // the highest step that it climbs without jumping, in meters

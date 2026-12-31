@@ -20,8 +20,8 @@
 // (SceneLights.h). The console (F2) shows the log and changes the same settings by name, as --set does. What
 // moves in the scene (--spin) advances in fixed steps and is drawn between the last two (GameLoop.h). A free
 // camera explores the scene with a gamepad, or with mouse and keyboard when ImGui does not want them
-// (PlayerInput.h). The title shows the frame rate and the times of the frame. F5 rebuilds the shaders and
-// reloads the pipelines without restarting.
+// (PlayerInput.h); P starts walking in it, in first or in third person (Player.h). The title shows the frame
+// rate and the times of the frame. F5 rebuilds the shaders and reloads the pipelines without restarting.
 
 #include <algorithm>
 #include <array>
@@ -50,6 +50,7 @@
 #include "DebugShapes.h"
 #include "GameLoop.h"
 #include "PhysicsScene.h"
+#include "Player.h"
 #include "PlayerInput.h"
 #include "SceneLights.h"
 #include "SceneLoader.h"
@@ -69,6 +70,7 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
+#include "kay/game/CharacterSettings.h"
 #include "kay/game/FixedStepClock.h"
 #include "kay/game/FlyCamera.h"
 #include "kay/game/GameCVars.h"
@@ -167,7 +169,9 @@ using kay::rhi::DeviceDesc;
 using kay::sandbox::ContentReloader;
 using kay::sandbox::GameLoop;
 using kay::sandbox::PhysicsPlayground;
+using kay::sandbox::Player;
 using kay::sandbox::PlayerInput;
+using kay::sandbox::PlayerView;
 using kay::sandbox::SceneLoader;
 using kay::sandbox::SceneSetup;
 using kay::sandbox::SceneWindow;
@@ -276,6 +280,10 @@ constexpr const char* kUsage =
     "                  move the camera this far at every frame, in meters along the axes of the scene,\n"
     "                  and turn it YAW degrees to the left: with --frames every run ends at the same\n"
     "                  place, for captures and measurements with the camera moving\n"
+    "  --player first|third\n"
+    "                  start walking on the floor under the camera, in first or in third person, as the key "
+    "P\n"
+    "                  does. Exit code 1 if nobody can stand there\n"
     "  --spin DEGREES  turn every object of the scene on itself, by DEGREES every second (up to 3600; below "
     "0\n"
     "                  to the right): something that moves in the fixed steps of the game, which the "
@@ -321,7 +329,11 @@ constexpr const char* kUsage =
     "\n"
     "Controls: hold the right mouse button to look around; W A S D to move, Q and E to go down and up,\n"
     "Shift to go faster. With a gamepad: the right stick looks around, the left one moves and, pressed,\n"
-    "goes faster, the triggers go down and up. The command input.bind of the console changes them all.\n"
+    "goes faster, the triggers go down and up. P, or Back on the gamepad, starts walking, and stops: the\n"
+    "mouse then turns the view without a button, W A S D walk, Shift runs, Space jumps, C or Ctrl crouches,\n"
+    "V goes from first to third person and Tab frees the mouse for the panel; on the gamepad South jumps,\n"
+    "East crouches and the right stick, pressed, changes the view. The command input.bind of the console\n"
+    "changes them all.\n"
     "Space brightens the background; Esc quits. The ImGui windows take the mouse and the keyboard while\n"
     "the cursor is over them or a text field is active; F1 hides and shows them. F2 opens and closes the\n"
     "console: the log, and the variables of --set, to read and change. The debug panel changes vsync, the\n"
@@ -408,6 +420,7 @@ struct Options
     std::optional<bool> watchContent; // --watch: without it, only without --frames
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
+    std::optional<PlayerView> player;       // --player
     f32 spin = 0.0f;                        // --spin, in degrees per second: 0 without it
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
     std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
@@ -644,6 +657,22 @@ template <usize Size>
                     "kay-sandbox: invalid camera step '%s': give X,Y,Z in meters, or X,Y,Z,YAW with the "
                     "yaw in degrees\n",
                     argv[i]);
+                return std::nullopt;
+            }
+            continue;
+        }
+        if (argument == "--player")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --player needs a view\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.player = kay::sandbox::parsePlayerView(argv[i]);
+            if (!options.player)
+            {
+                std::fprintf(stderr, "kay-sandbox: invalid view '%s': give first or third\n", argv[i]);
                 return std::nullopt;
             }
             continue;
@@ -1379,6 +1408,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
                        kay::CVarFlags::Development},
                       portalCulling);
     kay::game::registerCVars(variables, gameTime);
+    kay::game::CharacterSettings characterSettings;
+    kay::game::registerCVars(variables, characterSettings);
     playerInput.registerCVars(variables);
     // The variables that the user changed in the runs before; the options come after, for this run only.
     SettingsFile settingsFile(files, variables, {"user:/settings.json", kSettingsVersion, {}});
@@ -1563,6 +1594,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
         kay::logWarn("--watch on: nothing is watched. It needs --content cooked, something to draw that "
                      "kay-cook has made, and the folder where the sandbox was built");
     }
+    // The body of who walks, for the third person.
+    const std::optional<u32> playerMesh = gpuAssets.addAsset(kay::sandbox::makePlayerAsset());
     // With --capture, every frame is drawn a second time into an image that can be read back; the one of the
     // last frame is written at exit.
     const bool capturing = !options.capturePath.empty();
@@ -1571,7 +1604,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     rendererDesc.outputFormat = device->backbufferFormat();
     rendererDesc.capture = capturing;
     std::optional<Renderer> renderer = Renderer::create(*device, rendererDesc);
-    if (!firstMesh || !renderer)
+    if (!firstMesh || !playerMesh || !renderer)
     {
         return 1; // the device or the Renderer has already logged why
     }
@@ -1672,6 +1705,14 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::logInfo("Physics: {} bodies in {:.1f} ms, their shapes in {:.1f} ms; {:.2f} MiB", meshBodies,
                  bodiesStopwatch.elapsedMilliseconds(), shapesMilliseconds,
                  static_cast<f64>(physicsLibrary.memoryBytes()) / kBytesPerMiB);
+    // Who walks, in place of the free camera, when the key P or --player says so.
+    Player player(scene, physicsWorld, playerInput, characterSettings, *playerMesh);
+    game.setPlayer(&player);
+    if (options.player && !player.enter(*options.player))
+    {
+        kay::logError("--player: there is no place to stand under the camera");
+        return 1;
+    }
     // The window "Scene" changes the lights. The GPU and the scene have their copies of the rest: the one in
     // CPU memory is not needed any more.
     SceneWindow sceneWindow(std::move(setup->lightsSavePaths));
@@ -1699,7 +1740,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
     kay::game::FlyCamera flyCamera; // with a clock of its own: it flies around a paused game too
-    bool mouseHeld = false; // by the camera, which it turns: the pointer is hidden, and does not leave
+    bool mouseHeld = false;         // by the view, which it turns: the pointer is hidden, and does not leave
 
     Input input;
     kay::Stopwatch clock;
@@ -1769,19 +1810,24 @@ void applyOptions(const Options& options, RenderSettings& settings)
         // The real time since the previous iteration, drawn or not.
         const u64 frameNanoseconds = timeStopwatch.elapsedNanoseconds();
         timeStopwatch.reset();
-        // The game advances by whole steps, and what moves is placed between the last two.
-        game.update(capturing ? kay::game::kStepNanoseconds : frameNanoseconds);
+        const u64 gameNanoseconds = capturing ? kay::game::kStepNanoseconds : frameNanoseconds;
 
-        // The mouse turns the camera when its button goes down outside ImGui's windows, and until it goes up.
+        // The mouse turns the free camera when its button goes down outside ImGui's windows, and until it
+        // goes up; it turns the view of who walks all the time, unless it has been freed.
         kay::game::InputAccess access;
         access.keyboard = keyboardFree;
-        access.mouse = mouseHeld || !interfaceShown || !imgui->wantsMouse();
+        access.mouse =
+            player.isWalking() ? !player.isMouseFree() : mouseHeld || !interfaceShown || !imgui->wantsMouse();
         playerInput.update(input, frameNanoseconds, access);
         if (playerInput.holdsMouse() != mouseHeld)
         {
             mouseHeld = !mouseHeld;
             window->setRelativeMouseMode(mouseHeld); // logs on failure; the mouse then still turns the camera
         }
+        player.beginFrame();
+        // The game advances by whole steps, and what moves is placed between the last two.
+        game.update(gameNanoseconds);
+        player.endFrame(game.clock().alpha(), static_cast<f32>(static_cast<f64>(gameNanoseconds) * 1e-9));
         if (playground)
         {
             playground->update();
@@ -1791,10 +1837,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
             }
             if (playerInput.throwsBall())
             {
-                playground->throwBall(camera);
+                kay::sandbox::throwBall(*playground, scene, &player);
             }
         }
-        flyCamera.update(camera, playerInput.camera(), frameNanoseconds);
+        if (!player.isWalking())
+        {
+            flyCamera.update(camera, playerInput.camera(), frameNanoseconds);
+        }
         // --camera-move: the same step at every frame, drawn or not, as --frames counts them: a run with
         // --frames ends at the same place every time.
         if (options.cameraMove)
@@ -1891,7 +1940,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     game.drawPanelSection();
                     kay::sandbox::drawPhysicsSection(scene, physicsWorld, physicsLibrary,
                                                      game.shownPhysicsMilliseconds(),
-                                                     playground ? &*playground : nullptr);
+                                                     playground ? &*playground : nullptr, &player);
+                    player.drawPanelSection();
                     playerInput.drawPanelSection(input, *platform);
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
@@ -1926,7 +1976,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
             // check that keyboard input reaches the loop. With --capture it stands still, so that two
             // captures can be compared. In cd/m², like all the light of the frame.
             const f32 phase = capturing ? 0.0f : static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
-            const f32 brightness = keyboardFree && input.isKeyDown(Key::Space) ? 3.0f : 1.0f;
+            const bool brighter = keyboardFree && !player.isWalking() && input.isKeyDown(Key::Space);
+            const f32 brightness = brighter ? 3.0f : 1.0f;
             renderView.background = Vec3(brightness * (1.5f + 1.1f * (1.0f + std::sin(phase))),
                                          brightness * (1.5f + 1.1f * (1.0f + std::sin(phase + 2.1f))),
                                          brightness * (3.0f + 1.1f * (1.0f + std::sin(phase + 4.2f))));

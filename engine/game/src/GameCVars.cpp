@@ -193,6 +193,27 @@ void registerCVars(CVarRegistry& registry, InputSettings& settings)
                      settings.stickCurve, kMinStickCurve, kMaxStickCurve);
 }
 
+void registerCVars(CVarRegistry& registry, CharacterSettings& settings)
+{
+    registry.addReal({"player.fieldOfView", "Of who walks: vertical, in degrees", CVarFlags::Saved},
+                     settings.fieldOfView, kMinFieldOfView, kMaxFieldOfView);
+    registry.addReal(
+        {"player.cameraDistance", "Of the third person camera from the eyes, in meters", CVarFlags::Saved},
+        settings.thirdPerson.distance, kMinCameraDistance, kMaxCameraDistance);
+    registry.addReal(
+        {"player.cameraHeight", "Of the third person camera above the eyes, in meters", CVarFlags::Saved},
+        settings.thirdPerson.height, 0.0f, kMaxCameraHeight);
+    CharacterMovement& movement = settings.movement;
+    registry.addReal({"player.walkSpeed", "In meters per second", CVarFlags::Development}, movement.walkSpeed,
+                     kMinCharacterSpeed, kMaxCharacterSpeed);
+    registry.addReal({"player.runSpeed", "In meters per second", CVarFlags::Development}, movement.runSpeed,
+                     kMinCharacterSpeed, kMaxCharacterSpeed);
+    registry.addReal({"player.crouchSpeed", "In meters per second", CVarFlags::Development},
+                     movement.crouchSpeed, kMinCharacterSpeed, kMaxCharacterSpeed);
+    registry.addReal({"player.jumpHeight", "In meters", CVarFlags::Development}, movement.jumpHeight, 0.0f,
+                     kMaxJumpHeight);
+}
+
 void registerCommands(CVarRegistry& registry, ActionMap& actions, BindingsFile& file)
 {
     registry.addCommand({"input.list", "Shows the actions and what moves them"}, "[CONTEXT]",

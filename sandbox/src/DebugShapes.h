@@ -60,6 +60,8 @@ inline constexpr u32 kMaxCollisionTriangles = 60000;
 // How much nearer than they are they are drawn, as a part of the distance from the eye: they cover the
 // surfaces that they lie on, and stay in the same place in the image.
 inline constexpr f32 kCollisionShapesPull = 0.02f;
+// A body around the eye by at least this much is the one of who looks, and is not drawn.
+inline constexpr f32 kEyeRadius = 0.01f; // meters
 
 // The value of --debug-draw: names separated by commas, among boxes, culling, lights, cells and collision, or
 // all.

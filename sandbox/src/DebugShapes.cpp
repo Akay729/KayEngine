@@ -209,7 +209,14 @@ void addCollisionShapes(render::DebugDraw& draw, const physics::PhysicsWorld& ph
 {
     const math::Vec3 reach(kCollisionShapesDistance);
     std::vector<physics::CollisionTriangle> triangles;
-    physics.collectTriangles({eye - reach, eye + reach}, kMaxCollisionTriangles, triangles);
+    // Not the body from whose eyes the camera looks: its lines would be all over the image.
+    std::vector<physics::BodyId> around;
+    physics.overlap(physics::CollisionShape::sphere(kEyeRadius), {eye}, around,
+                    physics::CollisionLayer::Character);
+    physics.collectTriangles({eye - reach, eye + reach}, kMaxCollisionTriangles, triangles,
+                             around.empty()
+                                 ? physics::kAllLayers
+                                 : physics::kAllLayers.without(physics::CollisionLayer::Character));
     for (const physics::CollisionTriangle& triangle : triangles)
     {
         const render::DebugColor color = bodyColor(triangle.motion, triangle.active);

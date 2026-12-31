@@ -42,18 +42,30 @@ La camera segue [azioni](game.md#le-azioni), nel contesto `camera`, che la conso
 | `Ascend` | E, Q | Grilletto destro, sinistro | Sale e scende, in verticale |
 | `Fast` | Shift, tenuto premuto | Stick sinistro premuto | Velocità di 12 m/s invece di 3 |
 
+P, o Back sul gamepad (`sandbox.Walk`), fa entrare nella scena un [personaggio](game.md#il-personaggio), nel punto del pavimento sotto la camera, e lo fa uscire. Mentre si cammina valgono le azioni del contesto `player`, al posto di quelle della camera:
+
+| Azione | Tastiera e mouse | Gamepad | Effetto |
+| --- | --- | --- | --- |
+| `Look` | Il mouse, senza tenere premuto nulla | Stick destro | Gira la vista |
+| `Move` | W, A, S, D | Stick sinistro | Cammina, a 3 m/s |
+| `Run` | Shift, tenuto premuto | Stick sinistro premuto | Corre, a 5,5 m/s |
+| `Jump` | Spazio | Pulsante in basso (`South`) | Salta un metro |
+| `Crouch` | C o Ctrl, tenuto premuto | Pulsante a destra (`East`) | Si accovaccia, e va a 1,5 m/s |
+| `SwitchView` | V | Stick destro premuto | Passa dalla prima alla terza persona, e torna |
+| `sandbox.FreeMouse` | Tab | | Libera il mouse per il pannello, e lo riprende |
+
 Nella [scena della fisica](#la-scena-della-fisica) ci sono anche quelle del contesto `playground`:
 
 | Azione | Tastiera e mouse | Gamepad | Effetto |
 | --- | --- | --- | --- |
-| `Throw` | Tasto sinistro del mouse, F | Dorsale destro (`RightShoulder`) | Lancia una palla dalla camera, dove guarda |
+| `Throw` | Tasto sinistro del mouse, F | Dorsale destro (`RightShoulder`) | Lancia una palla dove guarda la camera, dalla camera o dalla mano di chi cammina |
 | `Reset` | R | Pulsante in alto (`North`) | Rimette tutto a posto, e toglie le palle |
 
 Gli altri tasti sono della sandbox, e non si cambiano:
 
 | Comando | Effetto |
 | --- | --- |
-| Spazio, tenuto premuto | Schiarisce lo sfondo: mostra che la tastiera arriva al ciclo |
+| Spazio, tenuto premuto | Schiarisce lo sfondo: mostra che la tastiera arriva al ciclo. Non mentre si cammina, quando è il salto |
 | F1 | Nasconde e mostra l'interfaccia di ImGui: il pannello di debug, la finestra "Scene" e la console. Nascosta, il pass "ImGui" non c'è e il suo costo sparisce. Funziona anche mentre ImGui ha la tastiera |
 | F2 | Apre e chiude la [console](#la-console); se l'interfaccia è nascosta la fa tornare. Funziona anche mentre ImGui ha la tastiera |
 | F5 | Ricompila gli shader e ricarica le pipeline il cui SPIR-V è cambiato, mentre la sandbox continua a disegnare (vedi [Ricompilare gli shader](#ricompilare-gli-shader-f5)). Funziona anche mentre ImGui ha la tastiera |
@@ -92,6 +104,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--shadow-map LATO` | Il lato della shadow map: `512`, `1024` o `2048` (il default). Con `-single` in fondo la filtra con un confronto solo invece che con 3 × 3: `1024-single`. Serve a misurarne il costo; il pannello li cambia |
 | `--camera X,Y,Z` o `--camera X,Y,Z,YAW,PITCH` | Da dove parte la camera, in metri, e dove guarda, in gradi: `0,0`, il default, è verso -Z; uno yaw positivo gira a sinistra, un pitch positivo guarda in alto (da −89 a 89). Il pannello e il log mostrano la camera in questa forma, da copiare. Serve a misurare e a catturare sempre la stessa vista |
 | `--camera-move X,Y,Z` o `--camera-move X,Y,Z,YAW` | Sposta la camera di tanto a ogni frame, disegnato o no, in metri lungo gli assi della scena, e la gira di YAW gradi a sinistra. Con `--frames` ogni prova finisce nello stesso punto: serve a catture e misure con la camera in movimento, come la vista `velocity` (con `0,0,0,0.2` il centro dell'immagine si sposta di 2,2 pixel per frame) e la TAA |
+| `--player first` o `--player third` | Parte camminando, in prima o in terza persona, come con P. Esce con codice 1 se sotto la camera nessuno può stare in piedi |
 | `--spin GRADI` | Fa girare ogni oggetto della scena su sé stesso, di quei gradi al secondo (da −3600 a 3600; positivi a sinistra, visti dall'alto), attorno alla verticale che passa per il centro del suo box. Gira a [passo fisso](game.md), quindi la sezione ["Game"](#la-sezione-game) lo ferma e lo rallenta. Con `--copies 20000` misura quanto costano gli oggetti in movimento. Con `--capture` ogni frame vale un passo, qualunque sia la sua durata, così due catture si confrontano |
 | `--window LARGHEZZAxALTEZZA` | Apre la finestra di quella dimensione, in coordinate della finestra, ogni lato da 320 a 7680 (di default `1280x720`): per esempio `--window 2560x1440` per le misure sulla RTX 4060. Il sistema delle finestre può darne una più piccola: KWin, sul monitor 2560×1440 con il pannello di Plasma, la ferma a 2560×1366. In una [sessione virtuale](#misurare-senza-disturbare-il-desktop) più grande la dà intera |
 | `--threads N` | I thread del job system, compreso il principale, da 1 a 256; di default uno per thread hardware. Decodificano le immagini di una scena (M7.2) e registrano i [pass con molti disegni](render.md#disegni-su-più-thread) (M7.7): con 1 fa tutto il thread principale, per confrontare i tempi. Il log dice quanti sono |
@@ -173,6 +186,16 @@ Ogni mesh che la sandbox mostra è solida: ferma, con la sua superficie semplifi
 - **"Ahead":** che cosa c'è al centro dell'immagine e a quanti metri, con un raggio dalla camera.
 
 Le forme si vedono con ["Collision shapes"](#il-disegno-di-debug). Una scena cotta le ha già pronte; per una letta dal sorgente, il cubo e le sfere la sandbox le calcola all'avvio. Sono tutte lì prima del primo frame: quelle della stanza si leggono in 2–3 ms.
+
+### La sezione "Player"
+
+- **"Walk from here"** fa entrare il personaggio, come P, e poi diventa "Back to the free camera".
+- **"First person" e "Third person"** scelgono la vista, anche prima di entrare.
+- **"Field of view", "Camera distance" e "Camera height"** sono il campo visivo verticale di chi cammina e la posizione della camera in terza persona. Si ricordano.
+- **"Walking speed", "Running speed" e "Jump"** servono a trovare i valori giusti, e non si ricordano.
+- Mentre si cammina dice se è a terra o in aria, se è accovacciato e a che velocità va.
+
+Con il mouse preso dalla vista il pannello non si può toccare: Tab lo libera. Dalla console e con `--set` sono le variabili `player.*`. Chi cade fuori dalla scena torna dove era entrato.
 
 ### La sezione "Input"
 
@@ -348,13 +371,19 @@ Il controllo esatto lo fa un test, che confronta i pixel con la BRDF calcolata s
 ./build/release/bin/kay-sandbox --scene physics
 ```
 
-Un recinto di 16 × 14 m, fatto dal programma, per vedere che cosa sa fare la [fisica](fisica.md) e metterci le mani:
+Un recinto di 16 × 14 m e, davanti, un percorso di 16 × 14 per chi cammina: li fa il programma, per vedere che cosa sa fare la [fisica](fisica.md) e metterci le mani:
 
 - **Una torre di nove casse** che pende troppo: crolla da sola appena la scena parte.
 - **Una piramide di 28 casse** che sta in piedi, finché una palla non la colpisce.
 - **Una rampa** da cui scendono sfere, capsule e due solidi convessi, uno a venti facce e un prisma a dieci lati. Le strisce fanno vedere come girano.
 - **Una piattaforma** che va avanti e indietro in otto secondi, salendo e scendendo, e porta tre casse. La muove il gioco, non la fisica.
 - **Le palle:** il tasto sinistro del mouse o F ne lancia una da 10 kg, a 18 m/s, dalla camera. Ce ne stanno 64: una in più prende il posto della prima.
+- **Il percorso**, che si prova con `--player first` o con P. In verde ciò che si sale, in rosso ciò che non si sale:
+  - cinque gradini, da 10 a 50 cm: si salgono fino a 30;
+  - una scala di otto gradini, fino a un bordo a 1,6 m da cui saltare giù;
+  - cinque pendenze, di 15°, 30°, 40°, 50° e 60°: si sale fino a 45°, e dalle altre si scivola;
+  - un passaggio alto 1,3 m, dove si passa solo accovacciati;
+  - quattro casse da 5, 25, 80 e 200 kg: si spingono le prime due.
 - **R** rimette tutto a posto. Ripartono anche la torre e la rampa, e a parità di passi finiscono nello stesso punto.
 
 Da provare insieme:
@@ -364,8 +393,6 @@ Da provare insieme:
 - `--spin 45`: girano il pavimento, le pareti e la rampa, e trascinano ciò che toccano.
 
 Attorno alle ombre in movimento si vedono dei puntini scuri: è un difetto noto dell'antialiasing temporale ([ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-stato)), che con `--aa none` non c'è.
-
-M10.5 la amplia per il personaggio: gradini, pendenze, cose da spingere.
 
 ## La stanza di prova
 

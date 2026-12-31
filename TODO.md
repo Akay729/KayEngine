@@ -5093,10 +5093,10 @@ Il lavoro è in quattro parti, ognuna con il suo commit: il personaggio e gli ur
 **Lavoro**
 
 - [x] `physics`: il personaggio (`physics::Character`) e gli urti di un passo (`PhysicsWorld::impacts`).
-- [ ] `game`: il personaggio, le camere in prima e in terza persona, il passaggio dall'una all'altra e alla camera libera.
+- [x] `game`: il personaggio, le camere in prima e in terza persona, il passaggio dall'una all'altra e alla camera libera.
 - [ ] Oggetti dinamici nella stanza e nel livello, con i pezzi riusabili del livello di M9.1.
 - [ ] Gli eventi dei passi e degli urti.
-- [ ] La scena `--scene physics` di M10.4 con ciò che serve al personaggio: gradini di altezze diverse, pendenze da 15° a 60°, un bordo da cui cadere, oggetti da spingere.
+- [x] La scena `--scene physics` di M10.4 con ciò che serve al personaggio: gradini di altezze diverse, pendenze da 15° a 60°, un bordo da cui cadere, oggetti da spingere.
 
 **Test**, in un mondo del test:
 
@@ -5131,6 +5131,15 @@ Il branch `m10` è pronto per l'unione, che va chiesta.
   - Sulle giunzioni tra due lastre dello stesso pavimento si alza di 4–5 mm: viene dal modo in cui Jolt tratta gli spigoli, e non cambia né con i suoi margini né con la rimozione degli spigoli interni. La camera lo dovrà smorzare.
   - Scendendo un gradino passa fino a tre passi senza un terreno sotto: il salto dovrà tollerarlo.
   - `impacts()` dà gli urti dell'ultimo passo, uno per coppia di corpi, il più forte, con punto, velocità e impulso. L'impulso è una stima fatta quando nasce il contatto (`EstimateCollisionResponse`).
+- **Parte 2, il personaggio e le camere.**
+  - `game::Character` è un componente: riceve i comandi del passo, decide velocità, gravità, salto e altezza, e chiama `physics::Character::move`. `stepPhysics` muove i personaggi dopo i corpi cinematici e prima del passo del mondo.
+  - `ThirdPersonCamera` spinge una sfera di 20 cm dagli occhi verso il punto della camera e si ferma dove tocca. Si avvicina subito e si allontana piano.
+  - Nella sandbox `Player` tiene insieme entità, camere e comandi. Chi cade 20 m sotto la partenza ci torna.
+  - Il percorso della scena della fisica sta alle spalle della camera di partenza, così la pila e la rampa si vedono come prima.
+- **Tre regole di Jolt che il personaggio corregge**, ognuna con il suo test:
+  - un soffitto o un muro toccato in volo contava come appoggio, e chi saltava sotto un soffitto tornava a terra in un passo. Ora regge solo ciò che tocca la metà bassa della capsula, e a terra lo riporta solo un passo che parte da terra;
+  - il piede rotondo saliva gradini fino a 41 cm con un limite di 30. L'altezza del passo ora toglie quella che il piede guadagna da solo: 30 cm si sale, 35 no;
+  - la spinta si ripeteva a ogni contatto risolto nello stesso passo, e 300 N muovevano una cassa da 200 kg. Ora è una per corpo e per passo: 50 kg si spostano, 75 no.
 - **Un difetto di M10.4, corretto qui.** Ogni tanto un passo si fermava su un assert di Jolt. `JobSystem::submit` esegue il lavoro subito, dentro la chiamata, quando la coda del thread non ha posto; succede anche con la coda quasi vuota, se un altro thread sta ancora leggendo quel posto. Per Jolt era un lavoro dentro un altro, che non ammette. Ora `JoltJobs` lo riconosce e lascia quel lavoro a chi aspetta la fine del passo. Il test "a step from a thread whose queue fills up" riempie la coda in ogni punto del passo: con il codice di prima si ferma sempre.
 
 ---

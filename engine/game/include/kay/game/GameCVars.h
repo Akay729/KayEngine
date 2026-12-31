@@ -4,6 +4,7 @@
 #include "kay/core/CVar.h"
 #include "kay/game/ActionMap.h"
 #include "kay/game/BindingsFile.h"
+#include "kay/game/CharacterSettings.h"
 #include "kay/game/FixedStepClock.h"
 #include "kay/game/InputSettings.h"
 
@@ -19,6 +20,12 @@ void registerCVars(CVarRegistry& registry, TimeControl& time);
 // input.invertMouseY, input.invertStickY, input.stickDeadZone and input.stickCurve. They are the player's,
 // and remembered (CVarFlags::Saved). `settings` must outlive the registry.
 void registerCVars(CVarRegistry& registry, InputSettings& settings);
+
+// Registers the variables that are `settings`: player.fieldOfView, player.cameraDistance and
+// player.cameraHeight, which are the player's, and remembered (CVarFlags::Saved); player.walkSpeed,
+// player.runSpeed, player.crouchSpeed and player.jumpHeight, which are for who makes the game
+// (CVarFlags::Development). `settings` must outlive the registry.
+void registerCVars(CVarRegistry& registry, CharacterSettings& settings);
 
 // Registers the commands input.list, input.bind and input.reset, which show and change what moves the actions
 // of `actions`, as `file` remembers it. Both must outlive the registry.

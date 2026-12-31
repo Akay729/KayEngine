@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include "PhysicsScene.h"
+#include "Player.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/game/Body.h"
@@ -87,6 +88,10 @@ void GameLoop::update(u64 frameNanoseconds)
     {
         step();
     }
+    if (steps == 0 && m_time->paused && m_player != nullptr)
+    {
+        m_player->skipSteps();
+    }
     game::interpolateMotion(m_scene->world(), m_clock.alpha());
     m_milliseconds = stopwatch.elapsedMilliseconds();
 
@@ -107,6 +112,10 @@ void GameLoop::step()
     KAY_PROFILE_ZONE("Step");
     scene::World& world = m_scene->world();
     game::beginStep(world);
+    if (m_player != nullptr)
+    {
+        m_player->step();
+    }
     updateSpin(world);
     updateShuttles(world);
     if (m_physics != nullptr)
@@ -129,7 +138,7 @@ void GameLoop::drawPanelSection()
         return;
     }
     ImGui::Checkbox("Pause", &m_time->paused);
-    ImGui::SetItemTooltip("Stops what moves in the scene. The camera goes on flying.");
+    ImGui::SetItemTooltip("Stops what moves in the scene. The free camera goes on flying.");
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_time->paused);
     if (ImGui::Button("One step"))

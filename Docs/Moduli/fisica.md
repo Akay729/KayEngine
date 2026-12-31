@@ -97,7 +97,8 @@ if (ground.state == Ground::State::Walkable)
 - Gravità, salto e velocità di cammino non sono suoi: li decide chi chiama `move`.
 - `velocity()` è quella con cui si è mosso davvero: zero contro un muro.
 - `setHeight` lo accovaccia o lo rialza, con i piedi fermi. Restituisce falso, e non cambia nulla, se sopra la testa non c'è posto.
-- `CharacterDesc` ha le misure: raggio 0,3 m, altezza 1,8 m, gradini fino a 0,3 m, pendenze fino a 45°, spinta di 300 N.
+- `CharacterDesc` ha le misure: raggio 0,3 m, altezza 1,8 m, gradini fino a 0,3 m, pendenze fino a 45°.
+- `pushForce` è la forza con cui spinge ogni corpo che incontra: 300 N. Su un pavimento comune sposta una cassa fino a 60 kg, e contro una più pesante si ferma.
 - Gli altri lo vedono come un corpo nel layer `Character`: lo trovano le query, e ciò che gli cade addosso si ferma. Un raggio che parte da lui deve quindi escludere quel layer.
 - Dove due lastre dello stesso pavimento si toccano si alza di 4–5 mm, e scendendo un gradino resta in aria fino a tre passi: chi disegna la camera e chi decide se può saltare devono tollerarlo.
 

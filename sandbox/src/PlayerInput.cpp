@@ -2,6 +2,7 @@
 #include "PlayerInput.h"
 
 #include <string>
+#include <string_view>
 
 #include <imgui.h>
 
@@ -18,11 +19,16 @@ namespace
 constexpr f32 kRumbleStrength = 0.6f;
 constexpr f32 kRumbleSeconds = 0.4f;
 
-// It takes nothing from the camera, which moves in the same scene with other keys.
-[[nodiscard]] game::ActionContextDesc playgroundContext()
+[[nodiscard]] game::ActionContextDesc contextNamed(std::string_view name)
 {
     game::ActionContextDesc desc;
-    desc.name = "playground";
+    desc.name = name;
+    return desc;
+}
+// It takes nothing from the camera and from who walks, who move in the same scene with other keys.
+[[nodiscard]] game::ActionContextDesc playgroundContext()
+{
+    game::ActionContextDesc desc = contextNamed("playground");
     desc.enabled = false;
     return desc;
 }
@@ -51,12 +57,17 @@ void drawValue(const game::ActionState& state, game::ActionType type)
 } // namespace
 
 PlayerInput::PlayerInput(const io::FileSystem& files, bool remembersBindings)
-    : m_camera(game::addFlyCameraActions(m_actions)), m_playground(m_actions.addContext(playgroundContext())),
+    : m_camera(game::addFlyCameraActions(m_actions)), m_player(game::addCharacterActions(m_actions)),
+      m_sandbox(m_actions.addContext(contextNamed("sandbox"))),
+      m_walk(m_actions.addAction(m_sandbox, "Walk", game::ActionType::Button)),
+      m_freeMouse(m_actions.addAction(m_sandbox, "FreeMouse", game::ActionType::Button)),
+      m_playground(m_actions.addContext(playgroundContext())),
       m_throw(m_actions.addAction(m_playground, "Throw", game::ActionType::Button)),
       m_reset(m_actions.addAction(m_playground, "Reset", game::ActionType::Button)),
       m_bindings(files, m_actions,
                  {"content:/input/default.json", remembersBindings ? "user:/input.json" : ""})
 {
+    m_actions.setEnabled(m_player.context, false);
 }
 
 void PlayerInput::registerCVars(CVarRegistry& registry)
@@ -78,6 +89,17 @@ void PlayerInput::update(const platform::Input& input, u64 frameNanoseconds, gam
 game::FlyCameraInput PlayerInput::camera() const
 {
     return game::flyCameraInput(m_actions, m_camera);
+}
+
+void PlayerInput::enablePlayer(bool enabled)
+{
+    m_actions.setEnabled(m_camera.context, !enabled);
+    m_actions.setEnabled(m_player.context, enabled);
+}
+
+game::CharacterInput PlayerInput::character(f32 yaw) const
+{
+    return game::characterInput(m_actions, m_player, yaw);
 }
 
 void PlayerInput::drawPanelSection(const platform::Input& input, platform::Platform& platform)

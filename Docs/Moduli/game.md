@@ -1,11 +1,11 @@
 # game
 
-> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Il personaggio arriva con M10.5.
+> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Da M10.5 fa camminare un personaggio, visto in prima o in terza persona.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `SceneView.h`, `GameCVars.h` |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `SceneView.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
@@ -25,8 +25,10 @@
 - **`BindingsFile`:** i collegamenti tra tasti e azioni, quelli del gioco e quelli cambiati dal giocatore, in JSON.
 - **`InputSettings`:** sensibilità, inversione, zona morta e curva degli stick.
 - **`FlyCamera`:** la camera libera, per gli strumenti e il debug.
+- **`Character`:** il componente di chi cammina: velocità, corsa, salto, accovacciamento. Lo muove `stepPhysics`.
+- **`ThirdPersonCamera`:** la camera dietro il personaggio, che i muri avvicinano. In prima persona basta `Character::eyes`.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
-- **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, per la [console](render.md#la-console) e `--set`.
+- **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
 
 ## Come si usa
 
@@ -267,6 +269,41 @@ flyCamera.update(scene.camera(), kay::game::flyCameraInput(actions, camera), nan
 - Il programma può spostare la camera quando vuole: il volo riparte da lì.
 - I tasti della sandbox sono nella sua [scheda](sandbox.md#comandi).
 
+### Il personaggio
+
+```cpp
+#include "kay/game/Character.h"
+#include "kay/game/CharacterCameras.h"
+
+const kay::game::CharacterActions player = kay::game::addCharacterActions(actions); // prima di BindingsFile::load
+
+// Un'entità senza genitore, con i piedi dov'è il suo Transform.
+kay::game::addCharacter(scene.world(), physics, entity);
+
+// A ogni frame, dopo ActionMap::update e prima dei passi:
+kay::game::turnCamera(camera, actions.state(player.look).value);
+
+// In ogni passo, tra beginStep e stepPhysics:
+auto& character = *scene.world().get<kay::game::Character>(entity);
+character.setInput(kay::game::characterInput(actions, player, camera.yaw));
+
+// Dopo i passi del frame, in prima persona:
+camera.position = character.eyes(clock.alpha());
+// oppure in terza, con una ThirdPersonCamera che resta da un frame all'altro:
+behind.update(camera, character.eyes(clock.alpha()), physics, view, seconds);
+```
+
+- **Il personaggio e le camere non si conoscono.** Un gioco usa la prima persona, la terza o entrambe; un nemico è un `Character` a cui le azioni le dà un programma. La camera in terza persona segue un punto, non un personaggio.
+- `CharacterDesc` ha le misure: 1,8 m in piedi e 1,1 accovacciato, occhi 15 cm sotto la testa, gradini fino a 30 cm, pendenze fino a 45° ([physics](fisica.md#il-personaggio)).
+- `CharacterMovement` ha le velocità, che si cambiano in ogni momento: 3 m/s al passo, 5,5 di corsa, 1,5 accovacciato, salti di 1 m.
+- **Salta anche un attimo dopo il bordo**, e un salto chiesto un attimo prima di atterrare aspetta il terreno: un decimo di secondo in tutti e due i casi.
+- **Chi è accovacciato si rialza quando c'è posto.** Sotto un soffitto basso resta giù, e riprova a ogni passo.
+- **Gli occhi salgono con dolcezza** quando i piedi salgono un gradino di colpo. Non oscillano camminando.
+- L'entità gira verso dove va. Il suo `Motion` ha i piedi.
+- `findStandingPlace` cerca dove può stare in piedi sotto un punto, o lì vicino.
+- **In terza persona** una sfera va dagli occhi indietro: se incontra qualcosa la camera si avvicina subito, e quando la strada è libera torna indietro piano. `restart` la mette alla distanza giusta quando la vista cambia.
+- `CharacterSettings` riunisce ciò che si regola, con i suoi limiti: `registerCVars` ne fa le variabili `player.*`. Il campo visivo e la posizione della camera si ricordano, le velocità no.
+
 ### La copia per render
 
 `fillRenderView(scene, aspect, view, &visibili)` svuota la `RenderView` e vi copia la camera, le luci e le istanze, nel mondo, come le ha lasciate l'ultimo `updateTransforms`.
@@ -280,7 +317,7 @@ flyCamera.update(scene.camera(), kay::game::flyCameraInput(actions, camera), nan
 - `registerComponents` si chiama una volta, prima di aggiungere un `Motion`.
 - Contesti e azioni si dichiarano prima di `BindingsFile::load`. Un nome doppio o non valido è un errore di programmazione.
 - I sistemi di un passo usano `kStepSeconds`, mai la durata del frame.
-- `beginStep` di `Motion` è il primo sistema di ogni passo: senza, i frame mostrerebbero la strada di due passi insieme. `stepPhysics` è l'ultimo, dopo ciò che muove le entità.
+- `beginStep` di `Motion` è il primo sistema di ogni passo: senza, i frame mostrerebbero la strada di due passi insieme. `stepPhysics` è l'ultimo, dopo ciò che muove le entità e dopo i `setInput` dei personaggi.
 - Il `PhysicsWorld` nasce prima della scena, muore dopo e non si sposta: i componenti `Body` ne tengono l'indirizzo.
 - Una posa non può contenere un taglio (*shear*): un nodo che ne ha uno lo perde quando riceve un `Motion` ([math](math.md#pose)).
 - Solo dal thread principale, come la scena.
@@ -301,6 +338,7 @@ Quasi tutto è l'interpolazione delle rotazioni, a ogni frame. Come ridurla è i
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
-| Personaggio e oggetti dinamici | M10.5 | |
+| I passi e gli urti come eventi | M10.5 | |
+| Un personaggio animato | v0.6 | Oggi una capsula |
 | Suono delle entità | M11 | |
 | Schermata per cambiare i tasti | v0.5 | Con l'interfaccia di gioco; oggi file e console |

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 #include "kay/game/Body.h"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
 #include "kay/core/Assert.h"
 #include "kay/core/Profile.h"
+#include "kay/game/Character.h"
 #include "kay/game/FixedStepClock.h"
 #include "kay/game/Motion.h"
 #include "kay/math/Pose.h"
@@ -119,6 +121,10 @@ void stepPhysics(scene::World& world, physics::PhysicsWorld& physics)
                                       kStepSeconds);
             }
         });
+    // After what carries them has been told where to go, and before the bodies that they push move.
+    const f32 gravity = std::max(-physics.gravity().y, 0.0f);
+    world.each<Character, Motion>([gravity](Character& character, Motion& motion)
+                                  { character.step(motion, gravity); });
     physics.step(kStepSeconds);
     world.each<Body, Motion>(
         [&physics](Body& body, Motion& motion)
