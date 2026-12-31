@@ -125,6 +125,10 @@ public:
     // view whose mesh is not in the GpuAssets.
     [[nodiscard]] u32 drawCount() const;
     [[nodiscard]] u32 culledCount() const;
+    // The triangles of those draw calls, with the levels of detail that RenderSettings::levelsOfDetail chose,
+    // and of those of the shadow map (0 without one).
+    [[nodiscard]] u64 triangleCount() const;
+    [[nodiscard]] u64 shadowTriangleCount() const;
     [[nodiscard]] u32 skippedInstances() const;
     // The CPU time of the last addFrame that went into choosing what to draw, in milliseconds: the data of
     // the instances, the boxes of their parts and the culling.

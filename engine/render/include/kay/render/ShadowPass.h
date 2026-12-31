@@ -71,9 +71,10 @@ struct ShadowPassDesc
 
 // The pass "Shadow": draws into a shadow map the depth of the meshes that the light casting the shadow sees.
 // The parts come from FrameGeometry, chosen with the frustum of the light (FrameGeometry::partsInside), and
-// each is drawn with the cull mode of its material, as in the pass "GBuffer": those with an alpha mask
-// discard by it, double-sided ones have no culling. The depth moves away from the light by the depth bias
-// and the slope bias of ShadowSettings, against acne. Created after the Device and destroyed before it.
+// each is drawn with the cull mode of its variant, as in the pass "GBuffer": those with an alpha mask
+// discard by it, double-sided ones that are not solids have no culling. The depth moves away from the light
+// by the depth bias and the slope bias of ShadowSettings, against acne. Created after the Device and
+// destroyed before it.
 class ShadowPass
 {
 public:
@@ -91,15 +92,19 @@ public:
     ShadowPass& operator=(const ShadowPass&) = delete;
 
     // Adds the pass to `graph`: draws into a new shadow map, settings.side() texels a side, the parts of
-    // `geometry` that `camera` sees, whose meshes and materials are in `assets`, and returns it. Call it
-    // after FrameGeometry::update, once per frame; `graph` must live until it has executed.
+    // `geometry` that `camera` sees, whose meshes and materials are in `assets`, and returns it. With
+    // `maxDetailError` each part has the simplest of its levels of detail that is off by no more than that,
+    // in texels of the shadow map seen from the light. Call it after FrameGeometry::update, once per frame;
+    // `graph` must live until it has executed.
     [[nodiscard]] GraphTexture addPass(RenderGraph& graph, const FrameGeometry& geometry,
                                        const GpuAssets& assets, const ShadowCamera& camera,
-                                       const ShadowSettings& settings);
+                                       const ShadowSettings& settings,
+                                       std::optional<f32> maxDetailError = std::nullopt);
 
     // About the last addPass: the parts drawn into the shadow map, and those its frustum left out.
     [[nodiscard]] u32 drawCount() const;
     [[nodiscard]] u32 culledCount() const;
+    [[nodiscard]] u64 triangleCount() const;
     // The bytes of system memory that the list of the parts to draw holds.
     [[nodiscard]] u64 systemMemoryBytes() const;
 

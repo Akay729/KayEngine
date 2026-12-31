@@ -79,6 +79,8 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.anisotropy 4",
                                         "r.frustumCulling off",
                                         "r.freezeCulling on",
+                                        "r.levelsOfDetail off",
+                                        "r.maxDetailError 4",
                                         "r.gbufferView map-occlusion",
                                         "r.depthViewRange 50",
                                         "r.antiAliasing msaa",
@@ -124,6 +126,8 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     CHECK(settings.resolutionScale == 0.5f);
     CHECK(settings.anisotropy == 4u);
     CHECK_FALSE(settings.frustumCulling);
+    CHECK_FALSE(settings.levelsOfDetail);
+    CHECK(settings.maxDetailError == 4.0f);
     CHECK(settings.freezeCulling);
     CHECK((settings.gbufferView == kay::render::GBufferView::MapOcclusion));
     CHECK(settings.depthViewRange == 50.0f);
@@ -158,7 +162,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 5u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 44u);
+    CHECK(program.registry.variables().size() == 46u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")

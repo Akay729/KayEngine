@@ -1617,10 +1617,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     ImGui::TextUnformatted(sceneLabel.c_str());
                     ImGui::Text("Camera %s", cameraArgument(camera).c_str());
                     // Of the previous frame: the parts of the meshes drawn and those out of view, and the
-                    // time to tell them apart; the lights of the scene, and those the pass "Lighting" used;
-                    // the parts drawn into the shadow map, when a light casts it.
+                    // time to tell them apart; the triangles; the lights of the scene, and those the pass
+                    // "Lighting" used; the parts drawn into the shadow map, when a light casts it.
                     ImGui::Text("Parts %u, culled %u in %.3f ms", renderer->drawCount(),
                                 renderer->culledCount(), renderer->cullingMilliseconds());
+                    ImGui::Text("Triangles %llu, %llu for the shadow",
+                                static_cast<unsigned long long>(renderer->triangleCount()),
+                                static_cast<unsigned long long>(renderer->shadowTriangleCount()));
                     ImGui::Text("Lights %u, shaded %u", renderer->lightCount(), renderer->shadedLightCount());
                     if (renderer->shadowClipFromWorld())
                     {
@@ -1770,9 +1773,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
     logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->frameRateLimit(),
                        device->gpuTimersSupported());
-    kay::logInfo("Last frame: {} parts drawn, {} culled, {} into the shadow map, from --camera {}",
-                 renderer->drawCount(), renderer->culledCount(), renderer->shadowDrawCount(),
-                 cameraArgument(camera));
+    kay::logInfo(
+        "Last frame: {} parts drawn, {} triangles, {} parts culled; {} parts into the shadow map, {} "
+        "triangles; from --camera {}",
+        renderer->drawCount(), renderer->triangleCount(), renderer->culledCount(),
+        renderer->shadowDrawCount(), renderer->shadowTriangleCount(), cameraArgument(camera));
     if (const std::optional<ExposureReading> exposure = renderer->exposure())
     {
         kay::logInfo("Exposure: {}, EV100 {:.2f} at exit", kay::render::toString(settings.exposure.mode),

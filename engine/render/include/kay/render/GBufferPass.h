@@ -100,6 +100,9 @@ struct GBufferPassParams
     // The parts that cannot be seen through this frustum are not drawn (FrameGeometry::partsInside): the one
     // of the camera in the frame constants. Without it, every part is.
     std::optional<math::Frustum> frustum;
+    // From where the levels of detail of the parts are chosen. Without it, the parts have all their
+    // triangles.
+    std::optional<DetailView> detail;
     // With the velocity target: only the parts that move (FramePart::moving) write it. The others, and where
     // nothing is drawn, keep kVelocityFromDepth, and the pass "TAA" computes their velocity from the depth
     // and the camera of the two frames. It spares the target and the vertices' second position for all that
@@ -146,6 +149,7 @@ public:
     // them. Both 0 when the pass only clears.
     [[nodiscard]] u32 drawCount() const;
     [[nodiscard]] u32 culledCount() const;
+    [[nodiscard]] u64 triangleCount() const;
     // The bytes of system memory that the pass holds: its SPIR-V, and the list of the parts to draw.
     [[nodiscard]] u64 systemMemoryBytes() const;
 

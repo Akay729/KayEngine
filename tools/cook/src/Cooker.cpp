@@ -51,7 +51,7 @@ using assets::CookedSource;
 // Goes up when the cooker makes something else of the same source, a better order of the triangles for
 // example: then everything is cooked again. The formats of the files have versions of their own
 // (assets::cookedVersion).
-constexpr u32 kCookerVersion = 1;
+constexpr u32 kCookerVersion = 2;
 
 constexpr std::string_view kContent = "content:/";
 constexpr std::string_view kCooked = "cooked:/";

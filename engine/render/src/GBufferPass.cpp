@@ -81,10 +81,8 @@ struct GBufferPass::Impl
     // By sampleCountIndex; empty until preparePipelines.
     std::array<PipelineSet, kSampleCountCount> pipelines{};
     std::array<bool, kSampleCountCount> created{};
-    // About the last addPass: the parts to draw, as numbers into FrameGeometry::parts, which its pass
-    // function records, and how many it left out.
-    std::vector<u32> visible;
-    u32 culled = 0;
+    // About the last addPass: the parts to draw, which its pass function records.
+    VisibleParts visible;
     // With the velocity of the moving parts only: within each pipeline variant, the parts that move after the
     // still ones, each in the order of FrameGeometry::parts, so that a variant binds each of its two
     // pipelines once. Drawing the parts sorted by their distance from the camera was tried in M7.0 and costs
@@ -93,11 +91,11 @@ struct GBufferPass::Impl
     {
         // The number of the part comes last and keeps their order: std::stable_sort would do the same with
         // memory it allocates at every frame.
-        std::sort(visible.begin(), visible.end(),
-                  [parts](u32 a, u32 b)
+        std::sort(visible.parts.begin(), visible.parts.end(),
+                  [parts](const VisiblePart& a, const VisiblePart& b)
                   {
-                      const FramePart& first = parts[a];
-                      const FramePart& second = parts[b];
+                      const FramePart& first = parts[a.part];
+                      const FramePart& second = parts[b.part];
                       if (first.variant != second.variant)
                       {
                           return first.variant < second.variant;
@@ -106,7 +104,7 @@ struct GBufferPass::Impl
                       {
                           return second.moving;
                       }
-                      return a < b;
+                      return a.part < b.part;
                   });
     }
 
@@ -325,8 +323,9 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
 {
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
-    impl.visible.clear();
-    impl.culled = 0;
+    impl.visible.parts.clear();
+    impl.visible.culledCount = 0;
+    impl.visible.triangleCount = 0;
 
     std::array<f32, 4> background = params.background;
     for (f32& channel : background)
@@ -364,9 +363,8 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     {
         return; // a pass without a function only clears its targets
     }
-    geometry.partsInside(params.frustum, impl.visible);
-    impl.culled = static_cast<u32>(geometry.parts().size() - impl.visible.size());
-    if (impl.visible.empty())
+    geometry.partsInside(assets, params.frustum, params.detail, impl.visible);
+    if (impl.visible.parts.empty())
     {
         return;
     }
@@ -381,63 +379,68 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     shared.materials = impl.device->bufferAddress(assets.materialBuffer());
     shared.emissiveScale = params.emissiveScale;
     shared.samples = targets.samples;
-    pass.executeDraws(static_cast<u32>(impl.visible.size()),
-                      [&impl, &geometry, &assets, shared, withVelocity,
-                       movingOnly](rhi::CommandList& commands, u32 begin, u32 end)
-                      {
-                          GBufferPushConstants constants = shared; // every part of the draws changes its own
-                          const PipelineSet& set = impl.pipelines[sampleCountIndex(constants.samples)];
-                          const auto& none = set[static_cast<usize>(VelocityMode::None)];
-                          const auto& written = set[static_cast<usize>(VelocityMode::Written)];
-                          const auto& kept = set[static_cast<usize>(VelocityMode::Kept)];
-                          const std::span<const FramePart> parts = geometry.parts();
-                          rhi::PipelineHandle bound;
-                          u32 boundMesh = std::numeric_limits<u32>::max();
-                          for (const u32 number : std::span(impl.visible).subspan(begin, end - begin))
-                          {
-                              const FramePart& part = parts[number];
-                              const rhi::PipelineHandle pipeline =
-                                  !withVelocity ? none[part.variant]
-                                                : (movingOnly && !part.moving ? kept[part.variant]
-                                                                              : written[part.variant]);
-                              if (pipeline != bound)
-                              {
-                                  commands.bindPipeline(pipeline);
-                                  bound = pipeline;
-                              }
-                              const GpuMesh& mesh = assets.mesh(part.mesh);
-                              if (part.mesh != boundMesh)
-                              {
-                                  commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
-                                  constants.vertices = impl.device->bufferAddress(mesh.vertices);
-                                  boundMesh = part.mesh;
-                              }
-                              const GpuMeshPart& range = mesh.parts[part.part];
-                              constants.instance = part.instance;
-                              constants.material = range.material;
-                              constants.flags = part.mirrored ? kInstanceMirrored : 0u;
-                              commands.pushConstants(constants);
-                              commands.drawIndexed(range.indexCount, 1, range.firstIndex);
-                          }
-                      });
+    pass.executeDraws(
+        static_cast<u32>(impl.visible.parts.size()),
+        [&impl, &geometry, &assets, shared, withVelocity, movingOnly](rhi::CommandList& commands, u32 begin,
+                                                                      u32 end)
+        {
+            GBufferPushConstants constants = shared; // every part of the draws changes its own
+            const PipelineSet& set = impl.pipelines[sampleCountIndex(constants.samples)];
+            const auto& none = set[static_cast<usize>(VelocityMode::None)];
+            const auto& written = set[static_cast<usize>(VelocityMode::Written)];
+            const auto& kept = set[static_cast<usize>(VelocityMode::Kept)];
+            const std::span<const FramePart> parts = geometry.parts();
+            rhi::PipelineHandle bound;
+            u32 boundMesh = std::numeric_limits<u32>::max();
+            for (const VisiblePart& visible : std::span(impl.visible.parts).subspan(begin, end - begin))
+            {
+                const FramePart& part = parts[visible.part];
+                const rhi::PipelineHandle pipeline =
+                    !withVelocity ? none[part.variant]
+                                  : (movingOnly && !part.moving ? kept[part.variant] : written[part.variant]);
+                if (pipeline != bound)
+                {
+                    commands.bindPipeline(pipeline);
+                    bound = pipeline;
+                }
+                const GpuMesh& mesh = assets.mesh(part.mesh);
+                if (part.mesh != boundMesh)
+                {
+                    commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
+                    constants.vertices = impl.device->bufferAddress(mesh.vertices);
+                    boundMesh = part.mesh;
+                }
+                constants.instance = part.instance;
+                constants.material = mesh.parts[part.part].material;
+                constants.flags = part.mirrored ? kInstanceMirrored : 0u;
+                commands.pushConstants(constants);
+                commands.drawIndexed(visible.indexCount, 1, visible.firstIndex);
+            }
+        });
 }
 
 u32 GBufferPass::drawCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return static_cast<u32>(m_impl->visible.size());
+    return static_cast<u32>(m_impl->visible.parts.size());
 }
 
 u32 GBufferPass::culledCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return m_impl->culled;
+    return m_impl->visible.culledCount;
+}
+
+u64 GBufferPass::triangleCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->visible.triangleCount;
 }
 
 u64 GBufferPass::systemMemoryBytes() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return heapBytes(m_impl->shader) + heapBytes(m_impl->visible);
+    return heapBytes(m_impl->shader) + heapBytes(m_impl->visible.parts);
 }
 
 } // namespace kay::render

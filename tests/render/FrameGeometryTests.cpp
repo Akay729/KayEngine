@@ -33,12 +33,14 @@ using kay::math::Aabb;
 using kay::math::Frustum;
 using kay::math::Mat4;
 using kay::math::Vec3;
+using kay::render::DetailView;
 using kay::render::FrameGeometry;
 using kay::render::FramePart;
 using kay::render::GpuAssets;
 using kay::render::PartVariant;
 using kay::render::RenderInstance;
 using kay::render::RenderView;
+using kay::render::VisibleParts;
 using kay::rhi::CullMode;
 using kay::rhi::Device;
 
@@ -225,24 +227,134 @@ TEST_CASE("render::FrameGeometry: partsInside leaves out what the frustum does n
     REQUIRE(fixture.geometry->update(view, *fixture.assets));
     REQUIRE(fixture.geometry->parts().size() == 4);
 
-    std::vector<u32> visible = {99}; // replaced, not added to
-    fixture.geometry->partsInside(std::nullopt, visible);
-    CHECK((visible == std::vector<u32>{0, 1, 2, 3}));
+    VisibleParts visible;
+    visible.parts.resize(9); // replaced, not added to
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible);
+    REQUIRE(visible.parts.size() == 4);
+    for (u32 i = 0; i < 4; ++i)
+    {
+        CHECK(visible.parts[i].part == i);
+        CHECK(visible.parts[i].indexCount == 3);
+    }
+    CHECK(visible.culledCount == 0);
+    CHECK(visible.triangleCount == 4);
 
     // Five meters in front of the triangle at 10, which fills a part of the image: the ones at 0 and 20 are
     // outside. The part without a box, out of view too, stays in: nothing says where it is.
     const Mat4 projection = kay::math::perspectiveReverseZ(kay::math::radians(60.0f), 1.0f, 0.1f);
     const Mat4 camera =
         kay::math::lookAt(Vec3(10.5f, 0.5f, 5.0f), Vec3(10.5f, 0.5f, 0.0f), Vec3(0.0f, 1.0f, 0.0f));
-    fixture.geometry->partsInside(Frustum::fromViewProjection(projection * camera), visible);
-    REQUIRE(visible.size() == 2);
-    checkPart(fixture.geometry->parts()[visible[0]], variant(CullMode::Back, false), 1, 0);
-    checkPart(fixture.geometry->parts()[visible[1]], variant(CullMode::Back, true), 0, 1);
+    fixture.geometry->partsInside(*fixture.assets, Frustum::fromViewProjection(projection * camera),
+                                  std::nullopt, visible);
+    REQUIRE(visible.parts.size() == 2);
+    CHECK(visible.culledCount == 2);
+    CHECK(visible.triangleCount == 2);
+    checkPart(fixture.geometry->parts()[visible.parts[0].part], variant(CullMode::Back, false), 1, 0);
+    checkPart(fixture.geometry->parts()[visible.parts[1].part], variant(CullMode::Back, true), 0, 1);
+    // The indices are those of the part: the second of its mesh starts after the three of the first.
+    CHECK(visible.parts[0].firstIndex == 0);
+    CHECK(visible.parts[1].firstIndex == 3);
 
     // Seen from behind all of them, looking away, only that one is left.
     const Mat4 away =
         kay::math::lookAt(Vec3(10.5f, 0.5f, 5.0f), Vec3(10.5f, 0.5f, 10.0f), Vec3(0.0f, 1.0f, 0.0f));
-    fixture.geometry->partsInside(Frustum::fromViewProjection(projection * away), visible);
-    CHECK(visible.size() == 1);
+    fixture.geometry->partsInside(*fixture.assets, Frustum::fromViewProjection(projection * away),
+                                  std::nullopt, visible);
+    CHECK(visible.parts.size() == 1);
+    CHECK(visible.culledCount == 3);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::FrameGeometry: each part has the simplest level of detail whose error is not seen")
+{
+    // A triangle, from (0, 0, 0) to (1, 1, 0), that claims to have 30 indices, and two simpler versions of
+    // itself: one centimeter off, and ten.
+    SceneAsset asset;
+    SceneMesh& mesh = asset.meshes.emplace_back();
+    addTriangle(mesh, 0.0f, kay::assets::kNoIndex);
+    for (u32 i = 0; i < 48; ++i)
+    {
+        mesh.indices.push_back(mesh.indices[i % 3]);
+    }
+    kay::assets::MeshPart& part = mesh.parts.front();
+    part.indexCount = 30;
+    part.lodCount = 2;
+    part.lods[0] = {30, 12, 0.01f};
+    part.lods[1] = {42, 6, 0.1f};
+    kay::assets::computeBounds(mesh);
+    GeometryFixture fixture(asset);
+
+    // The indices drawn for the mesh placed by `world`, seen from `position` with `maxError` pixels, where a
+    // meter one meter away takes 100 pixels.
+    const auto drawn = [&fixture](const Mat4& world, const Vec3& position, f32 maxError)
+    {
+        RenderView view;
+        view.instances.push_back(RenderInstance{0, world});
+        REQUIRE(fixture.geometry->update(view, *fixture.assets));
+        VisibleParts visible;
+        fixture.geometry->partsInside(*fixture.assets, std::nullopt, DetailView{position, 100.0f, maxError},
+                                      visible);
+        REQUIRE(visible.parts.size() == 1);
+        CHECK(visible.triangleCount == visible.parts[0].indexCount / 3);
+        CHECK(visible.parts[0].firstIndex == (visible.parts[0].indexCount == 30   ? 0u
+                                              : visible.parts[0].indexCount == 12 ? 30u
+                                                                                  : 42u));
+        return visible.parts[0].indexCount;
+    };
+    const Mat4 still(1.0f);
+    // A centimeter is a pixel at 1 m, and 10 centimeters at 10 m: from the nearest point of the box.
+    CHECK(drawn(still, Vec3(0.5f, 0.5f, 0.0f), 1.0f) == 30);
+    CHECK(drawn(still, Vec3(0.5f, 0.5f, 0.99f), 1.0f) == 30);
+    CHECK(drawn(still, Vec3(0.5f, 0.5f, 1.01f), 1.0f) == 12);
+    CHECK(drawn(still, Vec3(0.5f, 0.5f, -9.99f), 1.0f) == 12);
+    CHECK(drawn(still, Vec3(11.01f, 0.5f, 0.0f), 1.0f) == 6);
+    CHECK(drawn(still, Vec3(10.9f, 0.5f, 0.0f), 1.0f) == 12);
+    // Twice the error allowed, half the distance; a mesh three times as large, three times the error.
+    CHECK(drawn(still, Vec3(0.5f, 0.5f, 0.51f), 2.0f) == 12);
+    CHECK(drawn(still, Vec3(0.5f, 0.5f, 5.01f), 2.0f) == 6);
+    const Mat4 stretched = glm::scale(still, Vec3(1.0f, 3.0f, 1.0f));
+    CHECK(drawn(stretched, Vec3(0.5f, 0.5f, 2.99f), 1.0f) == 30);
+    CHECK(drawn(stretched, Vec3(0.5f, 0.5f, 3.01f), 1.0f) == 12);
+    CHECK(fixture.geometry->parts()[0].scale == doctest::Approx(3.0f));
+
+    // A camera: at 90 degrees half the image is as high as the distance.
+    const DetailView camera =
+        DetailView::of(Vec3(1.0f, 2.0f, 3.0f),
+                       kay::math::perspectiveReverseZ(kay::math::radians(90.0f), 1.5f, 0.1f), 1080, 0.5f);
+    CHECK(camera.pixelsPerMeter == doctest::Approx(540.0f));
+    CHECK(camera.position == Vec3(1.0f, 2.0f, 3.0f));
+    CHECK(camera.maxError == 0.5f);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::FrameGeometry: the back faces of an opaque solid are left out, though it is double-sided")
+{
+    SceneAsset asset;
+    asset.materials.resize(2);
+    asset.materials[0].doubleSided = true;
+    asset.materials[1].doubleSided = true;
+    asset.materials[1].alphaMode = AlphaMode::Mask;
+    SceneMesh& mesh = asset.meshes.emplace_back();
+    for (const u32 material : {0u, 0u, 1u})
+    {
+        addTriangle(mesh, 0.0f, material);
+    }
+    kay::assets::computeBounds(mesh);
+    mesh.parts[1].closed = true; // so says the asset
+    mesh.parts[2].closed = true;
+    GeometryFixture fixture(asset);
+    RenderView view;
+    view.instances.push_back(RenderInstance{0, Mat4(1.0f)});
+    view.instances.push_back(RenderInstance{0, glm::scale(Mat4(1.0f), Vec3(-1.0f, 1.0f, 1.0f))});
+    REQUIRE(fixture.geometry->update(view, *fixture.assets));
+    const std::span<const FramePart> parts = fixture.geometry->parts();
+    REQUIRE(parts.size() == 6);
+    checkPart(parts[0], variant(CullMode::Back, false), 0, 1);
+    checkPart(parts[1], variant(CullMode::Front, false), 1, 1);
+    checkPart(parts[2], variant(CullMode::None, false), 0, 0);
+    checkPart(parts[3], variant(CullMode::None, false), 1, 0);
+    // Through the holes of a mask one sees the inside.
+    checkPart(parts[4], variant(CullMode::None, true), 0, 2);
+    checkPart(parts[5], variant(CullMode::None, true), 1, 2);
     checkNoMessages(*fixture.device);
 }

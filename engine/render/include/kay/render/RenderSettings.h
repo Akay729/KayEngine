@@ -320,6 +320,9 @@ struct RenderSettings
     // Range of depthViewRange, in meters.
     static constexpr f32 kMinDepthViewRange = 1.0f;
     static constexpr f32 kMaxDepthViewRange = 1000.0f;
+    // Range of maxDetailError, in pixels.
+    static constexpr f32 kMinDetailError = 0.1f;
+    static constexpr f32 kMaxDetailError = 50.0f;
     // Largest ambientLuminance, in cd/m²: a bright overcast sky.
     static constexpr f32 kMaxAmbientLuminance = 10000.0f;
     // Largest emissiveScale.
@@ -342,8 +345,16 @@ struct RenderSettings
     // without: turning it off measures what it saves.
     bool frustumCulling = true;
     // Stops the frustum of the culling where the camera is, while the camera goes on: from outside, one sees
-    // what is left of the scene.
+    // what is left of the scene. The levels of detail stay those chosen from there too.
     bool freezeCulling = false;
+    // Draws each part of a mesh with the simplest of its levels of detail (assets::MeshPart::lods) that puts
+    // its surface less than maxDetailError pixels away from where it should be, in the image and in the
+    // shadow map. Off, every part has all of its triangles: turning it off measures what it saves. Only the
+    // meshes made by kay-cook have levels.
+    bool levelsOfDetail = true;
+    // Between kMinDetailError and kMaxDetailError, in pixels of the 3D image. Large values make the levels
+    // easy to see, to check them.
+    f32 maxDetailError = 1.0f;
     // How the frame smooths the jagged edges. The TAA is the default; it is off while a view of the G-buffer
     // is shown, the MSAA stays.
     AntiAliasing antiAliasing = AntiAliasing::Taa;

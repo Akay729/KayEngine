@@ -292,6 +292,15 @@ TEST_CASE("render::DebugPanel: its boxes and lists change the settings they name
         panel.press("Freeze its view");
         CHECK_FALSE(settings.freezeCulling);
     }
+    SUBCASE("the levels of detail")
+    {
+        REQUIRE(settings.levelsOfDetail);
+        panel.press("Levels of detail");
+        CHECK_FALSE(settings.levelsOfDetail);
+        panel.press("Levels of detail");
+        CHECK(settings.levelsOfDetail);
+        CHECK(settings.maxDetailError == 1.0f);
+    }
     SUBCASE("the antialiasing")
     {
         panel.choose("Antialiasing", "None");

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -39,7 +40,27 @@ constexpr u64 kMinInstanceBufferSize = 64 * sizeof(GpuInstance);
     return desc;
 }
 
+// The most that `world` stretches a vector.
+[[nodiscard]] f32 largestScale(const math::Mat4& world)
+{
+    const math::Mat3 axes(world);
+    return std::sqrt(
+        std::max({glm::dot(axes[0], axes[0]), glm::dot(axes[1], axes[1]), glm::dot(axes[2], axes[2])}));
+}
+
+// The distance of `position` from the nearest point of `bounds`; 0 inside it.
+[[nodiscard]] f32 distanceFrom(const math::Aabb& bounds, const math::Vec3& position)
+{
+    return glm::distance(position, glm::clamp(position, bounds.min, bounds.max));
+}
+
 } // namespace
+
+DetailView DetailView::of(const math::Vec3& position, const math::Mat4& projection, u32 imageHeight,
+                          f32 maxError)
+{
+    return DetailView{position, 0.5f * static_cast<f32>(imageHeight) * std::abs(projection[1][1]), maxError};
+}
 
 PartVariant PartVariant::fromIndex(u32 index)
 {
@@ -133,15 +154,19 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
         part.mesh = instance.mesh;
         part.mirrored = glm::determinant(math::Mat3(instance.world)) < 0.0f;
         part.moving = instance.previousWorld.has_value() && *instance.previousWorld != instance.world;
+        part.scale = largestScale(instance.world);
         for (usize index = 0; index < mesh.parts.size(); ++index)
         {
             const GpuMeshPart& source = mesh.parts[index];
             const GpuMaterialInfo& material = assets.materialInfo(source.material);
             PartVariant variant;
-            variant.cullMode = material.doubleSided ? rhi::CullMode::None
-                               : part.mirrored      ? rhi::CullMode::Front
-                                                    : rhi::CullMode::Back;
             variant.masked = material.alphaMode == assets::AlphaMode::Mask;
+            // Nobody sees the inside of an opaque solid, even when its material is double-sided. Through the
+            // holes of a mask one does.
+            const bool bothSides = material.doubleSided && (variant.masked || !source.closed);
+            variant.cullMode = bothSides       ? rhi::CullMode::None
+                               : part.mirrored ? rhi::CullMode::Front
+                                               : rhi::CullMode::Back;
             part.variant = variant.index();
             part.part = static_cast<u32>(index);
             part.bounds = math::transform(instance.world, source.bounds);
@@ -180,18 +205,41 @@ u64 FrameGeometry::systemMemoryBytes() const
     return heapBytes(m_impl->parts) + heapBytes(m_impl->inViewOrder);
 }
 
-void FrameGeometry::partsInside(const std::optional<math::Frustum>& frustum, std::vector<u32>& visible) const
+void FrameGeometry::partsInside(const GpuAssets& assets, const std::optional<math::Frustum>& frustum,
+                                const std::optional<DetailView>& detail, VisibleParts& visible) const
 {
     KAY_PROFILE_ZONE("Frustum culling");
     KAY_ASSERT(m_impl != nullptr);
-    visible.clear();
+    visible.parts.clear();
+    visible.culledCount = 0;
+    visible.triangleCount = 0;
     for (usize i = 0; i < m_impl->parts.size(); ++i)
     {
-        const math::Aabb& bounds = m_impl->parts[i].bounds;
-        if (!frustum || bounds.isEmpty() || frustum->intersects(bounds))
+        const FramePart& part = m_impl->parts[i];
+        if (frustum && !part.bounds.isEmpty() && !frustum->intersects(part.bounds))
         {
-            visible.push_back(static_cast<u32>(i));
+            ++visible.culledCount;
+            continue;
         }
+        const GpuMeshPart& source = assets.mesh(part.mesh).parts[part.part];
+        VisiblePart& chosen = visible.parts.emplace_back(
+            VisiblePart{static_cast<u32>(i), source.firstIndex, source.indexCount});
+        if (detail && source.lodCount > 0 && !part.bounds.isEmpty())
+        {
+            // The largest error allowed, in meters of the mesh. The errors grow with the levels.
+            const f32 allowed = detail->maxError * distanceFrom(part.bounds, detail->position) /
+                                std::max(detail->pixelsPerMeter * part.scale, 1e-6f);
+            for (const assets::MeshLod& level : source.levelsOfDetail())
+            {
+                if (level.error > allowed)
+                {
+                    break;
+                }
+                chosen.firstIndex = level.firstIndex;
+                chosen.indexCount = level.indexCount;
+            }
+        }
+        visible.triangleCount += chosen.indexCount / 3;
     }
 }
 

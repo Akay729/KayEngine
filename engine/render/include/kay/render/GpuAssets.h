@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "kay/assets/SceneAsset.h"
@@ -21,6 +23,16 @@ struct GpuMeshPart
     u32 indexCount = 0;
     u32 material = 0;  // into GpuAssets' materials; 0 is glTF's default material
     math::Aabb bounds; // of the asset's part (assets::MeshPart::bounds), in the mesh's space
+    // The surface of a solid (assets::MeshPart::closed): from outside, its back faces are never seen.
+    bool closed = false;
+    // Simpler versions of the part, from the finest: ranges of the same indices (assets::MeshPart::lods).
+    u32 lodCount = 0;
+    std::array<assets::MeshLod, assets::kMaxMeshLods> lods{};
+
+    [[nodiscard]] std::span<const assets::MeshLod> levelsOfDetail() const
+    {
+        return std::span(lods).first(lodCount);
+    }
 };
 
 // A mesh on the GPU: its vertices (assets::MeshVertex), which shaders read through the buffer's address, and

@@ -8,6 +8,7 @@
 
 #include "kay/core/Types.h"
 #include "kay/math/Bounds.h"
+#include "kay/math/Math.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderView.h"
 #include "kay/rhi/Device.h"
@@ -42,7 +43,39 @@ struct FramePart
     // The instance was elsewhere in the frame before (RenderInstance::previousWorld): only such a part needs
     // its own velocity, for the others the camera's movement is enough.
     bool moving = false;
+    f32 scale = 1.0f;  // the most that the instance's transform stretches the mesh, in any direction
     math::Aabb bounds; // in world space; empty when the part has no box
+};
+
+// Where the parts are seen from, to choose their levels of detail: a camera, or a light that casts a shadow.
+struct DetailView
+{
+    math::Vec3 position{0.0f};
+    // The pixels, or the texels of the shadow map, that one meter takes one meter away: half the height of
+    // the image over the tangent of half the vertical field of view.
+    f32 pixelsPerMeter = 0.0f;
+    // How far from where it should be a surface may be drawn, in pixels.
+    f32 maxError = 1.0f;
+
+    // The view of a camera with this projection and an image of this height.
+    [[nodiscard]] static DetailView of(const math::Vec3& position, const math::Mat4& projection,
+                                       u32 imageHeight, f32 maxError);
+};
+
+// A part that a pass draws, with the indices of the level of detail chosen for it.
+struct VisiblePart
+{
+    u32 part = 0; // into FrameGeometry::parts
+    u32 firstIndex = 0;
+    u32 indexCount = 0;
+};
+
+// What a pass draws of a FrameGeometry.
+struct VisibleParts
+{
+    std::vector<VisiblePart> parts; // in the order of FrameGeometry::parts
+    u32 culledCount = 0;            // those left out
+    u64 triangleCount = 0;
 };
 
 // What a frame draws, made ready for its passes: the data of the instances of the RenderView, in a buffer
@@ -79,10 +112,14 @@ public:
     // The bytes of system memory that the lists of the parts hold.
     [[nodiscard]] u64 systemMemoryBytes() const;
 
-    // Fills `visible` with the parts that can be seen through `frustum`, as numbers into parts() and in its
-    // order. It leaves out those whose box is all behind one of the planes; a part without a box is always
-    // in. Without a frustum, all of them.
-    void partsInside(const std::optional<math::Frustum>& frustum, std::vector<u32>& visible) const;
+    // Fills `visible` with the parts that can be seen through `frustum`. It leaves out those whose box is all
+    // behind one of the planes; a part without a box is always in. Without a frustum, all of them.
+    // With `detail`, each part has the simplest of its levels of detail whose error, at the distance of the
+    // nearest point of its box, stays within DetailView::maxError; without, all of its triangles. The
+    // distance does not depend on where the camera looks, so turning it changes no level. `assets` are those
+    // of the last update.
+    void partsInside(const GpuAssets& assets, const std::optional<math::Frustum>& frustum,
+                     const std::optional<DetailView>& detail, VisibleParts& visible) const;
 
 private:
     struct Impl;

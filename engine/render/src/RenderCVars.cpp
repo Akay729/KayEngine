@@ -74,6 +74,13 @@ void registerFrame(CVarRegistry& registry, RenderSettings& settings)
     registry.addBool(
         {"r.freezeCulling", "Keeps the view of the culling still while the camera moves", kDevelopment},
         settings.freezeCulling);
+    registry.addBool(
+        {"r.levelsOfDetail", "Draws with fewer triangles the parts that are far or small", kDevelopment},
+        settings.levelsOfDetail);
+    registry.addReal(
+        {"r.maxDetailError",
+         "How far from its place a simpler surface may be drawn, in pixels of the 3D image", kDevelopment},
+        settings.maxDetailError, RenderSettings::kMinDetailError, RenderSettings::kMaxDetailError);
     registry.addEnum({"r.gbufferView", "What the window shows: the image or what a pass wrote", kDevelopment},
                      settings.gbufferView, kGBufferViews);
     registry.addReal(

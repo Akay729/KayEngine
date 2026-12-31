@@ -479,6 +479,13 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     ImGui::BeginDisabled(!settings.frustumCulling);
     ImGui::Checkbox("Freeze its view", &settings.freezeCulling);
     ImGui::EndDisabled();
+    // The simpler versions of the meshes, and how far from the full ones they may be.
+    ImGui::Checkbox("Levels of detail", &settings.levelsOfDetail);
+    ImGui::BeginDisabled(!settings.levelsOfDetail);
+    ImGui::SliderFloat("Largest error", &settings.maxDetailError, RenderSettings::kMinDetailError,
+                       RenderSettings::kMaxDetailError, "%.2g pixels",
+                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    ImGui::EndDisabled();
 
     // The uniform ambient light of the pass "Lighting", from none to a bright sky, and the factor of the
     // light the materials emit.

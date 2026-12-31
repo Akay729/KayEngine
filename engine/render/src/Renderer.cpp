@@ -70,6 +70,7 @@ struct Renderer::Impl
     // The frustum the parts are compared with, and the matrix it comes from: the camera's, or the one it had
     // when RenderSettings::freezeCulling was turned on.
     std::optional<math::Frustum> cullingFrustum;
+    DetailView detailView; // from the same camera
     std::optional<math::Mat4> cullingClipFromWorld;
     f64 cullingMilliseconds = 0.0;
     // About the last addFrame: the view and projection of the shadow map, if a light cast a shadow.
@@ -238,6 +239,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     {
         impl.cullingClipFromWorld = view.camera.projection * view.camera.view;
         impl.cullingFrustum = math::Frustum::fromViewProjection(*impl.cullingClipFromWorld);
+        impl.detailView =
+            DetailView::of(view.camera.position, view.camera.projection, result.imageSize.height, 1.0f);
     }
     GBufferPassParams gbufferParams;
     gbufferParams.background = {view.background.r, view.background.g, view.background.b, 1.0f};
@@ -248,6 +251,14 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     if (settings.frustumCulling)
     {
         gbufferParams.frustum = impl.cullingFrustum;
+    }
+    std::optional<f32> maxDetailError;
+    if (settings.levelsOfDetail)
+    {
+        maxDetailError = std::clamp(settings.maxDetailError, RenderSettings::kMinDetailError,
+                                    RenderSettings::kMaxDetailError);
+        impl.detailView.maxError = *maxDetailError;
+        gbufferParams.detail = impl.detailView;
     }
     // The TAA computes from the depth the velocity of what stands still; the view Velocity shows the target.
     gbufferParams.velocityOfMovingPartsOnly = taa;
@@ -271,7 +282,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
             }
             const ShadowCamera camera = shadowCamera(light);
             ShadowMap map;
-            map.texture = impl.shadowPass->addPass(graph, *impl.geometry, assets, camera, settings.shadow);
+            map.texture = impl.shadowPass->addPass(graph, *impl.geometry, assets, camera, settings.shadow,
+                                                   maxDetailError);
             map.light = static_cast<u32>(i);
             map.clipFromWorld = camera.clipFromWorld;
             map.halfAngle = camera.halfAngle;
@@ -435,6 +447,12 @@ u32 Renderer::drawCount() const
     return m_impl->gbufferPass->drawCount();
 }
 
+u64 Renderer::triangleCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->gbufferPass->triangleCount();
+}
+
 u32 Renderer::culledCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
@@ -481,6 +499,12 @@ u32 Renderer::shadowDrawCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->shadowClipFromWorld ? m_impl->shadowPass->drawCount() : 0;
+}
+
+u64 Renderer::shadowTriangleCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->shadowClipFromWorld ? m_impl->shadowPass->triangleCount() : 0;
 }
 
 u32 Renderer::lightCount() const

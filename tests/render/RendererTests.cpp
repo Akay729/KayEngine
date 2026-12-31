@@ -31,6 +31,7 @@
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
+#include "kay/import/MeshOptimizer.h"
 #include "kay/math/Math.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/DebugDraw.h"
@@ -809,6 +810,75 @@ TEST_CASE("render::Renderer: what the camera does not see is not drawn")
     REQUIRE(fixture.renderer.has_value());
     CHECK(drawFrame(fixture) == culled);
     CHECK(fixture.renderer->culledCount() == 1);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: a mesh far away is drawn with fewer triangles and looks the same")
+{
+    // A sphere of many triangles in place of the cube, with the levels of detail that kay-cook gives it, and
+    // a light that casts its shadow.
+    const kay::assets::Mesh sphere = kay::assets::makeSphere(0.5f, 96, 48);
+    kay::assets::SceneAsset asset = cubeAsset();
+    kay::assets::SceneMesh& mesh = asset.meshes.front();
+    mesh.vertices = sphere.vertices;
+    mesh.indices.assign(sphere.indices.begin(), sphere.indices.end());
+    mesh.parts.front().indexCount = static_cast<u32>(mesh.indices.size());
+    kay::import::optimizeMesh(mesh);
+    REQUIRE(mesh.parts.front().lodCount > 1);
+    const u64 full = mesh.parts.front().indexCount / 3;
+
+    RendererFixture fixture;
+    const std::optional<u32> number = fixture.assets->addAsset(asset);
+    REQUIRE(number.has_value());
+    fixture.view.instances.front().mesh = *number;
+    kay::render::RenderLight light;
+    light.type = kay::assets::LightType::Spot;
+    light.position = Vec3(0.0f, 3.0f, 0.0f);
+    light.direction = Vec3(0.0f, -1.0f, 0.0f);
+    light.outerConeAngle = kay::math::radians(30.0f);
+    light.castsShadow = true;
+    fixture.view.lights.push_back(light);
+    // With more texels the shadow map would see the error of every level of this sphere.
+    fixture.settings.shadow.resolution = 512;
+
+    fixture.settings.levelsOfDetail = false;
+    const Pixels exact = drawFrame(fixture);
+    CHECK(fixture.renderer->triangleCount() == full);
+    CHECK(fixture.renderer->shadowTriangleCount() == full);
+
+    fixture.settings.levelsOfDetail = true;
+    const Pixels simpler = drawFrame(fixture);
+    const u64 triangles = fixture.renderer->triangleCount();
+    CHECK(triangles < full);
+    CHECK(fixture.renderer->shadowTriangleCount() < full);
+    CHECK(fixture.renderer->drawCount() == 1);
+    // Some pixels of the outline fall on the other side of it.
+    usize different = 0;
+    for (usize i = 0; i < exact.size(); i += 4)
+    {
+        const auto distance = [&](usize channel)
+        {
+            return std::abs(std::to_integer<int>(exact[i + channel]) -
+                            std::to_integer<int>(simpler[i + channel]));
+        };
+        different += distance(0) > 4 || distance(1) > 4 || distance(2) > 4 ? 1u : 0u;
+    }
+    CHECK(different < kSize * kSize / 100);
+
+    // The more error allowed, the fewer triangles, and frozen with the culling they do not change.
+    fixture.settings.maxDetailError = 20.0f;
+    static_cast<void>(drawFrame(fixture));
+    CHECK(fixture.renderer->triangleCount() < triangles);
+    fixture.settings.maxDetailError = 1.0f;
+    static_cast<void>(drawFrame(fixture));
+    fixture.settings.freezeCulling = true;
+    fixture.view.instances.front().world = glm::translate(Mat4(1.0f), Vec3(0.0f, 0.0f, 0.01f));
+    fixture.view.camera.position *= 0.3f;
+    static_cast<void>(drawFrame(fixture));
+    CHECK(fixture.renderer->triangleCount() == triangles);
+    fixture.settings.freezeCulling = false;
+    static_cast<void>(drawFrame(fixture));
+    CHECK(fixture.renderer->triangleCount() > triangles);
     checkNoMessages(*fixture.device);
 }
 

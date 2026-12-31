@@ -54,10 +54,8 @@ struct ShadowPass::Impl
 {
     rhi::Device* device = nullptr;
     std::array<rhi::PipelineHandle, kPartVariantCount> pipelines{}; // by the number of the PartVariant
-    // About the last addPass: the parts to draw, as numbers into FrameGeometry::parts, and how many the
-    // frustum of the light left out.
-    std::vector<u32> visible;
-    u32 culled = 0;
+    // About the last addPass: the parts to draw, and how many the frustum of the light left out.
+    VisibleParts visible;
 
     void destroy()
     {
@@ -126,20 +124,29 @@ ShadowPass& ShadowPass::operator=(ShadowPass&& other) noexcept
 }
 
 GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geometry, const GpuAssets& assets,
-                                 const ShadowCamera& camera, const ShadowSettings& settings)
+                                 const ShadowCamera& camera, const ShadowSettings& settings,
+                                 std::optional<f32> maxDetailError)
 {
     KAY_ASSERT_MSG(m_impl != nullptr, "ShadowPass::addPass on a moved-from pass");
     Impl& impl = *m_impl;
     const u32 side = settings.side();
     const GraphTexture shadowMap = graph.createTexture(
         TransientTextureDesc{side, side, kShadowMapFormat, rhi::TextureUsage::None, "Shadow map", 1});
-    geometry.partsInside(math::Frustum::fromViewProjection(camera.clipFromWorld), impl.visible);
-    impl.culled = static_cast<u32>(geometry.parts().size() - impl.visible.size());
+    std::optional<DetailView> detail;
+    if (maxDetailError)
+    {
+        // Within a texel of the shadow map: the shadow of a simpler part is off by no more than the filter
+        // blurs.
+        const math::Vec3 position(glm::inverse(camera.view)[3]);
+        detail = DetailView::of(position, camera.projection, side, *maxDetailError);
+    }
+    geometry.partsInside(assets, math::Frustum::fromViewProjection(camera.clipFromWorld), detail,
+                         impl.visible);
 
     // Cleared to the far plane: where nothing is drawn, nothing casts a shadow.
     PassBuilder pass = graph.addPass(kName);
     pass.depthAttachment(shadowMap, rhi::LoadOp::Clear);
-    if (impl.visible.empty())
+    if (impl.visible.parts.empty())
     {
         return shadowMap; // a pass without a function only clears its targets
     }
@@ -150,7 +157,7 @@ GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geomet
     // Away from the light, which with reversed Z lowers the depth.
     const f32 depthBias = -std::clamp(settings.depthBias, 0.0f, ShadowSettings::kMaxDepthBias);
     const f32 slopeBias = -std::clamp(settings.slopeBias, 0.0f, ShadowSettings::kMaxSlopeBias);
-    pass.executeDraws(static_cast<u32>(impl.visible.size()),
+    pass.executeDraws(static_cast<u32>(impl.visible.parts.size()),
                       [&impl, &geometry, &assets, shared, depthBias, slopeBias](rhi::CommandList& commands,
                                                                                 u32 begin, u32 end)
                       {
@@ -158,9 +165,10 @@ GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geomet
                           const std::span<const FramePart> parts = geometry.parts();
                           u32 boundVariant = kPartVariantCount;
                           u32 boundMesh = std::numeric_limits<u32>::max();
-                          for (const u32 number : std::span(impl.visible).subspan(begin, end - begin))
+                          for (const VisiblePart& visible :
+                               std::span(impl.visible.parts).subspan(begin, end - begin))
                           {
-                              const FramePart& part = parts[number];
+                              const FramePart& part = parts[visible.part];
                               if (part.variant != boundVariant)
                               {
                                   commands.bindPipeline(impl.pipelines[part.variant]);
@@ -174,11 +182,10 @@ GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geomet
                                   constants.vertices = impl.device->bufferAddress(mesh.vertices);
                                   boundMesh = part.mesh;
                               }
-                              const GpuMeshPart& range = mesh.parts[part.part];
                               constants.instance = part.instance;
-                              constants.material = range.material;
+                              constants.material = mesh.parts[part.part].material;
                               commands.pushConstants(constants);
-                              commands.drawIndexed(range.indexCount, 1, range.firstIndex);
+                              commands.drawIndexed(visible.indexCount, 1, visible.firstIndex);
                           }
                       });
     return shadowMap;
@@ -187,19 +194,25 @@ GraphTexture ShadowPass::addPass(RenderGraph& graph, const FrameGeometry& geomet
 u32 ShadowPass::drawCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return static_cast<u32>(m_impl->visible.size());
+    return static_cast<u32>(m_impl->visible.parts.size());
 }
 
 u32 ShadowPass::culledCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return m_impl->culled;
+    return m_impl->visible.culledCount;
+}
+
+u64 ShadowPass::triangleCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->visible.triangleCount;
 }
 
 u64 ShadowPass::systemMemoryBytes() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return heapBytes(m_impl->visible);
+    return heapBytes(m_impl->visible.parts);
 }
 
 } // namespace kay::render

@@ -38,8 +38,11 @@ constexpr usize kMinLodTriangles = 64;
 // drawn when the part is a few pixels wide, and there the ones before already have few triangles.
 constexpr f32 kMaxLodError = 0.1f;
 // How much a change of the normals counts in the error, next to the distance of the surface: a change of 1,
-// about 60 degrees, as much as this fraction of the longest side of the part.
-constexpr f32 kNormalWeight = 0.02f;
+// about 60 degrees, as much as this fraction of the longest side of the part. Chosen on the test room, drawn
+// with errors of a pixel: with 0.02 the armchairs have visible patches of light, with 1 one pixel in two
+// thousand changes visibly and the triangles are still a quarter of all, with 2 they are more and the image
+// is no better.
+constexpr f32 kNormalWeight = 1.0f;
 
 [[nodiscard]] std::span<u32> indicesOf(SceneMesh& mesh, const MeshPart& part)
 {
