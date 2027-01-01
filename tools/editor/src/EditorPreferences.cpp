@@ -23,7 +23,8 @@ KAY_REFLECT(GizmoSettings, "editor.Gizmo", 1,
 KAY_REFLECT(EditorPreferences, "editor.Preferences", 1,
             KAY_FIELD(lastLevel, .description = "The level that was open last"),
             KAY_FIELD(gizmo, .description = "How the gizmo moves things"),
-            KAY_FIELD(markers, .description = "Shows where the lights and the empty nodes are"))
+            KAY_FIELD(markers, .description = "Shows where the lights and the empty nodes are"),
+            KAY_FIELD(playFromCamera, .description = "Who plays starts where the camera of the editor is"))
 
 EditorPreferences loadPreferences(const io::FileSystem& files, std::string_view path)
 {

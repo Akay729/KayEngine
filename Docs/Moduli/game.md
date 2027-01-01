@@ -63,6 +63,8 @@ kay::game::fillRenderView(scene, aspect, view); // poi Renderer::addFrame
 
 L'ordine conta: eventi, passi, interpolazione, `updateTransforms`, copia, frame.
 
+Scena, fisica e orologio appartengono al programma, e `game` non tiene niente di suo fuori da loro: più giochi possono stare insieme nello stesso processo. Lo fa [kay-editor](editor.md#giocare-il-livello), che gioca una copia del livello accanto a quello che si modifica; `PlaySession`, in `tools/editor/src/`, è anche l'esempio più corto di un gioco intero costruito da un livello.
+
 ### Qualcosa che si muove
 
 ```cpp

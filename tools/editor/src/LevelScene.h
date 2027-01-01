@@ -17,6 +17,9 @@ namespace kay::editor
 
 class ModelLibrary;
 
+// Around all the meshes of a scene, where the last Scene::updateTransforms has them; empty without any.
+[[nodiscard]] math::Aabb meshBounds(const scene::Scene& scene);
+
 // The level as the engine draws it: a scene with an entity for each node. The level is what counts, and the
 // scene follows it.
 class LevelScene
@@ -40,7 +43,7 @@ public:
     // The node of the entity with this index (render::RenderInstance::id); 0 when there is none.
     [[nodiscard]] u32 nodeOf(u32 entityIndex) const;
     // Around all the meshes, in the world; empty without any.
-    [[nodiscard]] math::Aabb bounds() const;
+    [[nodiscard]] math::Aabb bounds() const { return meshBounds(*m_scene); }
     // How many times the scene has been made again.
     [[nodiscard]] u32 generation() const { return m_generation; }
 

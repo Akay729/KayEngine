@@ -44,6 +44,8 @@ constexpr std::array<f32, 4> kBackdrop{0.01f, 0.01f, 0.012f, 1.0f};
 constexpr f32 kNewNodeDistance = 2.0f; // meters
 // Of the camera over the feet of who starts to play.
 constexpr f32 kEyeHeight = 1.7f; // meters
+// Of what is written over the 3D view, from its corner.
+constexpr f32 kHintMargin = 8.0f;
 // Of the 3D view where nothing is drawn, in cd/m²: a dark blue.
 constexpr math::Vec3 kEmptySpace{2.6f, 2.6f, 4.1f};
 
@@ -72,10 +74,12 @@ std::unique_ptr<Editor> Editor::create(const EditorDesc& desc)
 Editor::Editor(const EditorDesc& desc)
     : m_desc(desc), m_library(*desc.device, *desc.files, *desc.jobs, std::string(kCookedFolder)),
       m_cameraActions(game::addFlyCameraActions(m_actions)),
+      m_playerActions(game::addCharacterActions(m_actions)),
       m_bindings(*desc.files, m_actions, {"editor:/input/editor.json", {}}),
       m_console(m_variables, *desc.log), m_viewport(*desc.device),
       m_meshPicker(MeshCatalog(*desc.files, std::string(kCookedFolder)))
 {
+    m_actions.setEnabled(m_playerActions.context, false);
 }
 
 Editor::~Editor() = default;
@@ -87,6 +91,8 @@ bool Editor::load()
     m_settings.emissiveScale = kColorEmissiveScale;
     render::registerCVars(m_variables, m_settings);
     game::registerCVars(m_variables, m_inputSettings);
+    game::registerCVars(m_variables, m_characterSettings);
+    game::registerCVars(m_variables, m_time);
     if (!m_bindings.load())
     {
         return false; // already logged why
@@ -183,6 +189,7 @@ void Editor::rememberPreferences()
 
 void Editor::showLevel()
 {
+    stopPlaying(); // what it draws may leave the library
     const scene::Level& level = m_document.level();
     m_selection.clear();
     loadNewModels();
@@ -258,8 +265,11 @@ void Editor::update(const platform::Input& input, u64 frameNanoseconds)
     {
         leaveLevel(*request); // not in the middle of a frame, which draws the level
     }
-    loadNewModels();
-    moveCamera(input, frameNanoseconds);
+    if (!m_play) // the models may take the place of those that the game draws
+    {
+        loadNewModels();
+    }
+    handleInput(input, frameNanoseconds);
 
     f32 refreshRate = 0.0f;
     if (m_desc.window != nullptr)
@@ -309,6 +319,16 @@ void Editor::carryOut(Request request)
             break;
         case Request::Delete:
             deleteSelection();
+            break;
+        case Request::Play:
+            m_play ? stopPlaying() : startPlaying();
+            break;
+        case Request::Pause:
+            m_time.paused = !m_time.paused;
+            break;
+        case Request::OneStep:
+            m_time.paused = true;
+            ++m_time.singleSteps;
             break;
     }
 }
@@ -466,12 +486,51 @@ void Editor::takeDialogResult()
     }
 }
 
-void Editor::moveCamera(const platform::Input& input, u64 frameNanoseconds)
+void Editor::startPlaying()
 {
+    stopPlaying();
+    loadNewModels();
+    PlayDesc desc;
+    desc.level = &m_document.level();
+    desc.library = &m_library;
+    desc.files = m_desc.files;
+    desc.jobs = m_desc.jobs;
+    desc.cookedFolder = kCookedFolder;
+    desc.camera = m_levelScene.camera();
+    desc.fromCamera = m_preferences.playFromCamera;
+    m_play.emplace(desc);
+    m_time.paused = false;
+    m_playerHasInput = m_play->isWalking();
+    m_actions.setEnabled(m_cameraActions.context, !m_play->isWalking());
+    m_actions.setEnabled(m_playerActions.context, m_play->isWalking());
+    m_focusView = 1; // away from a line that somebody was typing
+    m_cameraCut = true;
+}
+
+void Editor::stopPlaying()
+{
+    if (!m_play)
+    {
+        return;
+    }
+    m_play.reset();
+    m_playerHasInput = false;
+    m_actions.setEnabled(m_cameraActions.context, true);
+    m_actions.setEnabled(m_playerActions.context, false);
+    m_cameraCut = true;
+}
+
+void Editor::handleInput(const platform::Input& input, u64 frameNanoseconds)
+{
+    if (input.wasKeyPressed(platform::Key::Escape) || m_asked)
+    {
+        m_playerHasInput = false;
+    }
+    const bool walking = m_play && m_play->isWalking();
     // The keys belong to the camera only while the mouse turns it: otherwise they are those of the windows.
     game::InputAccess access;
-    access.keyboard = m_mouseHeld;
-    access.mouse = m_mouseHeld || m_viewport.isHovered();
+    access.keyboard = walking ? m_playerHasInput : m_mouseHeld;
+    access.mouse = walking ? m_playerHasInput : m_mouseHeld || m_viewport.isHovered();
     m_actions.update(input, m_inputSettings, static_cast<f32>(static_cast<f64>(frameNanoseconds) * 1e-9),
                      access);
     if (m_actions.isMouseFollowed() != m_mouseHeld)
@@ -482,8 +541,15 @@ void Editor::moveCamera(const platform::Input& input, u64 frameNanoseconds)
             m_desc.window->setRelativeMouseMode(m_mouseHeld); // on failure the mouse still turns the camera
         }
     }
-    m_flyCamera.update(m_levelScene.camera(), game::flyCameraInput(m_actions, m_cameraActions),
-                       frameNanoseconds);
+    if (!walking)
+    {
+        m_flyCamera.update(shownScene().camera(), game::flyCameraInput(m_actions, m_cameraActions),
+                           frameNanoseconds);
+    }
+    if (m_play)
+    {
+        m_play->update(frameNanoseconds, {m_actions, m_playerActions, m_characterSettings, m_time});
+    }
 }
 
 bool Editor::addPasses(render::RenderGraph& graph, render::GraphTexture target, const platform::Input& input,
@@ -518,15 +584,26 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
 {
     const platform::Extent2D size = m_viewport.imageSize();
     const f32 aspect = static_cast<f32>(size.width) / static_cast<f32>(size.height);
-    const scene::Level& level = m_document.level();
-    m_levelScene.update(level, m_library);
-    if (m_preferences.markers)
+    if (m_play)
     {
-        addMarkers(m_debugDraw, level, m_levelScene);
+        // As the game draws it, with the cells that the portals show.
+        const scene::Camera& camera = m_play->scene().camera();
+        m_visibleCells.update(m_play->scene().cells(), camera.position,
+                              camera.projectionMatrix(aspect) * camera.viewMatrix());
+        game::fillRenderView(m_play->scene(), aspect, m_view, &m_visibleCells);
     }
-    addSelection(m_debugDraw, level, m_levelScene, m_selection);
-    // All the cells, also those that no portal shows: the camera goes through the walls.
-    game::fillRenderView(m_levelScene.scene(), aspect, m_view);
+    else
+    {
+        const scene::Level& level = m_document.level();
+        m_levelScene.update(level, m_library);
+        if (m_preferences.markers)
+        {
+            addMarkers(m_debugDraw, level, m_levelScene);
+        }
+        addSelection(m_debugDraw, level, m_levelScene, m_selection);
+        // All the cells, also those that no portal shows: the camera goes through the walls.
+        game::fillRenderView(m_levelScene.scene(), aspect, m_view);
+    }
     if (m_cameraCut)
     {
         m_previousClipFromWorld.reset();
@@ -551,7 +628,8 @@ void Editor::endFrame(const render::RenderGraph* drawnGraph)
     if (m_statistics.update(*m_desc.device, drawnGraph))
     {
         m_statistics.setSystemMemory(std::array{
-            render::SystemMemoryPart{"scene", m_levelScene.scene().systemMemoryBytes()},
+            render::SystemMemoryPart{"scene", m_levelScene.scene().systemMemoryBytes() +
+                                                  (m_play ? m_play->scene().systemMemoryBytes() : 0)},
             render::SystemMemoryPart{"render", m_renderer->systemMemoryBytes() +
                                                    m_library.assets().systemMemoryBytes()},
         });
@@ -565,19 +643,15 @@ void Editor::drawInterface()
     const scene::Level& level = m_document.level();
     m_selection.keepOnly(level);
     m_viewport.begin();
-    const ViewportTools::View view{level, m_levelScene, m_viewport, *m_renderer, !m_mouseHeld};
-    const std::vector<NodePose> poses = m_tools.draw(view, m_selection, m_preferences.gizmo);
-    m_viewport.end();
-    if (!poses.empty())
+    if (m_play)
     {
-        constexpr std::array<std::string_view, 3> kToolNames{"Move ", "Rotate ", "Scale "}; // as MoveTool
-        scene::Level next = level;
-        setPoses(next, poses);
-        m_document.change(next,
-                          std::string(kToolNames[static_cast<usize>(m_tools.tool())]) +
-                              describe(level, m_selection.roots(level)),
-                          std::format("gizmo:{}", m_tools.movement()));
+        drawPlayHint();
     }
+    else
+    {
+        drawTools();
+    }
+    m_viewport.end();
     if (const std::optional<OutlinerPanel::Drop> drop = m_outliner.draw(level, m_selection))
     {
         scene::Level next = level;
@@ -598,6 +672,49 @@ void Editor::drawInterface()
     {
         rememberPreferences();
     }
+}
+
+void Editor::drawTools()
+{
+    const scene::Level& level = m_document.level();
+    const ViewportTools::View view{level, m_levelScene, m_viewport, *m_renderer, !m_mouseHeld};
+    const std::vector<NodePose> poses = m_tools.draw(view, m_selection, m_preferences.gizmo);
+    if (poses.empty())
+    {
+        return;
+    }
+    constexpr std::array<std::string_view, 3> kToolNames{"Move ", "Rotate ", "Scale "}; // as MoveTool
+    scene::Level next = level;
+    setPoses(next, poses);
+    m_document.change(next,
+                      std::string(kToolNames[static_cast<usize>(m_tools.tool())]) +
+                          describe(level, m_selection.roots(level)),
+                      std::format("gizmo:{}", m_tools.movement()));
+}
+
+void Editor::drawPlayHint()
+{
+    const char* text = "Hold the right button to look around: nobody can stand here";
+    if (m_play->isWalking())
+    {
+        if (!m_playerHasInput && m_viewport.isHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+            m_playerHasInput = true;
+        }
+        text = m_playerHasInput ? "Esc gives the mouse back" : "Click here to walk";
+    }
+    ImGui::SetCursorScreenPos(
+        ImVec2(m_viewport.origin().x + kHintMargin, m_viewport.origin().y + kHintMargin));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+    if (ImGui::BeginChild("Play", ImVec2(0.0f, 0.0f),
+                          ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY |
+                              ImGuiChildFlags_AlwaysUseWindowPadding,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoInputs))
+    {
+        ImGui::Text("%s. %s, Ctrl+P stops.", m_time.paused ? "Paused" : "Playing", text);
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 void Editor::drawMenu()
@@ -635,6 +752,19 @@ void Editor::drawMenu()
     const auto duplicateItem =
         item("Duplicate", "Ctrl+D", ImGuiMod_Ctrl | ImGuiKey_D, Request::Duplicate, chosen);
     const auto deleteItem = item("Delete", "Del", ImGuiKey_Delete, Request::Delete, chosen);
+    // These two also work while the game has the keys.
+    if (!m_tools.isMoving())
+    {
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_P, ImGuiInputFlags_RouteGlobal))
+        {
+            m_requests.push_back(Request::Play);
+        }
+        if (m_play &&
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P, ImGuiInputFlags_RouteGlobal))
+        {
+            m_requests.push_back(Request::Pause);
+        }
+    }
 
     if (!ImGui::BeginMainMenuBar())
     {
@@ -664,6 +794,11 @@ void Editor::drawMenu()
         drawAddMenu();
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("Play"))
+    {
+        drawPlayMenu();
+        ImGui::EndMenu();
+    }
     if (ImGui::BeginMenu("Window"))
     {
         if (ImGui::MenuItem("Console", nullptr, m_console.isShown()))
@@ -676,6 +811,7 @@ void Editor::drawMenu()
         m_resetLayout |= ImGui::MenuItem("Default layout");
         ImGui::EndMenu();
     }
+    drawPlayButtons();
     ImGui::EndMainMenuBar();
 }
 
@@ -703,6 +839,55 @@ void Editor::drawAddMenu()
         }
         ImGui::EndMenu();
     }
+}
+
+void Editor::drawPlayMenu()
+{
+    if (ImGui::MenuItem(m_play ? "Stop" : "Play", "Ctrl+P"))
+    {
+        m_requests.push_back(Request::Play);
+    }
+    if (ImGui::MenuItem("Pause", "Ctrl+Shift+P", m_play && m_time.paused, m_play.has_value()))
+    {
+        m_requests.push_back(Request::Pause);
+    }
+    if (ImGui::MenuItem("One step", nullptr, false, m_play.has_value()))
+    {
+        m_requests.push_back(Request::OneStep);
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("From the start of the level", nullptr, !m_preferences.playFromCamera))
+    {
+        m_preferences.playFromCamera = false;
+    }
+    if (ImGui::MenuItem("From the camera", nullptr, m_preferences.playFromCamera))
+    {
+        m_preferences.playFromCamera = true;
+    }
+}
+
+void Editor::drawPlayButtons()
+{
+    constexpr f32 kButtonWidth = 64.0f;
+    const f32 all = 3.0f * kButtonWidth + 2.0f * ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), 0.5f * (ImGui::GetWindowWidth() - all)));
+    const auto button = [this](const char* label, const char* tooltip, Request request, bool enabled)
+    {
+        ImGui::BeginDisabled(!enabled);
+        if (ImGui::Button(label, ImVec2(kButtonWidth, 0.0f)))
+        {
+            m_requests.push_back(request);
+        }
+        ImGui::SetItemTooltip("%s", tooltip);
+        ImGui::EndDisabled();
+    };
+    button("Play###play",
+           m_preferences.playFromCamera ? "Play the level from where the camera is (Ctrl+P)"
+                                        : "Play the level from its start (Ctrl+P)",
+           Request::Play, !m_play);
+    button(m_play && m_time.paused ? "Resume###pause" : "Pause###pause",
+           "Stop the time of the game (Ctrl+Shift+P)", Request::Pause, m_play.has_value());
+    button("Stop###stop", "Go back to the level (Ctrl+P)", Request::Play, m_play.has_value());
 }
 
 void Editor::drawDockspace()
@@ -777,7 +962,7 @@ void Editor::drawStatistics()
         const scene::Level& level = m_document.level();
         ImGui::Text("Level %s: %zu nodes, %zu models, %zu cells", m_document.name().c_str(),
                     level.nodes.size(), level.models.size(), level.cells.size());
-        const scene::Camera& camera = m_levelScene.camera();
+        const scene::Camera& camera = shownScene().camera();
         ImGui::Text("Camera %.2f,%.2f,%.2f,%.1f,%.1f", static_cast<f64>(camera.position.x),
                     static_cast<f64>(camera.position.y), static_cast<f64>(camera.position.z),
                     static_cast<f64>(math::degrees(camera.yaw)),
@@ -785,6 +970,13 @@ void Editor::drawStatistics()
         // Of the previous frame.
         ImGui::Text("Parts %u, culled %u; triangles %llu", m_renderer->drawCount(), m_renderer->culledCount(),
                     static_cast<unsigned long long>(m_renderer->triangleCount()));
+        if (m_play)
+        {
+            const physics::PhysicsStats stats = m_play->physics().stats();
+            ImGui::Text("Game: step %llu, bodies %u, moving %u; %.2f ms",
+                        static_cast<unsigned long long>(m_play->clock().stepCount()), stats.bodyCount,
+                        stats.activeBodyCount, m_play->milliseconds());
+        }
     }
     ImGui::End();
 }

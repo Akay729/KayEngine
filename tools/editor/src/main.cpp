@@ -30,6 +30,7 @@
 #include "kay/core/Types.h"
 #include "kay/core/Version.h"
 #include "kay/io/FileSystem.h"
+#include "kay/physics/PhysicsLibrary.h"
 #include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
@@ -56,6 +57,7 @@ constexpr std::string_view kUsage =
     R"(kay-editor [options]
   --level NAME|FILE     opens a level: "room" is levels/room.level.json in the content folder. Without it, the
                         one that was open the last time
+  --play                plays the level at once, as the button Play does
   --content FOLDER      the content folder, whose .cooked has what kay-cook made of it; that of the repository
                         unless it says otherwise
   --window WxH          the size of the window, 1600x900 unless it says otherwise
@@ -76,6 +78,7 @@ struct Options
     u64 frameLimit = kNoLimit;
     std::filesystem::path capturePath;
     std::vector<std::pair<std::string, std::string>> variables;
+    bool play = false;
     bool showVersion = false;
     bool showHelp = false;
 };
@@ -95,9 +98,11 @@ template <typename Number>
     for (usize i = 0; i < arguments.size(); ++i)
     {
         const std::string_view name = arguments[i];
-        if (name == "--version" || name == "--help")
+        if (name == "--version" || name == "--help" || name == "--play")
         {
-            (name == "--version" ? options.showVersion : options.showHelp) = true;
+            options.showVersion |= name == "--version";
+            options.showHelp |= name == "--help";
+            options.play |= name == "--play";
             continue;
         }
         if (i + 1 == arguments.size())
@@ -262,6 +267,7 @@ template <typename Number>
         return 1; // already logged why
     }
 
+    const kay::physics::PhysicsLibrary physicsLibrary; // for who plays the level
     kay::editor::EditorDesc editorDesc;
     editorDesc.device = &*device;
     editorDesc.window = &*window;
@@ -296,6 +302,10 @@ template <typename Number>
     else if (!editor->openLevel(levelPath(options.level, editorDesc.levelFolder)))
     {
         return 1; // already logged why
+    }
+    if (options.play)
+    {
+        editor->startPlaying();
     }
 
     kay::render::RenderGraph graph;

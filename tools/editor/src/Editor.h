@@ -14,6 +14,7 @@
 #include "MeshPicker.h"
 #include "ModelLibrary.h"
 #include "OutlinerPanel.h"
+#include "PlaySession.h"
 #include "Selection.h"
 #include "ViewportPanel.h"
 #include "ViewportTools.h"
@@ -22,6 +23,9 @@
 #include "kay/core/Types.h"
 #include "kay/game/ActionMap.h"
 #include "kay/game/BindingsFile.h"
+#include "kay/game/Character.h"
+#include "kay/game/CharacterSettings.h"
+#include "kay/game/FixedStepClock.h"
 #include "kay/game/FlyCamera.h"
 #include "kay/game/InputSettings.h"
 #include "kay/platform/FileDialog.h"
@@ -35,6 +39,7 @@
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
 #include "kay/render/Renderer.h"
+#include "kay/scene/VisibleCells.h"
 
 namespace kay
 {
@@ -55,7 +60,8 @@ class Device;
 namespace kay::editor
 {
 
-// Everything that it points to must outlive the editor.
+// Everything that it points to must outlive the editor, and so must a physics::PhysicsLibrary, which it needs
+// to play the level.
 struct EditorDesc
 {
     rhi::Device* device = nullptr;
@@ -106,6 +112,18 @@ public:
     bool saveLevel();
     bool saveLevelAs(const std::filesystem::path& file);
 
+    // What the menu Play does. A copy of the level becomes a game in the 3D view, which has the mouse and the
+    // keys until Escape, and has them back with a click. What one changes of the level meanwhile is for the
+    // next time. Not between Device::beginFrame and endFrame. Starting again starts from the beginning.
+    void startPlaying();
+    // The editor is as it was: its camera too. Another level that is opened stops the game first.
+    void stopPlaying();
+    // nullptr while nobody plays.
+    [[nodiscard]] PlaySession* play() { return m_play ? &*m_play : nullptr; }
+    [[nodiscard]] const PlaySession* play() const { return m_play ? &*m_play : nullptr; }
+    // Whether the mouse and the keys are of who plays, or of the camera.
+    [[nodiscard]] bool holdsMouse() const { return m_mouseHeld; }
+
     // Once per iteration, before Device::beginFrame, `frameNanoseconds` after the last call: does what the
     // menu and the dialogs have asked for, and moves the camera.
     void update(const platform::Input& input, u64 frameNanoseconds);
@@ -125,6 +143,7 @@ public:
     [[nodiscard]] const ViewportPanel& viewport() const { return m_viewport; }
     [[nodiscard]] const ViewportTools& tools() const { return m_tools; }
     [[nodiscard]] render::RenderSettings& settings() { return m_settings; }
+    [[nodiscard]] EditorPreferences& preferences() { return m_preferences; }
     [[nodiscard]] CVarRegistry& variables() { return m_variables; }
     // Whether the user wants to leave, and has answered about what is not saved.
     [[nodiscard]] bool wantsToQuit() const { return m_quit; }
@@ -143,6 +162,9 @@ private:
         Redo,
         Duplicate,
         Delete,
+        Play, // or stop
+        Pause,
+        OneStep,
     };
     // What the menu Add makes.
     enum class NewNode : u8
@@ -180,15 +202,25 @@ private:
     void loadNewModels();
     void showDialog(platform::FileDialogKind kind);
     void takeDialogResult();
-    void moveCamera(const platform::Input& input, u64 frameNanoseconds);
+    // The actions, and what they move: the camera, or the game.
+    void handleInput(const platform::Input& input, u64 frameNanoseconds);
 
     void drawInterface();
     void drawMenu();
     void drawDockspace();
     void drawAddMenu();
+    void drawPlayMenu();
+    // Play, Pause and Stop, in the middle of the menu bar.
+    void drawPlayButtons();
+    // In the 3D view, what the keys do there while somebody plays.
+    void drawPlayHint();
+    // The tools of the 3D view, and what the gizmo does to the level.
+    void drawTools();
     void drawQuestion();
     void drawStatistics();
     [[nodiscard]] bool addView(render::RenderGraph& graph, render::GraphTexture image);
+    // What the 3D view shows: the level, or the game.
+    [[nodiscard]] scene::Scene& shownScene() { return m_play ? m_play->scene() : m_levelScene.scene(); }
 
     EditorDesc m_desc;
     EditorPreferences m_preferences;
@@ -206,9 +238,16 @@ private:
     game::InputSettings m_inputSettings;
     game::ActionMap m_actions;
     game::FlyCameraActions m_cameraActions;
+    game::CharacterActions m_playerActions; // off while nobody walks
     game::BindingsFile m_bindings;
     game::FlyCamera m_flyCamera;
     bool m_mouseHeld = false; // by the view, which it turns: the pointer is hidden
+
+    game::CharacterSettings m_characterSettings;
+    game::TimeControl m_time;
+    std::optional<PlaySession> m_play;  // while somebody plays
+    bool m_playerHasInput = false;      // the mouse and the keys are of who walks, until Escape
+    scene::VisibleCells m_visibleCells; // from the camera of the game
 
     std::optional<render::Renderer> m_renderer; // after load, never empty
     std::optional<render::ImGuiRenderer> m_imgui;

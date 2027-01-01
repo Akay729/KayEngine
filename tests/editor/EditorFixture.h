@@ -40,6 +40,7 @@ struct EditorContent
     ExpectedErrors expectedErrors; // the test scene warns on purpose
     ScratchDirectory scratch{"kay-editor"};
     std::optional<JobSystem> jobs;
+    physics::PhysicsLibrary physics; // for the shapes of the collisions, and for who plays
     io::FileSystem files;
 
     EditorContent()
@@ -67,7 +68,6 @@ struct EditorContent
         cook::CookOptions cookOptions;
         cookOptions.contentFolder = scratch.path();
         cookOptions.cookedFolder = scratch.path() / assets::kCookedFolder;
-        const physics::PhysicsLibrary physics; // the shapes for the collisions need it
         REQUIRE(cook::cookContent(cookOptions, *jobs).has_value());
         REQUIRE(files.mount("content", scratch.path()));
         REQUIRE(files.mount("editor", std::filesystem::path(KAY_TEST_DATA_DIR) / ".." / "content"));

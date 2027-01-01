@@ -1,6 +1,6 @@
 # editor
 
-> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Oggetti e luci si scelgono con un clic e si spostano con i gizmo (M13.2), si aggiungono, si cancellano e si cambiano nell'ispettore, e ogni modifica si annulla (M13.3). "Gioca nell'editor" (M13.4) arriva nella prossima sotto-tappa di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
+> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Oggetti e luci si scelgono con un clic e si spostano con i gizmo (M13.2), si aggiungono, si cancellano e si cambiano nell'ispettore, e ogni modifica si annulla (M13.3). Play fa giocare il livello nella vista 3D, e Stop riporta a modificarlo (M13.4). È l'editor minimo di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
 
 | | |
 | --- | --- |
@@ -25,6 +25,7 @@ cmake --build --preset release
 | Opzione | Cosa fa |
 | --- | --- |
 | `--level NOME\|FILE` | apre un livello: per nome, tra quelli di `levels/`, o per percorso. Esce con codice 1 se non si legge |
+| `--play` | comincia subito a giocare, come il pulsante Play |
 | `--content CARTELLA` | la cartella dei contenuti, con dentro `.cooked/`, ciò che `kay-cook` ne ha fatto; senza, quella del repository |
 | `--window LARGHEZZAxALTEZZA` | la dimensione della finestra, 1600x900 se non si dice altro |
 | `--frames N` | esce dopo N frame, senza leggere né scrivere le preferenze |
@@ -59,8 +60,10 @@ Si spostano e si agganciano trascinando il loro titolo. I posti restano da un av
 | Ctrl+D, Canc | duplica o cancella ciò che è scelto, con tutto ciò che ha sotto |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | livello nuovo, apri, salva, salva con nome |
 | Ctrl+Q | esce |
+| Ctrl+P | gioca, o smette; anche mentre si gioca |
+| Ctrl+Shift+P | ferma il tempo del gioco, e lo fa ripartire |
 
-I tasti della camera sono in `content/input/editor.json`, con il formato di quelli del gioco ([game](game.md)). Un gamepad muove la camera anche senza tenere premuto niente.
+I tasti della camera e di chi gioca sono in `content/input/editor.json`, con il formato di quelli del gioco ([game](game.md)). Un gamepad muove la camera anche senza tenere premuto niente.
 
 ### Spostare le cose
 
@@ -89,6 +92,20 @@ Ogni modifica è un passo che si annulla. Trascinare un valore, o scriverlo, è 
 
 Un asterisco nel titolo dice che c'è qualcosa da salvare, e sparisce anche annullando fino a com'era il file. Chi chiude, o apre un altro livello, trova una domanda: salvare, non salvare, restare.
 
+### Giocare il livello
+
+Play, in mezzo alla barra dei menu, fa partire il gioco nella vista 3D: si cammina con il [personaggio](game.md#il-personaggio) del gioco, in prima persona. W A S D, Shift per correre, Spazio per saltare, C per accovacciarsi, il mouse per guardare.
+
+- **Il mouse** è del gioco fino a Esc, che lo ridà alle finestre; intanto il gioco continua, e un clic nella vista lo riprende.
+- **Si parte** dal punto di partenza del livello, o da dove si trova la camera: lo si sceglie nel menu Play, e resta da un avvio all'altro. Senza un punto di partenza vale il posto in cui la camera comincia.
+- **Dove non si può stare in piedi**, per esempio senza un pavimento, il gioco gira lo stesso e la camera vola come nell'editor.
+- **Stop** butta via il gioco: il livello, la sua selezione e la camera sono com'erano.
+- **Si gioca una copia.** Ciò che si cambia intanto nell'ispettore è del livello, e si vede al prossimo Play.
+- Le celle che nessun portale mostra non si disegnano, come nel gioco. Modificando si disegnano tutte.
+- Gli oggetti con una massa cominciano addormentati, come nel gioco: uno lasciato a mezz'aria cade solo quando qualcosa lo tocca.
+
+Sul Ryzen 3 5300U, in `release`, il gioco comincia in circa 2 ms, fino a 7 la prima volta, sia nella stanza sia nel livello di prova, che ha 939 nodi. Poi ogni frame costa di CPU, fisica compresa, 0,13 ms da fermi e 0,31 camminando nella stanza, 0,15 e 0,19 nel livello di prova.
+
 ### Aprire e salvare
 
 - I dialoghi sono quelli del sistema ([platform](platform.md#scegliere-un-file)): su Linux il portale del desktop, o `zenity`.
@@ -106,6 +123,7 @@ Un asterisco nel titolo dice che c'è qualcosa da salvare, e sparisce anche annu
 | `EditorCommand`, `CommandHistory` | un passo, cioè i nodi e i modelli com'erano e come sono, e la pila dei passi |
 | `LevelEdits` | le modifiche al documento: aggiungere, cancellare, duplicare, cambiare genitore |
 | `LevelScene` | la `scene::Scene` che lo mostra: segue il documento, aggiornando ciò che è cambiato o rifacendosi da capo quando cambiano nodi, mesh o stanze |
+| `PlaySession` | il livello mentre si gioca: una `scene::Scene` e un `physics::PhysicsWorld` suoi, fatti da una copia del livello, in cui girano i sistemi di [game](game.md) |
 | `ModelLibrary` | i modelli cotti che il livello usa, interi e sulla GPU |
 | `ViewportPanel` | l'immagine della vista 3D, che si rifà quando la finestra cambia dimensione |
 | `Selection` | i nodi scelti, e quello scelto per ultimo |
@@ -130,6 +148,7 @@ Conta il documento: la scena si costruisce da lui e non il contrario, quindi sal
 - Un solo livello aperto alla volta, e una sola vista.
 - Non si modificano i materiali, che restano del glTF: servirebbe un file loro, e quel formato non è ancora deciso.
 - Non si modificano celle, portali e impostazioni del livello. Le prime due restano quelle che arrivano dal glTF, le ultime si scrivono nel file.
+- Nell'editor si gioca in prima persona e senza suoni; la terza persona e i suoni sono nella sandbox, con `--level`.
 - L'ispettore cambia un nodo alla volta.
 - Un modello resta nell'elenco del livello anche quando se ne cancella l'ultima mesh.
 - Provato solo su Linux.

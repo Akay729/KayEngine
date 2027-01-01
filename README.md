@@ -109,7 +109,7 @@ Le fondamenta per un gioco: lavoro distribuito su tutti i core, contenuti cotti 
 L'editor e la luce precalcolata: livelli salvati in un formato nostro, un editor per modificarli, lightmap e sonde calcolate sulla GPU, texture caricate per livello di mipmap.
 
 - [x] M12: reflection, serializzazione, formato dei livelli
-- [ ] M13: editor minimo, con gizmo, annulla e ripeti, ispettore, gioca nell'editor
+- [x] M13: editor minimo, con gizmo, annulla e ripeti, ispettore, gioca nell'editor
 - [ ] M14: baker delle lightmap
 - [ ] M15: sonde di irradianza e di riflessione, streaming delle texture: **v0.3**
 
@@ -192,7 +192,7 @@ Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug 
 ./build/release/bin/kay-editor --level room
 ```
 
-[`kay-editor`](Docs/Moduli/editor.md) apre un livello di `content/levels/`, lo mostra come lo disegna il gioco e lo salva. È in lavorazione (M13): ci si muove nel livello con il tasto destro del mouse e W A S D, si sceglie un oggetto o una luce con un clic e lo si sposta, ruota o scala con i gizmo (W, E, R). L'ispettore ne mostra e ne cambia i campi, il menu Add aggiunge luci e mesh, Ctrl+Z annulla.
+[`kay-editor`](Docs/Moduli/editor.md) apre un livello di `content/levels/`, lo mostra come lo disegna il gioco e lo salva. Ci si muove nel livello con il tasto destro del mouse e W A S D, si sceglie un oggetto o una luce con un clic e lo si sposta, ruota o scala con i gizmo (W, E, R). L'ispettore ne mostra e ne cambia i campi, il menu Add aggiunge luci e mesh, Ctrl+Z annulla. Play (Ctrl+P) fa camminare nel livello senza uscire dall'editor, Esc libera il mouse e Stop torna a modificarlo.
 
 ### Camminare
 

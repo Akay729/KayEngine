@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13, l'editor, è in corso sul branch `m13`: M13.1, il programma `kay-editor`, M13.2, selezione e gizmo, e M13.3, annulla, ripeti e ispettore, sono chiuse; restano fuori i materiali, che chiedono una scelta sul formato. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. La prossima è M14, che aspetta le sue decisioni. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -98,7 +98,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M13 | M13.1 Programma kay-editor | fatta il 1º gennaio 2027 |
 | | M13.2 Selezione e gizmo | fatta il 1º gennaio 2027 |
 | | M13.3 Annulla, ripeti e ispettore | fatta il 1º gennaio 2027, tranne i materiali |
-| | M13.4 Gioca nell'editor | da fare |
+| | M13.4 Gioca nell'editor | fatta il 1º gennaio 2027 |
 | M14 | M14.1 UV delle lightmap e atlante | da fare |
 | | M14.2 Strutture di accelerazione e path tracer | da fare |
 | | M14.3 Denoiser, cuciture e compressione | da fare |
@@ -5721,7 +5721,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 ### M13.4 · Gioca nell'editor (chiude M13)
 
-**Stato:** da fare
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Play copia il livello in un mondo di gioco, dove gira il modulo `game` di M10. Stop scarta il mondo di gioco e torna all'editor.
 
@@ -5735,8 +5735,8 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Lavoro**
 
-- [ ] Play, Pausa e Stop nella barra dell'editor.
-- [ ] Copia del livello nel mondo di gioco.
+- [x] Play, Pausa e Stop nella barra dell'editor.
+- [x] Copia del livello nel mondo di gioco.
 
 **Test**
 
@@ -5748,6 +5748,19 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 **Documenti:** schede `editor.md` e `game.md`; ARCHITECTURE.md §6, §7 e §9; README.md.
 
 **Commit:** `M13.4: gioca nell'editor`
+
+**Note di lavoro**
+
+- **Scelte come nel piano:** secondo mondo in memoria, mouse catturato fino a Esc, partenza dal livello o dalla camera.
+- **Costo.** Sul Ryzen 3 5300U, in `release`, il gioco comincia in circa 2 ms, fino a 7 la prima volta, sia nella stanza sia nel livello di prova, che ha 939 nodi. Poi ogni frame costa di CPU, fisica compresa, 0,13 ms da fermi e 0,31 camminando nella stanza, 0,15 e 0,19 nel livello di prova.
+- **Mentre si gioca si può modificare il livello:** il gioco ha la sua copia, e vede le modifiche al prossimo Play. I modelli nuovi si caricano dopo Stop, perché caricandone uno la libreria può liberare quelli che il gioco sta disegnando.
+- **Solo prima persona, e senza suoni.** La terza persona ha un corpo che è della sandbox, e i suoni chiedono un dispositivo audio aperto: si possono aggiungere.
+- **Un oggetto con una massa lasciato a mezz'aria non cade** finché qualcosa non lo tocca: `addMovableBodies` fa partire tutto addormentato, e il gioco fa lo stesso. Chi mette un vaso a mezz'aria nell'editor si aspetta forse che cada: da decidere, perché cambierebbe anche il gioco.
+- **Codice ripetuto:** `PlaySession` rifà una quarantina di righe di `sandbox/src/Player.cpp` (entrare, camminare, tornare su dopo una caduta). Se arriva un terzo programma, vanno in `game`.
+- **`--play`** comincia subito a giocare: lo usa la prova `kay-editor-smoke`.
+- **Visto solo in catture e nei test:** il driver `offscreen` non sa catturare il mouse, quindi il mouse vero resta da provare.
+
+**M13 chiusa** il 1º gennaio 2027. Il criterio della tappa è soddisfatto; del criterio di M13.3 mancano i materiali.
 
 **Note di lavoro**
 

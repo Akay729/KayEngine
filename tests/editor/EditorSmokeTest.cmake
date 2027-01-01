@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Runs kay-editor as people do, on a level made from nothing: a content folder with the scene of
-# tests/import/data/, kay-cook that makes a level of it and cooks both, and ten frames of the editor, which
-# fails when Vulkan has something to say.
+# tests/import/data/, kay-cook that makes a level of it and cooks both, and ten frames of the editor, and then
+# of the game in it: it fails when Vulkan has something to say.
 #
 #     cmake -DKAY_COOK=<kay-cook> -DKAY_EDITOR=<kay-editor> -DKAY_DATA=<tests/import/data> -DKAY_WORK=<folder>
 #           -P EditorSmokeTest.cmake
@@ -22,3 +22,7 @@ execute_process(
 if(NOT EXISTS "${KAY_WORK}/editor.ppm")
     message(FATAL_ERROR "kay-editor has written no capture")
 endif()
+# The level has no floor: the game runs, and nobody walks.
+execute_process(
+    COMMAND "${KAY_EDITOR}" --content "${content}" --level scene --window 800x600 --frames 10 --play
+    COMMAND_ERROR_IS_FATAL ANY)

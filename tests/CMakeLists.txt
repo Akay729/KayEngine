@@ -131,6 +131,7 @@ add_executable(kay-tests
     editor/LevelEditsTests.cpp
     editor/NodeMoveTests.cpp
     editor/OutlinerPanelTests.cpp
+    editor/PlaySessionTests.cpp
     editor/PropertyGridTests.cpp
     editor/SelectionTests.cpp
     editor/ViewportToolsTests.cpp
@@ -208,6 +209,7 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/Command
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/ModelLibrary.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/NodeMove.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/OutlinerPanel.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/PlaySession.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/PropertyGrid.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Selection.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/ViewportPanel.cpp"

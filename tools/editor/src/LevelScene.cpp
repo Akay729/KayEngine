@@ -163,10 +163,10 @@ u32 LevelScene::nodeOf(u32 entityIndex) const
     return found == m_nodes.end() ? 0 : found->second;
 }
 
-math::Aabb LevelScene::bounds() const
+math::Aabb meshBounds(const scene::Scene& scene)
 {
     math::Aabb bounds;
-    m_scene->world().each<const scene::MeshInstance, const scene::WorldTransform>(
+    scene.world().each<const scene::MeshInstance, const scene::WorldTransform>(
         [&bounds](const scene::MeshInstance& mesh, const scene::WorldTransform& world)
         { bounds.merge(math::transform(world.matrix(), mesh.bounds())); });
     return bounds;

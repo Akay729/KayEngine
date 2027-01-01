@@ -30,6 +30,8 @@ add_executable(kay-editor
     src/NodeMove.h
     src/OutlinerPanel.cpp
     src/OutlinerPanel.h
+    src/PlaySession.cpp
+    src/PlaySession.h
     src/PropertyGrid.cpp
     src/PropertyGrid.h
     src/Selection.cpp
