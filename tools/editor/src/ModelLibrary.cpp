@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "kay/assets/CookedAssets.h"
+#include "kay/assets/CookedIndex.h"
 #include "kay/core/Log.h"
 #include "kay/core/Time.h"
 #include "kay/rhi/Device.h"
@@ -31,11 +32,23 @@ void ModelLibrary::clear()
 
 void ModelLibrary::load(const scene::Level& level, u32 maxImageSize)
 {
+    const std::optional<assets::CookedIndex> index = assets::CookedIndex::load(m_files, m_cookedFolder);
+    const auto keyOf = [&index](const Guid& guid)
+    {
+        if (!index)
+        {
+            return Hash128{};
+        }
+        const auto source = std::ranges::find(index->sources(), guid, &assets::CookedSource::guid);
+        return source != index->sources().end() ? source->key : Hash128{};
+    };
     const auto isHere = [this](const scene::LevelModel& model)
     {
         return std::ranges::find(m_models, model.guid, &Model::guid) != m_models.end();
     };
-    if (!m_models.empty() && std::ranges::none_of(level.models, isHere))
+    const bool madeAgain =
+        std::ranges::any_of(m_models, [&](const Model& model) { return keyOf(model.guid) != model.key; });
+    if (!m_models.empty() && (madeAgain || std::ranges::none_of(level.models, isHere)))
     {
         clear();
     }
@@ -43,19 +56,20 @@ void ModelLibrary::load(const scene::Level& level, u32 maxImageSize)
     {
         if (!isHere(model))
         {
-            loadModel(model, maxImageSize);
+            loadModel(model, keyOf(model.guid), maxImageSize);
         }
     }
     m_device.flushUploads();
 }
 
-void ModelLibrary::loadModel(const scene::LevelModel& source, u32 maxImageSize)
+void ModelLibrary::loadModel(const scene::LevelModel& source, const Hash128& key, u32 maxImageSize)
 {
     const Stopwatch stopwatch;
     const auto index = static_cast<u32>(m_models.size());
     Model& model = m_models.emplace_back();
     model.guid = source.guid;
     model.path = source.path;
+    model.key = key;
     ++m_generation;
 
     std::optional<assets::CookedScene> cooked = assets::openCookedScene(m_files, m_cookedFolder, source.guid);

@@ -207,6 +207,7 @@ TEST_CASE("editor::EditorPreferences: what is written is read again")
     preferences.gizmo.snap = true;
     preferences.gizmo.rotateStep = 5.0f;
     preferences.markers = false;
+    preferences.bakeQuality = kay::editor::BakeQuality::Final;
     CHECK((kay::editor::loadPreferences(content.files, "user:/editor.json") ==
            kay::editor::EditorPreferences{}));
     REQUIRE(kay::editor::savePreferences(content.files, "user:/editor.json", preferences));

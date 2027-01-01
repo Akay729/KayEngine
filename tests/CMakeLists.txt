@@ -145,6 +145,7 @@ add_executable(kay-tests
     editor/CommandHistoryTests.cpp
     editor/EditorDocumentTests.cpp
     editor/EditorTests.cpp
+    editor/LevelBakeTests.cpp
     editor/LevelEditsTests.cpp
     editor/NodeMoveTests.cpp
     editor/OutlinerPanelTests.cpp
@@ -216,15 +217,18 @@ target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/s
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/bake/program/BakeCommand.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/bake/program")
 # And everything of kay-editor but its window and its loop (tests/editor/).
-target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/CommandHistory.cpp"
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/BakePanel.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/CommandHistory.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Editor.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorCommand.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorDocument.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorPreferences.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Gizmo.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/InspectorPanel.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/LevelBake.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/LevelEdits.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/LevelScene.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/LightmapLibrary.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Markers.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/MeshPicker.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/ModelLibrary.cpp"
@@ -250,16 +254,17 @@ kay_add_shaders(kay-test-shaders
             shaders/timer_test.slang shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
-# subfolders hold the test files, of cmake, the program the platform::Process tests run, and of kay-cook, which
-# the sandbox runs when the content changes; the version of project(), which kay/core/Version.h must give.
+# subfolders hold the test files, of cmake, the program the platform::Process tests run, of kay-cook, which the
+# sandbox runs when the content changes, and of kay-bake, which the editor runs; the version of project(), which kay/core/Version.h must give.
 target_compile_definitions(kay-tests PRIVATE
     "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
     "KAY_TEST_SHADER_DIR=\"${kay_test_shader_dir}\""
     "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\""
     "KAY_COOK_COMMAND=\"$<TARGET_FILE:kay-cook>\""
+    "KAY_BAKE_COMMAND=\"$<TARGET_FILE:kay-bake>\""
     "KAY_TEST_PROJECT_VERSION=\"${PROJECT_VERSION}\"")
-add_dependencies(kay-tests kay-cook kay-shaders kay-test-shaders)
+add_dependencies(kay-tests kay-bake kay-cook kay-shaders kay-test-shaders)
 
 add_test(NAME kay-tests COMMAND kay-tests)
 # The same binary again, with only the case that needs to create the first Vulkan instance of its process.
@@ -398,7 +403,7 @@ set_tests_properties(kay-tests-first-instance ${kay_environment_tests} PROPERTIE
 
 # The cases that need ray queries, once more: on the AMD GPUs without the hardware for them, RADV has them only
 # when it is asked. The other drivers do not know the variable. Without a case to run the entry fails.
-add_test(NAME kay-tests-ray-queries COMMAND kay-tests "--test-case=*ray queries*,bake::PathTracer*,bake::bakeLevel*")
+add_test(NAME kay-tests-ray-queries COMMAND kay-tests "--test-case=*ray queries*,bake::PathTracer*,bake::bakeLevel*,editor::LevelBake*")
 set_property(TEST kay-tests-ray-queries PROPERTY ENVIRONMENT "RADV_EXPERIMENTAL=emulate_rt")
 set_property(TEST kay-tests-ray-queries PROPERTY FAIL_REGULAR_EXPRESSION "test cases: +0 ")
 set(kay_extra_suites kay-tests-ray-queries)

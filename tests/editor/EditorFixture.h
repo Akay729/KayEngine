@@ -15,6 +15,7 @@
 
 #include "Cooker.h"
 #include "Editor.h"
+#include "LevelBake.h"
 #include "LevelImporter.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
@@ -65,13 +66,25 @@ struct EditorContent
         options.scene = "scenes/scene.gltf";
         options.level = "levels/scene.level.json";
         REQUIRE(cook::importLevel(options));
-        cook::CookOptions cookOptions;
-        cookOptions.contentFolder = scratch.path();
-        cookOptions.cookedFolder = scratch.path() / assets::kCookedFolder;
-        REQUIRE(cook::cookContent(cookOptions, *jobs).has_value());
+        cookAll();
         REQUIRE(files.mount("content", scratch.path()));
         REQUIRE(files.mount("editor", std::filesystem::path(KAY_TEST_DATA_DIR) / ".." / "content"));
         REQUIRE(files.mount("user", scratch.path() / "user", io::MountAccess::ReadWrite));
+    }
+
+    void cookAll()
+    {
+        cook::CookOptions options;
+        options.contentFolder = scratch.path();
+        options.cookedFolder = scratch.path() / assets::kCookedFolder;
+        const std::optional<cook::CookReport> report = cook::cookContent(options, *jobs);
+        REQUIRE(report.has_value());
+        CHECK(report->failed == 0);
+    }
+
+    [[nodiscard]] editor::BakeTools bakeTools() const
+    {
+        return {KAY_COOK_COMMAND, KAY_BAKE_COMMAND, scratch.path()};
     }
 
     [[nodiscard]] std::filesystem::path levelPath() const
@@ -109,6 +122,7 @@ struct EditorFixture : EditorContent
         desc.log = &*log;
         desc.shaderFolder = KAY_SHADER_DIR;
         desc.levelFolder = scratch.path() / "levels";
+        desc.bakeTools = bakeTools();
         desc.remember = remember;
         return editor::Editor::create(desc);
     }

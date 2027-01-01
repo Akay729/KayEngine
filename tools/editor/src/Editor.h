@@ -10,7 +10,9 @@
 #include "EditorDocument.h"
 #include "EditorPreferences.h"
 #include "InspectorPanel.h"
+#include "LevelBake.h"
 #include "LevelScene.h"
+#include "LightmapLibrary.h"
 #include "MeshPicker.h"
 #include "ModelLibrary.h"
 #include "OutlinerPanel.h"
@@ -74,7 +76,10 @@ struct EditorDesc
     const LogHistory* log = nullptr;
     std::filesystem::path shaderFolder; // bin/shaders/ next to the program
     std::filesystem::path levelFolder;  // where the dialogs start
-    std::filesystem::path layoutPath;   // where ImGui keeps the places of the windows; empty: nowhere
+    // For the lightmaps: the folder is the one of "content:/". Without the programs they are shown, and not
+    // computed.
+    BakeTools bakeTools;
+    std::filesystem::path layoutPath; // where ImGui keeps the places of the windows; empty: nowhere
     // Reads what was left by the runs before, and writes for those after.
     bool remember = false;
 };
@@ -124,6 +129,17 @@ public:
     // Whether the mouse and the keys are of who plays, or of the camera.
     [[nodiscard]] bool holdsMouse() const { return m_mouseHeld; }
 
+    // What the button of the window "Lightmaps" does: saves the level and computes its lightmaps while the
+    // editor goes on, with the quality of the preferences; once they are ready they are in the 3D view, or,
+    // while somebody plays, when they stop. False when they cannot be computed: bakeObstacle says why, or the
+    // log, when the level cannot be saved.
+    bool startBake();
+    // Nothing when there is none: the lightmaps that the level had stay.
+    void cancelBake() { m_bake.cancel(); }
+    [[nodiscard]] const LevelBake& bake() const { return m_bake; }
+    // Why the lightmaps of the level that is open cannot be computed; nullptr when they can.
+    [[nodiscard]] const char* bakeObstacle() const;
+
     // Once per iteration, before Device::beginFrame, `frameNanoseconds` after the last call: does what the
     // menu and the dialogs have asked for, and moves the camera.
     void update(const platform::Input& input, u64 frameNanoseconds);
@@ -140,6 +156,7 @@ public:
     [[nodiscard]] LevelScene& levelScene() { return m_levelScene; }
     [[nodiscard]] Selection& selection() { return m_selection; }
     [[nodiscard]] const ModelLibrary& library() const { return m_library; }
+    [[nodiscard]] const LightmapLibrary& lightmaps() const { return m_lightmaps; }
     [[nodiscard]] const ViewportPanel& viewport() const { return m_viewport; }
     [[nodiscard]] const ViewportTools& tools() const { return m_tools; }
     [[nodiscard]] render::RenderSettings& settings() { return m_settings; }
@@ -165,6 +182,7 @@ private:
         Play, // or stop
         Pause,
         OneStep,
+        Bake,
     };
     // What the menu Add makes.
     enum class NewNode : u8
@@ -198,8 +216,14 @@ private:
     void addMesh(const CatalogMesh& mesh);
     // In front of the camera, where one sees it.
     void addInFront(scene::Level next, scene::LevelNode node, std::string name);
-    // Loads the models that have come into the level since the last time.
+    // Loads the models of the level that are not here yet, and all of them again when kay-cook has made one
+    // since; the other, only when the level has others than the last time.
+    void loadModels();
     void loadNewModels();
+    // The level has another file, or none.
+    void findContentPath();
+    // Goes on with the lightmaps, and shows them when they are ready.
+    void updateBake();
     void showDialog(platform::FileDialogKind kind);
     void takeDialogResult();
     // The actions, and what they move: the camera, or the game.
@@ -218,6 +242,7 @@ private:
     void drawTools();
     void drawQuestion();
     void drawStatistics();
+    void drawBake();
     [[nodiscard]] bool addView(render::RenderGraph& graph, render::GraphTexture image);
     // What the 3D view shows: the level, or the game.
     [[nodiscard]] scene::Scene& shownScene() { return m_play ? m_play->scene() : m_levelScene.scene(); }
@@ -231,6 +256,11 @@ private:
 
     EditorDocument m_document;
     ModelLibrary m_library;
+    // Of the level inside the content folder, as "levels/room.level.json": empty when it has no file there.
+    std::string m_contentPath;
+    LightmapLibrary m_lightmaps; // of the level
+    LevelBake m_bake;
+    bool m_hasNewLightmaps = false;                // ready, and not here yet
     std::vector<scene::LevelModel> m_loadedModels; // those of the level when the library loaded them
     LevelScene m_levelScene;
     Selection m_selection;

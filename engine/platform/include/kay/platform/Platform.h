@@ -31,6 +31,10 @@ struct PlatformDesc
     // SDL video driver, e.g. "offscreen" to run without a display (tests). Empty: SDL picks one. The
     // SDL_VIDEO_DRIVER environment variable takes precedence either way.
     std::string videoDriver;
+    // Whether the system's request to end (SIGINT, as Ctrl+C in a terminal, and SIGTERM) only asks the window
+    // to close, which the program sees in pumpEvents. false for a program that never calls it, and would go
+    // on for ever: then the request ends it at once.
+    bool endsThroughEvents = true;
 };
 
 // Owns SDL: its video and its gamepads. Create one per process, before any Window, and destroy it after every

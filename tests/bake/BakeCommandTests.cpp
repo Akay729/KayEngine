@@ -18,6 +18,7 @@
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Image.h"
 #include "kay/assets/Lightmaps.h"
+#include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/game/LevelLightmaps.h"
@@ -81,9 +82,20 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
     options.shaderFolder = KAY_SHADER_DIR;
     options.samples = 4;
     options.light.sky = {100.0f, 200.0f, 400.0f};
+    std::vector<kay::f32> steps;
+    options.onProgress = [&steps](kay::f32 done, kay::f64 secondsLeft)
+    {
+        steps.push_back(done);
+        CHECK(secondsLeft >= 0.0);
+    };
     std::optional<BakeReport> report = kay::bake::bakeLevel(options, *jobs);
     REQUIRE(report.has_value());
     CHECK_FALSE(report->upToDate);
+    // It says at least when the rays are over, once.
+    REQUIRE_FALSE(steps.empty());
+    CHECK(std::ranges::is_sorted(steps));
+    CHECK(steps.back() == 1.0f);
+    CHECK(std::ranges::count(steps, 1.0f) == 1);
     const auto lit = static_cast<usize>(std::ranges::count(kay::scene::lightmapNodes(*level), true));
     CHECK(report->objects == lit);
     CHECK(report->pages == 1);
@@ -97,6 +109,16 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
     report = kay::bake::bakeLevel(options, *jobs);
     REQUIRE(report.has_value());
     CHECK_FALSE(report->upToDate);
+
+    // In the background the steps are shorter, and the light is the same.
+    const std::filesystem::path file = content.folder() / kay::import::lightmapFilePath(kLevelPath);
+    const auto before = kay::readBinaryFile(file);
+    REQUIRE(before.has_value());
+    options.force = true;
+    options.background = true;
+    REQUIRE(kay::bake::bakeLevel(options, *jobs).has_value());
+    CHECK((kay::readBinaryFile(file) == before));
+    options.force = false;
 
     // What the game reads: a place for each object, and a page that is not black.
     CHECK(content.cook().failed == 0);

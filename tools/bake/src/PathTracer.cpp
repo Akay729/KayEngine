@@ -450,20 +450,20 @@ void PathTracer::Impl::dispatch(rhi::CommandList& commands, rhi::PipelineHandle 
     commands.bufferBarriers({&sums, 1});
 }
 
-void PathTracer::record(rhi::CommandList& commands, u32 samples, u32 maxRays)
+u32 PathTracer::record(rhi::CommandList& commands, u32 samples, u32 maxRays)
 {
     Impl& impl = *m_impl;
     if (isDone(samples))
     {
-        return;
+        return 0;
     }
     if (impl.directDone < impl.texelCount)
     {
-        const u32 count =
-            std::min(wholeGroups(maxRays / std::max(impl.lightCount, 1u)), impl.texelCount - impl.directDone);
+        const u32 lamps = std::max(impl.lightCount, 1u);
+        const u32 count = std::min(wholeGroups(maxRays / lamps), impl.texelCount - impl.directDone);
         impl.dispatch(commands, impl.direct, impl.directDone, count, 0);
         impl.directDone += count;
-        return;
+        return count * lamps;
     }
     // At each bounce, a ray that looks for a surface and one toward a lamp. The bounces are not known before:
     // the paths that can end at random go on for a few more.
@@ -475,7 +475,7 @@ void PathTracer::record(rhi::CommandList& commands, u32 samples, u32 maxRays)
         const u32 count = std::clamp(paths / impl.texelCount, 1u, samples - impl.samplesDone);
         impl.dispatch(commands, impl.indirect, 0, impl.texelCount, count);
         impl.samplesDone += count;
-        return;
+        return impl.texelCount * count * 2 * bounces;
     }
     const u32 count = std::min(chunk, impl.texelCount - impl.nextTexel);
     impl.dispatch(commands, impl.indirect, impl.nextTexel, count, 1);
@@ -485,6 +485,7 @@ void PathTracer::record(rhi::CommandList& commands, u32 samples, u32 maxRays)
         impl.nextTexel = 0;
         ++impl.samplesDone;
     }
+    return count * 2 * bounces;
 }
 
 bool PathTracer::isDone(u32 samples) const

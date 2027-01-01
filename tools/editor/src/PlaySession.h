@@ -30,6 +30,7 @@ class FileSystem;
 namespace kay::editor
 {
 
+class LightmapLibrary;
 class ModelLibrary;
 
 // Everything that it points to must outlive the session, but for the level, which is read only to make it.
@@ -37,6 +38,7 @@ struct PlayDesc
 {
     const scene::Level* level = nullptr;
     const ModelLibrary* library = nullptr; // with the models of the level
+    const LightmapLibrary* lightmaps = nullptr;
     const io::FileSystem* files = nullptr;
     JobSystem* jobs = nullptr;
     std::string_view cookedFolder; // of the shapes of the meshes: "content:/.cooked"

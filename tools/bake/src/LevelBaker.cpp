@@ -21,6 +21,7 @@
 #include "kay/core/Hash.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
+#include "kay/core/Time.h"
 #include "kay/import/Ktx2Writer.h"
 #include "kay/import/TextureBuilder.h"
 #include "kay/rhi/CommandList.h"
@@ -32,8 +33,34 @@ namespace kay::bake
 namespace
 {
 
-// Of each step: at most 126 ms on the slowest GPU that was measured, a Radeon that emulates the ray queries.
-constexpr u32 kRaysPerStep = 1u << 20u;
+// How many rays the GPU does in the time of a step, from how long it takes for those before.
+class StepSize
+{
+public:
+    explicit StepSize(f64 seconds) : m_seconds(seconds) {}
+
+    [[nodiscard]] u32 rays() const { return m_rays; }
+    void onDone(u32 rays, f64 seconds)
+    {
+        if (rays < m_rays / 2)
+        {
+            return; // the last ones: waiting for them counts more than they do
+        }
+        const f64 wanted = rays * m_seconds / std::max(seconds, 1e-6);
+        // Not all at once: one step can be slow because of another program.
+        m_rays = std::clamp(static_cast<u32>(std::min<f64>(wanted, kMost)), m_rays / 2, m_rays * 2);
+        m_rays = std::clamp(m_rays, kFewest, kMost);
+    }
+
+private:
+    static constexpr u32 kFewest = 1u << 14u;
+    // At the beginning: 30 ms on the slowest GPU that was measured, a Radeon that emulates the ray queries.
+    static constexpr u32 kFirst = 1u << 18u;
+    static constexpr u32 kMost = 1u << 27u;
+
+    f64 m_seconds;
+    u32 m_rays = kFirst;
+};
 
 // An image with one level, made of `pixels`.
 [[nodiscard]] assets::Image pageImage(const LightmapImage& page, assets::PixelFormat format,
@@ -116,6 +143,8 @@ struct LevelBaker::Impl
     Denoiser denoiser;
     Bc6hEncoder encoder;
     import::BakedLightmaps result;
+    StepSize lampStep;   // of the rays toward the lamps alone
+    StepSize bounceStep; // of the others
     bool pageBegun = false;
     u64 texelsDone = 0; // of the pages that have finished
 
@@ -213,10 +242,10 @@ std::optional<LevelBaker> LevelBaker::create(rhi::Device& device, const render::
     std::vector<std::vector<LightmapSeam>> seams = findLightmapSeams(*atlas, asset);
     import::BakedLightmaps result;
     result.places = bakedPlaces(level, asset, *atlas);
-    return LevelBaker(std::unique_ptr<Impl>(
-        new Impl{device, jobs, desc.samples, 1.0f / level.lightmaps.texelsPerMeter, std::move(*atlas),
-                 std::move(gBuffer), std::move(seams), std::move(*tracer), std::move(*denoiser),
-                 std::move(*encoder), std::move(result)}));
+    return LevelBaker(std::unique_ptr<Impl>(new Impl{
+        device, jobs, desc.samples, 1.0f / level.lightmaps.texelsPerMeter, std::move(*atlas),
+        std::move(gBuffer), std::move(seams), std::move(*tracer), std::move(*denoiser), std::move(*encoder),
+        std::move(result), StepSize(desc.stepSeconds), StepSize(desc.stepSeconds)}));
 }
 
 bool LevelBaker::isDone() const
@@ -237,8 +266,17 @@ bool LevelBaker::step()
     }
     if (!impl.tracer.isDone(impl.samples))
     {
-        return impl.device.submitImmediate([&impl](rhi::CommandList& commands)
-                                           { impl.tracer.record(commands, impl.samples, kRaysPerStep); });
+        // Those toward the lamps, which come first, take another time.
+        StepSize& size = impl.tracer.isDone(0) ? impl.bounceStep : impl.lampStep;
+        u32 rays = 0;
+        const Stopwatch stopwatch;
+        if (!impl.device.submitImmediate([&](rhi::CommandList& commands)
+                                         { rays = impl.tracer.record(commands, impl.samples, size.rays()); }))
+        {
+            return false; // logged
+        }
+        size.onDone(rays, stopwatch.elapsedSeconds());
+        return true;
     }
     impl.pageBegun = false;
     return impl.finishPage();

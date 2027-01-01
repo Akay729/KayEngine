@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <cmath>
+#include <csignal>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -8,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include "kay/core/Environment.h"
+#include "kay/platform/Input.h"
 #include "kay/platform/Platform.h"
 #include "kay/platform/Window.h"
 
@@ -82,6 +84,52 @@ TEST_CASE("platform::Window: the window opened last has the keyboard")
     REQUIRE(other.has_value());
     CHECK(other->hasFocus());
     CHECK_FALSE(window->hasFocus());
+}
+
+TEST_CASE("platform::Platform: a request to end closes the window, or ends the program at once")
+{
+    // Without the handlers of doctest, as in a program: SDL leaves alone a signal that has one.
+    struct DefaultHandlers
+    {
+        void (*interrupt)(int) = std::signal(SIGINT, SIG_DFL);
+        void (*terminate)(int) = std::signal(SIGTERM, SIG_DFL);
+        ~DefaultHandlers()
+        {
+            std::signal(SIGINT, interrupt);
+            std::signal(SIGTERM, terminate);
+        }
+    };
+    const DefaultHandlers handlers;
+    kay::platform::PlatformDesc desc;
+    desc.videoDriver = "offscreen";
+    const auto hasHandler = [](int signal)
+    {
+        void (*const handler)(int) = std::signal(signal, SIG_DFL);
+        std::signal(signal, handler);
+        return handler != SIG_DFL;
+    };
+
+    SUBCASE("a window that closes")
+    {
+        std::optional<kay::platform::Platform> platform = kay::platform::Platform::create(desc);
+        REQUIRE(platform.has_value());
+        std::optional<kay::platform::Window> window = kay::platform::Window::create(*platform, {});
+        REQUIRE(window.has_value());
+        REQUIRE(hasHandler(SIGTERM)); // or this ends the tests
+        CHECK(hasHandler(SIGINT));
+        CHECK(std::raise(SIGTERM) == 0);
+        kay::platform::Input input;
+        platform->pumpEvents(*window, input);
+        CHECK(window->shouldClose());
+    }
+    SUBCASE("a program without events")
+    {
+        desc.endsThroughEvents = false;
+        const std::optional<kay::platform::Platform> platform = kay::platform::Platform::create(desc);
+        REQUIRE(platform.has_value());
+        CHECK_FALSE(hasHandler(SIGTERM));
+        CHECK_FALSE(hasHandler(SIGINT));
+    }
 }
 
 // Run by the kay-tests-user-data-path entry of ctest, which points XDG_DATA_HOME into the build folder so

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -25,6 +26,12 @@ struct BakeOptions
     PathTracerSettings light;
     // Compute it again, also when nothing has changed.
     bool force = false;
+    // Leave the GPU to the other programs more often, as for who works in the editor meanwhile: it takes
+    // longer, and the lightmaps are the same.
+    bool background = false;
+    // Called a few times a second while the rays go on, and when they are over: how much of them is done,
+    // from 0 to 1, and about how many seconds are left. What comes after them has no measure. Can be empty.
+    std::function<void(f32 done, f64 secondsLeft)> onProgress;
 };
 
 struct BakeReport
@@ -40,5 +47,9 @@ struct BakeReport
 // made, and the level too: one that has changed since is an error. To put the result in the game, run
 // kay-cook again. nullopt, after logging why, when it cannot: the file that was there stays.
 [[nodiscard]] std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs);
+
+// A line for the program that has started this one, with what BakeOptions::onProgress gives:
+// "progress 0.4250 31.5", and the end of the line. kay-editor reads them (editor::lastBakeProgress).
+[[nodiscard]] std::string progressLine(f32 done, f64 secondsLeft);
 
 } // namespace kay::bake

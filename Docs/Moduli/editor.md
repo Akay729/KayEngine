@@ -1,12 +1,12 @@
 # editor
 
-> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Oggetti e luci si scelgono con un clic e si spostano con i gizmo (M13.2), si aggiungono, si cancellano e si cambiano nell'ispettore, e ogni modifica si annulla (M13.3). Play fa giocare il livello nella vista 3D, e Stop riporta a modificarlo (M13.4). È l'editor minimo di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
+> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Oggetti e luci si scelgono con un clic e si spostano con i gizmo (M13.2), si aggiungono, si cancellano e si cambiano nell'ispettore, e ogni modifica si annulla (M13.3). Play fa giocare il livello nella vista 3D, e Stop riporta a modificarlo (M13.4). Una finestra calcola le lightmap e le mostra (M14.4). È l'editor minimo di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
 
 | | |
 | --- | --- |
 | Programma | `build/<preset>/bin/kay-editor`, in `tools/editor/` |
 | Si compila con | `KAY_BUILD_EDITOR` (acceso di default; vuole anche la sandbox, di cui usa i contenuti) |
-| Dipende da | tutti i moduli dell'engine; il gioco non lo collega mai |
+| Dipende da | tutti i moduli dell'engine; il gioco non lo collega mai. Lancia `kay-cook` e [`kay-bake`](bake.md), quelli della stessa build |
 
 ## A cosa serve
 
@@ -41,6 +41,7 @@ Esce con codice 1 anche quando la validation o il loader Vulkan hanno segnalato 
 | Viewport | la vista 3D, disegnata dallo stesso [`Renderer`](render.md#il-frame-standard) del gioco in un'immagine grande quanto la finestra; in alto a sinistra gli strumenti |
 | Outliner | i nodi del livello ad albero, con il loro tipo; un clic li sceglie, e chi si sceglie nella vista si vede anche qui. Trascinando un nodo su un altro lo si fa suo figlio, e nel vuoto lo si stacca: resta dov'è nel mondo. La riga in alto cerca un nome, e allora i nodi trovati stanno uno sotto l'altro |
 | Inspector | i campi del nodo scelto per ultimo: nome, posa, mesh, luce, massa, punto di partenza |
+| Lightmaps | [calcola le lightmap](#calcolare-le-lightmap) del livello, e sceglie come guardarle |
 | KayEngine | il [pannello di debug](render.md#il-pannello) del gioco: tempi di ogni pass, ultimi frame, memoria, impostazioni; in fondo i numeri del livello e il posto della camera |
 | Console | il log e le [variabili](render.md#la-console) |
 
@@ -106,6 +107,30 @@ Play, in mezzo alla barra dei menu, fa partire il gioco nella vista 3D: si cammi
 
 Sul Ryzen 3 5300U, in `release`, il gioco comincia in circa 2 ms, fino a 7 la prima volta, sia nella stanza sia nel livello di prova, che ha 939 nodi. Poi ogni frame costa di CPU, fisica compresa, 0,13 ms da fermi e 0,31 camminando nella stanza, 0,15 e 0,19 nel livello di prova.
 
+### Calcolare le lightmap
+
+La finestra "Lightmaps" calcola la luce che rimbalza tra gli oggetti fermi del livello, mentre si continua a lavorare.
+
+1. Si sceglie la qualità: resta da un avvio all'altro.
+2. "Bake" salva il livello, se serve, e comincia; una barra dice a che punto è.
+3. Quando ha finito, la luce nuova è nella vista 3D. Se qualcuno sta giocando, arriva dopo Stop.
+
+| Qualità | Campioni per texel | Per cosa | Nella stanza, sulla Radeon del Ryzen 3 5300U |
+| --- | --- | --- | --- |
+| Preview | 16 | vedere dove va la luce; ci sono macchie | meno di un minuto |
+| Medium | 256 | quasi a posto: qualche alone sulle superfici strette | circa 4 minuti (stima) |
+| Final | 1.024 | il gioco | circa un quarto d'ora (stima) |
+
+- **"Cancel" ferma tutto subito**, e restano le lightmap di prima. Anche chiudere l'editor ferma il calcolo.
+- **Ogni calcolo prende il posto di quello prima:** un'anteprima sostituisce anche il risultato finale.
+- **"Show"** mostra il livello, la luce delle lightmap da sola, o i loro texel. "In the 3D view" le spegne, per fare un confronto.
+- **Un oggetto spostato** tiene la luce del posto di prima, finché non si ricalcola. Uno nuovo, o a cui si cambia la mesh, intanto sta senza.
+- **Cosa entra nel calcolo** si decide nell'ispettore: il modo di ogni luce (`bakeMode`), la densità di un oggetto, che a 0 lo esclude, e se ciò che emette conta. La densità di tutto il livello e la dimensione delle pagine si scrivono ancora nel [file](scene.md#le-lightmap-di-un-livello).
+- **Il livello deve stare nella cartella dei contenuti**, dove `kay-cook` lo trova.
+- **Serve una GPU con le ray query.** Su una AMD che non ha l'hardware per i raggi si lancia l'editor così: `RADV_EXPERIMENTAL=emulate_rt ./build/release/bin/kay-editor`. Senza, la finestra dice che cosa manca.
+
+Il calcolo lo fanno `kay-cook` e `kay-bake`, lanciati come programmi a parte: un problema della GPU là non fa perdere ciò che qui non è ancora salvato. `kay-bake` lavora a passi di 25 ms, per lasciare la GPU alla vista 3D. Sulla Radeon, con la stanza in una finestra 1600×900, un frame passa in media da 7 a 13 ms, con punte di 31; il calcolo dura un quinto di più che da riga di comando.
+
 ### Aprire e salvare
 
 - I dialoghi sono quelli del sistema ([platform](platform.md#scegliere-un-file)): su Linux il portale del desktop, o `zenity`.
@@ -125,6 +150,8 @@ Sul Ryzen 3 5300U, in `release`, il gioco comincia in circa 2 ms, fino a 7 la pr
 | `LevelScene` | la `scene::Scene` che lo mostra: segue il documento, aggiornando ciò che è cambiato o rifacendosi da capo quando cambiano nodi, mesh o stanze |
 | `PlaySession` | il livello mentre si gioca: una `scene::Scene` e un `physics::PhysicsWorld` suoi, fatti da una copia del livello, in cui girano i sistemi di [game](game.md) |
 | `ModelLibrary` | i modelli cotti che il livello usa, interi e sulla GPU |
+| `LightmapLibrary` | le lightmap cotte del livello sulla GPU, e quali oggetti le hanno ancora |
+| `LevelBake`, `BakePanel` | i programmi che calcolano le lightmap, uno dopo l'altro, e la finestra che li comanda |
 | `ViewportPanel` | l'immagine della vista 3D, che si rifà quando la finestra cambia dimensione |
 | `Selection` | i nodi scelti, e quello scelto per ultimo |
 | `NodeMove` | sposta i nodi scelti come un blocco, e ridà a ciascuno la sua posa rispetto al genitore |
@@ -144,10 +171,11 @@ Conta il documento: la scena si costruisce da lui e non il contrario, quindi sal
 ## Cosa manca
 
 - Le mesh di un livello si caricano tutte prima del primo frame: la stanza di prova ferma il programma per un attimo.
-- Chi cambia un glTF mentre l'editor è aperto deve riaprire il livello.
+- Chi cambia un glTF mentre l'editor è aperto deve rifare i file cotti e riaprire il livello.
 - Un solo livello aperto alla volta, e una sola vista.
-- Non si modificano i materiali, che restano del glTF: servirebbe un file loro, e quel formato non è ancora deciso.
-- Non si modificano celle, portali e impostazioni del livello. Le prime due restano quelle che arrivano dal glTF, le ultime si scrivono nel file.
+- Non si modificano i materiali, che restano del glTF: ognuno avrà un file suo, con il suo GUID. È deciso dal 1º gennaio 2027, e resta da fare.
+- Non si modificano celle, portali e impostazioni del livello, comprese quelle delle lightmap. Le prime due restano quelle che arrivano dal glTF, le altre si scrivono nel file.
+- Le lightmap si calcolano con il cielo nero e le superfici luminose come dicono i materiali: altri valori si danno solo a [`kay-bake`](bake.md#calcolare-un-livello) da riga di comando.
 - Nell'editor si gioca in prima persona e senza suoni; la terza persona e i suoni sono nella sandbox, con `--level`.
 - L'ispettore cambia un nodo alla volta.
 - Un modello resta nell'elenco del livello anche quando se ne cancella l'ultima mesh.

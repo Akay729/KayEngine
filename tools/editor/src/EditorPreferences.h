@@ -6,6 +6,7 @@
 
 #include "Gizmo.h"
 #include "kay/core/Reflection.h"
+#include "kay/core/Types.h"
 
 namespace kay::io
 {
@@ -14,6 +15,15 @@ class FileSystem;
 
 namespace kay::editor
 {
+
+// How many samples kay-bake takes for each texel of the lightmaps: four times as many take four times as
+// long.
+enum class BakeQuality : u8
+{
+    Preview, // where the light goes, with stains
+    Medium,  // a few faint stains on narrow surfaces
+    Final,   // for the game
+};
 
 // What the editor remembers of who uses it, from a run to the next. Where the windows are is in a file of
 // ImGui's.
@@ -24,10 +34,12 @@ struct EditorPreferences
     bool markers = true; // in the 3D view, where the nodes without a mesh are
     // Who plays starts where the camera of the editor is, and not where the level says.
     bool playFromCamera = false;
+    BakeQuality bakeQuality = BakeQuality::Medium;
 
     [[nodiscard]] bool operator==(const EditorPreferences& other) const = default;
 };
 
+KAY_DESCRIBED(BakeQuality);
 KAY_DESCRIBED(GizmoSettings);
 KAY_DESCRIBED(EditorPreferences);
 

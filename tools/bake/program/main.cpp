@@ -26,6 +26,7 @@ namespace
 {
 
 using kay::f32;
+using kay::f64;
 using kay::u32;
 using kay::usize;
 
@@ -47,6 +48,10 @@ constexpr std::string_view kUsage =
     "                 variable r.emissiveScale of the game (default: 1)\n"
     "  --seed N       another number gives another noise (default: 1)\n"
     "  --force        compute them again, also when nothing has changed\n"
+    "  --background   leave the GPU to the other programs more often: it takes longer\n"
+    "  --progress     write how it goes for a program that reads it, a few lines a second: \"progress\", "
+    "the\n"
+    "                 part that is done, from 0 to 1, and about how many seconds are left\n"
     "  --threads N    the threads to use, from 1 to 256 (default: one for each hardware thread)\n"
     "  --version      print the version and exit\n"
     "  --help         print this text and exit\n"
@@ -112,6 +117,21 @@ template <typename T>
         if (argument == "--force")
         {
             options.bake.force = true;
+            continue;
+        }
+        if (argument == "--background")
+        {
+            options.bake.background = true;
+            continue;
+        }
+        if (argument == "--progress")
+        {
+            options.bake.onProgress = [](f32 done, f64 secondsLeft)
+            {
+                const std::string line = kay::bake::progressLine(done, secondsLeft);
+                std::fwrite(line.data(), 1, line.size(), stdout);
+                std::fflush(stdout); // a pipe would keep it
+            };
             continue;
         }
         if (argument == "--version")
@@ -201,6 +221,7 @@ int main(int argc, char** argv)
     platformDesc.appName = "KayEngine Baker";
     platformDesc.appIdentifier = "kayengine.baker";
     platformDesc.videoDriver = "offscreen"; // it has no window
+    platformDesc.endsThroughEvents = false;
     const std::optional<kay::platform::Platform> platform = kay::platform::Platform::create(platformDesc);
     kay::JobSystemDesc jobsDesc;
     jobsDesc.threadCount = options->threads;

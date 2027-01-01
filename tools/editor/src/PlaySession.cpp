@@ -70,7 +70,7 @@ PlaySession::PlaySession(const PlayDesc& desc) : m_physics(*desc.jobs, physicsWo
     const Stopwatch stopwatch;
     game::registerComponents(m_scene.world());
     m_scene.camera() = desc.camera;
-    m_entities = addLevel(m_scene, *desc.level, *desc.library);
+    m_entities = addLevel(m_scene, *desc.level, *desc.library, *desc.lightmaps);
     m_scene.updateTransforms();
     addBodies(desc);
     if (!desc.fromCamera)

@@ -11,6 +11,9 @@
 namespace kay::editor
 {
 
+KAY_REFLECT_ENUM(BakeQuality, "editor.BakeQuality", KAY_ENUM_VALUE(Preview, "preview"),
+                 KAY_ENUM_VALUE(Medium, "medium"), KAY_ENUM_VALUE(Final, "final"))
+
 KAY_REFLECT(GizmoSettings, "editor.Gizmo", 1,
             KAY_FIELD(local, .description = "Along the axes of the node, and not those of the world"),
             KAY_FIELD(snap, .description = "By whole steps"),
@@ -24,7 +27,8 @@ KAY_REFLECT(EditorPreferences, "editor.Preferences", 1,
             KAY_FIELD(lastLevel, .description = "The level that was open last"),
             KAY_FIELD(gizmo, .description = "How the gizmo moves things"),
             KAY_FIELD(markers, .description = "Shows where the lights and the empty nodes are"),
-            KAY_FIELD(playFromCamera, .description = "Who plays starts where the camera of the editor is"))
+            KAY_FIELD(playFromCamera, .description = "Who plays starts where the camera of the editor is"),
+            KAY_FIELD(bakeQuality, .description = "How much kay-bake works on the lightmaps"))
 
 EditorPreferences loadPreferences(const io::FileSystem& files, std::string_view path)
 {

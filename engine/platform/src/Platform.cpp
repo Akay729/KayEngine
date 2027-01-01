@@ -191,6 +191,11 @@ std::optional<Platform> Platform::create(const PlatformDesc& desc)
         logDebug("Video driver '{}' not requested: {}", desc.videoDriver, SDL_GetError());
     }
 
+    if (!SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, desc.endsThroughEvents ? "0" : "1"))
+    {
+        logDebug("SDL decides about the signals by itself: {}", SDL_GetError()); // as above
+    }
+
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         logError("SDL_Init failed: {}", SDL_GetError());

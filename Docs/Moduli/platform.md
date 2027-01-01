@@ -59,6 +59,7 @@ Assegna i campi uno per uno, come qui: con `-Wextra` un inizializzatore designat
 | `appName`, `appVersion` | `"KayEngine"`, la versione dell'engine (`kay::versionString()`) | Nome e versione dell'applicazione |
 | `appIdentifier` | `"kayengine"` | Identificativo con cui il desktop riconosce l'applicazione |
 | `videoDriver` | vuoto | Driver video di SDL. Vuoto: sceglie SDL; `"offscreen"`: niente display. La variabile d'ambiente `SDL_VIDEO_DRIVER` ha sempre la precedenza |
+| `endsThroughEvents` | `true` | Una richiesta di chiudersi dal sistema (Ctrl+C in un terminale, SIGTERM) chiede alla finestra di chiudersi, e il programma la vede in `pumpEvents`. `false` per un programma che non chiama mai `pumpEvents`, come `kay-bake`: lì la richiesta lo termina subito, mentre altrimenti andrebbe persa |
 
 | Campo di `WindowDesc` | Default | Significato |
 | --- | --- | --- |

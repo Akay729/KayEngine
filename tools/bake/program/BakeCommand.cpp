@@ -30,6 +30,8 @@ namespace
 // Goes up when the same level gives another light: then the lightmaps are not up to date any more.
 constexpr u32 kBakeVersion = 1;
 constexpr f64 kSecondsBetweenReports = 10.0;
+constexpr f64 kSecondsBetweenCalls = 0.25; // of BakeOptions::onProgress
+constexpr f64 kBackgroundStep = 0.025;     // LevelBakerDesc::stepSeconds with BakeOptions::background
 
 constexpr std::string_view kCooked = "content:/.cooked";
 
@@ -116,10 +118,12 @@ struct CookedLevel
 }
 
 // Goes on to the end, and tells how it goes from time to time.
-[[nodiscard]] bool run(LevelBaker& baker)
+[[nodiscard]] bool run(LevelBaker& baker, const std::function<void(f32, f64)>& onProgress)
 {
     const Stopwatch stopwatch;
     f64 nextReport = kSecondsBetweenReports;
+    f64 nextCall = 0.0;
+    f32 told = 0.0f;
     while (!baker.isDone())
     {
         if (!baker.step())
@@ -128,11 +132,22 @@ struct CookedLevel
         }
         const f64 seconds = stopwatch.elapsedSeconds();
         const LevelBakerProgress progress = baker.progress();
-        if (seconds >= nextReport && progress.done > 0.0f && !baker.isDone())
+        if (progress.done <= 0.0f)
+        {
+            continue;
+        }
+        const f64 secondsLeft = seconds * (1.0 / static_cast<f64>(progress.done) - 1.0);
+        if (onProgress && told < 1.0f && (seconds >= nextCall || progress.done >= 1.0f))
+        {
+            nextCall = seconds + kSecondsBetweenCalls;
+            told = progress.done;
+            onProgress(progress.done, secondsLeft);
+        }
+        if (seconds >= nextReport && !baker.isDone())
         {
             nextReport = seconds + kSecondsBetweenReports;
             logInfo("Page {} of {}, {:.0f}%: about {:.0f} s to go", progress.page + 1, progress.pageCount,
-                    100.0f * progress.done, seconds * (1.0 / static_cast<f64>(progress.done) - 1.0));
+                    100.0f * progress.done, secondsLeft);
         }
     }
     return true;
@@ -199,6 +214,10 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
     desc.encoder = *encoder;
     desc.samples = options.samples;
     desc.light = options.light;
+    if (options.background)
+    {
+        desc.stepSeconds = kBackgroundStep;
+    }
     std::optional<LevelBaker> baker =
         LevelBaker::create(*device, gpuAssets, *firstMesh, cooked->level, *asset, desc, jobs);
     if (!baker)
@@ -209,7 +228,7 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
     logInfo("{} on {}: {} objects, {} pages, {:.2f} million texels, {} samples each", options.level,
             device->gpuInfo().name, whole.objects, whole.pageCount, static_cast<f64>(whole.texels) / 1e6,
             options.samples);
-    if (!run(*baker))
+    if (!run(*baker, options.onProgress))
     {
         return std::nullopt; // logged
     }
@@ -223,6 +242,11 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
     report.pages = whole.pageCount;
     report.texels = whole.texels;
     return report;
+}
+
+std::string progressLine(f32 done, f64 secondsLeft)
+{
+    return std::format("progress {:.4f} {:.1f}\n", done, secondsLeft);
 }
 
 } // namespace kay::bake

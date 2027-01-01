@@ -136,9 +136,10 @@ public:
     // False, after logging why, when there is no room for them.
     [[nodiscard]] bool begin(std::span<const LightmapTexel> texels);
     // One dispatch, of about `maxRays` rays, that goes on toward `samples` samples for each texel; nothing
-    // when they are already there. The GPU must not be kept busy for seconds, or the system takes it away
-    // from the program.
-    void record(rhi::CommandList& commands, u32 samples, u32 maxRays);
+    // when they are already there. Returns about how many rays they are. The GPU must not be kept busy for
+    // seconds, or the system takes it away from the program. The light is the same, to the last bit, whatever
+    // the rays of each dispatch.
+    u32 record(rhi::CommandList& commands, u32 samples, u32 maxRays);
     // True when every texel has the light of the lamps and at least `samples` samples of the rest.
     [[nodiscard]] bool isDone(u32 samples) const;
     // How many samples every texel has by now.

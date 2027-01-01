@@ -47,6 +47,9 @@ struct LevelBakerDesc
     // leave a few faint spots on narrow surfaces, as door frames, 1024 hardly any.
     u32 samples = 256;
     PathTracerSettings light;
+    // About how long the GPU works at each step. Shorter, it is free more often for the other programs, and
+    // for who draws with the same device, and the whole takes longer: with 0.025 s instead of 0.1, a fifth.
+    f64 stepSeconds = 0.1;
 };
 
 struct LevelBakerProgress
@@ -84,7 +87,7 @@ public:
     LevelBaker& operator=(const LevelBaker&) = delete;
 
     [[nodiscard]] bool isDone() const;
-    // Goes on: about a tenth of a second of rays or, when a page has them all, the seconds that it takes to
+    // Goes on: LevelBakerDesc::stepSeconds of rays or, when a page has them all, the seconds that it takes to
     // denoise and compress it. Waits for the GPU: not while commands are recorded. False, after logging why,
     // when it cannot go on. Nothing once it is done.
     [[nodiscard]] bool step();

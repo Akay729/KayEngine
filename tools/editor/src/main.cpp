@@ -276,6 +276,7 @@ template <typename Number>
     editorDesc.log = &*logHistory;
     editorDesc.shaderFolder = platform->basePath() / "shaders";
     editorDesc.levelFolder = options.content / "levels";
+    editorDesc.bakeTools = {KAY_COOK_COMMAND, KAY_BAKE_COMMAND, options.content};
     editorDesc.remember = remember;
     if (remember)
     {

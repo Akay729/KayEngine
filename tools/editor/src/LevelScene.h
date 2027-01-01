@@ -15,6 +15,7 @@
 namespace kay::editor
 {
 
+class LightmapLibrary;
 class ModelLibrary;
 
 // Around all the meshes of a scene, where the last Scene::updateTransforms has them; empty without any.
@@ -31,7 +32,7 @@ public:
     // What has only moved, or has another light or name, changes where it is; with nodes, parents, meshes or
     // cells that come and go the scene is made again, and its entities are others. A mesh that the library
     // does not have is not drawn. Then it places the entities (Scene::updateTransforms).
-    void update(const scene::Level& level, const ModelLibrary& library);
+    void update(const scene::Level& level, const ModelLibrary& library, const LightmapLibrary& lightmaps);
 
     [[nodiscard]] scene::Scene& scene() { return *m_scene; }
     [[nodiscard]] const scene::Scene& scene() const { return *m_scene; }
@@ -48,12 +49,14 @@ public:
     [[nodiscard]] u32 generation() const { return m_generation; }
 
 private:
-    [[nodiscard]] bool hasSameParts(const scene::Level& level, const ModelLibrary& library) const;
-    void rebuild(const scene::Level& level, const ModelLibrary& library);
+    [[nodiscard]] bool hasSameParts(const scene::Level& level, const ModelLibrary& library,
+                                    const LightmapLibrary& lightmaps) const;
+    void rebuild(const scene::Level& level, const ModelLibrary& library, const LightmapLibrary& lightmaps);
 
     std::unique_ptr<scene::Scene> m_scene; // never null
     scene::Level m_level;                  // the one that the scene shows, without its models and settings
     u32 m_libraryGeneration = 0;
+    u32 m_lightmapGeneration = 0;
     std::vector<scene::Entity> m_entities;    // of each node, in their order
     std::unordered_map<u32, usize> m_indices; // of the nodes, by id
     std::unordered_map<u32, u32> m_nodes;     // their ids, by the index of the entity
@@ -63,7 +66,7 @@ private:
 // A mesh of a node, a light... as `level` has them, added to `scene`: an entity for each node, in their
 // order, and the cells. Who plays the level in the editor has a scene of its own, made in the same way.
 std::vector<scene::Entity> addLevel(scene::Scene& scene, const scene::Level& level,
-                                    const ModelLibrary& library);
+                                    const ModelLibrary& library, const LightmapLibrary& lightmaps);
 
 // Where the camera starts: where the level says that who plays starts (LevelNode::start), at the height of
 // their eyes; without such a node inside `bounds`, those of what the level has, when one can walk there,

@@ -6,11 +6,13 @@
 #include <cstddef>
 #include <format>
 #include <span>
+#include <system_error>
 #include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h> // the DockBuilder functions
 
+#include "BakePanel.h"
 #include "LevelEdits.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
@@ -49,6 +51,21 @@ constexpr f32 kHintMargin = 8.0f;
 // Of the 3D view where nothing is drawn, in cd/m²: a dark blue.
 constexpr math::Vec3 kEmptySpace{2.6f, 2.6f, 4.1f};
 
+// BakeOptions::samples.
+[[nodiscard]] u32 samplesOf(BakeQuality quality)
+{
+    switch (quality)
+    {
+        case BakeQuality::Preview:
+            return 16;
+        case BakeQuality::Medium:
+            return 256;
+        case BakeQuality::Final:
+            return 1024;
+    }
+    return 256;
+}
+
 // "Sofa", or "3 nodes": for the names of the steps.
 [[nodiscard]] std::string describe(const scene::Level& level, std::span<const u32> nodes)
 {
@@ -73,6 +90,7 @@ std::unique_ptr<Editor> Editor::create(const EditorDesc& desc)
 
 Editor::Editor(const EditorDesc& desc)
     : m_desc(desc), m_library(*desc.device, *desc.files, *desc.jobs, std::string(kCookedFolder)),
+      m_lightmaps(*desc.device, *desc.files, std::string(kCookedFolder)),
       m_cameraActions(game::addFlyCameraActions(m_actions)),
       m_playerActions(game::addCharacterActions(m_actions)),
       m_bindings(*desc.files, m_actions, {"editor:/input/editor.json", {}}),
@@ -168,6 +186,7 @@ bool Editor::saveLevelAs(const std::filesystem::path& file)
     {
         return false; // already logged why
     }
+    findContentPath();
     rememberLevel();
     return true;
 }
@@ -192,8 +211,10 @@ void Editor::showLevel()
     stopPlaying(); // what it draws may leave the library
     const scene::Level& level = m_document.level();
     m_selection.clear();
-    loadNewModels();
-    m_levelScene.update(level, m_library);
+    loadModels(); // also those that kay-cook has made again: the lightmaps are for their latest layouts
+    findContentPath();
+    m_lightmaps.load(m_contentPath);
+    m_levelScene.update(level, m_library, m_lightmaps);
     std::vector<scene::Entity> entities;
     entities.reserve(level.nodes.size());
     for (const scene::LevelNode& node : level.nodes)
@@ -205,13 +226,66 @@ void Editor::showLevel()
     applyLevelSettings();
 }
 
+void Editor::loadModels()
+{
+    m_library.load(m_document.level(), m_settings.textureMaxSize);
+    m_loadedModels = m_document.level().models;
+}
+
 void Editor::loadNewModels()
 {
-    const scene::Level& level = m_document.level();
-    if (level.models != m_loadedModels)
+    if (m_document.level().models != m_loadedModels)
     {
-        m_library.load(level, m_settings.textureMaxSize);
-        m_loadedModels = level.models;
+        loadModels();
+    }
+}
+
+void Editor::findContentPath()
+{
+    m_contentPath.clear();
+    if (!m_document.hasFile())
+    {
+        return;
+    }
+    std::error_code error;
+    const std::filesystem::path folder =
+        std::filesystem::weakly_canonical(m_desc.bakeTools.contentFolder, error);
+    const std::filesystem::path file =
+        error ? std::filesystem::path{} : std::filesystem::weakly_canonical(m_document.file(), error);
+    const std::filesystem::path path = error ? std::filesystem::path{} : file.lexically_relative(folder);
+    if (!path.empty() && *path.begin() != "..")
+    {
+        m_contentPath = toUtf8String(path);
+    }
+}
+
+const char* Editor::bakeObstacle() const
+{
+    if (m_desc.bakeTools.cooker.empty() || m_desc.bakeTools.baker.empty())
+    {
+        return "This editor does not know where kay-cook and kay-bake are";
+    }
+    return m_contentPath.empty() ? "Save the level in the content folder first" : nullptr;
+}
+
+bool Editor::startBake()
+{
+    if (m_bake.isRunning() || bakeObstacle() != nullptr || (m_document.isModified() && !saveLevel()))
+    {
+        return false;
+    }
+    m_bake.start(m_desc.bakeTools, m_contentPath, samplesOf(m_preferences.bakeQuality));
+    return m_bake.isRunning();
+}
+
+void Editor::updateBake()
+{
+    m_hasNewLightmaps |= m_bake.update();
+    if (m_hasNewLightmaps && !m_play) // the game draws the models that may leave their place
+    {
+        m_hasNewLightmaps = false;
+        loadModels();
+        m_lightmaps.load(m_contentPath);
     }
 }
 
@@ -269,6 +343,7 @@ void Editor::update(const platform::Input& input, u64 frameNanoseconds)
     {
         loadNewModels();
     }
+    updateBake();
     handleInput(input, frameNanoseconds);
 
     f32 refreshRate = 0.0f;
@@ -329,6 +404,9 @@ void Editor::carryOut(Request request)
         case Request::OneStep:
             m_time.paused = true;
             ++m_time.singleSteps;
+            break;
+        case Request::Bake:
+            startBake();
             break;
     }
 }
@@ -493,6 +571,7 @@ void Editor::startPlaying()
     PlayDesc desc;
     desc.level = &m_document.level();
     desc.library = &m_library;
+    desc.lightmaps = &m_lightmaps;
     desc.files = m_desc.files;
     desc.jobs = m_desc.jobs;
     desc.cookedFolder = kCookedFolder;
@@ -595,7 +674,7 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
     else
     {
         const scene::Level& level = m_document.level();
-        m_levelScene.update(level, m_library);
+        m_levelScene.update(level, m_library, m_lightmaps);
         if (m_preferences.markers)
         {
             addMarkers(m_debugDraw, level, m_levelScene);
@@ -615,7 +694,9 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
     m_view.background = kEmptySpace;
     m_view.deltaSeconds = static_cast<f32>(m_viewStopwatch.elapsedSeconds());
     m_viewStopwatch.reset();
-    return m_renderer->addFrame(graph, {image, size}, m_view, m_library.assets(), m_settings, &m_debugDraw)
+    return m_renderer
+        ->addFrame(graph, {image, size}, m_view, m_library.assets(), m_settings, &m_debugDraw,
+                   &m_lightmaps.lightmaps())
         .has_value();
 }
 
@@ -663,6 +744,7 @@ void Editor::drawInterface()
     m_inspector.draw(m_document, m_selection, m_meshPicker);
     drawQuestion();
     drawStatistics();
+    drawBake();
     m_console.draw();
     if (m_focusView > 0 && --m_focusView == 0)
     {
@@ -908,6 +990,7 @@ void Editor::drawDockspace()
         ImGui::DockBuilderDockWindow(OutlinerPanel::kWindowName, left);
         ImGui::DockBuilderDockWindow(InspectorPanel::kWindowName, right);
         ImGui::DockBuilderDockWindow(render::DebugPanel::kWindowName, right);
+        ImGui::DockBuilderDockWindow(BakePanel::kWindowName, right);
         ImGui::DockBuilderDockWindow(render::Console::kWindowName, below);
         ImGui::DockBuilderDockWindow(ViewportPanel::kWindowName, middle);
         ImGui::DockBuilderFinish(dockspace);
@@ -952,6 +1035,32 @@ void Editor::drawQuestion()
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
+}
+
+void Editor::drawBake()
+{
+    // Beside the properties, for who has arranged the windows when this one did not exist yet.
+    if (const ImGuiWindow* const inspector = ImGui::FindWindowByName(InspectorPanel::kWindowName))
+    {
+        ImGui::SetNextWindowDockID(inspector->DockId, ImGuiCond_FirstUseEver);
+    }
+    BakePanel::Status status;
+    status.bake = &m_bake;
+    status.obstacle = bakeObstacle();
+    status.isModified = m_document.isModified();
+    status.objects = m_lightmaps.objectCount();
+    status.pages = m_lightmaps.pageCount();
+    switch (BakePanel::draw(status, m_preferences.bakeQuality, m_settings))
+    {
+        case BakePanel::Action::None:
+            break;
+        case BakePanel::Action::Bake:
+            m_requests.push_back(Request::Bake);
+            break;
+        case BakePanel::Action::Cancel:
+            cancelBake();
+            break;
+    }
 }
 
 void Editor::drawStatistics()

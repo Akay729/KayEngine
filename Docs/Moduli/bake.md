@@ -1,6 +1,6 @@
 # bake
 
-> **Stato: in costruzione (M14).** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Manca il calcolo dall'editor.
+> **Stato: in costruzione (M14).** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Lo si lancia da riga di comando o [dall'editor](editor.md#calcolare-le-lightmap). Manca il confronto con un'immagine salvata.
 
 | | |
 | --- | --- |
@@ -35,13 +35,15 @@ Sulle GPU AMD senza l'hardware per i raggi serve `RADV_EXPERIMENTAL=emulate_rt` 
 | `--emissive N` | 1 | Quanto contano le superfici luminose, come `r.emissiveScale` nel gioco |
 | `--seed N` | 1 | Un altro numero dà un altro rumore |
 | `--force` | | Ricalcola anche se non è cambiato niente |
+| `--background` | | Lascia la GPU agli altri programmi più spesso: passi di 25 ms invece di 100. Il risultato è identico e ci mette un quinto di più |
+| `--progress` | | Scrive a che punto è, per un programma che lo legge: qualche riga al secondo, `progress 0.4250 31.5`, cioè la parte fatta e i secondi che mancano |
 | `--threads N` | uno per thread della CPU | Quanti thread usare, da 1 a 256 |
 
 Esce con 0 se le lightmap ci sono, 1 se non si possono calcolare, 2 se è chiamato male.
 
 - **Parte da ciò che `kay-cook` ha preparato.** Se il livello è cambiato dopo l'ultima cottura, si ferma e lo dice.
 - **Se non è cambiato niente, non ricalcola:** né il livello, né i suoi modelli, né le impostazioni.
-- **Il file si scrive solo alla fine, tutto insieme.** Se il calcolo si interrompe, resta quello di prima.
+- **Il file si scrive solo alla fine, tutto insieme.** Se il calcolo si interrompe, anche con Ctrl+C, resta quello di prima.
 - **C'è la luce che rimbalza**, più quella delle superfici luminose e del cielo. Quella che arriva dritta da una lampada c'è solo se il suo [modo](scene.md#le-lightmap-di-un-livello) è `baked`; delle altre la calcola il gioco. Le ombre di una lampada `baked` sono fini quanto i texel: 5 cm, di solito.
 - **Un pannello luminoso con la sua lampada** conterebbe due volte: `bakeEmission` a `false` sul suo nodo lo toglie dal calcolo. Così sono le plafoniere e i corridoi del livello di prova.
 
@@ -76,7 +78,7 @@ desc.samples = 256;
 auto baker = kay::bake::LevelBaker::create(*device, gpuAssets, *firstMesh, level, asset, desc, jobs);
 while (baker && !baker->isDone())
 {
-    if (!baker->step()) // circa un decimo di secondo di raggi, o i secondi che servono a finire una pagina
+    if (!baker->step()) // un decimo di secondo di raggi (stepSeconds), o i secondi che servono a finire una pagina
     {
         return false; // il log dice perché
     }
@@ -85,7 +87,7 @@ while (baker && !baker->isDone())
 kay::import::BakedLightmaps lightmaps = baker->takeResult(); // import::writeLightmapFile le salva
 ```
 
-Un esempio completo, dalla cartella dei contenuti al file, è `tools/bake/program/BakeCommand.cpp`.
+Quanti raggi entrano in un passo lo decide da sé, misurando i passi prima: così un passo dura lo stesso su una GPU lenta e su una veloce. Un esempio completo, dalla cartella dei contenuti al file, è `tools/bake/program/BakeCommand.cpp`.
 
 ## L'atlante e i texel
 
@@ -257,7 +259,7 @@ Lo decide il [livello](scene.md#le-lightmap-di-un-livello): tutti gli oggetti fe
 ./build/release/bin/kay-sandbox --level room --view lightmap            # la loro luce da sola
 ```
 
-Con `--content cooked` la sandbox aspetta quelle nuove: si lancia `kay-bake`, e quando finisce la stanza cambia luce da sola. Come entrano nell'immagine, e quanto costano, è in [render](render.md#le-lightmap).
+L'[editor](editor.md#calcolare-le-lightmap) le mostra e le ricalcola. Con `--content cooked` la sandbox aspetta quelle nuove: si lancia `kay-bake`, e quando finisce la stanza cambia luce da sola. Come entrano nell'immagine, e quanto costano, è in [render](render.md#le-lightmap).
 
 ## Vedere i texel
 
@@ -352,7 +354,7 @@ Con i soli modi a una sfumatura il tempo scende a 0,25 s, ma il texel peggiore s
 
 `tests/bake/LightmapImageTests.cpp`, `DenoiserTests.cpp` e `LightmapSeamsTests.cpp` controllano il resto su pagine piccole: un rumore noto, un pezzo cento volte più chiaro di quello accanto, una cucitura tra due quadrati. La luce del path tracer con 16 campioni, dopo il denoiser, sta entro l'8% da quella con 1.024.
 
-`tests/bake/BakeCommandTests.cpp` fa il giro intero su un livello piccolo: lo cuoce, ne calcola le lightmap, lo ricuoce e le legge come farà il gioco.
+`tests/bake/BakeCommandTests.cpp` fa il giro intero su un livello piccolo: lo cuoce, ne calcola le lightmap, lo ricuoce e le legge come farà il gioco. Controlla anche che con `--background` il file sia identico. `tests/editor/LevelBakeTests.cpp` fa lo stesso giro dall'editor, con i programmi veri.
 
 `tests/bake/LightmapFilterTests.cpp` prova il filtro su una parete fatta di assi larghe due texel, sparse sulla pagina: il rumore scende a un sesto, un confine netto resta, e una lucciola non perde luce né la fa passare dall'altra parte del muro.
 
@@ -363,7 +365,7 @@ Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest
 ## Regole
 
 - Le strutture per i raggi si fanno una volta: se il livello cambia, si crea un altro `PathTracer`.
-- `record` non deve tenere occupata la GPU per secondi, o il sistema la toglie al programma: un milione di raggi per volta (`1 << 20`) sono al massimo 126 ms sulla Radeon emulata.
+- `record` non deve tenere occupata la GPU per secondi, o il sistema la toglie al programma: un milione di raggi per volta (`1 << 20`) sono al massimo 126 ms sulla Radeon emulata. `LevelBaker` ci pensa da sé.
 - Solo i triangoli pieni contano, non quelli dei livelli di dettaglio.
 - Il risultato è lo stesso con qualsiasi numero di thread.
 - Una mesh senza layout dà un avviso e resta senza lightmap: di solito il livello non è ancora passato da `kay-cook`.

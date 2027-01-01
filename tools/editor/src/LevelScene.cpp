@@ -6,6 +6,7 @@
 #include <optional>
 #include <utility>
 
+#include "LightmapLibrary.h"
 #include "ModelLibrary.h"
 #include "kay/assets/CookedAssets.h"
 #include "kay/core/Log.h"
@@ -42,7 +43,7 @@ void setLight(scene::World& world, scene::Entity entity, const scene::LevelNode&
 } // namespace
 
 std::vector<scene::Entity> addLevel(scene::Scene& scene, const scene::Level& level,
-                                    const ModelLibrary& library)
+                                    const ModelLibrary& library, const LightmapLibrary& lightmaps)
 {
     std::vector<scene::Entity> entities;
     entities.reserve(level.nodes.size());
@@ -62,7 +63,8 @@ std::vector<scene::Entity> addLevel(scene::Scene& scene, const scene::Level& lev
         {
             if (const LibraryMesh* const mesh = library.find(node.mesh))
             {
-                scene.world().add(entity, scene::MeshInstance(mesh->number, mesh->bounds, node.id));
+                scene.world().add(entity, scene::MeshInstance(mesh->number, mesh->bounds,
+                                                              lightmaps.find(node.id, node.mesh)));
             }
             else
             {
@@ -93,21 +95,23 @@ std::vector<scene::Entity> addLevel(scene::Scene& scene, const scene::Level& lev
 
 LevelScene::LevelScene() : m_scene(std::make_unique<scene::Scene>()) {}
 
-bool LevelScene::hasSameParts(const scene::Level& level, const ModelLibrary& library) const
+bool LevelScene::hasSameParts(const scene::Level& level, const ModelLibrary& library,
+                              const LightmapLibrary& lightmaps) const
 {
-    return library.generation() == m_libraryGeneration &&
+    return library.generation() == m_libraryGeneration && lightmaps.generation() == m_lightmapGeneration &&
            std::ranges::equal(level.nodes, m_level.nodes,
                               [](const scene::LevelNode& a, const scene::LevelNode& b)
                               { return a.id == b.id && a.parent == b.parent && a.mesh == b.mesh; }) &&
            level.cells == m_level.cells && level.portals == m_level.portals;
 }
 
-void LevelScene::rebuild(const scene::Level& level, const ModelLibrary& library)
+void LevelScene::rebuild(const scene::Level& level, const ModelLibrary& library,
+                         const LightmapLibrary& lightmaps)
 {
     const scene::Camera camera = m_scene->camera();
     m_scene = std::make_unique<scene::Scene>();
     m_scene->camera() = camera;
-    m_entities = addLevel(*m_scene, level, library);
+    m_entities = addLevel(*m_scene, level, library, lightmaps);
     m_indices.clear();
     m_nodes.clear();
     for (usize i = 0; i < level.nodes.size(); ++i)
@@ -116,17 +120,19 @@ void LevelScene::rebuild(const scene::Level& level, const ModelLibrary& library)
         m_nodes.emplace(m_entities[i].index(), level.nodes[i].id);
     }
     m_libraryGeneration = library.generation();
+    m_lightmapGeneration = lightmaps.generation();
     m_level.nodes = level.nodes;
     m_level.cells = level.cells;
     m_level.portals = level.portals;
     ++m_generation;
 }
 
-void LevelScene::update(const scene::Level& level, const ModelLibrary& library)
+void LevelScene::update(const scene::Level& level, const ModelLibrary& library,
+                        const LightmapLibrary& lightmaps)
 {
-    if (!hasSameParts(level, library))
+    if (!hasSameParts(level, library, lightmaps))
     {
-        rebuild(level, library);
+        rebuild(level, library, lightmaps);
     }
     else
     {

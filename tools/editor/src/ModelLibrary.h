@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "kay/core/Guid.h"
+#include "kay/core/Hash.h"
 #include "kay/core/Types.h"
 #include "kay/math/Bounds.h"
 #include "kay/render/GpuAssets.h"
@@ -47,6 +48,7 @@ public:
     {
         Guid guid;
         std::string path;
+        Hash128 key; // assets::CookedSource::key of the files that were loaded
         // In the order of the file. Empty for a model that cannot be read.
         std::vector<Guid> meshes;
     };
@@ -56,8 +58,9 @@ public:
 
     // Loads the models that the level names and that are not here yet, and waits for them. A model that
     // cannot be read is an error in the log, and what it has is not drawn. Images larger than `maxImageSize`
-    // pixels on a side lose their largest levels. When none of the models that are here is in the level, they
-    // leave their place first. Not between Device::beginFrame and endFrame.
+    // pixels on a side lose their largest levels. When none of the models that are here is in the level, or
+    // kay-cook has made one of them again, they leave their place first. Not between Device::beginFrame and
+    // endFrame.
     void load(const scene::Level& level, u32 maxImageSize);
 
     // nullptr when no model has it.
@@ -72,7 +75,7 @@ public:
 
 private:
     void clear();
-    void loadModel(const scene::LevelModel& source, u32 maxImageSize);
+    void loadModel(const scene::LevelModel& source, const Hash128& key, u32 maxImageSize);
 
     rhi::Device& m_device;
     const io::FileSystem& m_files;

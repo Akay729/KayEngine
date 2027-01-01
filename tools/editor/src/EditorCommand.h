@@ -155,7 +155,7 @@ public:
 private:
     std::string m_name;
     std::string m_mergeKey;
-    // What one can edit here: cells, portals and settings are as the file has them.
+    // What one can edit here: the rest of the level is as the file has it.
     ListChange<scene::LevelModel> m_models;
     ListChange<scene::LevelNode> m_nodes;
 };

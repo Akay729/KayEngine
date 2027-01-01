@@ -678,6 +678,13 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 - **Provato e scartato:** far partire una parte dei cammini dalle lampade invece che dai texel. La luce in media è la stessa, ma a parità di tempo il rumore è più alto.
 - **Quando:** dopo la misura sulla RTX 4060. Il denoiser c'è da M14.3: con lui servono 1.024 campioni perché gli aloni spariscano, o quasi.
 
+### La GPU ferma tra un passo e l'altro di `kay-bake`
+
+- **Costo di oggi:** `kay-bake` manda un passo di raggi, aspetta che finisca e prepara il prossimo; intanto la GPU non fa niente. Con passi di 100 ms si nota poco. Con quelli di 25 ms, che l'editor usa per restare fluido, il calcolo rallenta di circa un quinto, e con 12 ms di oltre un terzo. Misurato il 1º gennaio 2027 sulla Radeon del Ryzen 3 5300U.
+- **Soluzione:** tenere sempre due passi in coda, e aspettare il primo mentre gira il secondo. In `rhi` serve un invio che non aspetta: `submitImmediate` oggi aspetta sempre.
+- **Guadagno:** quasi tutto quel quinto, mentre si lavora nell'editor.
+- **Come controllarlo:** il file `.lightmaps` resta identico, e i frame dell'editor durano come prima.
+
 ### I texel delle lightmap che nessuno vede
 
 - **Costo di oggi:** nella stanza 378.000 texel su 790.776 non ricevono nessuna luce. Un terzo della pagina è di due oggetti che dal dentro non si vedono, l'esterno dei muri ("Walls outside") e il sopra del soffitto ("Ceiling top"). Si calcolano, si comprimono e occupano memoria come gli altri: quei due da soli circa 1,2 MB su 3,8. Misurato il 1º gennaio 2027.

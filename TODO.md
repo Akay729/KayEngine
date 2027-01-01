@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; anche M14.3 è fatta: denoiser, cuciture, compressione, e il programma `kay-bake` che salva le lightmap di un livello. Di M14.4 sono fatti i modi delle luci e le lightmap nel gioco; mancano il calcolo dall'editor e il confronto con un'immagine salvata. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; anche M14.3 è fatta: denoiser, cuciture, compressione, e il programma `kay-bake` che salva le lightmap di un livello. Di M14.4 sono fatti i modi delle luci e le lightmap nel gioco e il calcolo dall'editor; manca il confronto con un'immagine salvata. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -5980,7 +5980,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 **Lavoro**
 
 - [x] `render`: lightmap nel pass "GBuffer", modi delle luci nel pass "Lighting", vista di debug "Lightmap".
-- [ ] Editor: pannello "Bake".
+- [x] Editor: pannello "Bake" (la finestra "Lightmaps").
 - [x] `kay-bake` a riga di comando (fatto in M14.3), con i modi delle luci.
 - [ ] Misure del calcolo nella stanza, sulla RTX 4060 e, se le ray query ci sono, sulla 610M.
 
@@ -6012,6 +6012,15 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 - **Anche il riflesso** usa la luce della lightmap, al posto di quella uniforme. Fino a M15.2 è il meglio che si può fare senza sonde.
 - Ciò che si muove tiene la luce uniforme fino a M15.1. Nella stanza si nota un po' sulla lampada a sospensione.
 - **Controllato:** le undici viste di confronto, senza lightmap, sono identiche a prima.
+
+*1º gennaio 2027, terza parte: il calcolo dall'editor.*
+
+- **L'editor lancia `kay-cook` e `kay-bake`** come programmi a parte, e legge a che punto sono (`--progress`). Non si ferma mentre calcolano, e un errore della GPU là non tocca il lavoro non salvato.
+- **Un difetto di M14.3, corretto:** `kay-bake` ignorava Ctrl+C e le richieste di chiudersi, perché SDL le trasformava in eventi che nessuno leggeva. Ora finisce subito (`PlatformDesc::endsThroughEvents`).
+- **I passi del path tracer hanno una durata**, non più un numero fisso di raggi: 100 ms, o 25 con `--background`, che l'editor usa sempre. Con i passi di prima un frame dell'editor passava da 7 a 47 ms in media, con punte di 140; ora 13, con punte di 31. Il calcolo dura un quinto di più, e il file è identico.
+- **I modelli ricotti si ricaricano** quando si riapre un livello: prima restavano quelli vecchi, e con le lightmap nuove i texel non sarebbero al loro posto.
+- La densità e la dimensione delle pagine del livello si cambiano ancora solo nel file: servirà una finestra per le impostazioni del livello.
+- Da provare: la finestra con un mouse vero, e la RTX 4060.
 
 ---
 
