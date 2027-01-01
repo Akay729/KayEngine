@@ -33,7 +33,9 @@ struct BufferDesc
     MemoryType memory = MemoryType::GpuOnly;
     bool indexData = false;    // can also be bound as an index buffer
     bool indirectArgs = false; // can also hold the arguments of indirect draws and dispatches
-    std::string debugName;     // shown by RenderDoc and in validation messages
+    // Can also hold the vertices or the indices of a RayGeometry. Only with Device::rayQueriesSupported.
+    bool rayGeometry = false;
+    std::string debugName; // shown by RenderDoc and in validation messages
 };
 
 } // namespace kay::rhi

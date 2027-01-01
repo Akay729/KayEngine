@@ -54,6 +54,10 @@ constexpr u64 kVideoMemoryBlockSize = 8 * kBytesPerMiB;
     {
         usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
     }
+    if (desc.rayGeometry)
+    {
+        usage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    }
     return usage;
 }
 
@@ -248,6 +252,7 @@ void Device::Impl::destroyMemoryResources()
         destroyNow(objects);
     }
     pendingDestructions.clear();
+    destroyAccelerationStructures();
 
     u32 liveBuffers = 0;
     buffers.forEach(
@@ -344,6 +349,10 @@ void Device::Impl::releaseLater(PendingDestruction objects)
 
 void Device::Impl::destroyNow(const PendingDestruction& objects)
 {
+    if (objects.accelerationStructure != VK_NULL_HANDLE)
+    {
+        vkDestroyAccelerationStructureKHR(device.device, objects.accelerationStructure, nullptr);
+    }
     if (objects.buffer != VK_NULL_HANDLE)
     {
         freeBuffer(objects.buffer, objects.allocation);
@@ -617,6 +626,7 @@ BufferHandle Device::createBuffer(const BufferDesc& desc)
         logError("Cannot create buffer '{}': the size must be greater than zero", desc.debugName);
         return {};
     }
+    KAY_ASSERT_MSG(!desc.rayGeometry || impl.rayQueries, "createBuffer: this device has no ray queries");
 
     VkBufferCreateInfo bufferInfo{};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -629,6 +639,7 @@ BufferHandle Device::createBuffer(const BufferDesc& desc)
     record.size = desc.size;
     record.memory = desc.memory;
     record.indexData = desc.indexData;
+    record.rayGeometry = desc.rayGeometry;
     VmaAllocationInfo allocated{};
     const VkResult result = vmaCreateBuffer(impl.allocator, &bufferInfo, &allocation, &record.buffer,
                                             &record.allocation, &allocated);

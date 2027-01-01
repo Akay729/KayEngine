@@ -10,6 +10,7 @@ target_sources(kay-rhi
         src/DeviceMarkers.cpp
         src/DeviceMemory.cpp
         src/DevicePipeline.cpp
+        src/DeviceRayTracing.cpp
         src/DeviceTexture.cpp
         src/DeviceUpload.cpp
         src/GpuProfiler.h
@@ -21,6 +22,7 @@ target_sources(kay-rhi
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/rhi/AccelerationStructure.h
             include/kay/rhi/Bindless.h
             include/kay/rhi/Buffer.h
             include/kay/rhi/CommandList.h

@@ -100,7 +100,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M13.3 Annulla, ripeti e ispettore | fatta il 1º gennaio 2027, tranne i materiali |
 | | M13.4 Gioca nell'editor | fatta il 1º gennaio 2027 |
 | M14 | M14.1 UV delle lightmap e atlante | fatta il 1º gennaio 2027 |
-| | M14.2 Strutture di accelerazione e path tracer | da fare |
+| | M14.2 Strutture di accelerazione e path tracer | in corso |
 | | M14.3 Denoiser, cuciture e compressione | da fare |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | da fare |
 | M15 | M15.1 Sonde di irradianza | da fare |
@@ -5826,7 +5826,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 ### M14.2 · Strutture di accelerazione e path tracer
 
-**Stato:** da fare
+**Stato:** in corso
 
 **Obiettivo.** Il baker calcola sulla GPU la luce diretta e indiretta di ogni texel, con un path tracer in un compute shader che usa le *ray query* di Vulkan.
 
@@ -5849,7 +5849,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 **Lavoro**
 
-- [ ] `rhi`: strutture di accelerazione e ray query facoltative.
+- [x] `rhi`: strutture di accelerazione e ray query facoltative.
 - [ ] `tools/bake/`: path tracer progressivo, con il risultato in float.
 
 **Test**, saltati con un messaggio dove le ray query mancano:
@@ -5867,7 +5867,9 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 **Note di lavoro**
 
-—
+- `rhi`, 1º gennaio 2027: `DeviceDesc::rayQueries`, `createRayMesh`, `createRayScene` ([scheda](Docs/Moduli/rhi.md#ray-query)).
+  - Sulla Radeon di workstation1 le ray query ci sono solo con `RADV_EXPERIMENTAL=emulate_rt` (con `RADV_PERFTEST`, il nome vecchio, no). La voce di ctest `kay-tests-ray-queries` la imposta. Su llvmpipe ci sono sempre.
+  - Il verso dei triangoli va riprovato sulla RTX 4060: RADV e llvmpipe concordano, ma sono tutti e due di Mesa. Lo controlla `RayQueryTests.cpp`.
 
 ### M14.3 · Denoiser, cuciture e compressione
 

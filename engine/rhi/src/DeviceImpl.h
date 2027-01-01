@@ -135,9 +135,19 @@ struct BufferRecord
     u64 address = 0;             // GPU address of the first byte
     std::byte* mapped = nullptr; // CPU address for Upload and Readback memory, null for GpuOnly
     MemoryType memory = MemoryType::GpuOnly;
-    bool indexData = false; // can be bound as an index buffer
+    bool indexData = false;   // can be bound as an index buffer
+    bool rayGeometry = false; // can be read by the build of an acceleration structure
     // The last batch of uploads that copies into it (UploadBatch::value); 0: none.
     u64 uploadValue = 0;
+};
+
+struct AccelerationStructureRecord
+{
+    VkAccelerationStructureKHR structure = VK_NULL_HANDLE;
+    VkBuffer buffer = VK_NULL_HANDLE; // where it is
+    VmaAllocation allocation = VK_NULL_HANDLE;
+    u64 address = 0;      // for shaders, and for the instances of a scene
+    bool isScene = false; // of instances, and not of triangles
 };
 
 struct TextureRecord
@@ -312,6 +322,7 @@ struct PendingDestruction
     VkImageView view = VK_NULL_HANDLE;
     VmaAllocation allocation = VK_NULL_HANDLE; // of the buffer or of the image
     VkPipeline pipeline = VK_NULL_HANDLE;
+    VkAccelerationStructureKHR accelerationStructure = VK_NULL_HANDLE; // in `buffer`
     // Slot of a destroyed texture, freed together with the image: only then can a new texture take its
     // bindless index, so a frame in flight never reads a descriptor that has been rewritten.
     TextureHandle textureSlot;
@@ -433,6 +444,13 @@ struct Device::Impl
     // `last` is the command buffer they end in, when renderings recorded in parts have moved them out of
     // immediateCommands.
     void submitImmediateCommandsAndWait(VkCommandBuffer last = VK_NULL_HANDLE);
+
+    // Builds a structure and waits for it. An invalid handle, after logging why, when it cannot.
+    [[nodiscard]] AccelerationStructureHandle buildAccelerationStructure(
+        VkAccelerationStructureTypeKHR type, std::span<const VkAccelerationStructureGeometryKHR> geometries,
+        std::span<const VkAccelerationStructureBuildRangeInfoKHR> ranges, std::string_view debugName);
+    // Those that are left, when the device goes.
+    void destroyAccelerationStructures();
     // Creates a buffer that the CPU writes and the GPU copies from, such as the staging buffer.
     [[nodiscard]] bool createMappedBuffer(u64 size, const char* name, BufferRecord& record);
     // Sums the VMA statistics of the device-local heaps.
@@ -657,6 +675,12 @@ struct Device::Impl
     // Lengths of the bindless arrays: kMaxBindless*, lowered to the device's limits.
     u32 textureCapacity = 0;
     u32 storageTextureCapacity = 0;
+
+    // Acceleration structures (DeviceRayTracing.cpp).
+    bool rayQueriesWanted = false; // DeviceDesc::rayQueries
+    bool rayQueries = false;       // wanted, and there
+    u64 scratchAlignment = 1;      // of the memory that the GPU works in while it builds
+    HandlePool<AccelerationStructureRecord, AccelerationStructureTag> accelerationStructures;
 
     // Pipelines (DevicePipeline.cpp).
     HandlePool<PipelineRecord, PipelineTag> pipelines;

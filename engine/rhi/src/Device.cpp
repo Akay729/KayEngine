@@ -227,6 +227,51 @@ template <usize N>
            (properties11.subgroupSupportedOperations & kOperations) == kOperations;
 }
 
+// Turns the ray queries on, if the GPU has all that they need. `scratchAlignment` as in Device::Impl.
+[[nodiscard]] bool enableRayQueries(vkb::PhysicalDevice& gpu, u64& scratchAlignment)
+{
+    const std::vector<const char*> extensions = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+                                                 VK_KHR_RAY_QUERY_EXTENSION_NAME,
+                                                 VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
+    for (const char* const extension : extensions)
+    {
+        if (!gpu.is_extension_present(extension))
+        {
+            return false;
+        }
+    }
+    VkPhysicalDeviceRayQueryFeaturesKHR query{};
+    query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR structure{};
+    structure.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    structure.pNext = &query;
+    VkPhysicalDeviceFeatures2 features{};
+    features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    features.pNext = &structure;
+    vkGetPhysicalDeviceFeatures2(gpu.physical_device, &features);
+    if (query.rayQuery == VK_FALSE || structure.accelerationStructure == VK_FALSE)
+    {
+        return false;
+    }
+    // These two alone, and not all that the GPU can do.
+    query = {};
+    query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    query.rayQuery = VK_TRUE;
+    structure = {};
+    structure.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    structure.accelerationStructure = VK_TRUE;
+    VkPhysicalDeviceAccelerationStructurePropertiesKHR limits{};
+    limits.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties.pNext = &limits;
+    vkGetPhysicalDeviceProperties2(gpu.physical_device, &properties);
+    scratchAlignment = std::max<u64>(limits.minAccelerationStructureScratchOffsetAlignment, 1);
+    return gpu.enable_extensions_if_present(extensions) &&
+           gpu.enable_extension_features_if_present(structure) &&
+           gpu.enable_extension_features_if_present(query);
+}
+
 [[nodiscard]] GpuInfo describeGpu(const vkb::PhysicalDevice& gpu)
 {
     VkPhysicalDeviceVulkan12Properties properties12{};
@@ -673,6 +718,11 @@ bool Device::Impl::createDevice()
     fault.deviceFault = VK_TRUE;
     deviceFaultInfo = selected.enable_extension_if_present(VK_EXT_DEVICE_FAULT_EXTENSION_NAME) &&
                       selected.enable_extension_features_if_present(fault);
+    if (rayQueriesWanted)
+    {
+        rayQueries = enableRayQueries(selected, scratchAlignment);
+        logInfo("Ray queries: {}", rayQueries ? "on" : "asked for, but this GPU does not have them");
+    }
 #if KAY_TRACY_ENABLED
     // Optional: the clocks of the CPU and of the GPU read together, to align their zones in the profiler.
     const bool calibratedTimestamps =
@@ -1041,6 +1091,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
     impl->vsync = desc.vsync;
     impl->anisotropy = desc.anisotropy; // clamped by createBindlessResources
     impl->gpuMarkersWanted = desc.gpuMarkers;
+    impl->rayQueriesWanted = desc.rayQueries;
     impl->uploadBytesPerFrame = std::max<u64>(desc.uploadBytesPerFrame, 1);
     impl->frameRateLimit = validFrameRateLimit(desc.frameRateLimit);
     impl->frameIntervalNs = frameIntervalNanoseconds(impl->frameRateLimit);

@@ -14,6 +14,7 @@
 
 #include "kay/core/Types.h"
 #include "kay/platform/Window.h"
+#include "kay/rhi/AccelerationStructure.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/Pipeline.h"
 #include "kay/rhi/Texture.h"
@@ -237,6 +238,10 @@ struct DeviceDesc
     // GPU markers (CommandList::beginMarker), where the driver has them: after a lost device the log says
     // which part of the frame the GPU was in. Cheap enough to stay on in a shipped game.
     bool gpuMarkers = true;
+    // Ray queries for the shaders (AccelerationStructure.h), where the GPU has them: for the tools that
+    // compute the light ahead. A game never asks. Without them the device is created all the same: see
+    // Device::rayQueriesSupported.
+    bool rayQueries = false;
     // The most bytes that the uploads that do not wait copy at each frame (Device::uploadBufferAsync). More
     // makes the loading shorter and its frames longer: the CPU copies them into memory that the GPU reads.
     // Changed later with Device::setUploadBytesPerFrame.
@@ -383,6 +388,23 @@ public:
     // `(supportedSampleCounts(format) & 4) != 0` tells whether 4 samples work. It always includes 1, and 4
     // for the formats of the G-buffer, which Vulkan guarantees.
     [[nodiscard]] u32 supportedSampleCounts(Format format) const;
+
+    // Ray queries (see AccelerationStructure.h). True when they were asked for (DeviceDesc::rayQueries) and
+    // the GPU has them: what follows is only for a device like that (assert).
+    [[nodiscard]] bool rayQueriesSupported() const;
+    // Builds on the GPU what the rays need to find the triangles of a mesh, or the meshes of a scene, and
+    // waits for it; the uploads recorded before run first. For loading and tools: not while commands are
+    // recorded (between beginFrame and endFrame, inside submitImmediate). On failure logs why and returns an
+    // invalid handle. A scene without instances is one where rays hit nothing.
+    [[nodiscard]] AccelerationStructureHandle createRayMesh(std::span<const RayGeometry> geometries,
+                                                            std::string_view debugName);
+    [[nodiscard]] AccelerationStructureHandle createRayScene(std::span<const RayInstance> instances,
+                                                             std::string_view debugName);
+    // Like destroyBuffer. Destroy a scene before its meshes.
+    void destroyAccelerationStructure(AccelerationStructureHandle structure);
+    [[nodiscard]] bool isAlive(AccelerationStructureHandle structure) const;
+    // For shaders, of a scene: RaytracingAccelerationStructure(address) in Slang.
+    [[nodiscard]] u64 accelerationStructureAddress(AccelerationStructureHandle structure) const;
 
     // Pipelines (see Pipeline.h), created from the SPIR-V the build writes. On failure, for example when an
     // entry point is missing from the module, they log why and return an invalid handle.

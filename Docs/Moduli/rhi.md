@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::rhi` (porta con sé `kay::platform` e `kay::core`) |
-| Header | `#include "kay/rhi/Device.h"`, che include anche `kay/rhi/Buffer.h`, `kay/rhi/Texture.h` e `kay/rhi/Pipeline.h`; `kay/rhi/CommandList.h` per i comandi; `kay/rhi/Bindless.h` per gli indici dei sampler |
+| Header | `#include "kay/rhi/Device.h"`, che include anche `kay/rhi/Buffer.h`, `kay/rhi/Texture.h`, `kay/rhi/Pipeline.h` e `kay/rhi/AccelerationStructure.h`; `kay/rhi/CommandList.h` per i comandi; `kay/rhi/Bindless.h` per gli indici dei sampler |
 | Namespace | `kay::rhi` |
 | Dipende da | `core`, `platform` |
 
@@ -34,6 +34,7 @@
 - **Device senza finestra:** per test e strumenti, senza swapchain; i comandi si inviano con `submitImmediate`.
 - **Marcatori della GPU:** la GPU annota a che punto è del frame, e dopo la perdita del device il log dice in quale parte si trovava (M7.6).
 - **Tempi:** per ogni frame, i millisecondi della CPU e della GPU, più quelli dei timer della GPU aperti e chiusi con la `CommandList`. Si leggono senza fermare la GPU, con due frame di ritardo.
+- **Ray query (facoltative):** uno shader può lanciare raggi contro i triangoli della scena (M14.2). Servono agli strumenti che calcolano la luce prima: il gioco non le chiede mai.
 - **Impostazioni mentre gira:** il vsync (`setVsync`), l'anisotropia del sampler delle superfici (`setAnisotropy`) e il limite agli fps (`setFrameRateLimit`) cambiano senza ricreare il device. Il pannello di debug di [render](render.md) le cambia così.
 
 ## Come si usa
@@ -517,6 +518,57 @@ const std::optional<std::vector<std::byte>> pixels = device->readTexture(target,
 - Non si chiama dentro un frame, e la funzione non può caricare né rileggere risorse: sono assert. Può invece distruggerle: ciò che distrugge se ne va dopo che i comandi sono stati eseguiti.
 - I timer della GPU qui non registrano nulla, perché non c'è un frame a cui riportare i tempi; le etichette di debug funzionano.
 
+### Ray query
+
+Un raggio chiede alla GPU qual è il primo triangolo sulla sua strada. Per rispondere in fretta la GPU ha bisogno di una *struttura di accelerazione*, che si costruisce una volta: una per ogni mesh, e una per la scena che mette le mesh al loro posto.
+
+```cpp
+kay::rhi::DeviceDesc desc;
+desc.rayQueries = true;
+std::optional<kay::rhi::Device> device = kay::rhi::Device::create(desc);
+if (!device->rayQueriesSupported())
+{
+    // La GPU non le ha: il device c'è lo stesso, e funziona per tutto il resto.
+}
+
+kay::rhi::RayGeometry part;       // i triangoli di un materiale; i buffer hanno BufferDesc::rayGeometry
+part.vertices = vertices;
+part.vertexStride = 48;
+part.vertexCount = vertexCount;
+part.indices = indices;
+part.indexCount = indexCount;
+const auto mesh = device->createRayMesh({&part, 1}, "sedia");
+
+kay::rhi::RayInstance instance;   // la mesh nel mondo, con un numero per riconoscerla nello shader
+instance.mesh = mesh;
+instance.number = 7;
+const auto scene = device->createRayScene({&instance, 1}, "stanza");
+constants.scene = device->accelerationStructureAddress(scene); // una push constant da 8 byte
+```
+
+Nello shader, in Slang:
+
+```hlsl
+RayQuery<RAY_FLAG_NONE> query;
+query.TraceRayInline(RaytracingAccelerationStructure(gPush.scene), RAY_FLAG_NONE, 0xff, ray);
+while (query.Proceed()) { /* solo per le geometrie non opache: qui lo shader decide se il raggio passa */ }
+if (query.CommittedStatus() != COMMITTED_NOTHING) { /* CommittedInstanceID() è il numero dell'istanza */ }
+```
+
+- `createRayMesh` e `createRayScene` aspettano la GPU: si usano mentre si carica, non in ogni frame. I buffer dei vertici servono solo durante la costruzione.
+- Il davanti di un triangolo è quello di tutto l'engine: i vertici in senso antiorario. Conta la mesh com'è: un'istanza specchiata non lo cambia.
+- Una scena si distrugge prima delle sue mesh. Ciò che resta se ne va con il device.
+- L'esempio completo è [RayQueryTests.cpp](../../tests/rhi/RayQueryTests.cpp).
+
+Chi le ha:
+
+| GPU | Ray query |
+| --- | --- |
+| RTX 4060 | Sì; da provare con l'engine |
+| Radeon 610M (RADV) | Sì, secondo il driver; da provare |
+| Radeon del Ryzen 3 5300U (RADV) | Solo con `RADV_EXPERIMENTAL=emulate_rt`: il driver fa i conti con gli shader, più lentamente |
+| llvmpipe | Sì, sulla CPU |
+
 ### Cache delle pipeline
 
 Creare una pipeline vuol dire compilare gli shader per la GPU, decine di millisecondi l'una. La cache conserva il risultato su disco:
@@ -656,6 +708,8 @@ Con `KAY_VRAM_BUDGET_MB=<n>` si simula una GPU con n MiB di memoria video, per e
 | `KAY_TRANSFER_QUEUE=0` | Fa i [caricamenti che non aspettano](#caricamenti-che-non-aspettano) sulla coda dei frame, come su una GPU che non ne ha altre |
 | `KAY_ALLOW_NO_VALIDATION=1` | Parte senza validation se il layer non è installato (vedi sotto) |
 
+Una quinta è del driver RADV, e non dell'engine: `RADV_EXPERIMENTAL=emulate_rt` dà le [ray query](#ray-query) alle GPU AMD che non hanno l'hardware per i raggi.
+
 ### Validation
 
 `validationMessageCount()` dice quanti avvisi ed errori ha segnalato la validation, `loaderMessageCount()` quanti ne ha segnalati il loader Vulkan. Una tappa è chiusa solo se restano entrambi a zero: se non lo sono, i test falliscono e la sandbox esce con codice 1. Il messaggio completo è nel log, con il prefisso `Vulkan validation:` (e il nome della regola violata) o `Vulkan loader:`.
@@ -668,6 +722,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 
 ## Regole
 
+- Le funzioni delle [ray query](#ray-query) e i buffer con `rayGeometry` vogliono un device in cui `rayQueriesSupported()` è vero: altrimenti scatta un assert.
 - **Un solo `Device` per processo alla volta**, perché i puntatori alle funzioni Vulkan sono globali. Distruggi il vecchio prima di crearne un altro.
 - Si usa dal thread principale. L'eccezione sono le parti di un rendering ([sopra](#disegni-registrati-da-più-thread)): `beginPart`, i disegni ed `endPart` si chiamano da qualsiasi thread. Creare e distruggere risorse, caricare dati e inviare il frame restano sul thread principale, e non mentre altri thread registrano.
 - La finestra deve vivere più a lungo del device: dichiara il device dopo la finestra.
@@ -691,6 +746,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 | Stencil | Se un pass lo chiede | Oggi la profondità è solo `D32Float`; la maschera dei bordi dell'MSAA usa la profondità al posto dello stencil |
 | Stati più fini | Quando un pass li chiede | Oggi `ShaderRead` e `Storage` valgono per tutti gli stadi degli shader, e la profondità si può solo testare e scrivere; mancano per esempio la lettura solo nel fragment shader e la profondità in sola lettura |
 | Una barriera in meno per la swapchain | Se le misure la chiedono | `beginFrame` porta l'immagine in `ColorAttachment`, e il primo pass che la pulisce ne registra un'altra: si potrebbe rimandare la prima al primo uso |
+| Strutture di accelerazione più piccole | Se la memoria video dei livelli grandi lo chiede | `VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR`: di solito dimezza quelle delle mesh. Servono solo agli strumenti |
 | Disegni indiretti | Quando un pass li chiede | I buffer hanno già l'uso `indirectArgs` |
 | Viste di singoli livelli, texture storage con mipmap, cube map, array | Quando un pass li chiede | Oggi ogni texture ha una sola vista, su tutti i livelli |
 | Fence di presentazione | Da decidere | `VK_KHR_swapchain_maintenance1`, per ricostruire la swapchain senza fermare la GPU |

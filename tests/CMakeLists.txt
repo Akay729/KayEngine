@@ -124,6 +124,7 @@ add_executable(kay-tests
     rhi/MarkerTests.cpp
     rhi/PresentFixture.h
     rhi/PresentTests.cpp
+    rhi/RayQueryTests.cpp
     rhi/RenderingPartsTests.cpp
     rhi/ShaderReloadTests.cpp
     rhi/TextureReplaceTests.cpp
@@ -229,10 +230,10 @@ kay_add_shaders(kay-test-shaders
     OUTPUT_DIR "${kay_test_shader_dir}"
     SOURCES shaders/brdf_test.slang shaders/buffer_test.slang shaders/draw_test.slang
             shaders/frame_test.slang shaders/fullscreen_test.slang shaders/gbuffer_fill_test.slang
-            shaders/graph_test.slang shaders/mesh_test.slang shaders/reload_green.slang
-            shaders/reload_red.slang shaders/sampling_test.slang shaders/shadow_compare_test.slang
-            shaders/texel_read_test.slang shaders/texture_read_test.slang shaders/timer_test.slang
-            shaders/tonemap_test.slang)
+            shaders/graph_test.slang shaders/mesh_test.slang shaders/ray_query_test.slang
+            shaders/reload_green.slang shaders/reload_red.slang shaders/sampling_test.slang
+            shaders/shadow_compare_test.slang shaders/texel_read_test.slang shaders/texture_read_test.slang
+            shaders/timer_test.slang shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
 # subfolders hold the test files, of cmake, the program the platform::Process tests run, and of kay-cook, which
@@ -381,9 +382,15 @@ set_tests_properties(kay-tests-first-instance ${kay_environment_tests} PROPERTIE
     PASS_REGULAR_EXPRESSION "test cases: +1 \\| +1 passed \\| +0 failed"
     FAIL_REGULAR_EXPRESSION "Sanitizer|runtime error:")
 
+# The cases that need ray queries, once more: on the AMD GPUs without the hardware for them, RADV has them only
+# when it is asked. The other drivers do not know the variable. Without a case to run the entry fails.
+add_test(NAME kay-tests-ray-queries COMMAND kay-tests "--test-case=*ray queries*,bake::PathTracer*")
+set_property(TEST kay-tests-ray-queries PROPERTY ENVIRONMENT "RADV_EXPERIMENTAL=emulate_rt")
+set_property(TEST kay-tests-ray-queries PROPERTY FAIL_REGULAR_EXPRESSION "test cases: +0 ")
+set(kay_extra_suites kay-tests-ray-queries)
+
 # The whole suite again on Mesa's software rasterizer (llvmpipe), when its driver is installed: a second
 # implementation catches what one driver lets through, and llvmpipe runs on any machine.
-set(kay_extra_suites)
 if(NOT WIN32)
     file(GLOB kay_llvmpipe_icds
         /usr/share/vulkan/icd.d/lvp_icd*.json /usr/local/share/vulkan/icd.d/lvp_icd*.json
