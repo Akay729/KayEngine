@@ -17,6 +17,7 @@
 #include "kay/assets/Image.h"
 #include "kay/assets/Lightmaps.h"
 #include "kay/assets/Mesh.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Guid.h"
 #include "kay/core/JobSystem.h"
@@ -26,6 +27,7 @@
 #include "kay/render/DebugDraw.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/GpuLightmaps.h"
+#include "kay/render/GpuReflections.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -33,6 +35,7 @@
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
+#include "render/TestBlocks.h"
 
 namespace
 {
@@ -132,6 +135,21 @@ void loadBlackLightmap(kay::render::GpuLightmaps& lightmaps)
     REQUIRE_FALSE(lightmaps.isEmpty());
 }
 
+// A probe over the whole scene.
+void loadReflection(kay::render::GpuReflections& reflections)
+{
+    kay::assets::ReflectionProbes probes;
+    kay::assets::ReflectionProbe& probe = probes.probes.emplace_back();
+    probe.halfSize = Vec3(10.0f);
+    probe.fade = 0.5f;
+    probe.luminance = 1.0f;
+    probe.side = 128;
+    probe.image = kay::Guid{5, 6};
+    reflections.setImage(reflections.begin(probes), 0, kay::tests::evenReflection(Vec3(1.0f)));
+    reflections.waitForUploads();
+    REQUIRE_FALSE(reflections.isEmpty());
+}
+
 // The camera and the cube at frame `frame`: both move, so that every frame writes new data.
 void moveScene(RenderView& view, u32 frame)
 {
@@ -185,7 +203,8 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     {
         settings.gbufferView = GBufferView::LightmapUv;
     }
-    SUBCASE("the lightmaps, one of which has all the light of a lamp, and the light of the probes")
+    SUBCASE("the lightmaps, one of which has all the light of a lamp, and the light and the reflections of "
+            "the probes")
     {
         withLightmaps = true;
     }
@@ -211,9 +230,11 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
 
     RenderView view = sceneView(*mesh);
     kay::render::GpuLightmaps lightmaps(device);
+    kay::render::GpuReflections reflections(device);
     if (withLightmaps)
     {
         loadBlackLightmap(lightmaps);
+        loadReflection(reflections);
         for (kay::render::RenderInstance& instance : view.instances)
         {
             instance.lightmap = 1;
@@ -238,8 +259,9 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
         graph.clear();
         const kay::render::GraphTexture backbuffer =
             graph.importTexture(device.backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
-        const std::optional<kay::render::FrameResult> result = renderer->addFrame(
-            graph, {backbuffer, device.backbufferSize()}, view, assets, settings, &debugDraw, &lightmaps);
+        const std::optional<kay::render::FrameResult> result =
+            renderer->addFrame(graph, {backbuffer, device.backbufferSize()}, view, assets, settings,
+                               &debugDraw, {&lightmaps, &reflections});
         kay::rhi::CommandList commands = device.commandList();
         return result.has_value() && graph.execute(pool, commands, recording);
     };

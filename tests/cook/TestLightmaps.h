@@ -18,6 +18,7 @@
 #include "kay/io/FileSystem.h"
 #include "kay/scene/Level.h"
 #include "kay/scene/LevelLightmaps.h"
+#include "render/TestBlocks.h"
 
 namespace kay::tests
 {
@@ -65,6 +66,23 @@ namespace kay::tests
     lightmaps.pages.push_back(
         {side, side, blackPage(assets::PixelFormat::Bc6h), blackPage(assets::PixelFormat::Bc7)});
     return lightmaps;
+}
+
+// A probe drawn from `position`, in a room of 4 x 3 x 6 meters around it, that sees the same everywhere.
+[[nodiscard]] inline import::BakedReflection testReflection(const math::Vec3& position)
+{
+    import::BakedReflection reflection;
+    reflection.probe.position = position;
+    reflection.probe.center = position;
+    reflection.probe.halfSize = {2.0f, 1.5f, 3.0f};
+    reflection.probe.fade = 0.5f;
+    reflection.probe.luminance = 1.0f;
+    reflection.probe.side = 128;
+    const auto image = evenReflection(math::Vec3(1.0f));
+    const auto file = import::writeKtx2(*image, hash128(image->pixels));
+    REQUIRE(file.has_value());
+    reflection.image = *file;
+    return reflection;
 }
 
 } // namespace kay::tests

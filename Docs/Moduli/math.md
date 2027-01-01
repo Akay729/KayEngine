@@ -117,6 +117,10 @@ const Mat4 halfway = kay::math::interpolate(from, to, 0.5f).matrix(); // girato 
 - Ciò che si muove si descrive così e non con una matrice: la media di due matrici girate deforma l'oggetto. Posizione e scala vanno in linea retta, la rotazione a velocità costante lungo l'arco più corto.
 - `poseFromMatrix` dà a una matrice specchiata una scala negativa lungo x. Un taglio (*shear*), che nasce girando dentro un genitore con una scala non uniforme, si perde.
 
+## Cubemap
+
+`kay/math/Cubemap.h` dice come sono girate le sei facce di una [cubemap](rhi.md): `cubeDirection(faccia, u, v)` è la direzione che un punto di una faccia mostra, `cubeTexelSolidAngle` quanta parte della sfera riempie un texel, `cubeFace` gli assi di una faccia. L'immagine di una faccia è lo specchio di ciò che vedrebbe una camera: chi la disegna la rovescia.
+
 ## Armoniche sferiche
 
 Un colore diverso per ogni direzione, in nove coefficienti: quanto basta per la luce che una superficie opaca riceve da tutto ciò che ha attorno. Le usano le [sonde](bake.md#le-sonde).

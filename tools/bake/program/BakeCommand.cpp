@@ -28,7 +28,7 @@ namespace
 {
 
 // Goes up when the same level gives another light: then the lightmaps are not up to date any more.
-constexpr u32 kBakeVersion = 3;
+constexpr u32 kBakeVersion = 4;
 constexpr f64 kSecondsBetweenReports = 10.0;
 constexpr f64 kSecondsBetweenCalls = 0.25; // of BakeOptions::onProgress
 constexpr f64 kBackgroundStep = 0.025;     // LevelBakerDesc::stepSeconds with BakeOptions::background
@@ -149,7 +149,7 @@ struct CookedLevel
             const std::string where =
                 progress.page < progress.pageCount
                     ? std::format("Page {} of {}", progress.page + 1, progress.pageCount)
-                    : std::string("The light probes");
+                    : std::string(progress.reflecting ? "The reflection probes" : "The light probes");
             logInfo("{}, {:.0f}%: about {:.0f} s to go", where, 100.0f * progress.done, secondsLeft);
         }
     }
@@ -195,11 +195,7 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
     const std::optional<assets::SceneAsset> asset =
         parts ? assets::loadCookedParts(files, kCooked, std::move(*parts), options.level, &jobs)
               : std::nullopt;
-    const std::optional<std::vector<std::byte>> pathTracer =
-        readBinaryFile(options.shaderFolder / "path_tracer.spv");
-    const std::optional<std::vector<std::byte>> encoder =
-        readBinaryFile(options.shaderFolder / "bc6h_encoder.spv");
-    std::optional<rhi::Device> device = asset && pathTracer && encoder ? createDevice() : std::nullopt;
+    std::optional<rhi::Device> device = asset ? createDevice() : std::nullopt;
     if (!device)
     {
         return std::nullopt; // logged
@@ -213,8 +209,7 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
         return std::nullopt; // logged
     }
     LevelBakerDesc desc;
-    desc.pathTracer = *pathTracer;
-    desc.encoder = *encoder;
+    desc.shaderFolder = options.shaderFolder;
     desc.samples = options.samples;
     desc.light = options.light;
     if (options.background)
@@ -228,9 +223,10 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
         return std::nullopt; // logged
     }
     const LevelBakerProgress whole = baker->progress();
-    logInfo("{} on {}: {} objects, {} pages, {:.2f} million texels, {} samples each, {} light probes",
+    logInfo("{} on {}: {} objects, {} pages, {:.2f} million texels, {} samples each, {} light probes, "
+            "{} reflection probes",
             options.level, device->gpuInfo().name, whole.objects, whole.pageCount,
-            static_cast<f64>(whole.texels) / 1e6, options.samples, whole.probes);
+            static_cast<f64>(whole.texels) / 1e6, options.samples, whole.probes, whole.reflections);
     if (!run(*baker, options.onProgress))
     {
         return std::nullopt; // logged
@@ -245,6 +241,7 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
     report.pages = whole.pageCount;
     report.texels = whole.texels;
     report.probes = whole.probes;
+    report.reflections = whole.reflections;
     return report;
 }
 

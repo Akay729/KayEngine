@@ -30,7 +30,7 @@
 - **`ContactSounds`:** i suoni di ciò che si tocca, cioè passi, atterraggi e urti, scelti dalla superficie.
 - **`SoundEmitter`:** il componente di ciò che suona, con il sistema `updateSounds`.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
-- **`LevelLight`:** la [luce calcolata](bake.md) di un livello, cioè le lightmap sulla GPU e le sonde per chi non ne ha.
+- **`LevelLight`:** la [luce calcolata](bake.md) di un livello, cioè le lightmap sulla GPU, le sonde per chi non ne ha e quelle per i riflessi.
 - **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
 
 ## Come si usa
@@ -375,10 +375,10 @@ luce.load(files, "content:/.cooked", guidDelLivello);
 luce.update();
 kay::game::fillRenderView(scene, aspect, view);
 luce.lightInstances(view, gpuAssets);
-renderer->addFrame(graph, uscita, view, gpuAssets, settings, &debugDraw, &luce.lightmaps());
+renderer->addFrame(graph, uscita, view, gpuAssets, settings, &debugDraw, luce.bakedLight());
 ```
 
-`LevelLight` tiene ciò che [`kay-bake`](bake.md) ha calcolato per un livello: le lightmap, che vanno a [`render::GpuLightmaps`](render.md#le-lightmap), e le [sonde](scene.md#la-luce-in-un-punto), che restano in memoria perché le legge la CPU.
+`LevelLight` tiene ciò che [`kay-bake`](bake.md) ha calcolato per un livello: le lightmap, che vanno a [`render::GpuLightmaps`](render.md#le-lightmap), le sonde di riflessione, che vanno a [`render::GpuReflections`](render.md#i-riflessi-della-stanza), e le [sonde di luce](scene.md#la-luce-in-un-punto), che restano in memoria perché le legge la CPU. `bakedLight()` dà al `Renderer` le prime due.
 
 - **`lightInstances` dà la luce delle sonde a chi non ha una lightmap:** ciò che si muove, gli oggetti esclusi dal calcolo e quelli aggiunti dopo. Ogni oggetto ne prende una sola, quella del centro della sua scatola, diversa per ogni lato.
 - **Anche i vetri fermi la prendono**, perché una parte trasparente non legge la lightmap, neanche quando il resto della mesh ce l'ha.
@@ -401,6 +401,8 @@ kay::game::addProbeSpheres(view, debugDraw, luce.probes(), *sfera); // dopo ligh
 - Si vedono quelle entro dodici passi dalla camera, sei metri con le sonde ogni mezzo metro. Non fanno ombra.
 - Una croce rossa è una sonda dentro un solido, che nessuno usa.
 - Sono nella [sandbox](sandbox.md#il-disegno-di-debug) (`--debug-draw probes`) e nell'[editor](editor.md) (`Window > Light probes`).
+
+Allo stesso modo `makeMirrorSphere` e `addReflectionSpheres` mostrano le sonde di riflessione: una sfera a specchio, 20 cm di raggio, nel punto da cui ognuna è stata fatta, e la sua scatola in azzurro (`--debug-draw reflections`, `Window > Reflection probes`).
 
 ## Regole
 

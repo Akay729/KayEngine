@@ -33,6 +33,7 @@
 #include "kay/assets/Image.h"
 #include "kay/assets/LightProbes.h"
 #include "kay/assets/Lightmaps.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
@@ -1020,6 +1021,10 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
     kay::import::BakedLightmaps baked = kay::tests::testLightmaps(content.files(), *level);
     baked.probes.grids.push_back({{-1.0f, 0.0f, 2.0f}, {1.0f, 3.0f, 4.0f}, {2, 3, 1}, 0, 1.5f});
     baked.probes.probes.resize(6);
+    for (const float x : {1.0f, 5.0f})
+    {
+        baked.reflections.push_back(kay::tests::testReflection({x, 2.0f, 3.0f}));
+    }
     REQUIRE(baked.places.size() > 1);
     std::optional<kay::JobSystem> jobs = kay::JobSystem::create({});
     REQUIRE(jobs.has_value());
@@ -1032,16 +1037,32 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
     const CookedIndex index = content.index();
     const CookedSource* const cooked = index.find(kLevelPath);
     CHECK(cooked->dependencies == Paths{"levels/scene.lightmaps"});
-    REQUIRE(cooked->files.size() == 5);
+    REQUIRE(cooked->files.size() == 8);
     CHECK((cooked->files[0].kind == CookedKind::Level));
     CHECK((cooked->files[1].kind == CookedKind::Lightmaps));
     CHECK((cooked->files[4].kind == CookedKind::LightProbes));
+    CHECK((cooked->files[5].kind == CookedKind::Reflections));
     const auto probes = [&content]
     {
         return kay::assets::openCookedLightProbes(content.files(), "content:/.cooked",
                                                   content.index().find(kLevelPath)->guid);
     };
     CHECK((probes() == baked.probes));
+    const auto reflections = [&content]
+    {
+        return kay::assets::openCookedReflections(content.files(), "content:/.cooked",
+                                                  content.index().find(kLevelPath)->guid);
+    };
+    const std::optional<kay::assets::ReflectionProbes> rooms = reflections();
+    REQUIRE(rooms.has_value());
+    REQUIRE(rooms->probes.size() == 2);
+    CHECK((rooms->probes[0].image != rooms->probes[1].image));
+    for (usize i = 0; i < 2; ++i)
+    {
+        kay::assets::ReflectionProbe probe = rooms->probes[i];
+        probe.image = {}; // kay-cook gives it
+        CHECK((probe == baked.reflections[i].probe));
+    }
     const auto placesOf = [](const kay::import::BakedLightmaps& from)
     {
         std::vector<kay::assets::LightmapPlace> places;
@@ -1067,6 +1088,10 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
     CHECK((direction->format == PixelFormat::Bc7));
     CHECK(light->width == first.pages[0].width);
     CHECK(direction->height == first.pages[0].height);
+    const auto room = kay::assets::loadCookedImage(packaged, "content:/.cooked", rooms->probes[1].image);
+    REQUIRE(room.has_value());
+    CHECK((room->format == PixelFormat::Bc6h));
+    CHECK(room->levels.size() == kay::assets::reflectionLevelCount(rooms->probes[1].side));
     CHECK(content.cook().upToDate == 3);
 
     // An object that moves keeps its lightmap, which is where it was; one that is finer than it was, and so
@@ -1099,5 +1124,6 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
     CHECK(content.cook().failed == 0);
     CHECK(lightmaps().isEmpty());
     CHECK((probes() == kay::assets::LightProbes{}));
+    CHECK((reflections() == kay::assets::ReflectionProbes{}));
     CHECK(content.index().find(kLevelPath)->files.size() == 1);
 }

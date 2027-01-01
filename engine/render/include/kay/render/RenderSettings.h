@@ -417,6 +417,10 @@ struct RenderSettings
     // (RenderView::ambientLights) in place of the uniform ambient one. Off, it does not even have the lights
     // that are all in the lightmaps: to see what the probes do.
     bool lightProbes = true;
+    // In the same frames, a shiny surface near a reflection probe (GpuReflections) reflects what the room
+    // looks like from there, in place of the same light from every direction. Off, metals and glass look
+    // dull.
+    bool reflectionProbes = true;
     AmbientOcclusionSettings ambientOcclusion;
     ShadowSettings shadow;
     LightClusterSettings lightClusters;

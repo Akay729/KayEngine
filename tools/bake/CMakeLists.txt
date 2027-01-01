@@ -16,6 +16,9 @@ target_sources(kay-bake-library
         src/LightmapSeams.cpp
         src/PathTracer.cpp
         src/ProbeBuilder.cpp
+        src/ReflectionBaker.cpp
+        src/ReflectionCapture.cpp
+        src/ReflectionFilter.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -29,7 +32,10 @@ target_sources(kay-bake-library
             include/kay/bake/LightmapImage.h
             include/kay/bake/LightmapSeams.h
             include/kay/bake/PathTracer.h
-            include/kay/bake/ProbeBuilder.h)
+            include/kay/bake/ProbeBuilder.h
+            include/kay/bake/ReflectionBaker.h
+            include/kay/bake/ReflectionCapture.h
+            include/kay/bake/ReflectionFilter.h)
 
 target_link_libraries(kay-bake-library
     PUBLIC kay::core kay::math kay::assets kay::import kay::render
@@ -38,7 +44,7 @@ target_link_libraries(kay-bake-library
 # Its own shaders, beside those of the engine: no game loads them.
 kay_add_shaders(kay-bake-shaders
     OUTPUT_DIR "${KAY_SHADER_OUTPUT_DIR}"
-    SOURCES shaders/bc6h_encoder.slang shaders/path_tracer.slang)
+    SOURCES shaders/bc6h_encoder.slang shaders/path_tracer.slang shaders/reflection_filter.slang)
 add_dependencies(kay-bake-library kay-bake-shaders)
 
 add_executable(kay-bake

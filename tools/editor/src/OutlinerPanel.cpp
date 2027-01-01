@@ -41,6 +41,10 @@ const char* kindOf(const scene::LevelNode& node)
     {
         return "mesh";
     }
+    if (node.reflection)
+    {
+        return "reflection";
+    }
     return node.start ? "start" : "empty";
 }
 

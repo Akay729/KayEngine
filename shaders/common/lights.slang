@@ -12,6 +12,7 @@ module lights;
 import common.bindless;
 import common.brdf;
 import common.clusters;
+import common.reflections;
 
 // Values of Light::type.
 public static const uint kLightDirectional = 0;
@@ -49,12 +50,22 @@ public struct Shadow
     public float texelSize;          // 76: one texel of the shadow map, in texture coordinates
 };
 
+// What the passes that light surfaces need besides the lights, in a buffer. Scalar layout, 96 bytes. Mirrored by
+// GpuLightData in engine/render/src/GpuTypes.h.
+public struct LightData
+{
+    public Shadow shadow; // 0: used only when SceneLights::shadowLight names a light
+    public uint dfg;      // 80: Device::textureIndex of the table of render::DfgTable
+    public uint reflectionCount;         // 84
+    public ReflectionProbe* reflections; // 88: those near what the camera sees, the smallest first
+};
+
 // All that lights the surfaces of a frame. Scalar layout, 56 bytes: the offsets are in the comments. Mirrored by
 // GpuSceneLights in engine/render/src/GpuTypes.h.
 public struct SceneLights
 {
     public Light* lights;           // 0
-    public Shadow* shadow;          // 8: read only when shadowLight names a light
+    public LightData* data;         // 8
     public uint* clusters;          // 16: the lists of the clusters: indices into lights (common/clusters.slang)
     public uint* directionalLights; // 24: the directional lights, which no list has: indices into lights
     public uint lightCount;         // 32: at most render::LightingPass::kMaxLights
@@ -145,6 +156,17 @@ float3 directRadiance(BrdfMaterial material, BrdfView view, Light light, LitSurf
     return evaluateBrdf(material, view, toLight) * light.intensity * (attenuation * nDotL);
 }
 
+// The entry of the table of render::DfgTable for a view and a roughness, between those around it.
+float2 dfgAt(uint table, float nDotV, float perceptualRoughness)
+{
+    uint width;
+    uint height;
+    gTextures[table].GetDimensions(width, height);
+    let side = float(width);
+    let uv = (float2(sqrt(nDotV), perceptualRoughness) * (side - 1.0) + 0.5) / side;
+    return gTextures[table].SampleLevel(gSamplers[kSamplerLinearClamp], uv, 0.0).rg;
+}
+
 // `start` plus the light of the point and spot lights of a cluster, whose list starts at `list`, that a point
 // sends toward the camera. The sum goes on from `start`, and not from 0, so that it adds the lights in the order
 // of the loop over all of them: the same image, to the last bit.
@@ -156,7 +178,7 @@ float3 addClusterLights(float3 start, SceneLights lights, BrdfMaterial material,
     for (uint i = 1; i <= count; ++i)
     {
         let light = lights.clusters[list + i];
-        radiance += directRadiance(material, view, lights.lights[light], surface, lights.shadow,
+        radiance += directRadiance(material, view, lights.lights[light], surface, &lights.data->shadow,
                                    light == lights.shadowLight);
     }
     return radiance;
@@ -169,22 +191,26 @@ public float3 reflectedRadiance(SceneLights lights, LitSurface surface, float3 c
     let material = brdfMaterial(surface.baseColor, surface.metallic, surface.roughness);
     let toCamera = normalize(cameraPosition - surface.position);
     // What the BRDF needs of the view, once for all the lights.
-    let view = brdfView(material, surface.normal, toCamera);
-    var radiance = ambientRadiance(material, surface.normal, toCamera, surface.ambient, surface.occlusion,
+    let dfg = dfgAt(lights.data->dfg, viewCosine(surface.normal, toCamera), material.perceptualRoughness);
+    let view = brdfView(material, surface.normal, toCamera, dfg);
+    let reflected = reflectedLight(lights.data->reflections, lights.data->reflectionCount, surface.position,
+                                   surface.normal, toCamera, material.perceptualRoughness, surface.ambient);
+    var radiance = ambientRadiance(material, view.nDotV, dfg, surface.ambient, reflected, surface.occlusion,
                                    lights.multipleBounces != 0);
     if (lights.clusterMaxLights == 0)
     {
         for (uint i = 0; i < lights.lightCount; ++i)
         {
             radiance +=
-                directRadiance(material, view, lights.lights[i], surface, lights.shadow, i == lights.shadowLight);
+                directRadiance(material, view, lights.lights[i], surface, &lights.data->shadow,
+                               i == lights.shadowLight);
         }
         return radiance;
     }
     for (uint i = 0; i < lights.directionalCount; ++i)
     {
         let light = lights.directionalLights[i];
-        radiance += directRadiance(material, view, lights.lights[light], surface, lights.shadow, false);
+        radiance += directRadiance(material, view, lights.lights[light], surface, &lights.data->shadow, false);
     }
     // The GPU computes many pixels together, 64 on AMD, and almost always they are all in one cluster. Then the
     // list is the same for all, and saying so to the compiler makes it read each light once instead of once a

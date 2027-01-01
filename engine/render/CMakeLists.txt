@@ -9,6 +9,7 @@ target_sources(kay-render
         src/DebugDraw.cpp
         src/DebugDrawPass.cpp
         src/DebugPanel.cpp
+        src/DfgTable.cpp
         src/ExposurePass.cpp
         src/FrameConstantsBuffer.cpp
         src/FrameGeometry.cpp
@@ -19,6 +20,7 @@ target_sources(kay-render
         src/GBufferViewPass.cpp
         src/GpuAssets.cpp
         src/GpuLightmaps.cpp
+        src/GpuReflections.cpp
         src/GpuTypes.h
         src/ImGuiRenderer.cpp
         src/LightClustersPass.cpp
@@ -46,6 +48,7 @@ target_sources(kay-render
             include/kay/render/DebugDraw.h
             include/kay/render/DebugDrawPass.h
             include/kay/render/DebugPanel.h
+            include/kay/render/DfgTable.h
             include/kay/render/ExposurePass.h
             include/kay/render/FrameConstantsBuffer.h
             include/kay/render/FrameGeometry.h
@@ -54,6 +57,7 @@ target_sources(kay-render
             include/kay/render/GBufferViewPass.h
             include/kay/render/GpuAssets.h
             include/kay/render/GpuLightmaps.h
+            include/kay/render/GpuReflections.h
             include/kay/render/ImGuiRenderer.h
             include/kay/render/LightClustersPass.h
             include/kay/render/LightingPass.h

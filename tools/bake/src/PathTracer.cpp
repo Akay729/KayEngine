@@ -189,7 +189,8 @@ StillScene stillScene(const scene::Level& level, const assets::SceneAsset& asset
         const math::Mat4 world = math::matrixFromColumns(node.worldTransform);
         if (node.mesh != assets::kNoIndex)
         {
-            result.instances.push_back({firstMesh + node.mesh, world, level.nodes[i].bakeEmission});
+            result.instances.push_back(
+                {firstMesh + node.mesh, world, level.nodes[i].bakeEmission, level.nodes[i].id});
         }
         if (node.light != assets::kNoIndex && asset.lights[node.light].bakeMode != assets::BakeMode::Realtime)
         {

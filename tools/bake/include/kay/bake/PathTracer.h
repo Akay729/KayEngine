@@ -45,6 +45,7 @@ struct StillInstance
     u32 mesh = 0; // its number in render::GpuAssets
     math::Mat4 world{1.0f};
     bool emits = true; // the light of its emissive surfaces counts
+    u32 node = 0;      // its id in the level (scene::LevelNode::id), which names its lightmap
 };
 
 // What is in a level when nobody has touched anything: what the light meets, and where it comes from.

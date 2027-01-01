@@ -94,6 +94,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.emissiveScale 100",
                                         "r.lightmaps off",
                                         "r.lightProbes off",
+                                        "r.reflectionProbes off",
                                         "r.clusterMaxLights 128",
                                         "r.ambientOcclusion.quality ultra",
                                         "r.ambientOcclusion.halfResolution off",
@@ -148,6 +149,8 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     CHECK(settings.ambientLuminance == 12.5f);
     CHECK(settings.emissiveScale == 100.0f);
     CHECK_FALSE(settings.lightmaps);
+    CHECK_FALSE(settings.lightProbes);
+    CHECK_FALSE(settings.reflectionProbes);
     CHECK(settings.lightClusters.maxLights == 128u);
     CHECK((settings.ambientOcclusion.quality == kay::render::AmbientOcclusionQuality::Ultra));
     CHECK_FALSE(settings.ambientOcclusion.halfResolution);
@@ -173,7 +176,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 7u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 53u);
+    CHECK(program.registry.variables().size() == 54u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")

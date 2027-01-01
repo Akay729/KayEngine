@@ -37,15 +37,16 @@ namespace
 {
 
 // The KTX2 file of an image full of `value`, which is not an image of anything.
-[[nodiscard]] std::vector<std::byte> testImage(PixelFormat format, u32 width, u32 height, u32 value)
+[[nodiscard]] std::vector<std::byte> testImage(PixelFormat format, u32 width, u32 height, u32 value,
+                                               u32 levels = 1)
 {
     kay::assets::Image image;
     image.width = width;
     image.height = height;
     image.format = format;
     image.colorSpace = kay::assets::ColorSpace::Linear;
-    image.levels = kay::assets::imageLevels(format, width, height, 1);
-    image.pixels.assign(image.levels[0].size, static_cast<std::byte>(value));
+    image.levels = kay::assets::imageLevels(format, width, height, levels);
+    image.pixels.assign(image.levels.back().offset + image.levels.back().size, static_cast<std::byte>(value));
     const auto file = kay::import::writeKtx2(image, {1, value});
     REQUIRE(file.has_value());
     return *file;
@@ -65,6 +66,14 @@ namespace
     for (u32 i = 0; i < 6; ++i)
     {
         lightmaps.probes.probes.emplace_back().light.fill(static_cast<u16>(0x3C00 + i));
+    }
+    for (u32 i = 0; i < 2; ++i)
+    {
+        kay::import::BakedReflection& reflection = lightmaps.reflections.emplace_back();
+        reflection.probe.position = {static_cast<float>(i), 1.0f, 2.0f};
+        reflection.probe.halfSize = {3.0f, 2.0f, 4.0f};
+        reflection.probe.side = 128;
+        reflection.image = testImage(PixelFormat::Bc6h, 128, 768, 20 + i, 5);
     }
     return lightmaps;
 }
@@ -120,6 +129,12 @@ TEST_CASE("import::writeLightmapFile: what is read back is what was written")
         CHECK((read->places[i].layout == lightmaps.places[i].layout));
     }
     CHECK((read->probes == lightmaps.probes));
+    REQUIRE(read->reflections.size() == 2);
+    for (usize i = 0; i < 2; ++i)
+    {
+        CHECK((read->reflections[i].probe == lightmaps.reflections[i].probe));
+        CHECK((read->reflections[i].image == lightmaps.reflections[i].image));
+    }
 }
 
 TEST_CASE("import::readLightmapFile: a file that is damaged or that makes no sense is refused")
@@ -140,6 +155,8 @@ TEST_CASE("import::readLightmapFile: a file that is damaged or that makes no sen
         return !kay::import::readLightmapFile(path).has_value();
     };
     CHECK_FALSE(isRefused([](BakedLightmaps&) {}));
+    CHECK(isRefused([](BakedLightmaps& changed) { changed.reflections[1].probe.side = 256; }));
+    CHECK(isRefused([](BakedLightmaps& changed) { changed.reflections[0].image.clear(); }));
     // An image that is another one: of another size, in another format, or not one at all.
     CHECK(isRefused([](BakedLightmaps& changed) { changed.pages[0].width = 128; }));
     CHECK(isRefused(

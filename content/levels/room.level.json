@@ -512,6 +512,24 @@
                 "intensity": 55.75,
                 "range": 1.25
             }
+        },
+        {
+            "id": 73,
+            "name": "Reflections of the living room",
+            "position": [-1.81, 1.8, -2.305],
+            "reflection": {
+                "size": [8.34, 3.6, 8.81],
+                "fade": 0.25
+            }
+        },
+        {
+            "id": 74,
+            "name": "Reflections of the dining room",
+            "position": [-0.79, 1.8, 4.86],
+            "reflection": {
+                "size": [6.3, 3.6, 4.46],
+                "fade": 0.25
+            }
         }
     ],
     "cells": [],

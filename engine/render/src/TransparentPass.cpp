@@ -203,24 +203,13 @@ GraphTexture TransparentPass::addPass(RenderGraph& graph, const GBufferTargets& 
     shared.draw.materials = impl.device->bufferAddress(assets.materialBuffer());
     shared.draw.emissiveScale = params.emissiveScale;
     shared.ambientLights = geometry.ambientLightData();
-    if (params.lights)
+    shared.lights = gpuSceneLights(params.lights);
+    if (params.lights.shadowLight)
     {
-        shared.lights = gpuSceneLights(*params.lights);
-        if (params.lights->shadowLight)
-        {
-            pass.read(params.lights->shadowMap);
-        }
-    }
-    else
-    {
-        // With no lights the shader reads none; but llvmpipe reads the first one also when the loop over them
-        // makes no turn, and crashed on the address 0. Any memory that exists will do.
-        shared.lights.lights = frameConstants;
-        shared.lights.shadow = frameConstants;
-        shared.lights.directionalLights = frameConstants;
+        pass.read(params.lights.shadowMap);
     }
     // Turned off, "Lighting" leaves what reflects light black: the transparent surfaces too.
-    const bool lit = params.lights.has_value();
+    const bool lit = params.lights.lit;
     pass.executeDraws(
         static_cast<u32>(impl.draws.size()),
         [&impl, &geometry, &assets, shared, reactive, lit](rhi::CommandList& commands, u32 begin, u32 end)

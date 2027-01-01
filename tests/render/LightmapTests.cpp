@@ -20,6 +20,7 @@
 #include "ScopedLogLevel.h"
 #include "kay/assets/Image.h"
 #include "kay/assets/Lightmaps.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Types.h"
@@ -29,6 +30,7 @@
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/GpuLightmaps.h"
+#include "kay/render/GpuReflections.h"
 #include "kay/render/LightingPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
@@ -37,6 +39,7 @@
 #include "kay/render/TexturePool.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
+#include "render/TestBlocks.h"
 
 namespace
 {
@@ -57,7 +60,9 @@ using kay::render::GBufferView;
 using kay::render::GpuLightmaps;
 using kay::render::LightmapImage;
 using kay::render::RenderInstance;
+using kay::tests::directionBlock;
 using kay::tests::ExpectedErrors;
+using kay::tests::lightBlock;
 
 constexpr u32 kSize = 64; // pixels a side of the image
 constexpr kay::rhi::Format kOutputFormat = kay::rhi::Format::Rgba8Srgb;
@@ -65,68 +70,6 @@ constexpr kay::rhi::Format kOutputFormat = kay::rhi::Format::Rgba8Srgb;
 constexpr u32 kNode = 7;
 // What the formats lose: the blue of Rg11b10Float has 5 bits after the first.
 constexpr f32 kTolerance = 0.035f;
-
-// The bits of a block of 16 bytes, from the lowest.
-class BlockBits
-{
-public:
-    void put(u32 value, u32 count)
-    {
-        for (u32 bit = 0; bit < count; ++bit, ++m_next)
-        {
-            if ((value >> bit & 1u) != 0)
-            {
-                m_bytes[m_next / 8] |= std::byte{1} << (m_next % 8);
-            }
-        }
-    }
-    [[nodiscard]] const std::array<std::byte, 16>& bytes() const { return m_bytes; }
-
-private:
-    std::array<std::byte, 16> m_bytes{};
-    u32 m_next = 0;
-};
-
-// A block of 4 x 4 texels of BC6H, all of `color` but for the rounding: the mode with two colors of 10 bits a
-// channel, of which every texel takes the first.
-[[nodiscard]] std::array<std::byte, 16> lightBlock(const Vec3& color)
-{
-    BlockBits block;
-    block.put(3, 5);
-    for (int channel = 0; channel < 3; ++channel)
-    {
-        u32 best = 0;
-        f32 bestError = 1e30f;
-        for (u32 value = 0; value < 1024; ++value)
-        {
-            const u32 wide = value == 0 ? 0 : (value == 1023 ? 0xFFFFu : ((value << 16) + 0x8000) >> 10);
-            const f32 decoded = kay::math::halfToFloat(static_cast<u16>(wide * 31 >> 6));
-            const f32 error = std::abs(decoded - color[channel]);
-            if (error < bestError)
-            {
-                best = value;
-                bestError = error;
-            }
-        }
-        block.put(best, 10);
-    }
-    return block.bytes();
-}
-
-// One of BC7 with the vector `direction`, each axis from -1 to 1: the mode with two colors of 7 bits a
-// channel and one more for all of them.
-[[nodiscard]] std::array<std::byte, 16> directionBlock(const Vec3& direction)
-{
-    BlockBits block;
-    block.put(1u << 6, 7);
-    for (int channel = 0; channel < 3; ++channel)
-    {
-        const f32 byte = (direction[channel] * 0.5f + 0.5f) * 255.0f;
-        block.put(static_cast<u32>(std::min(std::lround(byte / 2.0f), 127L)), 7);
-        block.put(0, 7);
-    }
-    return block.bytes();
-}
 
 // An image of a page with the blocks in rows, `columns` in each.
 [[nodiscard]] std::shared_ptr<kay::assets::Image>
@@ -255,6 +198,7 @@ struct LightmapFixture
     std::optional<kay::rhi::Device> device;
     std::optional<kay::render::GpuAssets> assets;
     std::optional<GpuLightmaps> lightmaps;
+    std::optional<kay::render::GpuReflections> reflections;
     kay::rhi::TextureHandle output;
     std::optional<kay::render::Renderer> renderer;
     std::optional<kay::render::TexturePool> pool;
@@ -269,6 +213,7 @@ struct LightmapFixture
         REQUIRE(device.has_value());
         assets.emplace(*device);
         lightmaps.emplace(*device);
+        reflections.emplace(*device);
         kay::rhi::TextureDesc outputDesc;
         outputDesc.width = kSize;
         outputDesc.height = kSize;
@@ -313,6 +258,23 @@ struct LightmapFixture
         REQUIRE_FALSE(lightmaps->isEmpty());
     }
 
+    // A probe that sees `color` everywhere, in a box of 4 meters around `center`.
+    void addReflection(const Vec3& color, const Vec3& center)
+    {
+        kay::assets::ReflectionProbes probes;
+        kay::assets::ReflectionProbe& probe = probes.probes.emplace_back();
+        probe.position = center;
+        probe.center = center;
+        probe.halfSize = Vec3(2.0f);
+        probe.fade = 0.5f;
+        probe.luminance = glm::dot(color, Vec3(0.2126f, 0.7152f, 0.0722f));
+        probe.side = 128;
+        probe.image = kay::Guid{5, 6};
+        reflections->setImage(reflections->begin(probes), 0, kay::tests::evenReflection(color));
+        reflections->waitForUploads();
+        REQUIRE_FALSE(reflections->isEmpty());
+    }
+
     // FrameResult::image, and in `velocity` the texture of that name if asked for.
     [[nodiscard]] Hdr draw(bool withLightmaps = true, std::vector<std::byte>* velocity = nullptr)
     {
@@ -321,7 +283,7 @@ struct LightmapFixture
             graph.importTexture(output, kay::rhi::TextureState::ColorAttachment, "Output");
         const std::optional<kay::render::FrameResult> frame =
             renderer->addFrame(graph, {target, {kSize, kSize}}, view, *assets, settings, nullptr,
-                               withLightmaps ? &*lightmaps : nullptr);
+                               {withLightmaps ? &*lightmaps : nullptr, &*reflections});
         REQUIRE(frame.has_value());
         bool executed = false;
         REQUIRE(device->submitImmediate(
@@ -860,6 +822,53 @@ TEST_CASE("render::Renderer: the velocity is the same with the lightmaps")
             checkQuarters(fixture.draw());
         }
     }
+    CHECK(fixture.device->validationMessageCount() == 0);
+}
+
+TEST_CASE("render::Renderer: a mirror shows the reflection probe of its room, a matte surface its lightmap")
+{
+    LightmapFixture fixture;
+    const Vec3 light(100.0f, 200.0f, 50.0f);
+    const Vec3 room(40.0f, 10.0f, 90.0f);
+    fixture.load(makePage(light));
+    kay::assets::Material mirror;
+    mirror.metallicFactor = 1.0f;
+    mirror.roughnessFactor = 0.0f;
+    SUBCASE("opaque") {}
+    SUBCASE("drawn after the others, with what is transparent")
+    {
+        mirror.alphaMode = kay::assets::AlphaMode::Blend;
+    }
+    const bool isTransparent = mirror.alphaMode == kay::assets::AlphaMode::Blend;
+    fixture.add(squareAsset(mirror), isTransparent ? 0 : kNode);
+
+    // Without probes a mirror has the light around it, as if that came from everywhere.
+    const Vec3 around = isTransparent ? Vec3(fixture.settings.ambientLuminance) : light / kay::math::kPi;
+    checkLight(fixture.draw().middle(), around);
+    CHECK(fixture.renderer->reflectionCount() == 0);
+
+    fixture.addReflection(room, Vec3(0.0f));
+    checkLight(fixture.draw().middle(), room);
+    CHECK(fixture.renderer->reflectionCount() == 1);
+
+    // They go with the lightmaps, which the same bake has made, and have a switch of their own.
+    checkLight(fixture.draw(false).middle(), Vec3(fixture.settings.ambientLuminance));
+    CHECK(fixture.renderer->reflectionCount() == 0);
+    fixture.settings.reflectionProbes = false;
+    checkLight(fixture.draw().middle(), around);
+    CHECK(fixture.renderer->reflectionCount() == 0);
+    fixture.settings.reflectionProbes = true;
+
+    // The probe of another room, behind the camera: it is not even in the list.
+    fixture.addReflection(room, Vec3(0.0f, 0.0f, 20.0f));
+    checkLight(fixture.draw().middle(), around);
+    CHECK(fixture.renderer->reflectionCount() == 0);
+
+    // What is as rough as it can be has nothing of a probe.
+    fixture.addReflection(room, Vec3(0.0f));
+    fixture.view.instances.clear();
+    fixture.add(squareAsset(whiteMaterial()), kNode);
+    checkLight(fixture.draw().middle(), light / kay::math::kPi);
     CHECK(fixture.device->validationMessageCount() == 0);
 }
 

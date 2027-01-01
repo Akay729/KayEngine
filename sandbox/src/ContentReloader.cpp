@@ -66,7 +66,8 @@ ContentReloader::LightTimes ContentReloader::lightTimes() const
 {
     const Guid& level = *m_content.levelGuid;
     return {fileTime(assets::cookedLightmapsGuid(level), assets::CookedKind::Lightmaps),
-            fileTime(assets::cookedLightProbesGuid(level), assets::CookedKind::LightProbes)};
+            fileTime(assets::cookedLightProbesGuid(level), assets::CookedKind::LightProbes),
+            fileTime(assets::cookedReflectionsGuid(level), assets::CookedKind::Reflections)};
 }
 
 void ContentReloader::followLight(game::LevelLight& light)

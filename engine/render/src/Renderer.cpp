@@ -91,6 +91,7 @@ struct Renderer::Impl
     u32 lightCount = 0;
     u32 shadedLightCount = 0;
     bool lightmapsShown = false;
+    u32 reflectionCount = 0;
     std::vector<RenderLight> lightsWithoutBaked; // those of the view, when it shows the lightmaps
     bool clustered = false;                      // it made the lists of the clusters
     u32 transparentDrawCount = 0;
@@ -253,7 +254,7 @@ void Renderer::declarePasses(RenderSettings& settings)
 std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOutput& output,
                                               const RenderView& view, const GpuAssets& assets,
                                               const RenderSettings& settings, DebugDraw* debugDraw,
-                                              const GpuLightmaps* lightmaps)
+                                              const BakedLight& bakedLight)
 {
     KAY_PROFILE_ZONE("Add frame passes");
     KAY_ASSERT_MSG(m_impl != nullptr, "Renderer::addFrame on a moved-from renderer");
@@ -279,6 +280,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         }
         impl.requestedSamples = settings.msaa.samples;
     }
+    const GpuLightmaps* const lightmaps = bakedLight.lightmaps;
     impl.lightmapsShown = settings.lightmaps && lightmaps != nullptr && !lightmaps->isEmpty();
     if (!impl.gbufferPass->preparePipelines(impl.samples, impl.lightmapsShown))
     {
@@ -422,7 +424,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // ambient. Turned off, hdr keeps the emitted light alone.
     impl.lightCount = static_cast<u32>(view.lights.size());
     impl.shadedLightCount = 0;
-    std::optional<FrameLights> frameLights;
+    impl.reflectionCount = 0;
+    FrameLights frameLights = impl.lightingPass->noLights();
     if (lighting)
     {
         LightingParams lightingParams;
@@ -432,10 +435,15 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         lightingParams.multipleBounces = settings.ambientOcclusion.multipleBounces;
         lightingParams.shadow = shadowMap;
         lightingParams.clusters = clusters;
+        lightingParams.reflections =
+            impl.lightmapsShown && settings.reflectionProbes ? bakedLight.reflections : nullptr;
+        lightingParams.clipFromWorld = projection * view.camera.view;
+        lightingParams.cameraPosition = view.camera.position;
         lightingParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
         lightingParams.everySample = settings.msaa.everySample;
         frameLights = impl.lightingPass->addPass(graph, gbuffer, frameConstants, lights, lightingParams);
         impl.shadedLightCount = impl.lightingPass->lightCount();
+        impl.reflectionCount = impl.lightingPass->reflectionCount();
     }
 
     // The transparent surfaces, over the lit image. The views of the G-buffer do not have them.
@@ -691,6 +699,12 @@ bool Renderer::showsLightmaps() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->lightmapsShown;
+}
+
+u32 Renderer::reflectionCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->reflectionCount;
 }
 
 u32 Renderer::shadedLightCount() const

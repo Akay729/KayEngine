@@ -284,6 +284,11 @@ namespace
         logError("Cannot create texture '{}': {} samples, it can have 1, 2, 4 or 8", name, desc.samples);
         return false;
     }
+    if (desc.cube && (desc.width != desc.height || desc.usage != TextureUsage::Sampled || desc.samples != 1))
+    {
+        logError("Cannot create texture '{}': the faces of a cubemap are square, and only Sampled", name);
+        return false;
+    }
     if (desc.samples > 1)
     {
         if (!hasUsage(desc.usage, TextureUsage::ColorAttachment) &&
@@ -357,7 +362,8 @@ LevelLayout levelLayout(const TextureRecord& texture, u32 level)
     LevelLayout layout;
     layout.width = levelExtent(texture.width, level);
     layout.height = levelExtent(texture.height, level);
-    layout.rowCount = blockCount(layout.height, texture.block);
+    layout.layerRowCount = blockCount(layout.height, texture.block);
+    layout.rowCount = layout.layerRowCount * texture.layers;
     layout.rowBytes = u64{blockCount(layout.width, texture.block)} * texture.block.bytes;
     return layout;
 }
@@ -369,9 +375,11 @@ VkBufferImageCopy rowCopy(const TextureRecord& texture, u32 level, u32 firstRow,
     region.bufferOffset = bufferOffset;
     region.bufferRowLength = 0; // rows are tightly packed
     region.bufferImageHeight = 0;
-    region.imageSubresource = {texture.aspect, level, 0, 1};
+    KAY_ASSERT_MSG(firstRow % layout.layerRowCount + rows <= layout.layerRowCount,
+                   "A copy cannot go from a face of a cubemap to the next");
+    region.imageSubresource = {texture.aspect, level, firstRow / layout.layerRowCount, 1};
     // In pixels: the last row of blocks may go past the end of the level, the copy must not.
-    const u32 firstPixelRow = firstRow * texture.block.size;
+    const u32 firstPixelRow = firstRow % layout.layerRowCount * texture.block.size;
     region.imageOffset = {0, static_cast<i32>(firstPixelRow), 0};
     region.imageExtent = {layout.width, std::min(rows * texture.block.size, layout.height - firstPixelRow),
                           1};
@@ -388,15 +396,16 @@ bool Device::Impl::createBindlessResources()
     properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     properties.pNext = &properties12;
     vkGetPhysicalDeviceProperties2(device.physical_device.physical_device, &properties);
-    // Two arrays of sampled textures, of one sample and multisampled, share the limits on sampled images.
+    // Three arrays of sampled textures, of one sample, multisampled and cubemaps, share the limits on sampled
+    // images.
     textureCapacity =
-        std::min({kMaxBindlessTextures, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages / 2,
-                  properties12.maxDescriptorSetUpdateAfterBindSampledImages / 2});
+        std::min({kMaxBindlessTextures, properties12.maxPerStageDescriptorUpdateAfterBindSampledImages / 3,
+                  properties12.maxDescriptorSetUpdateAfterBindSampledImages / 3});
     storageTextureCapacity =
         std::min({kMaxBindlessStorageTextures, properties12.maxPerStageDescriptorUpdateAfterBindStorageImages,
                   properties12.maxDescriptorSetUpdateAfterBindStorageImages});
     constexpr u32 kAllSamplers = kSamplerCount + kComparisonSamplerCount;
-    const u64 resources = u64{textureCapacity} * 2 + storageTextureCapacity + kAllSamplers;
+    const u64 resources = u64{textureCapacity} * 3 + storageTextureCapacity + kAllSamplers;
     if (resources > properties12.maxPerStageUpdateAfterBindResources ||
         kAllSamplers > properties12.maxPerStageDescriptorUpdateAfterBindSamplers)
     {
@@ -410,7 +419,7 @@ bool Device::Impl::createBindlessResources()
     constexpr VkDescriptorBindingFlags kBindingFlags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
                                                        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
                                                        VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
-    std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
     bindings[0] = {kBindlessTexturesBinding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity,
                    VK_SHADER_STAGE_ALL, nullptr};
     bindings[1] = {kBindlessSamplersBinding, VK_DESCRIPTOR_TYPE_SAMPLER, kSamplerCount, VK_SHADER_STAGE_ALL,
@@ -421,8 +430,10 @@ bool Device::Impl::createBindlessResources()
                    VK_SHADER_STAGE_ALL, nullptr};
     bindings[4] = {kBindlessMultisampledTexturesBinding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity,
                    VK_SHADER_STAGE_ALL, nullptr};
-    const std::array<VkDescriptorBindingFlags, 5> bindingFlags = {kBindingFlags, kBindingFlags, kBindingFlags,
-                                                                  kBindingFlags, kBindingFlags};
+    bindings[5] = {kBindlessCubeTexturesBinding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity,
+                   VK_SHADER_STAGE_ALL, nullptr};
+    const std::array<VkDescriptorBindingFlags, 6> bindingFlags = {
+        kBindingFlags, kBindingFlags, kBindingFlags, kBindingFlags, kBindingFlags, kBindingFlags};
     VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
     flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
     flagsInfo.bindingCount = static_cast<u32>(bindingFlags.size());
@@ -440,7 +451,7 @@ bool Device::Impl::createBindlessResources()
     }
 
     const std::array<VkDescriptorPoolSize, 3> poolSizes = {{
-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity * 2},
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textureCapacity * 3},
         {VK_DESCRIPTOR_TYPE_SAMPLER, kAllSamplers},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storageTextureCapacity},
     }};
@@ -679,7 +690,7 @@ void Device::Impl::transitionTexture(VkCommandBuffer commands, TextureRecord& te
     barrier.subresourceRange.baseMipLevel = 0;
     barrier.subresourceRange.levelCount = texture.mipLevels;
     barrier.subresourceRange.baseArrayLayer = 0;
-    barrier.subresourceRange.layerCount = 1;
+    barrier.subresourceRange.layerCount = texture.layers;
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.imageMemoryBarrierCount = 1;
@@ -705,7 +716,8 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
     imageInfo.format = format;
     imageInfo.extent = {desc.width, desc.height, 1};
     imageInfo.mipLevels = desc.mipLevels;
-    imageInfo.arrayLayers = 1;
+    imageInfo.arrayLayers = desc.cube ? kCubeFaces : 1;
+    imageInfo.flags = desc.cube ? VkImageCreateFlags{VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT} : 0;
     imageInfo.samples =
         static_cast<VkSampleCountFlagBits>(desc.samples); // the bit of each count is the count
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -722,6 +734,7 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
     record.height = desc.height;
     record.mipLevels = desc.mipLevels;
     record.samples = desc.samples;
+    record.layers = imageInfo.arrayLayers;
     record.block = formatBlock(desc.format);
     record.usage = desc.usage;
     const VkResult created =
@@ -737,9 +750,9 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = record.image;
-    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.viewType = desc.cube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
     viewInfo.format = format;
-    viewInfo.subresourceRange = {record.aspect, 0, desc.mipLevels, 0, 1};
+    viewInfo.subresourceRange = {record.aspect, 0, desc.mipLevels, 0, record.layers};
     if (!succeeded(vkCreateImageView(impl.device.device, &viewInfo, nullptr, &record.view),
                    "vkCreateImageView"))
     {
@@ -775,7 +788,9 @@ TextureHandle Device::createTexture(const TextureDesc& desc)
         VkWriteDescriptorSet& write = writes[writeCount++];
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         write.dstSet = impl.bindlessSet;
-        write.dstBinding = desc.samples > 1 ? kBindlessMultisampledTexturesBinding : kBindlessTexturesBinding;
+        write.dstBinding = desc.cube          ? kBindlessCubeTexturesBinding
+                           : desc.samples > 1 ? kBindlessMultisampledTexturesBinding
+                                              : kBindlessTexturesBinding;
         write.dstArrayElement = handle.index();
         write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
@@ -847,13 +862,13 @@ bool Device::replaceTexture(TextureHandle texture, TextureHandle replacement)
                    "replaceTexture: an upload that does not wait is writing one of them");
     const auto isOnlyRead = [](const TextureRecord& read)
     {
-        return hasUsage(read.usage, TextureUsage::Sampled) &&
+        return read.layers == 1 && hasUsage(read.usage, TextureUsage::Sampled) &&
                !hasUsage(read.usage, TextureUsage::ColorAttachment) &&
                !hasUsage(read.usage, TextureUsage::DepthAttachment) &&
                !hasUsage(read.usage, TextureUsage::Storage);
     };
     KAY_ASSERT_MSG(isOnlyRead(*record) && isOnlyRead(*other),
-                   "replaceTexture: only for Sampled textures that nothing draws into");
+                   "replaceTexture: only for Sampled textures that nothing draws into, and no cubemaps");
     // The frames in flight read the descriptor, as in setAnisotropy: it can change once they have finished.
     // The commands being recorded now have not been submitted, and will find the new one.
     if (!succeeded(vkDeviceWaitIdle(impl.device.device), "vkDeviceWaitIdle"))
@@ -920,7 +935,8 @@ bool Device::uploadTexture(TextureHandle texture, u32 level, std::span<const std
                                    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         }
         const u64 fittingRows = (kStagingBufferSize - impl.stagingOffset) / rowBytes;
-        const auto rows = static_cast<u32>(std::min<u64>(rowCount - row, fittingRows));
+        const u32 rowsLeft = layout.layerRowCount - row % layout.layerRowCount; // of the face, in a cubemap
+        const auto rows = static_cast<u32>(std::min<u64>(rowsLeft, fittingRows));
         const u64 bytes = rowBytes * rows;
         std::memcpy(impl.staging.mapped + impl.stagingOffset, pixels.data() + rowBytes * row,
                     static_cast<usize>(bytes));

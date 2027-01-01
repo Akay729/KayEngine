@@ -243,9 +243,9 @@ int main(int argc, char** argv)
     }
     else
     {
-        kay::logInfo("The lightmaps of {}: {} objects in {} pages and {} light probes, in {:.0f} s. Run "
-                     "kay-cook to put them in the game",
-                     options->bake.level, report->objects, report->pages, report->probes,
+        kay::logInfo("The lightmaps of {}: {} objects in {} pages, {} light probes and {} reflection "
+                     "probes, in {:.0f} s. Run kay-cook to put them in the game",
+                     options->bake.level, report->objects, report->pages, report->probes, report->reflections,
                      stopwatch.elapsedSeconds());
     }
     return 0;

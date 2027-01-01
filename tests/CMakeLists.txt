@@ -29,6 +29,8 @@ add_executable(kay-tests
     bake/LightmapSeamsTests.cpp
     bake/PathTracerTests.cpp
     bake/ProbeBuilderTests.cpp
+    bake/ReflectionCaptureTests.cpp
+    bake/ReflectionFilterTests.cpp
     cook/ContentFixture.h
     cook/TestLightmaps.h
     cook/CookerTests.cpp
@@ -86,6 +88,7 @@ add_executable(kay-tests
     io/SerializeTests.cpp
     io/SettingsFileTests.cpp
     math/BoundsTests.cpp
+    math/CubemapTests.cpp
     math/MathTests.cpp
     math/PoseTests.cpp
     math/SphericalHarmonicsTests.cpp
@@ -106,6 +109,7 @@ add_executable(kay-tests
     render/ConsoleTests.cpp
     render/DebugDrawTests.cpp
     render/DebugPanelTests.cpp
+    render/DfgTableTests.cpp
     render/ExposureTests.cpp
     render/FrameAllocationTests.cpp
     render/FrameGeometryTests.cpp
@@ -116,6 +120,7 @@ add_executable(kay-tests
     render/LightClustersTests.cpp
     render/LightingTests.cpp
     render/LightmapTests.cpp
+    render/ReflectionsTests.cpp
     render/LightmapViewTests.cpp
     render/MsaaTests.cpp
     render/RenderCVarsTests.cpp
@@ -134,6 +139,7 @@ add_executable(kay-tests
     render/TransparentTests.cpp
     rhi/BufferTests.cpp
     rhi/CompressedTextureTests.cpp
+    rhi/CubeTextureTests.cpp
     rhi/DeviceTests.cpp
     rhi/DrawTests.cpp
     rhi/MarkerTests.cpp
@@ -176,6 +182,7 @@ add_executable(kay-tests
     scene/CommandBufferTests.cpp
     scene/LevelLightmapsTests.cpp
     scene/LevelProbesTests.cpp
+    scene/LevelReflectionsTests.cpp
     scene/LevelTests.cpp
     scene/SceneTests.cpp
     scene/TestLevelTests.cpp
@@ -251,9 +258,10 @@ target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/engine/io/sr
 set(kay_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 kay_add_shaders(kay-test-shaders
     OUTPUT_DIR "${kay_test_shader_dir}"
-    SOURCES shaders/brdf_test.slang shaders/buffer_test.slang shaders/draw_test.slang
+    SOURCES shaders/brdf_test.slang shaders/buffer_test.slang shaders/cube_read_test.slang shaders/draw_test.slang
             shaders/frame_test.slang shaders/fullscreen_test.slang shaders/gbuffer_fill_test.slang
             shaders/graph_test.slang shaders/mesh_test.slang shaders/ray_query_test.slang
+            shaders/reflections_test.slang
             shaders/reload_green.slang shaders/reload_red.slang shaders/sampling_test.slang
             shaders/shadow_compare_test.slang shaders/texel_read_test.slang shaders/texture_read_test.slang
             shaders/timer_test.slang shaders/tonemap_test.slang)

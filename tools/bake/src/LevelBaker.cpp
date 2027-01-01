@@ -18,7 +18,9 @@
 #include "kay/bake/LightmapImage.h"
 #include "kay/bake/LightmapSeams.h"
 #include "kay/bake/ProbeBuilder.h"
+#include "kay/bake/ReflectionBaker.h"
 #include "kay/core/Assert.h"
+#include "kay/core/File.h"
 #include "kay/core/Hash.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
@@ -31,6 +33,7 @@
 #include "kay/scene/Level.h"
 #include "kay/scene/LevelLightmaps.h"
 #include "kay/scene/LevelProbes.h"
+#include "kay/scene/LevelReflections.h"
 
 namespace kay::bake
 {
@@ -151,10 +154,20 @@ bakedPlaces(const scene::Level& level, const assets::SceneAsset& asset, const Li
 
 } // namespace
 
+// The time of a reflection probe, in samples of a texel: as many as the rays of two seconds on a GPU that
+// emulates them. Only for the progress.
+constexpr f64 kReflectionWork = 2e6;
+
 struct LevelBaker::Impl
 {
     rhi::Device& device;
+    const render::GpuAssets& assets;
+    const scene::Level& level;
     JobSystem& jobs;
+    ReflectionBakerDesc reflectionDesc;
+    std::vector<std::byte> reflectionFilter; // reflectionDesc.filter
+    StillScene still;
+    math::Aabb bounds; // of what is in `still`
     u32 samples;
     f32 texelSize; // meters
     LightmapAtlas atlas;
@@ -170,6 +183,9 @@ struct LevelBaker::Impl
     bool hasBegun = false; // the page, or the probes, that come now
     bool probesDone = false;
     u64 texelsDone = 0; // of the pages that have finished
+    u32 reflectionCount = 0;
+    std::optional<ReflectionBaker> reflections{}; // when the rest is done
+    bool reflectionsDone = false;
 
     [[nodiscard]] u32 page() const { return static_cast<u32>(result.pages.size()); }
     [[nodiscard]] bool pagesDone() const { return page() == atlas.pages.size(); }
@@ -184,6 +200,7 @@ struct LevelBaker::Impl
 
     [[nodiscard]] bool finishPage();
     [[nodiscard]] bool finishProbes();
+    [[nodiscard]] bool stepReflections();
 };
 
 // From the samples of the path tracer to the two files of the page.
@@ -244,6 +261,31 @@ bool LevelBaker::Impl::finishProbes()
     return true;
 }
 
+// The next reflection probe. The first time it makes what they need, with the light of the rest.
+bool LevelBaker::Impl::stepReflections()
+{
+    if (!reflections)
+    {
+        reflectionDesc.filter = reflectionFilter;
+        reflections = ReflectionBaker::create(device, assets, still, bounds, level, result, reflectionDesc);
+        if (!reflections)
+        {
+            return false; // logged
+        }
+    }
+    if (!reflections->step(encoder))
+    {
+        return false; // logged
+    }
+    if (reflections->isDone())
+    {
+        result.reflections = reflections->takeResult();
+        reflections.reset();
+        reflectionsDone = true;
+    }
+    return true;
+}
+
 LevelBaker::LevelBaker(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
 LevelBaker::~LevelBaker() = default;
 LevelBaker::LevelBaker(LevelBaker&& other) noexcept = default;
@@ -268,36 +310,68 @@ std::optional<LevelBaker> LevelBaker::create(rhi::Device& device, const render::
     }
     import::BakedLightmaps result;
     result.places = bakedPlaces(level, asset, *atlas);
-    std::optional<std::vector<assets::LightProbeGrid>> grids =
-        scene::probeGrids(level, stillBounds(level, asset));
-    if (!grids)
+    const math::Aabb bounds = stillBounds(level, asset);
+    std::optional<std::vector<assets::LightProbeGrid>> grids = scene::probeGrids(level, bounds);
+    // Where they look from is up to the light probes, which are still to come: here only how many they are.
+    const std::optional<std::vector<assets::ReflectionProbe>> reflections =
+        scene::reflectionPlaces(level, bounds, {});
+    const std::optional<std::vector<std::byte>> pathTracer =
+        readBinaryFile(desc.shaderFolder / "path_tracer.spv");
+    const std::optional<std::vector<std::byte>> encoderShader =
+        readBinaryFile(desc.shaderFolder / "bc6h_encoder.spv");
+    std::optional<std::vector<std::byte>> filterShader =
+        readBinaryFile(desc.shaderFolder / "reflection_filter.spv");
+    if (!grids || !reflections || !pathTracer || !encoderShader || !filterShader)
     {
         return std::nullopt; // logged
     }
     std::vector<ProbePoint> probes = probePoints(*grids);
     result.probes.grids = std::move(*grids);
     PathTracerDesc tracerDesc;
-    tracerDesc.shader = desc.pathTracer;
+    tracerDesc.shader = *pathTracer;
     tracerDesc.settings = desc.light;
-    std::optional<PathTracer> tracer =
-        PathTracer::create(device, tracerDesc, assets, stillScene(level, asset, firstMesh));
+    StillScene still = stillScene(level, asset, firstMesh);
+    std::optional<PathTracer> tracer = PathTracer::create(device, tracerDesc, assets, still);
     std::optional<Denoiser> denoiser = tracer ? Denoiser::create() : std::nullopt;
-    std::optional<Bc6hEncoder> encoder = denoiser ? Bc6hEncoder::create(device, desc.encoder) : std::nullopt;
+    std::optional<Bc6hEncoder> encoder =
+        denoiser ? Bc6hEncoder::create(device, *encoderShader) : std::nullopt;
     if (!encoder)
     {
         return std::nullopt; // the one that failed has logged why
     }
     LightmapGBuffer gBuffer = buildLightmapGBuffer(*atlas, asset, &jobs);
     std::vector<std::vector<LightmapSeam>> seams = findLightmapSeams(*atlas, asset);
-    return LevelBaker(std::unique_ptr<Impl>(new Impl{
-        device, jobs, desc.samples, 1.0f / level.lightmaps.texelsPerMeter, std::move(*atlas),
-        std::move(gBuffer), std::move(seams), std::move(probes), std::move(*tracer), std::move(*denoiser),
-        std::move(*encoder), std::move(result), StepSize(desc.stepSeconds), StepSize(desc.stepSeconds)}));
+    ReflectionBakerDesc reflectionDesc;
+    reflectionDesc.shaderFolder = desc.shaderFolder;
+    reflectionDesc.light = desc.light;
+    std::unique_ptr<Impl> impl(new Impl{device,
+                                        assets,
+                                        level,
+                                        jobs,
+                                        std::move(reflectionDesc),
+                                        std::move(*filterShader),
+                                        std::move(still),
+                                        bounds,
+                                        desc.samples,
+                                        1.0f / level.lightmaps.texelsPerMeter,
+                                        std::move(*atlas),
+                                        std::move(gBuffer),
+                                        std::move(seams),
+                                        std::move(probes),
+                                        std::move(*tracer),
+                                        std::move(*denoiser),
+                                        std::move(*encoder),
+                                        std::move(result),
+                                        StepSize(desc.stepSeconds),
+                                        StepSize(desc.stepSeconds)});
+    impl->reflectionCount = static_cast<u32>(reflections->size());
+    impl->reflectionsDone = reflections->empty();
+    return LevelBaker(std::move(impl));
 }
 
 bool LevelBaker::isDone() const
 {
-    return m_impl->probesDone;
+    return m_impl->probesDone && m_impl->reflectionsDone;
 }
 
 bool LevelBaker::step()
@@ -306,6 +380,10 @@ bool LevelBaker::step()
     if (isDone())
     {
         return true;
+    }
+    if (impl.probesDone)
+    {
+        return impl.stepReflections();
     }
     if (!std::exchange(impl.hasBegun, true) &&
         !(impl.pagesDone() ? impl.tracer.beginProbes(impl.probes) : impl.tracer.begin(impl.pageTexels())))
@@ -340,7 +418,9 @@ LevelBakerProgress LevelBaker::progress() const
     progress.objects = static_cast<u32>(impl.result.places.size());
     progress.texels = static_cast<u32>(impl.gBuffer.texels.size());
     progress.probes = static_cast<u32>(impl.probes.size());
-    // In samples of a texel.
+    progress.reflections = impl.reflectionCount;
+    progress.reflecting = impl.probesDone;
+    // In texels: a probe is worth as many as its samples.
     const auto probes = static_cast<f64>(impl.probes.size()) * kProbeSamples;
     f64 done = static_cast<f64>(impl.texelsDone) + (impl.probesDone ? probes : 0.0);
     if (impl.hasBegun)
@@ -349,7 +429,16 @@ LevelBakerProgress LevelBaker::progress() const
         // The probes get a few samples more than wanted (PathTracer::samplesDone).
         done += now * std::min(impl.tracer.samplesDone(), impl.samplesWanted()) / impl.samplesWanted();
     }
-    progress.done = static_cast<f32>(done / (static_cast<f64>(progress.texels) + probes));
+    const f64 reflections = impl.reflectionCount * kReflectionWork / impl.samples;
+    if (impl.reflectionsDone)
+    {
+        done += reflections;
+    }
+    else if (impl.reflections)
+    {
+        done += reflections * impl.reflections->doneCount() / impl.reflectionCount;
+    }
+    progress.done = static_cast<f32>(done / (static_cast<f64>(progress.texels) + probes + reflections));
     return progress;
 }
 

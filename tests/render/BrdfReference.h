@@ -10,7 +10,9 @@
 #include <cmath>
 
 #include "kay/assets/SceneAsset.h"
+#include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/render/DfgTable.h"
 #include "kay/render/RenderView.h"
 
 namespace kay::tests::brdf
@@ -105,10 +107,32 @@ struct Angles
            visibility(a.nDotV, a.nDotL, material.alpha);
 }
 
-// f(l, v), in 1/sr.
-[[nodiscard]] inline DVec3 evaluate(const Material& material, const DVec3& n, const DVec3& l, const DVec3& v)
+// f(l, v), in 1/sr, as glTF has it: the light bounces once among the microfacets.
+[[nodiscard]] inline DVec3 evaluateOneBounce(const Material& material, const DVec3& n, const DVec3& l,
+                                             const DVec3& v)
 {
     return diffuseLobe(material, n, l, v) + specularLobe(material, n, l, v);
+}
+
+// The entry of the table of render::DfgTable for a view: its values are up to DfgTableTests.cpp.
+[[nodiscard]] inline glm::dvec2 dfg(const Material& material, double nDotV)
+{
+    return glm::dvec2(render::dfgAt(static_cast<f32>(nDotV), static_cast<f32>(material.perceptualRoughness)));
+}
+
+// What the light of the other bounces adds to the specular lobe: 1 + f0 (1 / E − 1), with E the part of the
+// light that a white metal reflects at the first one.
+[[nodiscard]] inline DVec3 multipleBounceScale(const DVec3& f0, const glm::dvec2& dfg)
+{
+    return DVec3(1.0) + f0 * (1.0 / (dfg.x + dfg.y) - 1.0);
+}
+
+// f(l, v) with all the bounces.
+[[nodiscard]] inline DVec3 evaluate(const Material& material, const DVec3& n, const DVec3& l, const DVec3& v)
+{
+    return diffuseLobe(material, n, l, v) +
+           specularLobe(material, n, l, v) *
+               multipleBounceScale(material.f0, dfg(material, angles(n, l, v).nDotV));
 }
 
 // KHR_lights_punctual: max(min(1 − (d / range)⁴, 1), 0) / d², with range 0 for none.
@@ -132,15 +156,11 @@ struct Angles
     return t * t;
 }
 
-// Karis's analytic fit of the DFG term, f0 × A + B.
-[[nodiscard]] inline DVec3 ambientSpecularAlbedo(const DVec3& f0, double perceptualRoughness, double nDotV)
+// The part of a uniform light that the specular lobe reflects, with all the bounces.
+[[nodiscard]] inline DVec3 specularAlbedo(const Material& material, double nDotV)
 {
-    const glm::dvec4 r =
-        perceptualRoughness * glm::dvec4(-1.0, -0.0275, -0.572, 0.022) + glm::dvec4(1.0, 0.0425, 1.04, -0.04);
-    const double a004 = std::min(r.x * r.x, std::exp2(-9.28 * nDotV)) * r.x + r.y;
-    const double a = -1.04 * a004 + r.z;
-    const double b = 1.04 * a004 + r.w;
-    return f0 * a + DVec3(b);
+    const glm::dvec2 entry = dfg(material, nDotV);
+    return (material.f0 * entry.x + DVec3(entry.y)) * multipleBounceScale(material.f0, entry);
 }
 
 // Jimenez and others 2016, equation 10: the occlusion of the diffuse light with the bounces among surfaces of
@@ -174,7 +194,7 @@ struct Angles
                                            bool multipleBounces = false)
 {
     const double nDotV = std::max(glm::dot(n, v), kMinNDotV);
-    const DVec3 specular = ambientSpecularAlbedo(material.f0, material.perceptualRoughness, nDotV);
+    const DVec3 specular = specularAlbedo(material, nDotV);
     const DVec3 diffuseOcclusion =
         multipleBounces ? multiBounceOcclusion(occlusion, material.diffuseColor) : DVec3(occlusion);
     return (material.diffuseColor * (DVec3(1.0) - specular) * diffuseOcclusion +

@@ -486,6 +486,13 @@ void Editor::addNewNode(NewNode what)
             node.rotation = glm::angleAxis(math::radians(-90.0f), math::Vec3(1.0f, 0.0f, 0.0f));
             break;
         }
+        case NewNode::ReflectionProbe:
+            // Where the camera is: in the middle of what the picture has to show.
+            node.name = "Reflection probe";
+            node.reflection.emplace();
+            node.position = m_levelScene.camera().position;
+            addSelected(m_document.level(), std::move(node), "Add a reflection probe");
+            return;
         case NewNode::Start:
         {
             // Where the camera is, looking where it looks.
@@ -494,12 +501,7 @@ void Editor::addNewNode(NewNode what)
             node.start = true;
             node.position = camera.position - math::Vec3(0.0f, kEyeHeight, 0.0f);
             node.rotation = glm::angleAxis(camera.yaw, math::Vec3(0.0f, 1.0f, 0.0f));
-            scene::Level next = m_document.level();
-            const u32 id = addNode(next, std::move(node));
-            if (m_document.change(next, "Add a start"))
-            {
-                m_selection.set(id);
-            }
+            addSelected(m_document.level(), std::move(node), "Add a start");
             return;
         }
     }
@@ -526,6 +528,11 @@ void Editor::addInFront(scene::Level next, scene::LevelNode node, std::string na
     const scene::Camera& camera = m_levelScene.camera();
     const math::Vec3 forward = -math::Vec3(glm::inverse(camera.viewMatrix())[2]);
     node.position += camera.position + forward * kNewNodeDistance;
+    addSelected(std::move(next), std::move(node), std::move(name));
+}
+
+void Editor::addSelected(scene::Level next, scene::LevelNode node, std::string name)
+{
     const u32 id = addNode(next, std::move(node));
     if (m_document.change(next, std::move(name)))
     {
@@ -697,6 +704,15 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
         }
         game::addProbeSpheres(m_view, m_debugDraw, m_lightmaps.light().probes(), *sphere);
     }
+    if (m_preferences.reflections && !m_lightmaps.light().reflectionProbes().isEmpty())
+    {
+        const std::optional<u32> sphere = m_library.mirrorSphere();
+        if (!sphere)
+        {
+            return false; // already logged why
+        }
+        game::addReflectionSpheres(m_view, m_debugDraw, m_lightmaps.light().reflectionProbes(), *sphere);
+    }
     if (m_cameraCut)
     {
         m_previousClipFromWorld.reset();
@@ -710,7 +726,7 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
     m_viewStopwatch.reset();
     return m_renderer
         ->addFrame(graph, {image, size}, m_view, m_library.assets(), m_settings, &m_debugDraw,
-                   &m_lightmaps.light().lightmaps())
+                   m_lightmaps.light().bakedLight())
         .has_value();
 }
 
@@ -902,9 +918,13 @@ void Editor::drawMenu()
             m_console.setShown(!m_console.isShown());
         }
         ImGui::MenuItem("Markers", nullptr, &m_preferences.markers);
+        ImGui::SetItemTooltip("Show in the 3D view where the lights and the empty nodes are");
         ImGui::MenuItem("Light probes", nullptr, &m_preferences.probes);
         ImGui::SetItemTooltip("White spheres with the light that the last computation left at each place.");
-        ImGui::SetItemTooltip("Show in the 3D view where the lights and the empty nodes are");
+        ImGui::MenuItem("Reflection probes", nullptr, &m_preferences.reflections);
+        ImGui::SetItemTooltip(
+            "Mirrors where the last computation drew each reflection probe from, and the box "
+            "inside which the surfaces reflect it.");
         ImGui::Separator();
         m_resetLayout |= ImGui::MenuItem("Default layout");
         ImGui::EndMenu();
@@ -915,11 +935,12 @@ void Editor::drawMenu()
 
 void Editor::drawAddMenu()
 {
-    constexpr std::array<std::pair<const char*, NewNode>, 5> kItems{{
+    constexpr std::array<std::pair<const char*, NewNode>, 6> kItems{{
         {"Empty node", NewNode::Empty},
         {"Point light", NewNode::PointLight},
         {"Spot light", NewNode::SpotLight},
         {"Directional light", NewNode::DirectionalLight},
+        {"Reflection probe", NewNode::ReflectionProbe},
         {"Start of the player", NewNode::Start},
     }};
     for (const auto& [label, what] : kItems)

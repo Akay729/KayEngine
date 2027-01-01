@@ -43,6 +43,24 @@ struct LevelModel
 };
 
 // Something in a place: a mesh, a light, or only a place for others.
+// A reflection probe put by hand on a node: a picture of everything around it, which the shiny surfaces
+// inside a box reflect (reflectionPlaces). For a corner that the one of its cell shows badly, or a level
+// without cells.
+struct LevelReflection
+{
+    // 0: as the others of the level (LevelReflections::side).
+    static constexpr std::array<u32, 5> kSides = {0, 128, 256, 512, 1024};
+
+    // Of the box, in the axes of the node, which stands at its center: as large as the room, because the
+    // picture is taken to show its sides. The scale of the node counts too.
+    math::Vec3 size{4.0f, 3.0f, 4.0f};
+    math::Vec3 offset{0.0f}; // from the node to where the picture is drawn from: inside the box
+    f32 fade = 0.5f;         // meters outside the box over which it goes away
+    u32 side = 0;            // of the six images that make the picture, in texels
+
+    [[nodiscard]] bool operator==(const LevelReflection& other) const = default;
+};
+
 struct LevelNode
 {
     // From 1, and of no other node of the level: it stays the same when nodes are added, moved or removed.
@@ -65,6 +83,7 @@ struct LevelNode
     // Whether the light that its surfaces emit goes into the lightmaps. Not for the panel of a lamp, whose
     // light is already that of the lamp: it would be there twice.
     bool bakeEmission = true;
+    std::optional<LevelReflection> reflection;
     // Who plays starts here, standing on this point, and looks along -Z. The first one counts.
     bool start = false;
 
@@ -134,10 +153,23 @@ struct LevelProbes
     [[nodiscard]] bool operator==(const LevelProbes& other) const = default;
 };
 
+// The reflection probes of the level: pictures of what is around, for the surfaces that are shiny
+// (reflectionPlaces).
+struct LevelReflections
+{
+    // One for each cell, as large as it is, or one for the whole level when it has none. Without, only those
+    // of the nodes (LevelNode::reflection).
+    bool perCell = true;
+    u32 side = 512; // of the six images of each, in texels: one of assets::kReflectionSides
+
+    [[nodiscard]] bool operator==(const LevelReflections& other) const = default;
+};
+
 struct Level
 {
     LevelLightmaps lightmaps;
     LevelProbes probes;
+    LevelReflections reflections;
     std::vector<LevelModel> models;
     std::vector<LevelNode> nodes; // the parents before their children
     std::vector<LevelCell> cells;
@@ -148,12 +180,14 @@ struct Level
 };
 
 KAY_DESCRIBED(LevelModel);
+KAY_DESCRIBED(LevelReflection);
 KAY_DESCRIBED(LevelNode);
 KAY_DESCRIBED(LevelCell);
 KAY_DESCRIBED(LevelPortal);
 KAY_DESCRIBED(LevelSetting);
 KAY_DESCRIBED(LevelLightmaps);
 KAY_DESCRIBED(LevelProbes);
+KAY_DESCRIBED(LevelReflections);
 KAY_DESCRIBED(Level);
 
 // Why `level` cannot be used: an id that is there twice, a parent that comes after its child, a portal to a

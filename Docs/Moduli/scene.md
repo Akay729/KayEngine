@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::scene` (porta con sé `kay::assets`, `kay::math` e `kay::core`) |
-| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `Level.h`, `LevelProbes.h`, `CommandBuffer.h`, `VisibleCells.h` e `Reflection.h`, con le [descrizioni](core.md#descrivere-un-tipo) |
+| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `Level.h`, `LevelProbes.h`, `LevelReflections.h`, `CommandBuffer.h`, `VisibleCells.h` e `Reflection.h`, con le [descrizioni](core.md#descrivere-un-tipo) |
 | Namespace | `kay::scene` |
 | Dipende da | `core`, `math`, `io`, `assets` |
 
@@ -248,6 +248,43 @@ if (luce)
 - Le sonde (`assets::LightProbes`) si leggono con `assets::openCookedLightProbes`. Il gioco non lo fa da sé: c'è [`game::LevelLight`](game.md#la-luce-di-un-livello), che dà la luce agli oggetti.
 
 `probeGrids(level, bounds)` dice dove stanno le griglie: la usa `kay-bake`.
+
+#### I riflessi
+
+Una superficie lucida riflette la *sonda di riflessione* della sua stanza, un'immagine di tutto ciò che c'è attorno a un punto, che [`kay-bake`](bake.md#le-sonde-di-riflessione) fa prima. Ogni sonda ha una scatola: ciò che sta dentro la riflette, e i lati della scatola dicono dove sono i muri, così il riflesso si sposta come deve quando ci si muove.
+
+Un livello ne ha una per cella senza chiedere niente, grande come la cella; una sola su tutto, se non ha celle.
+
+| Campo | Default | Che cosa dice |
+| --- | --- | --- |
+| `reflections.perCell` | sì | Una sonda per cella. No: solo quelle dei nodi |
+| `reflections.side` | 512 | Il lato delle sei facce di ogni immagine, in texel: 128, 256, 512 o 1024. Il doppio pesa quattro volte tanto |
+| `reflection` di un nodo | nessuna | Una sonda messa a mano |
+
+**Una sonda a mano** serve dove quella della cella non basta: una stanza a L, una nicchia, un livello senza celle con più stanze. Si aggiunge dall'[editor](editor.md#aggiungere-e-cambiare-le-cose), e il nodo sta al centro della scatola:
+
+```json
+{
+    "id": 73,
+    "name": "Reflections of the living room",
+    "position": [-1.81, 1.8, -2.305],
+    "reflection": { "size": [8.34, 3.6, 8.81], "fade": 0.25 }
+}
+```
+
+| Campo di `reflection` | Default | Che cosa dice |
+| --- | --- | --- |
+| `size` | 4, 3, 4 | I lati della scatola, in metri, lungo gli assi del nodo: fino ai muri della stanza, non oltre |
+| `offset` | 0, 0, 0 | Da dove si fa l'immagine, rispetto al nodo: un punto libero, dentro la scatola |
+| `fade` | 0,5 | In quanti metri, fuori dalla scatola, la sonda lascia il posto a quella accanto |
+| `side` | 0 | Il lato delle facce; 0: quello del livello |
+
+- **Dove due scatole si sovrappongono vince la più piccola.** Così una sonda a mano prende il posto di quella della cella.
+- **Da una stanza all'altra** le due immagini si mescolano, senza scatti.
+- **Un nodo che si può muovere** non può averne una: un avviso lo dice, e la sonda si salta.
+- Quella di una cella si fa dal punto libero più vicino al centro, mai da dentro un mobile.
+
+`reflectionPlaces(level, bounds, lightProbes)` (`kay/scene/LevelReflections.h`) dice dove stanno: la usa `kay-bake`.
 
 ### Celle e portali
 

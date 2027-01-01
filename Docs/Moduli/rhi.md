@@ -239,10 +239,12 @@ Gli usi si combinano con `|`. Chiedi solo quelli che servono: su alcune GPU un u
 
 **Più campioni per pixel** (MSAA, M6.6): `TextureDesc::samples` vale 1 (il default), 2, 4 o 8. Una texture a più campioni ha un livello di mipmap, è un target (`ColorAttachment` o `DepthAttachment`, più `Sampled` per leggerla negli shader) e non può essere `Storage` né `CopySource`: non si carica e non si rilegge. I suoi pixel arrivano in una texture a un campione con il resolve di `beginRendering` ([Disegnare](#disegnare)). `supportedSampleCounts(formato)` dà i conteggi che la GPU supporta per quel formato, come target e come texture letta dagli shader, in una maschera con un bit per conteggio (il bit 4 per 4 campioni): Vulkan garantisce 1 e 4. Un conteggio non supportato fa fallire `createTexture` con un messaggio.
 
+**Cubemap** (M15.2): con `TextureDesc::cube` la texture ha sei facce quadrate, e gli shader la leggono con una direzione. Può essere solo `Sampled`. Ogni livello si carica come un'immagine sola, sei volte più alta: +X, −X, +Y, −Y, +Z e −Z, una sotto l'altra. [`math::cubeDirection`](math.md#cubemap) dice che direzione mostra ogni texel.
+
 - `createTexture` controlla la descrizione e il supporto del formato sulla GPU; se qualcosa non va, scrive il motivo nel log e restituisce un handle non valido. Una texture `Sampled` o `Storage` riceve subito il suo posto negli array bindless.
 - `uploadTexture(texture, livello, pixel)` vuole esattamente i byte di quel livello, `formatImageBytes(formato, larghezza, altezza)`: larghezza × altezza × byte per pixel, righe dall'alto, senza spazi. Nei formati BC sono blocchi interi di 4 × 4 pixel, anche per un livello di 1 × 1 (`formatBlock` ne dà lato e byte). Come `uploadBuffer`, la copia arriva alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame`; dopo, gli shader possono leggere la texture. Un livello più grande del buffer di staging viene copiato a fasce di righe.
 - `readTexture(texture, livello)` restituisce i byte di un livello, nello stesso formato di `uploadTexture`. Aspetta la GPU: serve a test e strumenti. Vuole l'uso `CopySource`.
-- `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures`, `gStorageTexturesRgba16f` e, per quelle a più campioni, `gTexturesMultisampled`, in [shader](shader.md#texture-bindless)).
+- `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures`, `gStorageTexturesRgba16f`, `gTexturesMultisampled` per quelle a più campioni e `gCubeTextures` per le cubemap, in [shader](shader.md#texture-bindless)).
 - `canDrawInto(formato)` dice se la GPU può disegnare in una texture di quel formato e poi leggerla. Serve per `Rg11b10Float`, che Vulkan non garantisce; per i formati del G-buffer è sempre sì.
 - `destroyTexture(texture)` funziona come `destroyBuffer`. In più, l'indice bindless torna libero solo quando la GPU ha finito con la texture: un frame in volo non legge mai un descriptor riscritto.
 - `replaceTexture(texture, nuova)` mette l'immagine di `nuova` al posto di quella di `texture`, che tiene handle e indice bindless: chi la usa non si accorge di nulla, anche se dimensione e formato sono altri. `nuova` si distrugge, insieme all'immagine vecchia. Serve durante lo sviluppo, quando un file cambia su disco: **aspetta che la GPU finisca tutto**, quindi non va chiamata a ogni frame. Le due texture sono `Sampled` e nessun pass ci disegna dentro; si può chiamare anche dentro un frame, e allora i disegni già registrati mostrano l'immagine nuova.
@@ -290,7 +292,7 @@ Con le prime due ogni risorsa cambia proprietario: la coda delle copie la rilasc
 
 ### Il descriptor set globale
 
-Il device crea un solo descriptor set, con cinque binding (`kay/rhi/Bindless.h`, specchiato in `shaders/common/bindless.slang`):
+Il device crea un solo descriptor set, con sei binding (`kay/rhi/Bindless.h`, specchiato in `shaders/common/bindless.slang`):
 
 | Binding | Contenuto | Capienza |
 | --- | --- | --- |
@@ -299,6 +301,7 @@ Il device crea un solo descriptor set, con cinque binding (`kay/rhi/Bindless.h`,
 | 2 | Texture storage, all'indice `textureIndex` | 4096 |
 | 3 | Sampler di confronto (M6.3) | 1 |
 | 4 | Texture campionate a più campioni (M6.6), all'indice `textureIndex` | 16384 |
+| 5 | Cubemap (M15.2), all'indice `textureIndex` | 16384 |
 
 | Sampler | Filtro | Bordi | Uso |
 | --- | --- | --- | --- |
@@ -313,7 +316,7 @@ Al binding 3 c'è `kComparisonSamplerShadow` (0), il sampler delle shadow map (M
 
 Sta in un binding suo, e non tra i sampler fissi, perché Slang rifiuta due dichiarazioni di tipo diverso sullo stesso binding.
 
-Per la stessa ragione le texture a più campioni stanno al binding 4 e non allo 0: slangc dà un warning, che la build tratta come errore, per un array `Texture2DMS` sullo stesso binding di `gTextures`. Il binding 4 usa gli stessi indici dello 0, quelli degli handle, e una texture sta nell'uno o nell'altro secondo i suoi campioni. Per restare nei limiti della GPU sulle immagini campionate i due binding si dividono `maxPerStageDescriptorUpdateAfterBindSampledImages`: su tutte le GPU supportate il limite è molto più alto, e la capienza resta 16384.
+Per la stessa ragione le texture a più campioni stanno al binding 4 e non allo 0: slangc dà un warning, che la build tratta come errore, per un array `Texture2DMS` sullo stesso binding di `gTextures`. Il binding 4 usa gli stessi indici dello 0, quelli degli handle, e una texture sta nell'uno o nell'altro secondo i suoi campioni. Lo stesso vale per le cubemap, al binding 5. Per restare nei limiti della GPU sulle immagini campionate i tre binding si dividono `maxPerStageDescriptorUpdateAfterBindSampledImages`: su tutte le GPU supportate il limite è molto più alto, e la capienza resta 16384.
 
 Le capienze si riducono ai limiti della GPU, se sono più bassi (non succede su nessuna GPU supportata); l'anisotropia anche, fino al limite della GPU (`maxAnisotropy()`). Gli indici degli handle sono gli indici bindless, quindi le texture vive insieme non possono superare la capienza: oltre, `createTexture` fallisce con un messaggio.
 

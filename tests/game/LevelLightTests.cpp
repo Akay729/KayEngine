@@ -20,6 +20,7 @@
 #include "kay/assets/Image.h"
 #include "kay/assets/LightProbes.h"
 #include "kay/assets/Lightmaps.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
@@ -39,6 +40,7 @@
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderView.h"
 #include "kay/rhi/Device.h"
+#include "render/TestBlocks.h"
 #include "scene/TestProbes.h"
 
 namespace
@@ -49,6 +51,7 @@ using kay::u32;
 using kay::assets::CookedKind;
 using kay::assets::LightProbes;
 using kay::assets::PixelFormat;
+using kay::assets::ReflectionProbes;
 using kay::game::LevelLight;
 using kay::math::Mat4;
 using kay::math::Vec3;
@@ -68,6 +71,24 @@ constexpr u32 kNode = 7;
 {
     return kay::tests::openProbes({Vec3(0.0f, -1.0f, -1.0f), Vec3(4.0f, 1.0f, 1.0f)}, {9, 3, 3},
                                   [](const Vec3& point) { return Vec3(point.x); });
+}
+
+// Two rooms side by side.
+[[nodiscard]] ReflectionProbes twoReflections()
+{
+    ReflectionProbes reflections;
+    for (u32 i = 0; i < 2; ++i)
+    {
+        kay::assets::ReflectionProbe& probe = reflections.probes.emplace_back();
+        probe.center = {4.0f * static_cast<f32>(i), 1.0f, 0.0f};
+        probe.position = probe.center + Vec3(0.5f);
+        probe.halfSize = {2.0f, 1.5f, 3.0f};
+        probe.fade = 0.25f;
+        probe.luminance = 1.0f;
+        probe.side = 128;
+        probe.image = {13, 1 + i};
+    }
+    return reflections;
 }
 
 // A folder of cooked files, in which the level kLevel has the light of kay-bake, and a device.
@@ -94,6 +115,15 @@ struct LightFixture
         write(lightmaps.pages[0].direction, CookedKind::Image, blackBlock(PixelFormat::Bc7));
         write(kay::assets::cookedLightProbesGuid(kLevel), CookedKind::LightProbes,
               kay::import::writeCookedLightProbes(rampProbes(), kKey));
+        const ReflectionProbes reflections = twoReflections();
+        write(kay::assets::cookedReflectionsGuid(kLevel), CookedKind::Reflections,
+              kay::import::writeCookedReflections(reflections, kKey));
+        const auto image = kay::import::writeKtx2(*kay::tests::evenReflection(Vec3(1.0f)), kKey);
+        REQUIRE(image.has_value());
+        for (const kay::assets::ReflectionProbe& probe : reflections.probes)
+        {
+            write(probe.image, CookedKind::Image, *image);
+        }
     }
 
     void write(const kay::Guid& guid, CookedKind kind, const std::vector<std::byte>& bytes) const
@@ -161,6 +191,8 @@ TEST_CASE("game::LevelLight: the lightmaps and the probes of a level, one after 
 {
     LightFixture fixture;
     LevelLight light(*fixture.device);
+    const ReflectionProbes reflections = twoReflections();
+    CHECK(light.reflections().isEmpty());
     CHECK(light.lightmaps().isEmpty());
     CHECK(light.probes().isEmpty());
     CHECK_FALSE(light.isLoading());
@@ -172,11 +204,15 @@ TEST_CASE("game::LevelLight: the lightmaps and the probes of a level, one after 
         CHECK_FALSE(light.isLoading());
         CHECK(light.lightmaps().find(kNode) != 0);
         CHECK((light.probes() == probes));
+        CHECK_FALSE(light.reflections().isEmpty());
+        CHECK((light.reflectionProbes() == reflections));
 
         // Another level, that kay-bake has never seen, takes them away.
         REQUIRE(light.load(fixture.files, kFolder, kOtherLevel));
         CHECK(light.lightmaps().isEmpty());
         CHECK(light.probes().isEmpty());
+        CHECK(light.reflections().isEmpty());
+        CHECK(light.reflectionProbes().isEmpty());
     }
     SUBCASE("as they arrive")
     {
@@ -202,21 +238,26 @@ TEST_CASE("game::LevelLight: the lightmaps and the probes of a level, one after 
         REQUIRE(light.stream(reader, fixture.files, kFolder, kLevel));
         CHECK(light.isLoading());
         CHECK(light.probes().isEmpty());
+        CHECK(light.reflections().isEmpty());
         finish();
         CHECK(light.lightmaps().find(kNode) != 0);
         CHECK((light.probes() == probes));
+        CHECK_FALSE(light.reflections().isEmpty());
+        CHECK((light.reflectionProbes() == reflections));
 
         REQUIRE(light.stream(reader, fixture.files, kFolder, kOtherLevel));
         finish();
         light.update();
         CHECK(light.lightmaps().isEmpty());
         CHECK(light.probes().isEmpty());
+        CHECK(light.reflections().isEmpty());
         // What was on its way when the level closed does not come back.
         REQUIRE(light.stream(reader, fixture.files, kFolder, kLevel));
         light.clear();
         reader.waitForAll();
         CHECK_FALSE(light.isLoading());
         CHECK(light.probes().isEmpty());
+        CHECK(light.reflections().isEmpty());
     }
     SUBCASE("a level that closes")
     {
@@ -224,6 +265,24 @@ TEST_CASE("game::LevelLight: the lightmaps and the probes of a level, one after 
         light.clear();
         CHECK(light.lightmaps().isEmpty());
         CHECK(light.probes().isEmpty());
+        CHECK(light.reflections().isEmpty());
+        CHECK(light.reflectionProbes().isEmpty());
+    }
+    SUBCASE("damaged reflection probes: the rest of the light")
+    {
+        bool isTable = false;
+        SUBCASE("the list of them")
+        {
+            isTable = true;
+        }
+        SUBCASE("an image") {}
+        fixture.write(isTable ? kay::assets::cookedReflectionsGuid(kLevel) : reflections.probes[1].image,
+                      isTable ? CookedKind::Reflections : CookedKind::Image, std::vector<std::byte>(100));
+        const ExpectedErrors expectedErrors;
+        CHECK_FALSE(light.load(fixture.files, kFolder, kLevel));
+        CHECK(light.lightmaps().find(kNode) != 0);
+        CHECK((light.probes() == probes));
+        CHECK(light.reflections().isEmpty());
     }
     SUBCASE("damaged probes: the lightmaps alone")
     {
@@ -385,4 +444,27 @@ TEST_CASE("game::addProbeSpheres: a sphere with the light of each probe around t
     }
     view.camera.position = Vec3(100.0f, 0.0f, 0.0f);
     CHECK(kay::game::addProbeSpheres(view, draw, probes, kSphere) == 0);
+}
+
+TEST_CASE("game::addReflectionSpheres: a mirror where each probe was drawn from, and its box")
+{
+    const ReflectionProbes reflections = twoReflections();
+    RenderView view;
+    kay::render::DebugDraw draw;
+    kay::game::addReflectionSpheres(view, draw, reflections, 3);
+    REQUIRE(view.instances.size() == 2);
+    for (u32 i = 0; i < 2; ++i)
+    {
+        const RenderInstance& instance = view.instances[i];
+        CHECK(instance.mesh == 3);
+        CHECK_FALSE(instance.castsShadow);
+        CHECK((Vec3(instance.world[3]) == reflections.probes[i].position));
+        CHECK(glm::length(Vec3(instance.world[1])) == doctest::Approx(kay::game::kMirrorSphereRadius));
+    }
+    draw.beginFrame(0.0f);
+    CHECK(draw.lines().size() == 24);
+    const kay::assets::SceneAsset mirror = kay::game::makeMirrorSphere();
+    REQUIRE(mirror.materials.size() == 1);
+    CHECK(mirror.materials[0].metallicFactor == 1.0f);
+    CHECK(mirror.materials[0].roughnessFactor == 0.0f);
 }

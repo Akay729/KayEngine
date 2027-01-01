@@ -72,6 +72,7 @@ namespace
 
 constexpr std::string_view kTableName = "table.json";
 constexpr std::string_view kProbesName = "probes.klightprobes";
+constexpr std::string_view kReflectionsName = "reflections.kreflections";
 
 [[nodiscard]] std::string lightName(usize page)
 {
@@ -81,6 +82,11 @@ constexpr std::string_view kProbesName = "probes.klightprobes";
 [[nodiscard]] std::string directionName(usize page)
 {
     return std::format("page{}.direction.ktx2", page);
+}
+
+[[nodiscard]] std::string reflectionName(usize probe)
+{
+    return std::format("reflection{}.ktx2", probe);
 }
 
 // What is at the corner of a triangle, as the hash takes it.
@@ -128,6 +134,46 @@ std::nullopt_t damaged(const std::filesystem::path& path, std::string_view what)
     const std::optional<assets::Image> image = assets::readKtx2(file, name);
     return image && image->format == format && image->colorSpace == assets::ColorSpace::Linear &&
            image->width == page.width && image->height == page.height && image->levels.size() == 1;
+}
+
+// Whether `file` is the image of `probe`.
+[[nodiscard]] bool isImageOf(const assets::ReflectionProbe& probe, std::span<const std::byte> file,
+                             std::string_view name)
+{
+    const std::optional<assets::Image> image = assets::readKtx2(file, name);
+    return image && image->format == assets::PixelFormat::Bc6h &&
+           image->colorSpace == assets::ColorSpace::Linear && image->width == probe.side &&
+           image->height == probe.side * 6 &&
+           image->levels.size() == assets::reflectionLevelCount(probe.side);
+}
+
+// The probes of the file and their images; nullopt, after logging why, when something is missing. Those of a
+// file without any are none.
+[[nodiscard]] std::optional<std::vector<BakedReflection>> readReflections(const io::Package& package,
+                                                                          const std::filesystem::path& path)
+{
+    std::vector<BakedReflection> reflections;
+    if (package.find(kReflectionsName) == nullptr)
+    {
+        return reflections;
+    }
+    const std::optional<std::vector<std::byte>> bytes = readWhole(package, kReflectionsName);
+    const std::optional<assets::ReflectionProbes> probes =
+        bytes ? assets::readCookedReflections(*bytes, kReflectionsName) : std::nullopt;
+    if (!probes)
+    {
+        return damaged(path, "its reflection probes cannot be read");
+    }
+    for (usize i = 0; i < probes->probes.size(); ++i)
+    {
+        std::optional<std::vector<std::byte>> image = readWhole(package, reflectionName(i));
+        if (!image || !isImageOf(probes->probes[i], *image, reflectionName(i)))
+        {
+            return damaged(path, std::format("the image of the reflection probe {} is not there", i));
+        }
+        reflections.push_back({probes->probes[i], std::move(*image)});
+    }
+    return reflections;
 }
 
 } // namespace
@@ -198,7 +244,17 @@ bool writeLightmapFile(const std::filesystem::path& path, const BakedLightmaps& 
             return false; // logged
         }
     }
+    assets::ReflectionProbes reflections;
+    for (usize i = 0; i < lightmaps.reflections.size(); ++i)
+    {
+        reflections.probes.push_back(lightmaps.reflections[i].probe);
+        if (!package->add(reflectionName(i), lightmaps.reflections[i].image))
+        {
+            return false; // logged
+        }
+    }
     return package->add(kProbesName, writeCookedLightProbes(lightmaps.probes, lightmaps.key)) &&
+           package->add(kReflectionsName, writeCookedReflections(reflections, lightmaps.key)) &&
            package->finish();
 }
 
@@ -264,6 +320,12 @@ std::optional<BakedLightmaps> readLightmapFile(const std::filesystem::path& path
         }
         lightmaps.probes = std::move(*probes);
     }
+    std::optional<std::vector<BakedReflection>> reflections = readReflections(*package, path);
+    if (!reflections)
+    {
+        return std::nullopt; // logged
+    }
+    lightmaps.reflections = std::move(*reflections);
     return lightmaps;
 }
 

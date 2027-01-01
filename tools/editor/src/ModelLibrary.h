@@ -70,6 +70,7 @@ public:
     // The mesh of game::addProbeSpheres among the assets, which the first call adds to them. nullopt, after
     // logging why, when it cannot.
     [[nodiscard]] std::optional<u32> probeSphere();
+    [[nodiscard]] std::optional<u32> mirrorSphere(); // that of game::addReflectionSpheres
     // Another number each time that the meshes change.
     [[nodiscard]] u32 generation() const { return m_generation; }
     // Whether the light that the materials emit is that of real lamps, in cd/m²
@@ -90,6 +91,7 @@ private:
     u32 m_generation = 0;
     bool m_givesLuminances = false;
     std::optional<u32> m_probeSphere;
+    std::optional<u32> m_mirrorSphere;
 };
 
 } // namespace kay::editor

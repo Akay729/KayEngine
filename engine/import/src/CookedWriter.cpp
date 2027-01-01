@@ -23,6 +23,7 @@ using assets::CookedLevelSection;
 using assets::CookedLightmapsSection;
 using assets::CookedLightProbesSection;
 using assets::CookedMeshSection;
+using assets::CookedReflectionsSection;
 using assets::CookedSceneSection;
 using assets::CookedText;
 
@@ -206,6 +207,26 @@ std::vector<std::byte> writeCookedLightProbes(const assets::LightProbes& probes,
     writer.add<assets::CookedLightProbeGrid>(id(CookedLightProbesSection::Grids), grids);
     writer.add<assets::LightProbe>(id(CookedLightProbesSection::Probes), probes.probes);
     return writer.finish(assets::CookedKind::LightProbes, key);
+}
+
+std::vector<std::byte> writeCookedReflections(const assets::ReflectionProbes& probes, const Hash128& key)
+{
+    std::vector<assets::CookedReflectionProbe> records;
+    for (const assets::ReflectionProbe& probe : probes.probes)
+    {
+        assets::CookedReflectionProbe& record = records.emplace_back();
+        record.image = probe.image;
+        record.position = {probe.position.x, probe.position.y, probe.position.z};
+        record.center = {probe.center.x, probe.center.y, probe.center.z};
+        record.halfSize = {probe.halfSize.x, probe.halfSize.y, probe.halfSize.z};
+        record.rotation = {probe.rotation.x, probe.rotation.y, probe.rotation.z, probe.rotation.w};
+        record.fade = probe.fade;
+        record.luminance = probe.luminance;
+        record.side = probe.side;
+    }
+    CookedWriter writer;
+    writer.add<assets::CookedReflectionProbe>(id(CookedReflectionsSection::Probes), records);
+    return writer.finish(assets::CookedKind::Reflections, key);
 }
 
 std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::span<const Guid> meshes,

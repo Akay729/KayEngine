@@ -19,6 +19,7 @@
 #include "kay/core/File.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/render/DfgTable.h"
 #include "kay/rhi/Buffer.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -35,12 +36,13 @@ using kay::f32;
 using kay::u32;
 using kay::u64;
 using kay::usize;
+using kay::math::Vec2;
 using kay::math::Vec3;
 using kay::rhi::Device;
 using kay::tests::brdf::DVec3;
 namespace brdf = kay::tests::brdf;
 
-// Mirror of BrdfCase in tests/shaders/brdf_test.slang: 80 bytes, scalar layout.
+// Mirror of BrdfCase in tests/shaders/brdf_test.slang: 88 bytes, scalar layout.
 struct BrdfCase
 {
     Vec3 normal{0.0f};
@@ -55,9 +57,10 @@ struct BrdfCase
     f32 spotScale = 0.0f;
     f32 spotOffset = 1.0f;
     f32 occlusion = 1.0f;
+    Vec2 dfg{0.0f};
 };
-static_assert(sizeof(BrdfCase) == 80 && offsetof(BrdfCase, metallic) == 48 &&
-              offsetof(BrdfCase, occlusion) == 76);
+static_assert(sizeof(BrdfCase) == 88 && offsetof(BrdfCase, metallic) == 48 &&
+              offsetof(BrdfCase, occlusion) == 76 && offsetof(BrdfCase, dfg) == 80);
 
 // Mirror of BrdfResult in tests/shaders/brdf_test.slang: 92 bytes.
 struct BrdfResult
@@ -157,6 +160,8 @@ constexpr std::array<f32, 7> kOcclusions = {0.0f, 0.1f, 0.3f, 0.5f, 0.7f, 0.9f, 
                             c.spotOffset = -cosOuter * c.spotScale;
                             c.cosAngle = std::cos(kSpotAngles[i % kSpotAngles.size()]);
                             c.occlusion = kOcclusions[i % kOcclusions.size()];
+                            c.dfg = kay::render::dfgAt(glm::max(glm::dot(c.normal, c.toCamera), 1e-4f),
+                                                       std::max(roughness, 0.045f));
                             cases.push_back(c);
                         }
                     }
@@ -272,7 +277,7 @@ TEST_CASE("render::common/brdf: each lobe reflects at most the light it receives
     // integration, below 1e-3). Their sum, glTF's BRDF, does not: for a white dielectric it reaches about
     // 1.14 at grazing angles, because the diffuse lobe is weighted by 1 − F(v·h) of each light direction
     // and not by the light the specular lobe reflects on the whole. The model of the specification accepts
-    // that; the energy compensation of the probes (v0.3) does not change it.
+    // that, and the light of the other bounces (multipleBounceScale) does not change it.
     for (const double roughness : kAlbedoRoughness)
     {
         for (const double degrees : kAlbedoViewAngles)
@@ -314,8 +319,8 @@ TEST_CASE("render::common/brdf: swapping light and view does not change the BRDF
                         // Of unit length in double precision: rounded to float, l·h and v·h would differ.
                         const DVec3 l = glm::normalize(DVec3(direction(Vec3(n), lightAngle, azimuth)));
                         const DVec3 v = glm::normalize(DVec3(direction(Vec3(n), viewAngle, 0.0f)));
-                        const DVec3 forward = brdf::evaluate(material, n, l, v);
-                        const DVec3 backward = brdf::evaluate(material, n, v, l);
+                        const DVec3 forward = brdf::evaluateOneBounce(material, n, l, v);
+                        const DVec3 backward = brdf::evaluateOneBounce(material, n, v, l);
                         for (glm::length_t channel = 0; channel < 3; ++channel)
                         {
                             CHECK(forward[channel] == doctest::Approx(backward[channel]).epsilon(1e-12));
@@ -343,10 +348,9 @@ TEST_CASE("render::common/brdf: Fresnel is f0 at normal incidence and the white 
             const brdf::Material white = brdf::material(DVec3(1.0), 0.0, roughness);
             const DVec3 v = viewAt(degrees * brdf::kPi / 180.0);
             CHECK(brdf::ambientRadiance(white, DVec3(0.0, 0.0, 1.0), v, 2.0).x == doctest::Approx(2.0));
-            // The fit stays a fraction for every f0.
-            const DVec3 specular = brdf::ambientSpecularAlbedo(DVec3(0.0, 0.04, 1.0), roughness, v.z);
-            CHECK(specular.x >= -0.01);
-            CHECK(specular.z <= 1.0);
+            // With all the bounces a white metal sends it all back too.
+            const brdf::Material metal = brdf::material(DVec3(1.0), 1.0, roughness);
+            CHECK(brdf::ambientRadiance(metal, DVec3(0.0, 0.0, 1.0), v, 2.0).x == doctest::Approx(2.0));
         }
     }
 }
@@ -496,7 +500,7 @@ TEST_CASE("render::common/brdf: the GPU computes what the reference does")
             ++normalIncidenceCases;
             CHECK(close(gpu.fresnel, material.f0));
         }
-        // The white furnace: a white dielectric sends back the ambient luminance, 1.
+        // The white furnace: a white surface sends back the ambient luminance, 1.
         if (c.baseColor == Vec3(1.0f) && c.metallic == 0.0f)
         {
             ++furnaceCases;

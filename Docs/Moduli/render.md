@@ -333,6 +333,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | `ambientLuminance` | `5` | Luminanza della luce ambiente uniforme del pass "Lighting", in cd/m², da 0 a `kMaxAmbientLuminance` (10000, un cielo coperto luminoso). Fa le veci della luce che rimbalza nella stanza, per chi non ha una lightmap. Il default è circa quella che le lampade di un soggiorno lasciano sulle pareti la sera: con molta di più, gli aloni attorno alle lampade spariscono. Fino a M5.4 era 20 |
 | `lightmaps` | `true` | Chi ha una [lightmap](#le-lightmap) ne prende la luce al posto di quella uniforme, e le lampade `Baked` non si calcolano. Spento, o senza lightmap, l'immagine è quella di un livello mai passato da `kay-bake` |
 | `lightProbes` | `true` | Nei frame che mostrano le lightmap, chi non ne ha prende la [luce delle sonde](#la-luce-di-chi-non-ha-una-lightmap) al posto di quella uniforme. Spento, perde anche quella delle lampade `Baked` |
+| `reflectionProbes` | `true` | Nei frame che mostrano le lightmap, le superfici lucide riflettono la [loro stanza](#i-riflessi-della-stanza). Spento, riflettono solo la luce che hanno attorno, uguale da ogni parte |
 | `emissiveScale` | `1` | Moltiplica la luce emessa dai materiali, da 0 a `kMaxEmissiveScale` (10000). A 1 un colore emissivo di 1 vale 1 cd/m², l'unità di glTF: vedi [L'unità dell'emissivo](#lunità-dellemissivo) |
 | `ambientOcclusion` | vedi sotto | Le impostazioni dell'[occlusione ambientale](#locclusione-ambientale) (`AmbientOcclusionSettings`) |
 | `shadow` | vedi sotto | Le impostazioni dell'[ombra della spot](#lombra-della-spot) (`ShadowSettings`) |
@@ -417,6 +418,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 | `r.ambientLuminance`, `r.emissiveScale` | nessuno: dipendono dalla scena |
 | `r.lightmaps` | nessuno: serve a confrontare |
 | `r.lightProbes` | nessuno: serve a confrontare |
+| `r.reflectionProbes` | nessuno: serve a confrontare |
 | `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`, `r.recording.parallel`, `.minDraws`, `r.uploadMiBPerFrame`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
 
 - Un campo nuovo di `RenderSettings` va [descritto](core.md#descrivere-un-tipo) in `engine/render/src/Reflection.cpp`, con nome, intervallo e una frase: la variabile nasce da lì.
@@ -1058,6 +1060,38 @@ La riempie [`game::LevelLight`](game.md#la-luce-di-un-livello) dalle sonde del l
 - `lightProbes` le spegne: per confrontare, o per misurare.
 - **Il costo** nella stanza non si distingue dal rumore: 2,48 ms "GBuffer" con e senza, 0,24 "Transparent" (Radeon del Ryzen 3 5300U, 1280×720, `release`). Sulla CPU è di un microsecondo per ogni oggetto senza lightmap.
 
+### I riflessi della stanza
+
+Nei frame che mostrano le lightmap, vetri, metalli e pavimenti lucidi riflettono la stanza: la *sonda di riflessione* in cui si trovano, un'immagine di ciò che c'è attorno a un punto, che [`kay-bake`](bake.md#le-sonde-di-riflessione) ha fatto prima. `render::GpuReflections` le tiene sulla GPU, una cubemap per sonda, e si usa come `GpuLightmaps`:
+
+```cpp
+#include "kay/render/GpuReflections.h"
+
+kay::render::GpuReflections riflessi(*device);
+const kay::u32 carico = riflessi.begin(sonde); // assets::ReflectionProbes
+riflessi.setImage(carico, 0, immagine);        // per ognuna, quando arriva
+riflessi.update();                             // a ogni frame
+renderer->addFrame(graph, uscita, view, gpuAssets, settings, &debugDraw, {&lightmap, &riflessi});
+```
+
+Di solito non si fa a mano: c'è [`game::LevelLight`](game.md#la-luce-di-un-livello).
+
+Per ogni pixel, `shaders/common/reflections.slang`:
+
+- **Sceglie la sonda** dalla sua scatola. Se sono due vale la più piccola, e vicino al bordo le due si mescolano. Su un muro tra due stanze conta il lato da cui lo si guarda.
+- **Corregge la parallasse.** L'immagine è fatta da un punto solo: il raggio riflesso si segue fino al lato della scatola, e si guarda quel punto. Il riflesso di un muro sta al suo posto; quello di un mobile in mezzo alla stanza è spostato.
+- **Legge la versione giusta per la rugosità:** nitida per uno specchio, sfocata per un metallo satinato.
+- **Lascia il posto alla luce locale** quando la superficie è ruvida. Una sonda è chiara come il punto in cui è stata fatta, non come l'angolo in cui sta la superficie: più questa è ruvida, più la luminosità viene dalla sua lightmap; oltre 0,5 anche il colore, e a 1 tutto.
+
+Poi:
+
+- **Un frame ne usa al massimo 16**, le più vicine tra quelle che la camera vede. `Renderer::reflectionCount()` dice quante.
+- **Senza lightmap non ci sono**, perché nelle immagini c'è la luce delle lampade `Baked`.
+- **Ciò che si muove non si vede nei riflessi.** Per quello servono i riflessi dello schermo, proposti per M32.
+- **Il costo**, nella stanza con tre sonde, a 1280×720 sulla Radeon del Ryzen 3 5300U, `release`, 2 gennaio 2027: +0,24 ms in "Lighting" (da 1,14 a 1,37) e da 0,06 a 0,12 in "Transparent". Nel livello di prova, dove quasi tutto riflette, +0,33 in "Lighting" (da 0,89 a 1,22). Un pixel che cade in una scatola sola legge una cubemap sola.
+
+`tests/render/ReflectionsTests.cpp` controlla la parallasse, la scelta della sonda e la rugosità su stanze in cui ogni punto ha il colore della sua posizione.
+
 ## L'occlusione ambientale
 
 Anche questi pass li usa il [`Renderer`](#il-frame-standard) da solo, tra "GBuffer" e "Lighting".
@@ -1252,8 +1286,8 @@ if (settings.isPassEnabled(kay::render::LightingPass::kName))
 - **Attenuazione con la distanza:** l'inverso del quadrato, con la finestra sul `range` raccomandata dall'estensione, `saturate(1 − (d / range)⁴) / d²`: la luce si spegne del tutto a `range` metri, e con `range` 0 non ha limite. La distanza minima è 1 cm, perché il valore resti finito.
 - **Attenuazione degli spot:** quella dell'estensione, 1 dentro il cono interno, 0 fuori da quello esterno e in mezzo una rampa sul coseno dell'angolo, al quadrato. I due fattori della rampa (`spotScale` e `spotOffset`) li calcola la CPU, una volta per luce.
 - **Ombra:** con `LightingParams::shadow` la luce `ShadowMap::light` arriva solo dove la shadow map dice che nulla la copre ([L'ombra della spot](#lombra-della-spot)). Il fattore dell'ombra moltiplica la sua attenuazione e si calcola solo dove la luce arriva, dentro il cono e il `range`.
-- **BRDF:** quella dell'appendice B della specifica glTF 2.0: la diffusione di Lambert, pesata per la luce che il riflesso non prende, più il riflesso GGX, con la visibilità di Smith ad altezze correlate e il Fresnel di Schlick. α = rugosità², con la rugosità percettiva non sotto 0,045, perché con una luce puntiforme una superficie liscia del tutto darebbe un riflesso infinito. Non c'è la compensazione dell'energia che lo scattering multiplo perde sui materiali ruvidi: serve la tabella DFG, che arriva con le sonde (M15).
-- **Luce ambiente:** uniforme, con la luminanza `ambientLuminance` in cd/m², uguale da ogni direzione. Il riflesso usa l'approssimazione analitica della DFG di Karis, così i metalli non restano neri; la diffusione prende la luce che il riflesso non prende. Un materiale bianco non metallico rimanda così esattamente la luminanza dell'ambiente (il test del forno bianco). Dove c'è una [lightmap](#le-lightmap) la luminanza è la sua, a colori, anche per il riflesso: una superficie lucida in un angolo buio riflette un ambiente buio. Le sonde di M15 faranno lo stesso per gli altri oggetti, e un riflesso vero.
+- **BRDF:** quella dell'appendice B della specifica glTF 2.0: la diffusione di Lambert, pesata per la luce che il riflesso non prende, più il riflesso GGX, con la visibilità di Smith ad altezze correlate e il Fresnel di Schlick. α = rugosità², con la rugosità percettiva non sotto 0,045, perché con una luce puntiforme una superficie liscia del tutto darebbe un riflesso infinito. GGX conta un rimbalzo solo tra le microfaccette, e un metallo del tutto ruvido perderebbe più di metà della luce: da M15.2 `multipleBounceScale` la restituisce, con una tabella (`render::DfgTable`, 32 × 32, da `make_dfg_table.py`).
+- **Luce ambiente:** uniforme, con la luminanza `ambientLuminance` in cd/m², uguale da ogni direzione. La parte che va al riflesso viene dalla tabella DFG (lo *split sum* di Karis); la diffusione prende la luce che il riflesso non prende. Un materiale bianco non metallico rimanda così esattamente la luminanza dell'ambiente (il test del forno bianco). Dove c'è una [lightmap](#le-lightmap) la luminanza è la sua, a colori, anche per il riflesso: una superficie lucida in un angolo buio riflette un ambiente buio. Con le sonde di riflessione il riflesso è quello [della stanza](#i-riflessi-della-stanza).
 - **La prova:** `tests/render/SphereGridTests.cpp` disegna con il `Renderer` la griglia di sfere di [assets](assets.md#la-griglia-di-sfere), illuminata da una luce direzionale dalla camera, e confronta dieci pixel per sfera con la BRDF calcolata sulla CPU a partire dalla sola scena: la differenza massima è lo 0,3% sulla Radeon 610M e l'1,1% su llvmpipe, con una tolleranza del 2%. Per guardarla: `kay-sandbox --scene spheres` ([cosa guardare](sandbox.md#la-griglia-di-sfere)).
 - **Occlusione:** la più scura tra quella della mappa del materiale e quella [ambientale](#locclusione-ambientale), come in Filament, perché il prodotto scurirebbe due volte gli angoli che vedono entrambe. Vale solo per la luce ambiente, non per le luci:
   - la diffusione si moltiplica per l'occlusione. Con `multipleBounces` si usa invece la cubica di Jimenez e altri (2016), che restituisce la luce rimbalzata tra le superfici attorno: un angolo bianco resta più chiaro di uno scuro, e su un materiale nero non cambia quasi nulla;
@@ -1654,8 +1688,7 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 | Uscita HDR | Quando serve | Oggi l'uscita è sRGB a 8 bit; su uno schermo HDR la curva dovrebbe arrivare oltre il bianco |
 | Scartare ciò che è nascosto dietro altro | Culling sulla GPU in M24 (v0.5, proposta) | Oggi si scarta ciò che è fuori dall'inquadratura e, in un livello con le celle, ciò che sta nelle stanze che non si vedono (M9.2) |
 | Mesh con meno triangoli da lontano (livelli di dettaglio) | Da decidere con M8.2 | Dalla vista iniziale della stanza l'82% dei triangoli inquadrati è più piccolo di un pixel a 1280×720: è l'[ottimizzazione](../ottimizzazioni.md#livelli-di-dettaglio-delle-mesh) che rende di più |
-| Riflessi della stanza | Sonde di riflessione, M15.2 (v0.3) | Oggi il riflesso della luce ambiente è quello della [lightmap](#le-lightmap) o della [sonda](#la-luce-di-chi-non-ha-una-lightmap): il colore è giusto, ma non si vede che cosa c'è attorno |
-| Energia dello scattering multiplo | Con la tabella DFG delle sonde (M15) | I materiali ruvidi, soprattutto i metalli, perdono un po' di luce, come nella specifica glTF |
+| Ciò che si muove nei riflessi | Riflessi dello schermo, M32 (proposta) | Le [sonde](#i-riflessi-della-stanza) mostrano la stanza vuota, e una sola parallasse per scatola |
 | Occlusione ambientale più pulita e più economica | Accumulo nel tempo con la TAA (M32.1) | Oggi lo schema delle fette è fermo e ogni frame parte da zero: con la TAA gli stessi punti, spalmati su più frame, danno meno rumore. Non c'è una piramide della profondità, che chiede temporanee con mipmap, né una correzione per gli oggetti sottili |
 | Antialiasing | FXAA, SMAA e SSAA in M16 (v0.4) | Oggi ci sono la TAA (M6.5), il default, e l'MSAA (M6.6); con `AntiAliasing::None` i bordi sono seghettati. Ogni tecnica entra nel selettore `RenderSettings::antiAliasing` quando arriva. Con l'MSAA i bordi dei trasparenti restano seghettati: un target a più campioni solo se le immagini lo chiedono |
 | TAA più nitida e più stabile | Se gli occhi o le misure lo chiedono; l'upscaling temporale in M17 | Oggi la storia si riporta entro media ± deviazione dei 3×3 pixel attorno: le texture fini restano un po' morbide e un oggetto più sottile di un pixel può sfarfallare. I trasparenti, che non hanno velocity, passano da una maschera (M9.4); le particelle useranno la stessa |

@@ -122,6 +122,7 @@ struct BakeFixture : EditorFixture
         REQUIRE_FALSE(baked.places.empty());
         baked.probes = kay::tests::openProbes({Vec3(-1.0f), Vec3(1.0f)}, {2, 2, 2},
                                               [](const Vec3&) { return Vec3(1.0f); });
+        baked.reflections.push_back(kay::tests::testReflection(Vec3(0.0f)));
         REQUIRE(kay::import::writeLightmapFile(scratch.path() / kay::import::lightmapFilePath(kLevel), baked,
                                                *jobs));
         cookAll();
@@ -268,6 +269,10 @@ TEST_CASE("editor::LightmapLibrary: the objects of a level have the lightmaps of
     fixture.editor->preferences().probes = true;
     fixture.frames(2);
     CHECK(fixture.editor->library().assets().meshCount() == meshes + 1);
+    CHECK(fixture.editor->lightmaps().light().reflectionProbes().probes.size() == 1);
+    fixture.editor->preferences().reflections = true;
+    fixture.frames(2);
+    CHECK(fixture.editor->library().assets().meshCount() == meshes + 2);
 
     // With the mesh of another it goes without, until it has its own again.
     const Level original = fixture.editor->document().level();

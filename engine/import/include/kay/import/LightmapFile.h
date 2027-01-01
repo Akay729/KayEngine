@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// What kay-bake has computed for a level, lightmaps and light probes, in one file beside it:
-// "levels/room.lightmaps" for "levels/room.level.json". kay-cook makes of it the files that the engine reads
-// (kay/assets/Lightmaps.h, kay/assets/LightProbes.h).
+// What kay-bake has computed for a level, lightmaps, light probes and reflection probes, in one file beside
+// it: "levels/room.lightmaps" for "levels/room.level.json". kay-cook makes of it the files that the engine
+// reads (kay/assets/Lightmaps.h, kay/assets/LightProbes.h, kay/assets/ReflectionProbes.h).
 //
-// The file is a package (kay/io/Package.h) with a table, in JSON, two KTX2 images for each page, and the
-// probes, as writeCookedLightProbes writes them. It is a
-// source, not something to throw away: computing it again can take hours. So its table has a version of its
-// own, and an object whose mesh has changed since can be told from the others.
+// The file is a package (kay/io/Package.h) with a table, in JSON, two KTX2 images for each page, the probes,
+// as writeCookedLightProbes and writeCookedReflections write them, and a KTX2 image for each reflection
+// probe. It is a source, not something to throw away: computing it again can take hours. So its table has a
+// version of its own, and an object whose mesh has changed since can be told from the others.
 
 #include <cstddef>
 #include <filesystem>
@@ -19,6 +19,7 @@
 
 #include "kay/assets/LightProbes.h"
 #include "kay/assets/Lightmaps.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/core/Hash.h"
 #include "kay/core/Types.h"
 
@@ -50,12 +51,19 @@ struct BakedPlace
     Hash128 layout; // lightmapLayoutHash of its mesh, when the light was computed
 };
 
+struct BakedReflection
+{
+    assets::ReflectionProbe probe; // without its image, whose Guid is up to kay-cook
+    std::vector<std::byte> image;  // a KTX2 file, with what ReflectionProbe::image says
+};
+
 struct BakedLightmaps
 {
     Hash128 key; // of what the light was computed from: the level, its models, the settings
     std::vector<BakedPage> pages;
-    std::vector<BakedPlace> places; // from the lowest node, each with one place
-    assets::LightProbes probes;     // empty in a file that was written before there were any
+    std::vector<BakedPlace> places;           // from the lowest node, each with one place
+    assets::LightProbes probes;               // empty in a file that was written before there were any
+    std::vector<BakedReflection> reflections; // the same
 };
 
 // The file of the lightmaps of the level `level`, a path that ends with scene::kLevelFileSuffix.

@@ -20,6 +20,7 @@
 #include "kay/assets/Image.h"
 #include "kay/assets/LightProbes.h"
 #include "kay/assets/Lightmaps.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
@@ -53,6 +54,7 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
     {
         node.mass = 0.0f;
     }
+    level->reflections.side = 128;
     saveLevel(content, *level);
     CHECK(content.cook().failed == 0);
 
@@ -83,6 +85,7 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
     CHECK(report->pages == 1);
     CHECK(report->texels > 0);
     CHECK(report->probes > 0);
+    CHECK(report->reflections == 1); // the level has no cells
 
     // Once there, it is not computed again, but with other settings.
     report = kay::bake::bakeLevel(options, *jobs);
@@ -115,6 +118,12 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
     CHECK(probes->probes.size() == report->probes);
     CHECK(std::ranges::any_of(probes->probes, [](const kay::assets::LightProbe& probe)
                               { return probe.illuminance().coefficients[0].z > 0.0f; }));
+    const auto reflections = kay::assets::openCookedReflections(content.files(), "content:/.cooked",
+                                                                content.index().find(kLevelPath)->guid);
+    REQUIRE(reflections.has_value());
+    REQUIRE(reflections->probes.size() == 1);
+    CHECK(reflections->probes[0].side == 128);
+    CHECK(reflections->probes[0].luminance > 0.0f);
     REQUIRE(lightmaps->pages.size() == 1);
     const auto light =
         kay::assets::loadCookedImage(content.files(), "content:/.cooked", lightmaps->pages[0].light);
@@ -132,6 +141,7 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
         const kay::render::GpuLightmaps& onGpu = levelLight.lightmaps();
         CHECK_FALSE(onGpu.isEmpty());
         CHECK_FALSE(levelLight.probes().isEmpty());
+        CHECK_FALSE(levelLight.reflections().isEmpty());
         for (const kay::assets::LightmapPlace& place : lightmaps->places)
         {
             CHECK(onGpu.find(place.node) != 0);

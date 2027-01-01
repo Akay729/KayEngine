@@ -314,7 +314,9 @@ constexpr const char* kUsage =
     "                  the physics around the camera: blue what never moves, yellow what the game moves,\n"
     "                  green what the physics moves, cyan what sleeps), probes (the light probes around\n"
     "                  the camera, in a level that kay-bake has lit: white spheres with the light of\n"
-    "                  each), or all; the debug panel changes them too\n"
+    "                  each), reflections (its reflection probes: a mirror where each was drawn from,\n"
+    "                  and the box of the surfaces that reflect it), or all; the debug panel changes them "
+    "too\n"
     "  --shadow NAME   the spot light named NAME casts the shadow, in place of the one the file of the\n"
     "                  lights names; the window \"Scene\" chooses it too. Exit code 1 if there is none\n"
     "  --shadow-map SIZE\n"
@@ -621,7 +623,7 @@ template <usize Size>
             if (!shapes)
             {
                 std::fputs("kay-sandbox: --debug-draw needs a list of boxes, culling, lights, cells, "
-                           "collision, probes or all, separated by commas\n",
+                           "collision, probes, reflections or all, separated by commas\n",
                            stderr);
                 return std::nullopt;
             }
@@ -1862,7 +1864,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // The shapes drawn over the image, chosen in the section "Debug" of the panel.
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
-    std::optional<u32> probeSphere; // the mesh of game::addProbeSpheres, once someone has asked for them
+    // The meshes of game::addProbeSpheres and of game::addReflectionSpheres, once someone has asked for them.
+    std::optional<u32> probeSphere;
+    std::optional<u32> mirrorSphere;
     kay::game::FlyCamera flyCamera; // with a clock of its own: it flies around a paused game too
     bool mouseHeld = false;         // by the view, which it turns: the pointer is hidden, and does not leave
 
@@ -2157,13 +2161,26 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 }
                 kay::game::addProbeSpheres(renderView, debugDraw, levelLight.probes(), *probeSphere);
             }
+            if (debugShapes.reflections && !levelLight.reflectionProbes().isEmpty())
+            {
+                if (!mirrorSphere)
+                {
+                    mirrorSphere = gpuAssets.addAsset(kay::game::makeMirrorSphere());
+                }
+                if (!mirrorSphere)
+                {
+                    return 1; // the GpuAssets have already logged why
+                }
+                kay::game::addReflectionSpheres(renderView, debugDraw, levelLight.reflectionProbes(),
+                                                *mirrorSphere);
+            }
             if (player.reached())
             {
                 kay::sandbox::addHighlight(debugDraw, scene.world(), player.reached()->entity);
             }
             const std::optional<kay::render::FrameResult> frame =
                 renderer->addFrame(graph, {backbuffer, outputSize}, renderView, gpuAssets, settings,
-                                   &debugDraw, &levelLight.lightmaps());
+                                   &debugDraw, levelLight.bakedLight());
             if (!frame)
             {
                 return 1; // the Renderer has already logged why

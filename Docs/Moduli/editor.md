@@ -73,15 +73,15 @@ Il gizmo sta sul nodo scelto per ultimo: si trascina una freccia per andare lung
 - **Assi:** il pulsante World/Local della barra passa dagli assi del mondo a quelli del nodo. La scala va sempre lungo quelli del nodo.
 - **Passi:** con Snap acceso il movimento va a scatti, grandi quanto dice la casella accanto, una per strumento. Ctrl tenuto premuto durante il movimento fa il contrario di Snap.
 - **Più nodi insieme** si muovono come un blocco solo, attorno al gizmo. Un figlio scelto insieme al suo genitore si muove una volta sola.
-- **Dove sta il gizmo:** sull'origine del nodo. Se l'origine è lontana dalla sua mesh, il gizmo sta al centro della mesh: nella stanza di prova succede a 25 nodi su 72, che hanno tutti l'origine nel centro del mondo.
+- **Dove sta il gizmo:** sull'origine del nodo. Se l'origine è lontana dalla sua mesh, il gizmo sta al centro della mesh: nella stanza di prova succede a 25 nodi su 74, che hanno tutti l'origine nel centro del mondo.
 
-Luci e nodi vuoti non hanno niente da mostrare, quindi la vista ci mette un segno: una sfera con la direzione della luce, o tre assi. Si cliccano come il resto, e `Window > Markers` li nasconde. Ciò che è scelto ha un box attorno, che le superfici davanti nascondono. `Window > Light probes` mostra invece le [sonde di luce](game.md#la-luce-di-un-livello) dell'ultimo calcolo, come sfere bianche.
+Luci e nodi vuoti non hanno niente da mostrare, quindi la vista ci mette un segno: una sfera con la direzione della luce, o tre assi. Si cliccano come il resto, e `Window > Markers` li nasconde. Ciò che è scelto ha un box attorno, che le superfici davanti nascondono. `Window > Light probes` mostra invece le [sonde di luce](game.md#la-luce-di-un-livello) dell'ultimo calcolo, come sfere bianche; `Window > Reflection probes` le [sonde di riflessione](scene.md#i-riflessi), come sfere a specchio con la loro scatola.
 
 Assi, passi e segni restano da un avvio all'altro.
 
 ### Aggiungere e cambiare le cose
 
-Il menu Add mette nel livello, due metri davanti alla camera, un nodo vuoto, una luce o una mesh. Le mesh sono quelle di tutti i modelli che `kay-cook` ha fatto, con una riga per cercarle; il modello entra da solo nell'elenco del livello. "Start of the player" mette il punto di partenza dove si trova la camera.
+Il menu Add mette nel livello, due metri davanti alla camera, un nodo vuoto, una luce o una mesh. Le mesh sono quelle di tutti i modelli che `kay-cook` ha fatto, con una riga per cercarle; il modello entra da solo nell'elenco del livello. "Start of the player" mette il punto di partenza dove si trova la camera, e "Reflection probe" una [sonda di riflessione](scene.md#i-riflessi): poi si allarga la sua scatola, che si vede quando è scelta, fino ai muri della stanza. Si vede nei riflessi dopo il prossimo [calcolo](#calcolare-le-lightmap).
 
 L'ispettore nasce dalla [descrizione dei tipi](core.md#descrivere-un-tipo): nomi, intervalli, unità e spiegazioni sono quelli scritti nel codice, e un campo nuovo di `LevelNode` ci arriva da solo.
 

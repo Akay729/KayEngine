@@ -1,20 +1,20 @@
 # bake
 
-> **Stato: parziale.** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Lo si lancia da riga di comando o [dall'editor](editor.md#calcolare-le-lightmap) (M14). Da M15.1 calcola anche le [sonde](#le-sonde), che danno la luce a ciò che si muove. Quelle per i riflessi arrivano con M15.2.
+> **Stato: parziale.** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Lo si lancia da riga di comando o [dall'editor](editor.md#calcolare-le-lightmap) (M14). Da M15.1 calcola anche le [sonde di luce](#le-sonde), per ciò che si muove, e da M15.2 quelle [di riflessione](#le-sonde-di-riflessione), per ciò che è lucido.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-bake` |
 | Target CMake | `kay::bake`, la libreria che fa il lavoro |
-| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"`, `#include "kay/bake/LightmapImage.h"`, `#include "kay/bake/LightmapFilter.h"`, `#include "kay/bake/Denoiser.h"`, `#include "kay/bake/LightmapSeams.h"`, `#include "kay/bake/Bc6hEncoder.h"`, `#include "kay/bake/ProbeBuilder.h"`, `#include "kay/bake/LevelBaker.h"` |
-| Shader | `bin/shaders/path_tracer.spv` e `bc6h_encoder.spv`, da `tools/bake/shaders/` |
+| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"`, `#include "kay/bake/LightmapImage.h"`, `#include "kay/bake/LightmapFilter.h"`, `#include "kay/bake/Denoiser.h"`, `#include "kay/bake/LightmapSeams.h"`, `#include "kay/bake/Bc6hEncoder.h"`, `#include "kay/bake/ProbeBuilder.h"`, `#include "kay/bake/ReflectionCapture.h"`, `#include "kay/bake/ReflectionFilter.h"`, `#include "kay/bake/ReflectionBaker.h"`, `#include "kay/bake/LevelBaker.h"` |
+| Shader | `bin/shaders/path_tracer.spv`, `bc6h_encoder.spv` e `reflection_filter.spv`, da `tools/bake/shaders/`; per le sonde di riflessione anche quelli del gioco |
 | Sorgente | `tools/bake/` |
 | Dipende da | `core`, `math`, `assets`, `import`, `rhi`, `render`, `scene`, `game`; Open Image Denoise |
 | Dove gira | Solo negli strumenti, mai nel gioco. Il path tracer vuole una GPU con le [ray query](rhi.md#ray-query) |
 
 ## A cosa serve
 
-Calcola prima, con calma, la luce che nel gioco costerebbe troppo: la luce che rimbalza tra le pareti diventa una texture, la *lightmap*, e il gioco la legge soltanto. Per ciò che si muove, la stessa luce sta in una griglia di punti, le *sonde*.
+Calcola prima, con calma, la luce che nel gioco costerebbe troppo: la luce che rimbalza tra le pareti diventa una texture, la *lightmap*, e il gioco la legge soltanto. Per ciò che si muove, la stessa luce sta in una griglia di punti, le *sonde*. Ciò che è lucido riflette un'immagine della stanza, fatta prima anche quella.
 
 ## Calcolare un livello
 
@@ -49,7 +49,7 @@ Esce con 0 se le lightmap ci sono, 1 se non si possono calcolare, 2 se è chiama
 
 ### Il file `.lightmaps`
 
-- Sta accanto al livello, `room.lightmaps` per `room.level.json`. È un [pacchetto](io.md#i-pacchetti) con una tabella in JSON, due immagini KTX2 per pagina e le sonde.
+- Sta accanto al livello, `room.lightmaps` per `room.level.json`. È un [pacchetto](io.md#i-pacchetti) con una tabella in JSON, due immagini KTX2 per pagina, le sonde di luce e, per ogni sonda di riflessione, un'immagine.
 - **È un sorgente:** `kay-cook` non lo rifà, e cancellarlo vuol dire ricalcolare. Non va nel repository di questo progetto (`.gitignore`), perché pesa megabyte e ognuno lo può rifare.
 - **Se una mesh cambia dopo il calcolo**, o cambia la densità di un oggetto, la sua luce non sta più al posto giusto: `kay-cook` lascia quell'oggetto senza lightmap, con un avviso, e tiene le altre. Un oggetto spostato tiene la sua, che però ha la luce del posto di prima.
 
@@ -273,6 +273,22 @@ Nella stanza, a mezzo metro l'una dall'altra, sono 7.500: 600 KiB. L'errore dell
 
 Si [guardano nel gioco](game.md#la-luce-di-un-livello) come sfere bianche: `--debug-draw probes` nella sandbox, "Light probes" nel menu Window dell'editor.
 
+## Le sonde di riflessione
+
+Per ultime, `LevelBaker` fa le sonde di riflessione (`ReflectionBaker`): immagini di ciò che c'è attorno a un punto, in tutte le direzioni, che vetri, metalli e pavimenti lucidi riflettono. Dove stanno lo decide il [livello](scene.md#i-riflessi): una per cella, più quelle messe a mano.
+
+Ogni sonda passa per tre mani:
+
+1. **`ReflectionCapture`** disegna le sei facce con il renderer del gioco, dopo che le lightmap sono pronte: uno specchio mostra la stanza come la vede chi gioca. Ogni faccia si disegna al doppio della misura e si riduce.
+2. **`ReflectionFilter`** ne fa le versioni sfocate, una per ogni rugosità: la prima è uno specchio, l'ultima è per una superficie ruvida del tutto.
+3. **`Bc6hEncoder`** le comprime, come le pagine.
+
+- **Le lampade `mixed` ci sono tutte**, con i riflessi e l'ombra; quelle `realtime` no, perché nel gioco possono essere spente.
+- **Nelle immagini niente riflette le altre sonde**: uno specchio visto in uno specchio mostra solo la luce della sua lightmap.
+- **Quanto pesano:** con le facce da 512 texel, una sonda occupa 2 MiB di memoria video e circa 1,8 su disco. Sulla Radeon del Ryzen 3 5300U si fa in due o tre secondi.
+
+Si [guardano nel gioco](game.md#la-luce-di-un-livello) come sfere a specchio: `--debug-draw reflections` nella sandbox, "Reflection probes" nel menu Window dell'editor.
+
 ## Vederle nel gioco
 
 ```sh
@@ -314,7 +330,7 @@ Il path tracer, sulla Radeon dello stesso processore con le ray query emulate da
 | Luce diretta | 59 ms | 115 ms |
 | Un campione per ogni texel | 764 ms | 599 ms |
 
-Nella stanza `kay-bake` finisce in 194 secondi con 256 campioni, circa 13 minuti con 1.024. Per il livello di prova, tutte e tre le pagine, con 256 bastano 7 minuti (425 secondi), e il file è di 19 MB. Le [sonde](#le-sonde) vanno aggiunte: nella stanza, con 1.024 campioni, allungano il calcolo di poco più di un minuto, a 864 secondi in tutto. La RTX 4060 ha l'hardware per i raggi ed è da misurare, non prima del 6 gennaio 2027.
+Nella stanza `kay-bake` finisce in 194 secondi con 256 campioni, circa 13 minuti con 1.024. Per il livello di prova, tutte e tre le pagine, con 256 bastano 7 minuti (425 secondi), e il file è di 19 MB senza le sonde di riflessione. Le [sonde](#le-sonde) vanno aggiunte: nella stanza, con 1.024 campioni, allungano il calcolo di poco più di un minuto. Con tutto, anche le 3 sonde di riflessione, la stanza chiede 839 secondi e il livello di prova, che ne ha 25, 514 con 256 campioni (2 gennaio 2027). La RTX 4060 ha l'hardware per i raggi ed è da misurare, non prima del 6 gennaio 2027.
 
 La stanza ha le pareti chiare, e la luce vi rimbalza a lungo. Con i rimbalzi fissi bisogna scegliere tra buio e lentezza; con `sureBounces` no:
 
@@ -412,4 +428,3 @@ Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest
 | Funzione | Quando |
 | --- | --- |
 | La prova sulla RTX 4060 | Non prima del 6 gennaio 2027 |
-| Le sonde di riflessione | M15.2 |

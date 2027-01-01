@@ -13,6 +13,7 @@
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedRecords.h"
 #include "kay/assets/Reflection.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
@@ -28,6 +29,15 @@ namespace kay::scene
 KAY_REFLECT(LevelModel, "scene.LevelModel", 1,
             KAY_FIELD(guid, .description = "The name that its .meta file gives to the glTF file"),
             KAY_FIELD(path, .description = "Where the glTF file is, inside the content folder"))
+
+KAY_REFLECT(LevelReflection, "scene.LevelReflection", 1,
+            KAY_FIELD(size, .description = "Of the box whose surfaces reflect it", .unit = "m", .min = 0.01),
+            KAY_FIELD(offset, .description = "From the node to where the picture is drawn from", .unit = "m",
+                      .flags = FieldFlags::OmitDefault),
+            KAY_FIELD(fade, .description = "How far outside the box it goes away", .unit = "m", .min = 0.0,
+                      .max = 10.0),
+            KAY_FIELD(side, .description = "Of its images: 0 for that of the level", .unit = "texel",
+                      .choices = Self::kSides, .flags = FieldFlags::OmitDefault))
 
 KAY_REFLECT(LevelNode, "scene.LevelNode", 1,
             KAY_FIELD(id, .description = "Its number, which no other node has", .min = 1.0),
@@ -51,6 +61,8 @@ KAY_REFLECT(LevelNode, "scene.LevelNode", 1,
                       .min = 0.0, .max = 8.0, .flags = FieldFlags::OmitDefault),
             KAY_FIELD(bakeEmission,
                       .description = "The light that it emits is in the lightmaps: not when a lamp gives it",
+                      .flags = FieldFlags::OmitDefault),
+            KAY_FIELD(reflection, .description = "A picture of what is around, for what is shiny",
                       .flags = FieldFlags::OmitDefault),
             KAY_FIELD(start, .description = "Who plays starts here", .flags = FieldFlags::OmitDefault))
 
@@ -81,10 +93,17 @@ KAY_REFLECT(LevelProbes, "scene.LevelProbes", 1,
             KAY_FIELD(spacing, .description = "From one light probe to the next", .unit = "m",
                       .min = Self::kMinSpacing, .max = Self::kMaxSpacing))
 
+KAY_REFLECT(LevelReflections, "scene.LevelReflections", 1,
+            KAY_FIELD(perCell, .description = "One for each cell, besides those of the nodes"),
+            KAY_FIELD(side, .description = "Of the six images of each", .unit = "texel",
+                      .choices = assets::kReflectionSides))
+
 KAY_REFLECT(Level, "scene.Level", 1,
             KAY_FIELD(lightmaps, .description = "The textures with the light computed ahead",
                       .flags = FieldFlags::OmitDefault),
             KAY_FIELD(probes, .description = "The same light in its space, for what moves",
+                      .flags = FieldFlags::OmitDefault),
+            KAY_FIELD(reflections, .description = "Pictures of what is around, for what is shiny",
                       .flags = FieldFlags::OmitDefault),
             KAY_FIELD(models, .description = "The glTF files that its meshes come from"),
             KAY_FIELD(settings, .description = "The variables of the engine that it changes"),
@@ -130,6 +149,11 @@ constexpr usize kMaxCellPlanes = 64;
     if (node.light && node.light->innerConeAngle > node.light->outerConeAngle)
     {
         return "its light starts to fade after its end";
+    }
+    if (node.reflection &&
+        glm::any(glm::greaterThan(glm::abs(node.reflection->offset), node.reflection->size * 0.5f)))
+    {
+        return "its reflection probe looks from outside its box";
     }
     return {};
 }

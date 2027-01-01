@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// Computes the lightmaps of a whole level, from its meshes to the compressed pages, and its light probes: all
-// the pieces of this library, one after the other.
+// Computes the light of a whole level, from its meshes to what the game reads: the compressed pages of its
+// lightmaps, its light probes and its reflection probes. All the pieces of this library, one after the other.
 
-#include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <optional>
-#include <span>
 
 #include "kay/bake/PathTracer.h"
 #include "kay/core/Types.h"
@@ -39,10 +38,8 @@ namespace kay::bake
 
 struct LevelBakerDesc
 {
-    // SPIR-V of path_tracer.slang and of bc6h_encoder.slang, in tools/bake/shaders. Copied: they can be freed
-    // afterwards.
-    std::span<const std::byte> pathTracer;
-    std::span<const std::byte> encoder;
+    // The compiled shaders of the engine and of this library: bin/shaders, next to the program.
+    std::filesystem::path shaderFolder;
     // For each texel, at least 1. Four times as many halve the noise that the denoiser has to remove: 256
     // leave a few faint spots on narrow surfaces, as door frames, 1024 hardly any.
     // A light probe has kProbeSamples times as many.
@@ -59,12 +56,15 @@ inline constexpr u32 kProbeSamples = 8;
 
 struct LevelBakerProgress
 {
-    u32 page = 0; // the one it is working on: pageCount when it is at the probes, or has finished
+    u32 page = 0;            // the one it is working on: pageCount when it is at the probes, or has finished
+    bool reflecting = false; // it is at the reflection probes, after the light probes
     u32 pageCount = 0;
     u32 objects = 0; // that get a lightmap
     u32 texels = 0;  // of all the pages, those with a surface
-    u32 probes = 0;  // those inside something too
-    f32 done = 0.0f; // from 0 to 1: how much of the path tracing, which is nearly all of the time
+    u32 probes = 0;  // of light, those inside something too
+    u32 reflections = 0;
+    f32 done =
+        0.0f; // from 0 to 1: how much of the rays and of the pictures, which are nearly all of the time
 };
 
 // Works a piece at a time, so that a program can show how it goes, and stop:
@@ -82,7 +82,8 @@ public:
     // the number of its first mesh in `assets`, which has been made for it (render::GpuAssetsDesc::
     // rayGeometry). All of them, and `jobs`, must live as long as the baker, without changes. The device must
     // have ray queries (rhi::Device::rayQueriesSupported). nullopt, after logging why, when the GPU cannot,
-    // when the level has nothing to light, or asks for too many probes (scene::probeGrids).
+    // when the level has nothing to light, or asks for too many probes (scene::probeGrids,
+    // scene::reflectionPlaces).
     [[nodiscard]] static std::optional<LevelBaker>
     create(rhi::Device& device, const render::GpuAssets& assets, u32 firstMesh, const scene::Level& level,
            const assets::SceneAsset& asset, const LevelBakerDesc& desc, JobSystem& jobs);
@@ -93,9 +94,9 @@ public:
     LevelBaker& operator=(const LevelBaker&) = delete;
 
     [[nodiscard]] bool isDone() const;
-    // Goes on: LevelBakerDesc::stepSeconds of rays or, when a page has them all, the seconds that it takes to
-    // denoise and compress it. Waits for the GPU: not while commands are recorded. False, after logging why,
-    // when it cannot go on. Nothing once it is done.
+    // Goes on: LevelBakerDesc::stepSeconds of rays, or a reflection probe or, when a page has all its rays,
+    // the seconds that it takes to denoise and compress it. Waits for the GPU: not while commands are
+    // recorded. False, after logging why, when it cannot go on. Nothing once it is done.
     [[nodiscard]] bool step();
     [[nodiscard]] LevelBakerProgress progress() const;
 

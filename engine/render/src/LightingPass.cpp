@@ -14,6 +14,9 @@
 #include "SceneLights.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
+#include "kay/math/Bounds.h"
+#include "kay/render/DfgTable.h"
+#include "kay/render/GpuReflections.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
 
@@ -26,10 +29,13 @@ namespace
 // the MSAA writes 1 on the edges, so that the depth test lets only those through to the second.
 constexpr rhi::Format kEdgeMaskFormat = rhi::Format::D32Float;
 
-// Where the GpuShadow starts in a buffer of the lights, after kMaxLights of them, and then the numbers of the
-// directional lights, as many u32 at most.
-constexpr usize kShadowOffset = LightingPass::kMaxLights * sizeof(GpuLight);
-constexpr usize kDirectionalOffset = kShadowOffset + sizeof(GpuShadow);
+// Where the GpuLightData starts in a buffer of the lights, after kMaxLights of them, and then the numbers of
+// the directional lights, as many u32 at most.
+constexpr usize kDataOffset = LightingPass::kMaxLights * sizeof(GpuLight);
+constexpr usize kDirectionalOffset = kDataOffset + sizeof(GpuLightData);
+// Then the reflection probes of the frame.
+constexpr usize kReflectionsOffset = kDirectionalOffset + LightingPass::kMaxLights * sizeof(u32);
+constexpr usize kReflectionsSize = GpuReflections::kMaxVisible * sizeof(GpuReflectionProbe);
 
 // A RenderLight as shaders/common/lights.slang reads it: the range and the cones become the factors of the
 // falloffs of common/brdf.slang (distanceAttenuation, spotAttenuation).
@@ -71,11 +77,13 @@ struct LightingPass::Impl
     // For a multisampled G-buffer: every pixel from its sample 0, then the edges sample by sample.
     rhi::PipelineHandle multisampledPipeline;
     rhi::PipelineHandle edgesPipeline;
-    // Each frame in flight has its buffer of kMaxLights lights, then the GpuShadow and the directional
+    rhi::TextureHandle dfg; // the table of DfgTable.h
+    // Each frame in flight has its buffer of kMaxLights lights, then the GpuLightData and the directional
     // lights: addPass writes the one of the frame that finished kFramesInFlight frames ago.
     std::array<rhi::BufferHandle, rhi::kFramesInFlight> buffers{};
     u32 nextBuffer = 0;
     u32 lightCount = 0;
+    u32 reflectionCount = 0;
     // The number of lights of the last addPass's view, to warn once each time it changes beyond kMaxLights.
     usize viewLightCount = 0;
 
@@ -87,6 +95,8 @@ struct LightingPass::Impl
         multisampledPipeline = {};
         device->destroyPipeline(edgesPipeline);
         edgesPipeline = {};
+        device->destroyTexture(dfg);
+        dfg = {};
         for (rhi::BufferHandle& buffer : buffers)
         {
             device->destroyBuffer(buffer);
@@ -125,15 +135,18 @@ std::optional<LightingPass> LightingPass::create(rhi::Device& device, const Ligh
     pipelineDesc.depthWrite = false;
     pipelineDesc.debugName = kEdgesName;
     impl->edgesPipeline = device.createGraphicsPipeline(pipelineDesc);
-    if (!impl->pipeline || !impl->multisampledPipeline || !impl->edgesPipeline)
+    impl->dfg = createDfgTexture(device);
+    if (!impl->pipeline || !impl->multisampledPipeline || !impl->edgesPipeline || !impl->dfg)
     {
         impl->destroy();
-        return std::nullopt; // createGraphicsPipeline has logged why
+        return std::nullopt; // logged why
     }
+    GpuLightData data;
+    data.dfg = device.textureIndex(impl->dfg);
     for (rhi::BufferHandle& buffer : impl->buffers)
     {
         rhi::BufferDesc bufferDesc;
-        bufferDesc.size = kDirectionalOffset + kMaxLights * sizeof(u32);
+        bufferDesc.size = kReflectionsOffset + kReflectionsSize;
         bufferDesc.memory = rhi::MemoryType::Upload;
         bufferDesc.debugName = "Lights";
         buffer = device.createBuffer(bufferDesc);
@@ -142,6 +155,12 @@ std::optional<LightingPass> LightingPass::create(rhi::Device& device, const Ligh
             impl->destroy();
             return std::nullopt; // createBuffer has logged why
         }
+        // llvmpipe reads the first element of a list also when the loop over it makes no turn: the numbers in
+        // there must be of something that exists, not what this memory was before.
+        const std::span<std::byte> memory = device.mappedMemory(buffer);
+        std::ranges::fill(memory, std::byte{0});
+        data.reflections = device.bufferAddress(buffer) + kReflectionsOffset;
+        std::memcpy(memory.data() + kDataOffset, &data, sizeof(data));
     }
     return LightingPass(std::move(impl));
 }
@@ -200,9 +219,18 @@ FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targ
         }
     }
 
+    impl.reflectionCount =
+        params.reflections == nullptr
+            ? 0
+            : params.reflections->writeVisible(math::Frustum::fromViewProjection(params.clipFromWorld),
+                                               params.cameraPosition,
+                                               memory.subspan(kReflectionsOffset, kReflectionsSize));
+    std::memcpy(memory.data() + kDataOffset + offsetof(GpuLightData, reflectionCount), &impl.reflectionCount,
+                sizeof(impl.reflectionCount));
+
     FrameLights frameLights;
     frameLights.lights = impl.device->bufferAddress(buffer);
-    frameLights.shadow = frameLights.lights + kShadowOffset;
+    frameLights.data = frameLights.lights + kDataOffset;
     frameLights.directionalLights = frameLights.lights + kDirectionalOffset;
     frameLights.lightCount = impl.lightCount;
     frameLights.directionalCount = directionalCount;
@@ -264,7 +292,8 @@ FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targ
         {
             GpuShadow written = gpuShadow;
             written.shadowMap = device->textureIndex(graph.texture(shadow->texture));
-            std::memcpy(memory.data() + kShadowOffset, &written, sizeof(written));
+            std::memcpy(memory.data() + kDataOffset + offsetof(GpuLightData, shadow), &written,
+                        sizeof(written));
         }
         LightingPushConstants pushed = constants;
         pushed.albedo = device->textureIndex(graph.texture(targets.albedo));
@@ -313,6 +342,25 @@ FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targ
         .execute([draw, pipeline = impl.edgesPipeline](rhi::CommandList& commands)
                  { draw(commands, pipeline); });
     return frameLights;
+}
+
+FrameLights LightingPass::noLights() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    // The shaders read no light, but llvmpipe reads the first one also when the loop over them makes no turn:
+    // there must be memory. That of any frame will do.
+    FrameLights lights;
+    lights.lights = m_impl->device->bufferAddress(m_impl->buffers[0]);
+    lights.data = lights.lights + kDataOffset;
+    lights.directionalLights = lights.lights + kDirectionalOffset;
+    lights.lit = false;
+    return lights;
+}
+
+u32 LightingPass::reflectionCount() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->reflectionCount;
 }
 
 u32 LightingPass::lightCount() const

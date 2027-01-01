@@ -34,9 +34,9 @@ struct TransparentPassDesc
 // What a frame of the pass needs besides what it draws.
 struct TransparentPassParams
 {
-    // The lights of the frame, as LightingPass::addPass returned them. Without, the default, the transparent
-    // surfaces show only the light they emit, as the opaque ones do when "Lighting" is off.
-    std::optional<FrameLights> lights;
+    // The lights of the frame, as LightingPass::addPass returned them. With those of LightingPass::noLights
+    // the transparent surfaces show only the light they emit, as the opaque ones do when "Lighting" is off.
+    FrameLights lights;
     // As in GBufferPassParams.
     f32 emissiveScale = 1.0f;
     std::optional<math::Frustum> frustum;

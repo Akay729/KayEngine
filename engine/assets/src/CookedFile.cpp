@@ -55,6 +55,8 @@ std::string_view toString(CookedKind kind)
             return "lightmaps";
         case CookedKind::LightProbes:
             return "lightprobes";
+        case CookedKind::Reflections:
+            return "reflections";
     }
     return "unknown";
 }
@@ -92,6 +94,11 @@ Guid cookedLightProbesGuid(const Guid& level)
     return derivedGuid(level, "lightprobes", "");
 }
 
+Guid cookedReflectionsGuid(const Guid& level)
+{
+    return derivedGuid(level, "reflections", "");
+}
+
 u32 cookedVersion(CookedKind kind)
 {
     switch (kind)
@@ -105,6 +112,7 @@ u32 cookedVersion(CookedKind kind)
         case CookedKind::Level:
         case CookedKind::Lightmaps:
         case CookedKind::LightProbes:
+        case CookedKind::Reflections:
             return 1;
     }
     return 0;

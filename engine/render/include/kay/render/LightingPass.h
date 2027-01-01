@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/LightClustersPass.h"
 #include "kay/render/RenderGraph.h"
@@ -18,6 +19,8 @@
 
 namespace kay::render
 {
+
+class GpuReflections;
 
 struct LightingPassDesc
 {
@@ -50,6 +53,11 @@ struct LightingParams
     // The lists of LightClustersPass, for the same lights: each pixel computes the lights of its cluster and
     // the directional ones. Empty, the default: every pixel computes all the lights.
     std::optional<LightClusters> clusters;
+    // The reflection probes of the level, and the camera of the frame (projection * view, then where it is),
+    // to choose those that it can see. nullptr, the default: the surfaces reflect the ambient light alone.
+    const GpuReflections* reflections = nullptr;
+    math::Mat4 clipFromWorld{1.0f};
+    math::Vec3 cameraPosition{0.0f};
     // With MSAA: the exposure that brought the frame before to the screen, which says how bright a sample
     // will look, for the weights with which the samples of an edge are averaged.
     f32 exposure = 1.0f;
@@ -62,7 +70,8 @@ struct LightingParams
 struct FrameLights
 {
     u64 lights = 0;
-    u64 shadow = 0; // what the shaders need to know of the shadow map
+    u64 data =
+        0; // what else the shaders need: the shadow map, the table of DfgTable.h, the reflection probes
     u64 directionalLights = 0;
     u32 lightCount = 0;
     u32 directionalCount = 0;
@@ -71,6 +80,7 @@ struct FrameLights
     std::optional<LightClusters> clusters;
     std::optional<u32> shadowLight; // the light that casts the shadow, into the lights
     GraphTexture shadowMap; // valid with a shadowLight: the pass that uses these lights declares it reads it
+    bool lit = true;        // false: the surfaces reflect nothing at all (LightingPass::noLights)
 };
 
 // The pass "Lighting": adds to hdr the light that the surfaces of the G-buffer reflect toward the camera,
@@ -89,6 +99,10 @@ struct FrameLights
 // Where the surface has a lightmap (GBufferTargets::indirect), its light takes the place of the uniform
 // ambient one, for both parts: the surroundings of the point are as bright as the light that reaches it. The
 // same occlusions darken it.
+//
+// Near a reflection probe (params.reflections) the specular part comes from its cubemap instead, as the room
+// is seen from there, and the rougher the surface is, the more that image is made as bright as the ambient
+// light of the point (shaders/common/reflections.slang).
 //
 // With a multisampled G-buffer (GBufferTargets::samples > 1) two passes write all of hdr, without blending,
 // with the emitted light of multisampledHdr: "Lighting" computes every pixel from its sample 0 and marks, in
@@ -129,9 +143,13 @@ public:
     // lights, for the passes after this one in the same frame.
     FrameLights addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
                         std::span<const RenderLight> lights, const LightingParams& params);
+    // For a frame without this pass: nothing reflects any light.
+    [[nodiscard]] FrameLights noLights() const;
 
     // The lights the last addPass used: at most kMaxLights.
     [[nodiscard]] u32 lightCount() const;
+    // The reflection probes it used: at most GpuReflections::kMaxVisible.
+    [[nodiscard]] u32 reflectionCount() const;
 
 private:
     struct Impl;

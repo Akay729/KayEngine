@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -100,7 +101,13 @@ TEST_CASE("editor::CommandHistory: all the steps taken back give the same file, 
             },
             [&](Level& next) { next.nodes[0].name = "Another name"; },
             [&](Level& next) { next.nodes[1].light = kay::editor::makeLight(kay::assets::LightType::Spot); },
-            [&](Level& next) { next.nodes.back().light.reset(); },
+            [&](Level& next)
+            {
+                const auto lit = std::find_if(next.nodes.rbegin(), next.nodes.rend(),
+                                              [](const LevelNode& node) { return node.light.has_value(); });
+                REQUIRE(lit != next.nodes.rend());
+                lit->light.reset();
+            },
             [&](Level& next)
             {
                 LevelNode node;

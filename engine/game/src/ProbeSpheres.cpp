@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <utility>
 
 #include "kay/assets/Mesh.h"
@@ -16,6 +17,9 @@ namespace
 
 constexpr u32 kSphereSlices = 16;
 constexpr u32 kSphereStacks = 8;
+// A mirror shows the corners that it has.
+constexpr u32 kMirrorSlices = 64;
+constexpr u32 kMirrorStacks = 32;
 
 // The probes of `grid` along `axis` that are within `reach` of `center`, as the first and one past the last.
 [[nodiscard]] std::pair<u32, u32> probesWithin(const assets::LightProbeGrid& grid, int axis, f32 center,
@@ -39,20 +43,20 @@ void addCross(render::DebugDraw& draw, const math::Vec3& center, f32 radius)
     }
 }
 
-} // namespace
-
-assets::SceneAsset makeProbeSphere()
+// A white sphere with a radius of 1 meter.
+[[nodiscard]] assets::SceneAsset makeSphereAsset(std::string_view name, u32 slices, u32 stacks, f32 metallic,
+                                                 f32 roughness)
 {
     assets::SceneAsset asset;
     assets::Material material;
-    material.name = "Light probe";
-    material.metallicFactor = 0.0f;
-    material.roughnessFactor = 1.0f;
+    material.name = name;
+    material.metallicFactor = metallic;
+    material.roughnessFactor = roughness;
     asset.materials.push_back(std::move(material));
 
-    assets::Mesh sphere = assets::makeSphere(1.0f, kSphereSlices, kSphereStacks);
+    assets::Mesh sphere = assets::makeSphere(1.0f, slices, stacks);
     assets::SceneMesh& mesh = asset.meshes.emplace_back();
-    mesh.name = "Light probe";
+    mesh.name = name;
     mesh.vertices = std::move(sphere.vertices);
     mesh.indices.assign(sphere.indices.begin(), sphere.indices.end());
     assets::MeshPart& part = mesh.parts.emplace_back();
@@ -61,6 +65,13 @@ assets::SceneAsset makeProbeSphere()
     part.bounds = sphere.bounds;
     mesh.bounds = sphere.bounds;
     return asset;
+}
+
+} // namespace
+
+assets::SceneAsset makeProbeSphere()
+{
+    return makeSphereAsset("Light probe", kSphereSlices, kSphereStacks, 0.0f, 1.0f);
 }
 
 u32 addProbeSpheres(render::RenderView& view, render::DebugDraw& draw, const assets::LightProbes& probes,
@@ -108,6 +119,26 @@ u32 addProbeSpheres(render::RenderView& view, render::DebugDraw& draw, const ass
         }
     }
     return added;
+}
+
+assets::SceneAsset makeMirrorSphere()
+{
+    return makeSphereAsset("Reflection probe", kMirrorSlices, kMirrorStacks, 1.0f, 0.0f);
+}
+
+void addReflectionSpheres(render::RenderView& view, render::DebugDraw& draw,
+                          const assets::ReflectionProbes& probes, u32 sphere)
+{
+    for (const assets::ReflectionProbe& probe : probes.probes)
+    {
+        const math::Mat4 box =
+            glm::translate(math::Mat4(1.0f), probe.center) * glm::mat4_cast(probe.rotation);
+        draw.box(box, {-probe.halfSize, probe.halfSize}, render::kDebugCyan);
+        render::RenderInstance instance(sphere, glm::scale(glm::translate(math::Mat4(1.0f), probe.position),
+                                                           math::Vec3(kMirrorSphereRadius)));
+        instance.castsShadow = false;
+        view.instances.push_back(instance);
+    }
 }
 
 } // namespace kay::game

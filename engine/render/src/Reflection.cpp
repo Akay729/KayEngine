@@ -158,6 +158,7 @@ KAY_REFLECT(
               .min = 0.0, .max = Self::kMaxAmbientLuminance),
     KAY_FIELD(lightmaps, .description = "Lights what has a lightmap with it, and not with the ambient light"),
     KAY_FIELD(lightProbes, .description = "Lights what has no lightmap with the probes around it"),
+    KAY_FIELD(reflectionProbes, .description = "What is shiny reflects the room, where there are lightmaps"),
     KAY_FIELD(ambientOcclusion), KAY_FIELD(shadow), KAY_FIELD(lightClusters),
     KAY_FIELD(emissiveScale, .description = "Multiplies the light the materials emit", .min = 0.0,
               .max = Self::kMaxEmissiveScale),

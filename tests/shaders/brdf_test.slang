@@ -4,7 +4,7 @@
 
 import common.brdf;
 
-// Scalar layout, 80 bytes. Mirrored by BrdfCase in tests/render/BrdfTests.cpp.
+// Scalar layout, 88 bytes. Mirrored by BrdfCase in tests/render/BrdfTests.cpp.
 struct BrdfCase
 {
     float3 normal;         // 0: unit vectors
@@ -19,6 +19,7 @@ struct BrdfCase
     float spotScale;       // 68
     float spotOffset;      // 72
     float occlusion;       // 76: of the ambient light
+    float2 dfg;            // 80: of the table, for the view and the roughness
 };
 
 // Scalar layout, 92 bytes. Mirrored by BrdfResult in tests/render/BrdfTests.cpp.
@@ -61,11 +62,12 @@ void csMain(uint3 id : SV_DispatchThreadID)
     let h = normalize(input.toLight + input.toCamera);
     let nCrossH = cross(input.normal, h);
     let nDotL = saturate(dot(input.normal, input.toLight));
-    let nDotV = max(dot(input.normal, input.toCamera), kMinNDotV);
+    let nDotV = viewCosine(input.normal, input.toCamera);
+    let view = brdfView(material, input.normal, input.toCamera, input.dfg);
 
     BrdfResult result;
-    result.brdf = evaluateBrdf(material, input.normal, input.toLight, input.toCamera);
-    result.ambient = ambientRadiance(material, input.normal, input.toCamera, 1.0, 1.0, false);
+    result.brdf = evaluateBrdf(material, view, input.toLight);
+    result.ambient = ambientRadiance(material, nDotV, input.dfg, 1.0, 1.0, 1.0, false);
     result.fresnel = fresnelSchlick(material.f0, saturate(dot(input.toCamera, h)));
     result.distribution =
         distributionGgx(saturate(dot(input.normal, h)), dot(nCrossH, nCrossH), material.alpha);
@@ -73,8 +75,8 @@ void csMain(uint3 id : SV_DispatchThreadID)
     result.distance = distanceAttenuation(input.distanceSquared, input.invRangeSquared);
     result.spot = spotAttenuation(input.cosAngle, input.spotScale, input.spotOffset);
     result.bounces = multiBounceOcclusion(input.occlusion, material.diffuseColor);
-    result.occluded = ambientRadiance(material, input.normal, input.toCamera, 1.0, input.occlusion, false);
-    result.bounced = ambientRadiance(material, input.normal, input.toCamera, 1.0, input.occlusion, true);
+    result.occluded = ambientRadiance(material, nDotV, input.dfg, 1.0, 1.0, input.occlusion, false);
+    result.bounced = ambientRadiance(material, nDotV, input.dfg, 1.0, 1.0, input.occlusion, true);
     result.specular = specularOcclusion(input.occlusion, nDotV, material.alpha);
     pushConstants.results[index] = result;
 }

@@ -240,6 +240,8 @@ void sign(CookedKind kind, Bytes& file)
             return kay::assets::readCookedLightmaps(file, "test").has_value();
         case CookedKind::LightProbes:
             return kay::assets::readCookedLightProbes(file, "test").has_value();
+        case CookedKind::Reflections:
+            return kay::assets::readCookedReflections(file, "test").has_value();
     }
     return false;
 }
@@ -301,6 +303,24 @@ void sign(CookedKind kind, Bytes& file)
     return probes;
 }
 
+[[nodiscard]] kay::assets::ReflectionProbes testReflections()
+{
+    kay::assets::ReflectionProbes reflections;
+    for (u32 i = 0; i < 2; ++i)
+    {
+        kay::assets::ReflectionProbe& probe = reflections.probes.emplace_back();
+        probe.position = Vec3(static_cast<f32>(i), 2.0f, 3.0f);
+        probe.center = Vec3(4.0f, 5.0f, static_cast<f32>(i));
+        probe.halfSize = Vec3(6.0f, 7.0f, 8.0f);
+        probe.rotation = glm::angleAxis(static_cast<f32>(i), glm::normalize(Vec3(1.0f, 2.0f, 3.0f)));
+        probe.fade = 0.5f;
+        probe.luminance = 30.0f;
+        probe.side = kay::assets::kReflectionSides[i];
+        probe.image = kay::createGuid();
+    }
+    return reflections;
+}
+
 struct TestFile
 {
     CookedKind kind = CookedKind::Scene;
@@ -316,6 +336,7 @@ struct TestFile
             {CookedKind::Level, kay::import::writeCookedLevel(testLevel(), kKey)},
             {CookedKind::Lightmaps, kay::import::writeCookedLightmaps(testLightmaps(), kKey)},
             {CookedKind::LightProbes, kay::import::writeCookedLightProbes(testProbes(), kKey)},
+            {CookedKind::Reflections, kay::import::writeCookedReflections(testReflections(), kKey)},
             {CookedKind::Scene, kay::import::writeCookedScene(scene, newGuids(scene.meshes.size()),
                                                               newGuids(scene.images.size()), kKey)}};
 }
@@ -434,6 +455,41 @@ TEST_CASE("assets::readCookedLightmaps: the lightmaps that were written, and non
     CHECK(isRefused([](Lightmaps& changed) { changed.places[1].y = ~0u; }));
     CHECK(isRefused([](Lightmaps& changed) { changed.places[2].width = 0; }));
     CHECK(isRefused([](Lightmaps& changed) { changed.places[2].node = 5; }));
+}
+
+TEST_CASE("assets::readCookedReflections: the probes that were written, and none that makes no sense")
+{
+    using kay::assets::ReflectionProbes;
+    const ReflectionProbes probes = testReflections();
+    const std::optional<ReflectionProbes> read =
+        kay::assets::readCookedReflections(kay::import::writeCookedReflections(probes, kKey), "test");
+    REQUIRE(read.has_value());
+    CHECK((*read == probes));
+    const auto none =
+        kay::assets::readCookedReflections(kay::import::writeCookedReflections({}, kKey), "test");
+    REQUIRE(none.has_value());
+    CHECK(none->isEmpty());
+    CHECK(kay::assets::reflectionLevelCount(512) == 7); // 512, 256, 128, 64, 32, 16, 8
+    CHECK(kay::assets::reflectionLevelCount(128) == 5);
+
+    const ExpectedErrors expectedErrors;
+    const auto isRefused = [](const auto& change)
+    {
+        ReflectionProbes changed = testReflections();
+        change(changed);
+        return !kay::assets::readCookedReflections(kay::import::writeCookedReflections(changed, kKey),
+                                                   "test");
+    };
+    CHECK_FALSE(isRefused([](ReflectionProbes&) {}));
+    CHECK(isRefused([](ReflectionProbes& changed) { changed.probes[0].side = 100; }));
+    CHECK(isRefused([](ReflectionProbes& changed) { changed.probes[1].halfSize.y = 0.0f; }));
+    CHECK(isRefused([](ReflectionProbes& changed) { changed.probes[1].fade = -1.0f; }));
+    CHECK(isRefused([](ReflectionProbes& changed)
+                    { changed.probes[1].rotation = kay::math::Quat(0.0f, 0.0f, 0.0f, 0.0f); }));
+    CHECK(isRefused([](ReflectionProbes& changed)
+                    { changed.probes[0].position.x = std::numeric_limits<f32>::quiet_NaN(); }));
+    CHECK(isRefused([](ReflectionProbes& changed)
+                    { changed.probes.resize(kay::assets::kMaxReflectionProbes + 1, changed.probes[0]); }));
 }
 
 TEST_CASE("assets::readCookedLightProbes: the probes that were written, and no grid without its own")

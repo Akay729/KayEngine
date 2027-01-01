@@ -49,6 +49,18 @@ void forEachImage(const assets::Lightmaps& lightmaps, const Visit& visit)
     return lightmaps;
 }
 
+// nullopt after logging why: the level is the same without, only duller.
+[[nodiscard]] std::optional<assets::ReflectionProbes>
+openReflections(const io::FileSystem& files, std::string_view folder, const Guid& level)
+{
+    std::optional<assets::ReflectionProbes> reflections = assets::openCookedReflections(files, folder, level);
+    if (reflections && !reflections->isEmpty())
+    {
+        logInfo("The level has {} reflection probes", reflections->probes.size());
+    }
+    return reflections;
+}
+
 [[nodiscard]] std::shared_ptr<const assets::LightProbes> noProbes()
 {
     return std::make_shared<const assets::LightProbes>();
@@ -74,7 +86,9 @@ void logProbes(const assets::LightProbes& probes)
 
 } // namespace
 
-LevelLight::LevelLight(rhi::Device& device) : m_lightmaps(device), m_probes(noProbes()) {}
+LevelLight::LevelLight(rhi::Device& device) : m_lightmaps(device), m_reflections(device), m_probes(noProbes())
+{
+}
 
 bool LevelLight::stream(io::AsyncReader& reader, const io::FileSystem& files, std::string_view folder,
                         const Guid& level)
@@ -98,6 +112,19 @@ bool LevelLight::stream(io::AsyncReader& reader, const io::FileSystem& files, st
                                  std::shared_ptr<const assets::Image>(std::move(image), pixels));
                          });
                  });
+    m_reflectionProbes = openReflections(files, folder, level).value_or(assets::ReflectionProbes{});
+    const u32 reflectionsLoading = m_reflections.begin(m_reflectionProbes);
+    for (u32 i = 0; i < m_reflectionProbes.probes.size(); ++i)
+    {
+        assets::streamCookedImage(
+            reader, folder, m_reflectionProbes.probes[i].image, std::format("reflection probe {}", i),
+            [this, reflectionsLoading, i](std::shared_ptr<const assets::SceneImage> image)
+            {
+                const assets::Image* const pixels = image != nullptr ? &image->image : nullptr;
+                m_reflections.setImage(reflectionsLoading, i,
+                                       std::shared_ptr<const assets::Image>(std::move(image), pixels));
+            });
+    }
     const u32 probesLoading = ++m_probesLoading;
     m_probesAreComing = assets::streamCookedLightProbes(
         reader, files, folder, level,
@@ -135,9 +162,23 @@ bool LevelLight::load(const io::FileSystem& files, std::string_view folder, cons
                                           image ? std::make_shared<const assets::Image>(std::move(*image))
                                                 : nullptr);
                  });
+    std::optional<assets::ReflectionProbes> reflections = openReflections(files, folder, level);
+    const bool hasReflections = reflections.has_value();
+    m_reflectionProbes = std::move(reflections).value_or(assets::ReflectionProbes{});
+    const u32 reflectionsLoading = m_reflections.begin(m_reflectionProbes);
+    for (u32 i = 0; i < m_reflectionProbes.probes.size(); ++i)
+    {
+        std::optional<assets::Image> image =
+            assets::loadCookedImage(files, folder, m_reflectionProbes.probes[i].image);
+        m_reflections.setImage(reflectionsLoading, i,
+                               image ? std::make_shared<const assets::Image>(std::move(*image)) : nullptr);
+    }
     m_lightmaps.waitForUploads();
+    m_reflections.waitForUploads();
     std::optional<assets::LightProbes> probes = assets::openCookedLightProbes(files, folder, level);
-    const bool complete = probes.has_value() && m_lightmaps.isEmpty() == source->isEmpty();
+    const bool complete = probes.has_value() && hasReflections &&
+                          m_lightmaps.isEmpty() == source->isEmpty() &&
+                          m_reflections.isEmpty() == m_reflectionProbes.isEmpty();
     ++m_probesLoading;
     m_probesAreComing = false;
     m_probes = probes ? std::make_shared<const assets::LightProbes>(std::move(*probes)) : noProbes();
@@ -148,16 +189,20 @@ bool LevelLight::load(const io::FileSystem& files, std::string_view folder, cons
 void LevelLight::clear()
 {
     m_lightmaps.begin({});
+    m_reflections.begin({});
+    m_reflectionProbes = {};
     m_lightmaps.waitForUploads();
+    m_reflections.waitForUploads();
     ++m_probesLoading;
     m_probesAreComing = false;
     m_probes = noProbes();
 }
 
-u32 LevelLight::lightInstances(render::RenderView& view, const render::GpuAssets& assets) const
+u32 lightInstances(render::RenderView& view, const render::GpuAssets& assets,
+                   const render::GpuLightmaps& lightmaps, const assets::LightProbes& probes)
 {
     KAY_PROFILE_ZONE("Light from the probes");
-    if (m_probes->isEmpty() || m_lightmaps.isEmpty())
+    if (probes.isEmpty() || lightmaps.isEmpty())
     {
         return 0;
     }
@@ -170,12 +215,12 @@ u32 LevelLight::lightInstances(render::RenderView& view, const render::GpuAssets
         }
         const render::GpuMesh& mesh = assets.mesh(instance.mesh);
         // A mesh without parts is still on its way.
-        if (mesh.parts.empty() || mesh.bounds.isEmpty() || isInLightmaps(instance, mesh, assets, m_lightmaps))
+        if (mesh.parts.empty() || mesh.bounds.isEmpty() || isInLightmaps(instance, mesh, assets, lightmaps))
         {
             continue;
         }
         const math::Vec3 center(instance.world * math::Vec4(mesh.bounds.center(), 1.0f));
-        if (const std::optional<math::SphericalHarmonics> light = scene::probeLight(*m_probes, center))
+        if (const std::optional<math::SphericalHarmonics> light = scene::probeLight(probes, center))
         {
             view.ambientLights.push_back(*light);
             instance.ambientLight = static_cast<u32>(view.ambientLights.size());

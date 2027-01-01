@@ -31,6 +31,10 @@ public SamplerComparisonState gComparisonSamplers[];
 [[vk::binding(4, 0)]]
 public Texture2DMS<float4> gTexturesMultisampled[];
 
+// Binding 5: the cubemaps (rhi::TextureDesc::cube), read by direction. A binding of their own, for the same reason.
+[[vk::binding(5, 0)]]
+public TextureCube gCubeTextures[];
+
 // A texture index that names no texture: a material slot without one, or a texture a pass does without.
 public static const uint kNoTexture = 0xFFFFFFFF;
 

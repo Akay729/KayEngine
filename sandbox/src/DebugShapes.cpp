@@ -81,9 +81,13 @@ std::optional<DebugShapes> parseDebugShapes(std::string_view list)
         {
             shapes.probes = true;
         }
+        else if (name == "reflections")
+        {
+            shapes.reflections = true;
+        }
         else if (name == "all")
         {
-            shapes = DebugShapes{true, true, true, true, true, true};
+            shapes = DebugShapes{true, true, true, true, true, true, true};
         }
         else
         {
@@ -302,6 +306,9 @@ void drawDebugShapesSection(DebugShapes& shapes)
     ImGui::SetItemTooltip(
         "Of a level that kay-bake has lit, around the camera: a white sphere with the light of "
         "each. A red cross: inside something, not used.");
+    ImGui::Checkbox("Reflection probes##shapes", &shapes.reflections);
+    ImGui::SetItemTooltip("Of a level that kay-bake has lit: a mirror where each was drawn from, and the box "
+                          "inside which the surfaces reflect it.");
 }
 
 } // namespace kay::sandbox

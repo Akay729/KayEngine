@@ -5,6 +5,7 @@ add_library(kay::math ALIAS kay-math)
 target_sources(kay-math
     PRIVATE
         src/Bounds.cpp
+        src/Cubemap.cpp
         src/Math.cpp
         src/Pose.cpp
         src/Reflection.cpp
@@ -14,6 +15,7 @@ target_sources(kay-math
         BASE_DIRS include
         FILES
             include/kay/math/Bounds.h
+            include/kay/math/Cubemap.h
             include/kay/math/Math.h
             include/kay/math/Pose.h
             include/kay/math/Reflection.h

@@ -36,18 +36,19 @@ enum class CookedKind : u32
     Level = 5,
     Lightmaps = 6,   // of a level: where they are; their images are files of their own
     LightProbes = 7, // of a level
+    Reflections = 8, // of a level: where its reflection probes are; their images are files of their own
 };
 
 // Each of them, for who goes through them all.
-inline constexpr std::array<CookedKind, 7> kCookedKinds = {
-    CookedKind::Scene, CookedKind::Mesh,      CookedKind::Image,      CookedKind::Collision,
-    CookedKind::Level, CookedKind::Lightmaps, CookedKind::LightProbes};
+inline constexpr std::array<CookedKind, 8> kCookedKinds = {
+    CookedKind::Scene, CookedKind::Mesh,      CookedKind::Image,       CookedKind::Collision,
+    CookedKind::Level, CookedKind::Lightmaps, CookedKind::LightProbes, CookedKind::Reflections};
 
-// "scene", "mesh", "image", "collision", "level", "lightmaps", "lightprobes".
+// "scene", "mesh", "image", "collision", "level", "lightmaps", "lightprobes", "reflections".
 [[nodiscard]] std::string_view toString(CookedKind kind);
 [[nodiscard]] std::optional<CookedKind> cookedKindFromText(std::string_view text);
 // The name of the file of an asset: its Guid and ".kscene", ".kmesh", ".kcollision", ".klevel",
-// ".klightmaps", ".klightprobes" or, for an image, ".ktx2".
+// ".klightmaps", ".klightprobes", ".kreflections" or, for an image, ".ktx2".
 [[nodiscard]] std::string cookedFileName(const Guid& guid, CookedKind kind);
 // The Guid of the shapes that the physics uses for a mesh: every cooked mesh has a file with them.
 [[nodiscard]] Guid cookedCollisionGuid(const Guid& mesh);
@@ -55,6 +56,8 @@ inline constexpr std::array<CookedKind, 7> kCookedKinds = {
 [[nodiscard]] Guid cookedLightmapsGuid(const Guid& level);
 // The Guid of its light probes, which kay-bake computes with the lightmaps.
 [[nodiscard]] Guid cookedLightProbesGuid(const Guid& level);
+// The Guid of its reflection probes, which kay-bake draws after them.
+[[nodiscard]] Guid cookedReflectionsGuid(const Guid& level);
 
 inline constexpr std::array<char, 4> kCookedMagic = {'K', 'A', 'Y', 'C'};
 // Of the container: the header and the table.

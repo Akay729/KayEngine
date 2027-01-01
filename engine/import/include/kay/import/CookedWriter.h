@@ -11,6 +11,7 @@
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/LightProbes.h"
 #include "kay/assets/Lightmaps.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Hash.h"
@@ -63,6 +64,9 @@ private:
                                                           const Hash128& key);
 // The one that assets::readCookedLightProbes reads.
 [[nodiscard]] std::vector<std::byte> writeCookedLightProbes(const assets::LightProbes& probes,
+                                                            const Hash128& key);
+// The one that assets::readCookedReflections reads.
+[[nodiscard]] std::vector<std::byte> writeCookedReflections(const assets::ReflectionProbes& probes,
                                                             const Hash128& key);
 // Of the meshes and of the images of `scene` only the names count: what is in them has files of its own,
 // which `meshes` and `images` name in the same order.

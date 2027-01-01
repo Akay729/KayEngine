@@ -21,7 +21,7 @@ struct BakeOptions
 {
     std::filesystem::path contentFolder; // with what kay-cook has made of it, in assets::kCookedFolder
     std::string level;                   // inside contentFolder: "levels/room.level.json"
-    std::filesystem::path shaderFolder;  // with path_tracer.spv and bc6h_encoder.spv
+    std::filesystem::path shaderFolder;  // as LevelBakerDesc
     u32 samples = 256;                   // as LevelBakerDesc
     PathTracerSettings light;
     // Compute it again, also when nothing has changed.
@@ -40,7 +40,8 @@ struct BakeReport
     u32 objects = 0;       // these only when something was
     u32 pages = 0;
     u32 texels = 0;
-    u32 probes = 0;
+    u32 probes = 0; // of light
+    u32 reflections = 0;
 };
 
 // Computes the lightmaps and the light probes of a level and writes them beside it

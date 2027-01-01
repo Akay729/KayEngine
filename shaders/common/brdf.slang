@@ -70,33 +70,59 @@ public float visibilitySmithGgxCorrelated(float nDotV, float nDotL, float alpha)
     return 0.5 / (nDotL * smithGgxTerm(nDotV, alpha) + nDotV * smithGgxTerm(nDotL, alpha));
 }
 
+// The fraction of a uniform environment's light that the specular lobe reflects, when each ray bounces once
+// among the microfacets: the split sum of Karis. `dfg` holds its two numbers for the view and the roughness,
+// from the table of render::DfgTable.
+public float3 singleBounceAlbedo(float3 f0, float2 dfg)
+{
+    return f0 * dfg.x + dfg.y;
+}
+
+// What the specular lobe is multiplied by to get back the light that the other bounces carry: glTF's lobe counts
+// the first one alone, and a white metal at roughness 1 would reflect less than half of the light. With it a
+// white metal reflects all of it, and a colored one gets more saturated as it gets rougher (Fdez-Agüera, "A
+// Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting", 2019, in the simpler form of
+// Filament). On a dielectric it changes little: 2% at most at normal incidence.
+public float3 multipleBounceScale(float3 f0, float2 dfg)
+{
+    return 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-3) - 1.0);
+}
+
 // What the BRDF needs of the view alone: the same for every light of a point, so a pass that adds many
 // lights computes it once (brdfView) and evaluates each light with it. On the RTX 4060 it saves about 4% of
 // the pass "Lighting" with 32 lights.
 public struct BrdfView
 {
-    public float3 normal;    // n, unit
-    public float3 toCamera;  // v, unit
-    public float nDotV;      // at least kMinNDotV
-    public float smithTermV; // smithGgxTerm of the view
+    public float3 normal;        // n, unit
+    public float3 toCamera;      // v, unit
+    public float nDotV;          // at least kMinNDotV
+    public float smithTermV;     // smithGgxTerm of the view
+    public float3 specularScale; // multipleBounceScale
 };
 
-public BrdfView brdfView(BrdfMaterial material, float3 n, float3 v)
+// The cosine between the normal and the view, as the table of the DFG term and the BRDF want it.
+public float viewCosine(float3 n, float3 v)
+{
+    return max(dot(n, v), kMinNDotV);
+}
+
+// `dfg` is the entry of the table for viewCosine(n, v) and the material's roughness.
+public BrdfView brdfView(BrdfMaterial material, float3 n, float3 v, float2 dfg)
 {
     BrdfView view;
     view.normal = n;
     view.toCamera = v;
-    view.nDotV = max(dot(n, v), kMinNDotV);
+    view.nDotV = viewCosine(n, v);
     view.smithTermV = smithGgxTerm(view.nDotV, material.alpha);
+    view.specularScale = multipleBounceScale(material.f0, dfg);
     return view;
 }
 
 // The BRDF f(l, v) of glTF 2.0, in 1/sr: a Lambertian diffuse lobe, weighted by the light the specular lobe
 // does not reflect, plus the GGX specular lobe:
-//   f = (1 − F) × diffuseColor / π + F × D × V
+//   f = (1 − F) × diffuseColor / π + F × D × V × multipleBounceScale
 // l is the unit vector toward the light. Light below the surface (n·l ≤ 0) gives a finite value that the
-// caller multiplies by n·l = 0. No compensation for the energy that single scattering loses on rough
-// surfaces: it needs the DFG table that comes with the light probes.
+// caller multiplies by n·l = 0. The last factor is ours: the specification leaves it to who implements it.
 public float3 evaluateBrdf(BrdfMaterial material, BrdfView view, float3 l)
 {
     let n = view.normal;
@@ -113,14 +139,7 @@ public float3 evaluateBrdf(BrdfMaterial material, BrdfView view, float3 l)
     // visibilitySmithGgxCorrelated, with the view's term already computed.
     let visibility = 0.5 / (nDotL * view.smithTermV + view.nDotV * smithGgxTerm(nDotL, material.alpha));
     let specular = distributionGgx(nDotH, dot(nCrossH, nCrossH), material.alpha) * visibility;
-    return (1.0 - fresnel) * material.diffuseColor * (1.0 / kPi) + fresnel * specular;
-}
-
-// The same for one direction of view: n, l and v are unit vectors, the normal, toward the light and toward
-// the camera.
-public float3 evaluateBrdf(BrdfMaterial material, float3 n, float3 l, float3 v)
-{
-    return evaluateBrdf(material, brdfView(material, n, v), l);
+    return (1.0 - fresnel) * material.diffuseColor * (1.0 / kPi) + fresnel * view.specularScale * specular;
 }
 
 // The falloff of a point or spot light with the distance (KHR_lights_punctual): the inverse square, brought
@@ -146,17 +165,10 @@ public float spotAttenuation(float cosAngle, float spotScale, float spotOffset)
     return attenuation * attenuation;
 }
 
-// The fraction of a uniform environment's light that the specular lobe reflects toward v: the DFG term
-// f0 × A + B of the split-sum approximation, with the analytic fit of Karis ("Physically Based Shading on
-// Mobile", 2014) in place of a table.
-public float3 ambientSpecularAlbedo(float3 f0, float perceptualRoughness, float nDotV)
+// The fraction of a uniform environment's light that the specular lobe reflects, with all the bounces.
+public float3 specularAlbedo(float3 f0, float2 dfg)
 {
-    let c0 = float4(-1.0, -0.0275, -0.572, 0.022);
-    let c1 = float4(1.0, 0.0425, 1.04, -0.04);
-    let r = perceptualRoughness * c0 + c1;
-    let a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
-    let ab = float2(-1.04, 1.04) * a004 + r.zw;
-    return f0 * ab.x + ab.y;
+    return singleBounceAlbedo(f0, dfg) * multipleBounceScale(f0, dfg);
 }
 
 // The occlusion of the diffuse ambient light once the light that bounces among the surfaces around is counted:
@@ -180,20 +192,19 @@ public float specularOcclusion(float occlusion, float nDotV, float alpha)
     return saturate(pow(nDotV + occlusion, exp2(-16.0 * alpha - 1.0)) - 1.0 + occlusion);
 }
 
-// The light a surface sends toward v from a uniform environment of `luminance`, in cd/m², all around, of which
-// `occlusion` is the part that nothing hides: 1 for all of it. Like the specular lobe and the diffuse one of
+// The light a surface sends toward v from what is all around it, whose luminance is `luminance`, in cd/m²: the
+// same from every direction for the diffuse part, and `reflected` from where the specular lobe looks. `occlusion`
+// is the part that nothing hides: 1 for all of it. Like the specular lobe and the diffuse one of
 // evaluateBrdf, the diffuse part gets the light the specular part does not reflect: with no occlusion a white
 // surface sends back exactly the luminance of a white environment (the white furnace test), a metal only its
 // specular part. `multipleBounces` adds the light that the surfaces around send back
-// (multiBounceOcclusion).
-public float3 ambientRadiance(BrdfMaterial material, float3 n, float3 v, float3 luminance, float occlusion,
-                              bool multipleBounces)
+// (multiBounceOcclusion). `dfg` is that of brdfView.
+public float3 ambientRadiance(BrdfMaterial material, float nDotV, float2 dfg, float3 luminance, float3 reflected,
+                              float occlusion, bool multipleBounces)
 {
-    let nDotV = max(dot(n, v), kMinNDotV);
-    let specular = ambientSpecularAlbedo(material.f0, material.perceptualRoughness, nDotV);
+    let specular = specularAlbedo(material.f0, dfg);
     let diffuseOcclusion =
         multipleBounces ? multiBounceOcclusion(occlusion, material.diffuseColor) : float3(occlusion);
-    return (material.diffuseColor * (1.0 - specular) * diffuseOcclusion +
-            specular * specularOcclusion(occlusion, nDotV, material.alpha)) *
-           luminance;
+    return material.diffuseColor * (1.0 - specular) * diffuseOcclusion * luminance +
+           specular * specularOcclusion(occlusion, nDotV, material.alpha) * reflected;
 }

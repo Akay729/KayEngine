@@ -311,6 +311,36 @@ static_assert(sizeof(GpuShadow) == 80, "must match Shadow in shaders/common/ligh
 static_assert(offsetof(GpuShadow, shadowMap) == 64 && offsetof(GpuShadow, texelSize) == 76,
               "must match Shadow in shaders/common/lights.slang");
 
+// ReflectionProbe in common/reflections.slang: 88 bytes.
+struct GpuReflectionProbe
+{
+    math::Vec3 axisX{1.0f, 0.0f, 0.0f}; // of the box, unit vectors in the world
+    math::Vec3 axisY{0.0f, 1.0f, 0.0f};
+    math::Vec3 axisZ{0.0f, 0.0f, 1.0f};
+    math::Vec3 center{0.0f}; // of the box, in the world
+    math::Vec3 halfSize{0.0f};
+    math::Vec3 position{0.0f};   // where the cubemap was drawn from, in the world
+    f32 fade = 1.0f;             // meters; not 0
+    f32 inverseLuminance = 0.0f; // 1 / the mean luminance of the cubemap, or 0
+    f32 lastLevel = 0.0f;        // of the cubemap
+    u32 texture = kNoTexture;    // Device::textureIndex, of a cubemap
+};
+static_assert(sizeof(GpuReflectionProbe) == 88 && offsetof(GpuReflectionProbe, fade) == 72 &&
+                  offsetof(GpuReflectionProbe, texture) == 84,
+              "must match ReflectionProbe in shaders/common/reflections.slang");
+
+// LightData in common/lights.slang: 96 bytes, what the passes that light surfaces need besides the lights.
+struct GpuLightData
+{
+    GpuShadow shadow;
+    u32 dfg = kNoTexture; // Device::textureIndex of the table of DfgTable.h
+    u32 reflectionCount = 0;
+    u64 reflections = 0; // of this frame's GpuReflectionProbe array
+};
+static_assert(sizeof(GpuLightData) == 96 && offsetof(GpuLightData, dfg) == 80 &&
+                  offsetof(GpuLightData, reflections) == 88,
+              "must match LightData in shaders/common/lights.slang");
+
 // GpuSceneLights::shadowLight when no light casts a shadow.
 inline constexpr u32 kNoShadow = 0xFFFF'FFFFu;
 
@@ -318,7 +348,7 @@ inline constexpr u32 kNoShadow = 0xFFFF'FFFFu;
 struct GpuSceneLights
 {
     u64 lights = 0;            // Device::bufferAddress of this frame's GpuLight array
-    u64 shadow = 0;            // of this frame's GpuShadow
+    u64 data = 0;              // of this frame's GpuLightData
     u64 clusters = 0;          // of the lists of the clusters
     u64 directionalLights = 0; // of the numbers of the directional lights, which no list has
     u32 lightCount = 0;        // at most LightingPass::kMaxLights
@@ -329,7 +359,7 @@ struct GpuSceneLights
     u32 multipleBounces = 0;     // 1: multiBounceOcclusion in common/brdf.slang
 };
 static_assert(sizeof(GpuSceneLights) == 56, "must match SceneLights in shaders/common/lights.slang");
-static_assert(offsetof(GpuSceneLights, shadow) == 8 && offsetof(GpuSceneLights, clusters) == 16 &&
+static_assert(offsetof(GpuSceneLights, data) == 8 && offsetof(GpuSceneLights, clusters) == 16 &&
                   offsetof(GpuSceneLights, directionalLights) == 24 &&
                   offsetof(GpuSceneLights, lightCount) == 32 &&
                   offsetof(GpuSceneLights, clusterMaxLights) == 40 &&

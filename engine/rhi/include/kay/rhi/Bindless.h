@@ -16,6 +16,8 @@ inline constexpr u32 kBindlessComparisonSamplersBinding = 3; // the fixed compar
 // Sampled textures with more than one sample (TextureDesc::samples), indexed by Device::textureIndex: shaders
 // declare them with another type (Texture2DMS), which cannot share binding 0.
 inline constexpr u32 kBindlessMultisampledTexturesBinding = 4;
+// Cubemaps (TextureDesc::cube), indexed by Device::textureIndex: TextureCube in the shaders.
+inline constexpr u32 kBindlessCubeTexturesBinding = 5;
 
 // Most textures the bindless arrays can hold; a device with lower limits holds fewer.
 inline constexpr u32 kMaxBindlessTextures = 16384;

@@ -155,6 +155,14 @@ void addSelection(render::DebugDraw& draw, const scene::Level& level, const Leve
         {
             addReach(draw, *node.light, place->matrix(), color);
         }
+        if (node.reflection)
+        {
+            // Its box, and the point that the picture is drawn from.
+            const math::Vec3 halfSize = node.reflection->size * 0.5f;
+            draw.box(place->matrix(), {-halfSize, halfSize}, color);
+            draw.sphere({math::Vec3(place->matrix() * math::Vec4(node.reflection->offset, 1.0f)), kRadius},
+                        color);
+        }
         if (node.start)
         {
             addStart(draw, place->matrix(), color);

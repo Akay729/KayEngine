@@ -314,7 +314,7 @@ void CommandList::barriers(std::span<const TextureBarrier> textures)
         image.subresourceRange.baseMipLevel = 0;
         image.subresourceRange.levelCount = record->mipLevels;
         image.subresourceRange.baseArrayLayer = 0;
-        image.subresourceRange.layerCount = 1;
+        image.subresourceRange.layerCount = record->layers;
         record->layout = info.layout;
         ++batchCount;
         if (batchCount == kBarrierBatchSize)

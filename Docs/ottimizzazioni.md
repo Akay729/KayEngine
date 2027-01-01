@@ -79,6 +79,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Materiali a doppia faccia](#materiali-a-doppia-faccia) | "GBuffer", poi "Shadow" | Fatto in M8.2 per i solidi chiusi; il resto sta nei modelli | Piccolo, per modello | Con i contenuti nuovi |
 | [Luci che non arrivano](#luci-che-non-arrivano) | "Lighting" | I cluster e la lettura per gruppi di pixel sono fatti (M9.3). Restano gli indici a 16 bit, da misurare | Piccolo | Quando si vuole |
 | [Vetri tra molte luci](#vetri-tra-molte-luci) | "Transparent" | Fino a circa 1 ms, nel caso peggiore provato | Medio | Se un livello lo fa vedere |
+| [Sonde di riflessione](#le-sonde-di-riflessione) | "Lighting" e "Transparent" | Una parte degli 0,24 ms che costano sulla Radeon del Ryzen 3 5300U | Piccolo | Con i preset (M17.3) |
 | [Conti a 16 bit](#conti-a-16-bit-in-lighting-e-taa) | "Lighting" e "TAA" sulle GPU che li fanno veloci, come la 610M | Dal 5 al 25% dei due pass, stimato | Medio: una variante degli shader e una regola per GPU | Rimandata il 17 dicembre 2026 (era M7.0b) |
 | [Filtro dell'ombra](#il-filtro-dellombra) | "Lighting" sulla 610M | 0,3 ms con la mappa a 2048, quasi niente a 1024; sulla RTX 4060 niente | Piccolo | Con i preset (M17.3) |
 | [Vertici e indici più piccoli](#vertici-e-indici-più-piccoli) | Memoria video, banda delle GPU integrate | Circa 33 MiB su 268 | Medio | Quando si vuole |
@@ -311,6 +312,17 @@ Prima dei cluster ogni pixel sommava tutte le luci, anche quelle che non lo ragg
 2. **Disegnarli a mezza risoluzione** e riportarli a quella piena guardando la profondità: un quarto dei pixel, con i bordi più morbidi. Converrà di più con le particelle (M36).
 
 **Guadagno.** Quasi niente nelle scene di oggi.
+
+### Le sonde di riflessione
+
+**Oggi.** Ogni pixel di "Lighting" e di "Transparent" scorre l'elenco delle sonde di riflessione visibili, al massimo 16, dalla scatola più piccola, e si ferma appena una lo copre del tutto. Le superfici con rugosità 1 non lo scorrono affatto. Nella stanza, con tre sonde, costano 0,24 ms in "Lighting" e da 0,06 a 0,12 in "Transparent" (misurato, Radeon del Ryzen 3 5300U, 1280×720, `release`, 2 gennaio 2027).
+
+**Soluzioni.**
+
+1. **Nelle liste dei cluster,** come le luci: un pixel vedrebbe solo le sonde che toccano il suo blocco. Conta con molte scatole in vista, e costa un po' di lavoro al pass "LightClusters".
+2. **Spente nel preset più basso** (M17.3): restano i riflessi della luce ambiente.
+
+**Guadagno.** Con la prima quasi niente, finché un pixel ha una o due sonde attorno. Con la seconda tutto il costo. **Come controllarlo:** con la prima l'immagine deve restare identica.
 
 ### Risoluzione più bassa
 

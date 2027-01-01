@@ -94,6 +94,13 @@ struct TextureDesc
     // sample at a time, from its own bindless array (kBindlessMultisampledTexturesBinding). The counts a
     // format supports come from Device::supportedSampleCounts.
     u32 samples = 1;
+    // A cubemap: six square faces, each of `width` x `height` pixels with its mip levels, that shaders read
+    // by direction, from a bindless array of their own (kBindlessCubeTexturesBinding). Only Sampled. Each
+    // level is uploaded with its faces one after the other, as one image six times as tall: +X, -X, +Y, -Y,
+    // +Z and -Z, each turned as math::cubeDirection says.
+    bool cube = false;
 };
+
+inline constexpr u32 kCubeFaces = 6;
 
 } // namespace kay::rhi

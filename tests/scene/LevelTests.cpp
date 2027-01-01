@@ -40,6 +40,7 @@ using kay::scene::findProblem;
 using kay::scene::Level;
 using kay::scene::levelFromText;
 using kay::scene::LevelNode;
+using kay::scene::LevelReflection;
 using kay::scene::levelToText;
 using kay::scene::LightSource;
 using kay::scene::MeshInstance;
@@ -118,6 +119,7 @@ const Guid kLampModel = kay::derivedGuid({}, "test", "lamp");
     start.id = 3;
     start.name = "Start";
     start.start = true;
+    start.reflection = LevelReflection{{6.0f, 2.5f, 3.0f}, {0.0f, 1.0f, 0.5f}, 0.25f, 256};
     level.nodes = {table, lamp, start};
 
     level.cells = {{"kitchen", Vec3(-2.0f), Vec3(2.0f), {}},
@@ -133,6 +135,7 @@ const Guid kLampModel = kay::derivedGuid({}, "test", "lamp");
     level.settings = {{"r.exposure.ev100", "4.5"}, {"r.bloom", "off"}};
     level.lightmaps.texelsPerMeter = 32.0f;
     level.lightmaps.pageSide = 1024;
+    level.reflections = {false, 256};
     return level;
 }
 
@@ -172,8 +175,9 @@ TEST_CASE("scene::levelToText: what a node does not have is not in the file")
     const std::string text = textOf(level);
     CHECK(text.find("\"$type\": \"scene.Level\"") != std::string::npos);
     CHECK(text.find("\"Empty\"") != std::string::npos);
-    for (const std::string_view field : {"parent", "position", "rotation", "scale", "mesh", "light", "mass",
-                                         "start", "lightmapDensity", "bakeEmission", "lightmaps"})
+    for (const std::string_view field :
+         {"parent", "position", "rotation", "scale", "mesh", "light", "mass", "start", "lightmapDensity",
+          "bakeEmission", "lightmaps", "reflection", "reflections"})
     {
         CAPTURE(field);
         CHECK(text.find('"' + std::string(field) + '"') == std::string::npos);
@@ -225,6 +229,22 @@ TEST_CASE("scene::findProblem: what makes a level unusable")
     {
         level.nodes[1].light->innerConeAngle = 0.7f;
         expected = "light";
+    }
+    SUBCASE("a reflection probe that looks from outside its box")
+    {
+        level.nodes[2].reflection->offset.y = 1.5f;
+        expected = "reflection";
+    }
+    SUBCASE("a reflection probe with a box of no size")
+    {
+        level.nodes[2].reflection->size.z = 0.0f;
+        level.nodes[2].reflection->offset.z = 0.0f;
+        expected = "size";
+    }
+    SUBCASE("a side that no reflection probe has")
+    {
+        level.reflections.side = 300;
+        expected = "side";
     }
     SUBCASE("a negative mass")
     {

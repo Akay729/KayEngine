@@ -83,8 +83,9 @@ private:
     // The lines that the panel shows.
     static constexpr usize kMaxHistory = 6;
 
-    // When the cooked lightmaps and the cooked probes of the level were written.
-    using LightTimes = std::array<std::optional<std::filesystem::file_time_type>, 2>;
+    // When the cooked lightmaps and the cooked probes of the level, those of the light and those of the
+    // reflections, were written.
+    using LightTimes = std::array<std::optional<std::filesystem::file_time_type>, 3>;
 
     void say(std::string status);
     void startCooking();

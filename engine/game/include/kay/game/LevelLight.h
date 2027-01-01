@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 // The light that kay-bake has computed for a level, from the files of kay-cook to the frames: the lightmaps
-// of what stays still, and the probes for the rest.
+// of what stays still, the light probes for the rest, and the reflection probes for what is shiny.
 #pragma once
 
 #include <memory>
 #include <string_view>
 
 #include "kay/assets/LightProbes.h"
+#include "kay/assets/ReflectionProbes.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Types.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/GpuLightmaps.h"
+#include "kay/render/GpuReflections.h"
 #include "kay/render/RenderView.h"
+#include "kay/render/Renderer.h"
 #include "kay/rhi/Device.h"
 
 namespace kay::io
@@ -23,6 +26,14 @@ class FileSystem;
 namespace kay::game
 {
 
+// Gives the instances of `view` their light from `probes` (RenderInstance::ambientLight), each that of the
+// center of its box: those that have no lightmap, and those with a transparent part, which has none even when
+// the rest of the mesh does. The others, those that only the shadow map draws, and those far from every probe
+// are left as they are; and so are all of them without lightmaps, because then the frame shows neither.
+// `assets` has the meshes of the view. Returns how many it has lit.
+u32 lightInstances(render::RenderView& view, const render::GpuAssets& assets,
+                   const render::GpuLightmaps& lightmaps, const assets::LightProbes& probes);
+
 // The light of one level at a time. Created after the Device and destroyed before it.
 //
 //     LevelLight light(device);
@@ -31,7 +42,7 @@ namespace kay::game
 //     light.update();
 //     fillRenderView(scene, aspect, view);
 //     light.lightInstances(view, gpuAssets);
-//     renderer.addFrame(graph, output, view, gpuAssets, settings, nullptr, &light.lightmaps());
+//     renderer.addFrame(graph, output, view, gpuAssets, settings, nullptr, light.bakedLight());
 class LevelLight
 {
 public:
@@ -53,22 +64,35 @@ public:
     // There is no level any more. Not between Device::beginFrame and endFrame.
     void clear();
     // Starts using what has arrived (GpuLightmaps::update). Once per frame, after Device::beginFrame.
-    void update() { m_lightmaps.update(); }
+    void update()
+    {
+        m_lightmaps.update();
+        m_reflections.update();
+    }
 
     // Something that stream has asked for is not in use yet.
-    [[nodiscard]] bool isLoading() const { return m_probesAreComing || m_lightmaps.isLoading(); }
+    [[nodiscard]] bool isLoading() const
+    {
+        return m_probesAreComing || m_lightmaps.isLoading() || m_reflections.isLoading();
+    }
+    // What Renderer::addFrame takes.
+    [[nodiscard]] render::BakedLight bakedLight() const { return {&m_lightmaps, &m_reflections}; }
     [[nodiscard]] const render::GpuLightmaps& lightmaps() const { return m_lightmaps; }
+    [[nodiscard]] const render::GpuReflections& reflections() const { return m_reflections; }
+    // Where the reflection probes are, without what they show.
+    [[nodiscard]] const assets::ReflectionProbes& reflectionProbes() const { return m_reflectionProbes; }
     [[nodiscard]] const assets::LightProbes& probes() const { return *m_probes; }
 
-    // Gives the instances of `view` their light from the probes (RenderInstance::ambientLight), each that of
-    // the center of its box: those that have no lightmap, and those with a transparent part, which has none
-    // even when the rest of the mesh does. The others, those that only the shadow map draws, and those far
-    // from every probe are left as they are; and so are all of them without lightmaps, because then the frame
-    // shows neither. `assets` has the meshes of the view. Returns how many it has lit.
-    u32 lightInstances(render::RenderView& view, const render::GpuAssets& assets) const;
+    // lightInstances with the lightmaps and the light probes of the level.
+    u32 lightInstances(render::RenderView& view, const render::GpuAssets& assets) const
+    {
+        return game::lightInstances(view, assets, m_lightmaps, *m_probes);
+    }
 
 private:
     render::GpuLightmaps m_lightmaps;
+    render::GpuReflections m_reflections;
+    assets::ReflectionProbes m_reflectionProbes;         // those of the last stream or load
     std::shared_ptr<const assets::LightProbes> m_probes; // never nullptr
     u32 m_probesLoading = 0;                             // the number of the last stream
     bool m_probesAreComing = false;

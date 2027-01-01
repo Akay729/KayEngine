@@ -13,7 +13,7 @@ namespace kay::render
 {
     GpuSceneLights out;
     out.lights = lights.lights;
-    out.shadow = lights.shadow;
+    out.data = lights.data;
     out.directionalLights = lights.directionalLights;
     out.lightCount = lights.lightCount;
     out.directionalCount = lights.directionalCount;

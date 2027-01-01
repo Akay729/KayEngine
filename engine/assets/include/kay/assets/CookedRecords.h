@@ -125,6 +125,26 @@ struct CookedLightProbeGrid
 };
 static_assert(sizeof(CookedLightProbeGrid) == 48);
 
+// CookedKind::Reflections.
+enum class CookedReflectionsSection : u32
+{
+    Probes = 1,
+};
+
+// ReflectionProbe.
+struct CookedReflectionProbe
+{
+    Guid image;
+    std::array<f32, 3> position{};
+    std::array<f32, 3> center{};
+    std::array<f32, 3> halfSize{};
+    std::array<f32, 4> rotation{}; // x, y, z, w
+    f32 fade = 0.0f;
+    f32 luminance = 0.0f;
+    u32 side = 0;
+};
+static_assert(sizeof(CookedReflectionProbe) == 80);
+
 // CookedKind::Scene.
 enum class CookedSceneSection : u32
 {

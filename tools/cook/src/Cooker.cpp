@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -369,8 +370,8 @@ void addNeed(Hasher& hasher, const scene::LightmapNeed& need)
     return hasher.finish();
 }
 
-// Of a level: its text, the models whose meshes it names, and the file of its lightmaps and of its light
-// probes, which can be empty.
+// Of a level: its text, the models whose meshes it names, and the file of its lightmaps and of its probes,
+// which can be empty.
 [[nodiscard]] Hash128 levelKey(std::string_view text, const AssetMeta& meta,
                                std::span<const CookedSource* const> models,
                                std::span<const std::byte> lightmaps)
@@ -380,6 +381,7 @@ void addNeed(Hasher& hasher, const scene::LightmapNeed& need)
     hasher.add(assets::cookedVersion(CookedKind::Level));
     hasher.add(assets::cookedVersion(CookedKind::Lightmaps));
     hasher.add(assets::cookedVersion(CookedKind::LightProbes));
+    hasher.add(assets::cookedVersion(CookedKind::Reflections));
     hasher.addBytes(lightmaps);
     hasher.add(io::descriptionHash(typeOf<scene::Level>()));
     addTo(hasher, meta);
@@ -568,7 +570,8 @@ public:
             const std::optional<std::filesystem::path> path = m_files.nativePath(contentPath(lightmapPath));
             const std::optional<import::BakedLightmaps> baked =
                 path ? import::readLightmapFile(*path) : std::nullopt;
-            if (!baked || !cookLightmaps(*level, *baked, cooked) || !cookLightProbes(baked->probes, cooked))
+            if (!baked || !cookLightmaps(*level, *baked, cooked) || !cookLightProbes(baked->probes, cooked) ||
+                !cookReflections(baked->reflections, cooked))
             {
                 return false; // logged
             }
@@ -683,6 +686,50 @@ private:
         cooked.files.push_back(*file);
         logInfo("{}: {} light probes, {:.1f} KiB", cooked.path, probes.probes.size(),
                 static_cast<f64>(file->bytes) / 1024.0);
+        return true;
+    }
+
+    // Adds to `cooked`, a level, its reflection probes, if there are any.
+    [[nodiscard]] bool cookReflections(const std::vector<import::BakedReflection>& reflections,
+                                       CookedSource& cooked)
+    {
+        if (reflections.empty())
+        {
+            return true;
+        }
+        assets::ReflectionProbes probes;
+        std::vector<CookedFileEntry> images;
+        for (usize i = 0; i < reflections.size(); ++i)
+        {
+            assets::ReflectionProbe& probe = probes.probes.emplace_back(reflections[i].probe);
+            probe.image = derivedGuid(cooked.guid, "reflection", std::to_string(i));
+            const std::optional<CookedFileEntry> image = writeImage(probe.image, reflections[i].image);
+            if (!image)
+            {
+                return false; // logged
+            }
+            images.push_back(*image);
+        }
+        // As the light probes: the file stays as it is when a level changes and its probes do not.
+        static_assert(std::has_unique_object_representations_v<Guid> &&
+                      sizeof(assets::ReflectionProbe) == 16 * sizeof(f32) + sizeof(Guid));
+        Hasher hasher;
+        hasher.add("reflection probes");
+        hasher.addBytes(std::as_bytes(std::span(probes.probes)));
+        const Hash128 key = hasher.finish();
+        const Guid guid = assets::cookedReflectionsGuid(cooked.guid);
+        std::optional<CookedFileEntry> table = reuse(guid, CookedKind::Reflections, key);
+        if (!table)
+        {
+            table = write(guid, CookedKind::Reflections, import::writeCookedReflections(probes, key));
+        }
+        if (!table)
+        {
+            return false; // logged
+        }
+        cooked.files.push_back(*table);
+        cooked.files.insert(cooked.files.end(), images.begin(), images.end());
+        logInfo("{}: {} reflection probes", cooked.path, probes.probes.size());
         return true;
     }
 

@@ -11,6 +11,7 @@
 #include "kay/render/ExposurePass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/GpuLightmaps.h"
+#include "kay/render/GpuReflections.h"
 #include "kay/render/LightClustersPass.h"
 #include "kay/render/PickingPass.h"
 #include "kay/render/RenderGraph.h"
@@ -52,6 +53,13 @@ struct FrameOutput
 {
     GraphTexture texture;
     platform::Extent2D size; // in pixels
+};
+
+// The light that kay-bake has computed for a level, on the GPU (game::LevelLight has it).
+struct BakedLight
+{
+    const GpuLightmaps* lightmaps = nullptr;
+    const GpuReflections* reflections = nullptr; // only with the lightmaps: both have the same lamps
 };
 
 // What Renderer::addFrame added to the graph.
@@ -124,16 +132,17 @@ public:
     // instances) goes into buffers of this frame now, so call it once per frame, between Device::beginFrame
     // and the execution of the graph; `view` and `assets` must live until the graph has executed. With
     // `debugDraw` the frame takes in its shapes (DebugDraw::beginFrame, with RenderView::deltaSeconds) and
-    // draws its lines; its labels are for drawDebugLabels. With `lightmaps`, unless they are empty or
-    // RenderSettings::lightmaps is off, they light the instances that have one (RenderInstance::lightmap),
-    // and the lights of the view that are all in them (assets::BakeMode::Baked) are left out. They must live
-    // until the graph has executed too. nullopt (logged) when a buffer of the frame, or a pipeline that it is
+    // draws its lines; its labels are for drawDebugLabels. With `bakedLight`, unless it has no lightmaps
+    // or RenderSettings::lightmaps is off, they light the instances that have one (RenderInstance::lightmap),
+    // the lights of the view that are all in them (assets::BakeMode::Baked) are left out, and the surfaces
+    // reflect its reflection probes (RenderSettings::reflectionProbes). It must live until the graph has
+    // executed too. nullopt (logged) when a buffer of the frame, or a pipeline that it is
     // the first to need, cannot be created: then the graph is incomplete and must not be executed.
     [[nodiscard]] std::optional<FrameResult> addFrame(RenderGraph& graph, const FrameOutput& output,
                                                       const RenderView& view, const GpuAssets& assets,
                                                       const RenderSettings& settings,
                                                       DebugDraw* debugDraw = nullptr,
-                                                      const GpuLightmaps* lightmaps = nullptr);
+                                                      const BakedLight& bakedLight = {});
 
     // Asks what the next addFrame will show at `position`, in pixels from the top left corner of its output
     // (the center of the first pixel is at 0.5): takePick gives the answer, once, rhi::kFramesInFlight frames
@@ -179,6 +188,8 @@ public:
     [[nodiscard]] u32 shadedLightCount() const;
     // Whether the last addFrame has shown the lightmaps.
     [[nodiscard]] bool showsLightmaps() const;
+    // The reflection probes it used: those that the camera could see, at most GpuReflections::kMaxVisible.
+    [[nodiscard]] u32 reflectionCount() const;
     // About the lists of the lights, as the GPU counted them rhi::kFramesInFlight frames before the last
     // addFrame; nullopt in the first frames, and when that frame made no lists
     // (LightClustersPass::statistics).

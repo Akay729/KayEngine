@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: con M15.1, che è fatta, ciò che si muove prende la luce dalle sonde che `kay-bake` calcola; tocca a M15.2, i riflessi. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: con M15.1, che è fatta, ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, e con M15.2, fatta il 2 gennaio, ciò che è lucido riflette la sua stanza; tocca a M15.3, lo streaming delle texture. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -104,7 +104,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M14.3 Denoiser, cuciture e compressione | fatto, tranne la prova sulla RTX 4060 |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | fatto, tranne la prova sulla RTX 4060 |
 | M15 | M15.1 Sonde di irradianza | fatta il 1º gennaio 2027 |
-| | M15.2 Sonde di riflessione | da fare |
+| | M15.2 Sonde di riflessione | fatta il 2 gennaio 2027 |
 | | M15.3 Streaming delle texture per mip | da fare |
 | M16 | M16.1 FXAA | da fare |
 | | M16.2 SMAA | da fare |
@@ -6117,7 +6117,7 @@ Chiude la **v0.3**.
 
 ### M15.2 · Sonde di riflessione
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Cubemap catturate nella stanza e prefiltrate per la rugosità danno la luce speculare indiretta, al posto dell'approssimazione analitica di M5.2.
 
@@ -6128,18 +6128,21 @@ Chiude la **v0.3**.
 - **Dove stanno:** una per cella, al centro, messa da sola; nell'editor se ne aggiungono altre a mano, ognuna con la sua scatola, dove una non basta.
 - **Cattura:** il renderer del gioco disegna una cubemap dal punto della sonda, dopo le lightmap: costa poco ed è coerente con l'immagine. Le facce sono da 512 texel di partenza, circa 2 MiB per sonda; il livello e la sonda possono cambiarle.
 
-I dettagli che restano, decisi da chi scrive la sotto-tappa a partire da queste raccomandazioni:
+I dettagli, decisi da chi ha scritto la sotto-tappa:
 
 - **Prefiltro:** GGX sui livelli di mipmap, con lo *split sum* di Karis, in un compute shader; il risultato in BC6H.
 - **Tabella DFG** al posto dell'approssimazione analitica, con la compensazione dell'energia per lo scattering multiplo, rimandata in M5.2.
 - **Proiezione:** un box di influenza con la correzione della parallasse, e una fusione morbida ai bordi.
-- **Scelta per pixel:** le sonde entrano nelle liste dei cluster di M9.3, come le luci. Al massimo due per pixel.
-- **Occlusione speculare,** ricavata dalle due occlusioni di M5.3 (della mappa e ambientale) e dalle lightmap.
+- **Scelta per pixel:** un elenco delle sonde visibili, al massimo 16 per frame, dalla scatola più piccola alla più grande. Le liste dei cluster di M9.3 non servono: il giro costa meno di quanto si misura.
+- **Occlusione speculare,** ricavata dalle due occlusioni di M5.3 (della mappa e ambientale); la luminosità delle superfici ruvide viene dalla lightmap.
 
 **Lavoro**
 
-- [ ] Cattura e prefiltro, nell'editor e in `kay-bake`.
-- [ ] `render`: sonde nei cluster, nel pass "Lighting"; tabella DFG.
+- [x] `rhi` e `math`: cubemap.
+- [x] `render`: tabella DFG e luce dei rimbalzi tra le microfaccette; le sonde nei pass "Lighting" e "Transparent"; una variabile per spegnerle (`r.reflectionProbes`).
+- [x] `scene`: le sonde di un livello, una per cella e a mano (`reflectionPlaces`).
+- [x] Cattura, prefiltro e compressione in `kay-bake`, e quindi anche dall'editor; cottura.
+- [x] `game`: caricamento. Disegno di debug nella sandbox e nell'editor; una sonda nuova dal menu Add.
 
 **Test**
 
@@ -6155,7 +6158,21 @@ I dettagli che restano, decisi da chi scrive la sotto-tappa a partire da queste 
 
 **Note di lavoro**
 
-—
+**2 gennaio 2027**
+
+- **Cosa c'è.** `rhi::TextureDesc::cube` e il binding 5 del set globale; `math/Cubemap.h`; `render::DfgTable`, fatta da `make_dfg_table.py`; `assets::ReflectionProbes`; `scene::LevelReflection` (su un nodo), `LevelReflections` (del livello) e `reflectionPlaces`; `bake::ReflectionCapture`, `ReflectionFilter` e `ReflectionBaker`; `render::GpuReflections` e `common/reflections.slang`. `kBakeVersion` è 4: i file di prima si leggono ancora, senza sonde.
+- **`Renderer::addFrame`** prende ora `BakedLight`, lightmap e sonde di riflessione insieme, che dà `LevelLight::bakedLight()`.
+- **La tabella DFG** ha 32 colonne e 32 righe, e va con la radice del coseno: agli angoli radenti la luce cambia in fretta. Il primo generatore sbagliava proprio lì, perché l'integrale convergeva piano: un cambio di variabile lo ha risolto, e il test lo confronta con un integrale numerico indipendente.
+- **I metalli ruvidi sono più chiari di prima**, di proposito: GGX conta un rimbalzo solo, e un metallo bianco con rugosità 1 perdeva più di metà della luce.
+- **Nelle immagini delle sonde non ci sono le lampade `realtime`**, che possono essere spente, né i riflessi delle altre sonde: un rimbalzo solo.
+- **Le superfici ruvide lasciano la sonda.** La prima versione correggeva con la lightmap solo la luminosità. Nella stanza le porte, un metallo bianco con rugosità 1 (il default di glTF), diventavano verdi: la sonda sta sopra il tappeto giallo e accanto alla luce verde, loro no. Da una rugosità di 0,5 in su anche il colore passa piano alla luce locale, e a 1 è tutta sua.
+- **La sonda di una cella guarda dal punto libero più vicino al centro**, che le sonde di luce conoscono già.
+- **Due sonde a mano nella stanza**, una per il soggiorno e una per la sala da pranzo, con i muri letti dal modello. Quella automatica, senza celle, abbraccia tutto il livello e corregge male la parallasse; resta per le finestre e il balcone.
+- **Le due viste di prova:** `--debug-draw reflections` mette una sfera a specchio dove sta ogni sonda. Confrontata con ciò che la camera vede da lì, l'immagine è quella giusta, specchiata, senza giunzioni tra le facce.
+- **Un difetto di prima, trovato da llvmpipe:** il buffer delle luci non si azzerava alla creazione, e llvmpipe legge il primo elemento di un elenco anche quando è vuoto. Ora nasce a zero.
+- **Il costo** nella stanza, con tre sonde: +0,23 ms in "Lighting" (da 1,14 a 1,37) e da 0,06 a 0,12 in "Transparent". Nel livello di prova, dove quasi tutto riflette, +0,33 in "Lighting" (da 0,89 a 1,22) e meno di 0,01 in "Transparent". Radeon del Ryzen 3 5300U, 1280×720, `release`.
+- **Il calcolo:** la stanza chiede 839 secondi con 1.024 campioni, e il livello di prova, 25 sonde, 514 con 256. Di questi le sonde di riflessione ne prendono da 2 a 3 ognuna. I file `.lightmaps` crescono di 1,9 MB a sonda: 8,1 MB la stanza, 69,7 il livello di prova.
+- **Da decidere con il progetto:** niente. La qualità delle facce (512 texel) e la sonda per cella sono quelle scelte il 1º gennaio.
 
 ### M15.3 · Streaming delle texture per mip (chiude M15 e la v0.3)
 

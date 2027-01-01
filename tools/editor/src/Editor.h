@@ -191,6 +191,7 @@ private:
         PointLight,
         SpotLight,
         DirectionalLight,
+        ReflectionProbe,
         Start,
     };
 
@@ -216,6 +217,8 @@ private:
     void addMesh(const CatalogMesh& mesh);
     // In front of the camera, where one sees it.
     void addInFront(scene::Level next, scene::LevelNode node, std::string name);
+    // Where it is.
+    void addSelected(scene::Level next, scene::LevelNode node, std::string name);
     // Loads the models of the level that are not here yet, and all of them again when kay-cook has made one
     // since; the other, only when the level has others than the last time.
     void loadModels();

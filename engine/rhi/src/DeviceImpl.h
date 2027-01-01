@@ -161,6 +161,7 @@ struct TextureRecord
     u32 height = 0;
     u32 mipLevels = 1;
     u32 samples = 1;
+    u32 layers = 1; // kCubeFaces for a cubemap
     FormatBlock block;
     TextureUsage usage = TextureUsage::None;
     // Layout of every mip level: rhi always moves all the levels together.
@@ -180,7 +181,8 @@ struct LevelLayout
 {
     u32 width = 0; // in pixels
     u32 height = 0;
-    u32 rowCount = 0; // of blocks, where a block is one pixel for the formats that are not compressed
+    u32 rowCount = 0;      // of blocks, where a block is one pixel for the formats that are not compressed
+    u32 layerRowCount = 0; // of each layer: the rows of a cubemap are those of its faces, one after the other
     u64 rowBytes = 0;
 
     [[nodiscard]] u64 bytes() const { return rowBytes * rowCount; }

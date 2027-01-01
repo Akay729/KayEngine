@@ -10,6 +10,7 @@ target_sources(kay-scene
         src/Level.cpp
         src/LevelLightmaps.cpp
         src/LevelProbes.cpp
+        src/LevelReflections.cpp
         src/Reflection.cpp
         src/Scene.cpp
         src/VisibleCells.cpp
@@ -27,6 +28,7 @@ target_sources(kay-scene
             include/kay/scene/Level.h
             include/kay/scene/LevelLightmaps.h
             include/kay/scene/LevelProbes.h
+            include/kay/scene/LevelReflections.h
             include/kay/scene/Reflection.h
             include/kay/scene/Scene.h
             include/kay/scene/VisibleCells.h

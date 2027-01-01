@@ -48,7 +48,7 @@ constexpr u64 kMinBufferChunk = 64ull * 1024;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = texture.image;
-    barrier.subresourceRange = {texture.aspect, 0, texture.mipLevels, 0, 1};
+    barrier.subresourceRange = {texture.aspect, 0, texture.mipLevels, 0, texture.layers};
     return barrier;
 }
 
@@ -261,7 +261,8 @@ bool Device::Impl::stageTexture(UploadRequest& request, UploadBatch& batch, u64&
         const LevelLayout level = levelLayout(record, request.level);
         while (request.row < level.rowCount)
         {
-            const u32 rowsLeft = level.rowCount - request.row;
+            // Of the face, in a cubemap.
+            const u32 rowsLeft = level.layerRowCount - request.row % level.layerRowCount;
             // As few rows as the queue can copy at a time.
             const u32 fewest = std::min(rowsLeft, uploadRowGranularity);
             const u64 space = budget > 0 ? uploadSpace(level.rowBytes * fewest) : 0;

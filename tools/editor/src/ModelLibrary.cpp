@@ -29,6 +29,7 @@ void ModelLibrary::clear()
     m_meshes.clear();
     m_givesLuminances = false;
     m_probeSphere.reset();
+    m_mirrorSphere.reset();
     ++m_generation;
 }
 
@@ -116,6 +117,15 @@ std::optional<u32> ModelLibrary::probeSphere()
         m_probeSphere = m_assets->addAsset(game::makeProbeSphere());
     }
     return m_probeSphere;
+}
+
+std::optional<u32> ModelLibrary::mirrorSphere()
+{
+    if (!m_mirrorSphere)
+    {
+        m_mirrorSphere = m_assets->addAsset(game::makeMirrorSphere());
+    }
+    return m_mirrorSphere;
 }
 
 const LibraryMesh* ModelLibrary::find(const Guid& mesh) const

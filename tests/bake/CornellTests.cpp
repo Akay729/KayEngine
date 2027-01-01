@@ -170,7 +170,7 @@ struct CornellView
             graph.importTexture(output, kay::rhi::TextureState::ColorAttachment, "Output");
         REQUIRE(renderer
                     ->addFrame(graph, {target, {kSize, kSize}}, view, *assets, settings, nullptr,
-                               withLightmaps ? &light->lightmaps() : nullptr)
+                               withLightmaps ? light->bakedLight() : kay::render::BakedLight{})
                     .has_value());
         bool executed = false;
         REQUIRE(device->submitImmediate(

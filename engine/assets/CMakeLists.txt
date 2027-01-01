@@ -11,6 +11,7 @@ target_sources(kay-assets
         src/Ktx2.cpp
         src/LightProbes.cpp
         src/Lightmaps.cpp
+        src/ReflectionProbes.cpp
         src/Mesh.cpp
         src/Reflection.cpp
         src/SceneAsset.cpp
@@ -27,6 +28,7 @@ target_sources(kay-assets
             include/kay/assets/Ktx2.h
             include/kay/assets/LightProbes.h
             include/kay/assets/Lightmaps.h
+            include/kay/assets/ReflectionProbes.h
             include/kay/assets/Mesh.h
             include/kay/assets/Reflection.h
             include/kay/assets/SceneAsset.h
