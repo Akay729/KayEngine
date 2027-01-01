@@ -19,6 +19,8 @@
 #   meshoptimizer   the order of vertices and indices, the levels of detail and the compression of the cooked
 #                   meshes (engine/import), which engine/assets decodes
 #   xatlas          the layout of the meshes on the lightmaps (engine/import)
+#   Open Image Denoise  takes the noise away from the lightmaps, in the tools alone (tools/bake): the official binary
+#                   package, the only dependency that is not built from its sources
 #   Jolt Physics    collision detection and rigid bodies, behind kay/physics/PhysicsWorld.h (engine/physics)
 #   miniaudio       the output of the sound, its mixer and, with stb_vorbis, the reader of WAV and Ogg Vorbis, behind
 #                   kay/audio (engine/audio)
@@ -27,7 +29,7 @@
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
-# kay-bc7enc only by kay-import (and the tests, for the decoders), kay-xatlas only by kay-import, Jolt only by kay-physics, kay-miniaudio only by
+# kay-bc7enc only by kay-import (and the tests, for the decoders), kay-xatlas only by kay-import, kay-oidn only by kay-bake, Jolt only by kay-physics, kay-miniaudio only by
 # kay-audio, kay-imguizmo only by kay-editor (and the tests). Each library built into the programs copies its license
 # texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
@@ -300,6 +302,31 @@ FetchContent_MakeAvailable(xatlas)
 kay_add_license(NAME xatlas VERSION "commit f700c77" TERMS "MIT" SOURCE_DIR "${xatlas_SOURCE_DIR}" FILES LICENSE)
 add_library(kay-xatlas INTERFACE)
 target_include_directories(kay-xatlas SYSTEM INTERFACE "${xatlas_SOURCE_DIR}/source/xatlas")
+
+# Open Image Denoise, behind kay::bake::Denoiser: only tools/bake/src/Denoiser.cpp includes its header, the C one. A
+# binary package with its shared libraries, which the programs load from where it is unpacked: the compiler of its
+# sources (ISPC, and the GPU ones) is not needed, and no game links it. It brings oneTBB with it. Linux and Windows
+# on x86-64, as the engine. On Windows its DLLs have to be copied beside the programs (M18).
+if(WIN32)
+    set(_kayOidnArchive oidn-2.5.1.x64.windows.zip)
+    set(_kayOidnHash f11f91bc072a5e3a564515724cb72ab8fcfbc445c84a84c197ff9b16cc01396f)
+else()
+    set(_kayOidnArchive oidn-2.5.1.x86_64.linux.tar.gz)
+    set(_kayOidnHash 743c3e2aff8c220d5d70fe6cb970fb3d36f2702d2693c61d1d148e404cf37cd6)
+endif()
+FetchContent_Declare(oidn
+    URL "https://github.com/RenderKit/oidn/releases/download/v2.5.1/${_kayOidnArchive}"
+    URL_HASH "SHA256=${_kayOidnHash}"
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(oidn)
+unset(_kayOidnArchive)
+unset(_kayOidnHash)
+kay_add_license(NAME OpenImageDenoise VERSION 2.5.1 TERMS "Apache-2.0" SOURCE_DIR "${oidn_SOURCE_DIR}/doc"
+    FILES LICENSE.txt third-party-programs.txt third-party-programs-oneTBB.txt third-party-programs-DPCPP.txt
+    NOTES "Only in the programs that compute lightmaps (kay-tests too); loaded as a shared library.")
+find_package(OpenImageDenoise 2.5.1 EXACT CONFIG REQUIRED PATHS "${oidn_SOURCE_DIR}" NO_DEFAULT_PATH)
+add_library(kay-oidn INTERFACE)
+target_link_libraries(kay-oidn INTERFACE OpenImageDenoise)
 
 # yyjson, in C, behind kay::io::Json (engine/io): only engine/io/src/Json.cpp includes its header. Standard JSON
 # only, from memory, without JSON Pointer and patches; the depth limit is Json::kMaxDepth.

@@ -17,9 +17,12 @@ add_executable(kay-tests
     audio/SoundDataTests.cpp
     audio/SoundPlayerTests.cpp
     audio/SoundStreamTests.cpp
+    bake/DenoiserTests.cpp
     bake/LevelLightmapTests.cpp
     bake/LightmapAtlasTests.cpp
     bake/LightmapGBufferTests.cpp
+    bake/LightmapImageTests.cpp
+    bake/LightmapSeamsTests.cpp
     bake/PathTracerTests.cpp
     cook/CookerTests.cpp
     core/CVarTests.cpp

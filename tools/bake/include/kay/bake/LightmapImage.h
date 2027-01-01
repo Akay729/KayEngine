@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// A page of the lightmaps as an image: the light of its texels, and that of the texels around them, which the
+// filter of the GPU reads too.
+
+#include <span>
+#include <vector>
+
+#include "kay/bake/LightmapAtlas.h"
+#include "kay/bake/LightmapGBuffer.h"
+#include "kay/bake/PathTracer.h"
+#include "kay/core/Types.h"
+#include "kay/math/Math.h"
+
+namespace kay::bake
+{
+
+// The part of a linear color that the eye takes for its brightness, as in the shaders.
+[[nodiscard]] f32 luminance(const math::Vec3& color);
+
+// What the light of a texel is worth.
+enum class TexelState : u8
+{
+    Free,   // no surface touches it
+    Hidden, // a surface does, inside something else: nobody can see it, and its light means nothing
+    Lit,
+};
+
+// The size of a page, and for each of its texels, row by row, what TexelLight says of it.
+struct LightmapImage
+{
+    u32 width = 0;
+    u32 height = 0;
+    std::vector<math::Vec3> light;     // linear color, in lux
+    std::vector<math::Vec3> direction; // where it comes from: the more the directions, the shorter
+    std::vector<TexelState> states;
+
+    [[nodiscard]] usize indexOf(const LightmapTexel& texel) const { return usize{texel.y} * width + texel.x; }
+};
+
+// A texel with TexelLight::insideFraction over this is Hidden.
+inline constexpr f32 kHiddenFraction = 0.5f;
+
+// How far from the texels with a surface fillLightmap goes, in texels: as far as the filter of the GPU and
+// the blocks of the compressed formats.
+inline constexpr u32 kLightmapFillReach = kLightmapBlockSide;
+
+// The light that is not straight from the lamps (TexelLight::indirect) of a page `size` large. `texels` are
+// those of the page (LightmapGBuffer::pages), and `light` has one for each. The texels that are not Lit are
+// black: see fillLightmap.
+[[nodiscard]] LightmapImage buildLightmapImage(const LightmapSize& size,
+                                               std::span<const LightmapTexel> texels,
+                                               std::span<const TexelLight> light);
+
+// Adds the light straight from the lamps (TexelLight::direct) to the texels that are Lit, which then have a
+// single direction for both. Kept for last: it has no noise, and a denoiser would only blur its shadows.
+void addDirectLight(LightmapImage& image, std::span<const LightmapTexel> texels,
+                    std::span<const TexelLight> light);
+
+// Gives a light to the texels that have none of their own, whatever they had before. Those that are Hidden
+// take it from the nearest texels of their chart that are Lit, so that a wall stays clear up to the foot of
+// what stands against it; those that are Free, from the nearest ones within kLightmapFillReach texels. The
+// others, and the charts where nobody is Lit, are black.
+void fillLightmap(LightmapImage& image);
+
+} // namespace kay::bake

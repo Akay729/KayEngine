@@ -1,25 +1,26 @@
 # bake
 
-> **Stato: in costruzione (M14).** Decide dove va la lightmap di ogni oggetto fermo di un livello, trova il punto della superficie sotto ogni suo texel e, da M14.2, calcola sulla GPU la luce che vi arriva. Il risultato è ancora in numeri, con il suo rumore: diventa una texture in M14.3 e si vede nel gioco in M14.4.
+> **Stato: in costruzione (M14).** Decide dove va la lightmap di ogni oggetto fermo di un livello, trova il punto della superficie sotto ogni suo texel calcola sulla GPU la luce che vi arriva e, da M14.3, ne toglie il rumore e le cuciture. La compressione e il salvataggio arrivano con il resto di M14.3; nel gioco le lightmap si vedono da M14.4.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::bake` |
-| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"` |
+| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"`, `#include "kay/bake/LightmapImage.h"`, `#include "kay/bake/Denoiser.h"`, `#include "kay/bake/LightmapSeams.h"` |
 | Shader | `bin/shaders/path_tracer.spv`, da `tools/bake/shaders/` |
 | Sorgente | `tools/bake/` |
-| Dipende da | `core`, `math`, `assets`, `rhi`, `render`, `scene`, `game` |
+| Dipende da | `core`, `math`, `assets`, `rhi`, `render`, `scene`, `game`; Open Image Denoise |
 | Dove gira | Solo negli strumenti, mai nel gioco. Il path tracer vuole una GPU con le [ray query](rhi.md#ray-query) |
 
 ## A cosa serve
 
 Calcola prima, con calma, la luce che nel gioco costerebbe troppo: la luce che rimbalza tra le pareti diventa una texture, la *lightmap*, e il gioco la legge soltanto.
 
-Il lavoro passa per tre posti:
+Il lavoro passa per quattro posti:
 
 1. [`kay-cook`](cook.md#le-uv-delle-lightmap) stende la superficie di ogni mesh su un rettangolo di texel, il suo *layout*. Nessun pezzo sta sopra un altro.
 2. `bake` mette un rettangolo per ogni oggetto nelle pagine dell'*atlante*, e trova il punto della superficie sotto ogni texel (il *G-buffer* delle lightmap).
 3. Il *path tracer* parte da quei punti: segue la luce a ritroso, di superficie in superficie, fino alle lampade.
+4. Il risultato diventa un'immagine: il *denoiser* toglie il rumore, e le *cuciture* tra i pezzi di una stessa superficie si chiudono.
 
 ## Come si usa
 
@@ -108,6 +109,39 @@ Cosa vedono i raggi:
 - **Le lampade** seguono le stesse formule del gioco. Ciò che sta a meno di 5 cm da una lampada non la copre, come nelle shadow map: di solito è il suo paralume.
 - **Le normal map** non contano: la luce si calcola sulla superficie liscia.
 
+## Dal rumore all'immagine
+
+```cpp
+#include "kay/bake/Denoiser.h"
+#include "kay/bake/LightmapImage.h"
+#include "kay/bake/LightmapSeams.h"
+
+auto denoiser = kay::bake::Denoiser::create();
+const auto seams = kay::bake::findLightmapSeams(*atlas, asset); // un elenco per ogni pagina
+
+kay::bake::LightmapImage image = kay::bake::buildLightmapImage(atlas->pages[page], pageTexels, *light);
+if (denoiser->denoise(image)) // la sola luce indiretta: quella delle lampade non ha rumore
+{
+    kay::bake::addDirectLight(image, pageTexels, *light);
+    kay::bake::fillLightmap(image);
+    kay::bake::closeLightmapSeams(image, seams[page]);
+}
+```
+
+**L'immagine** (`LightmapImage`) ha per ogni texel la luce, la direzione e uno stato:
+
+| Stato | Cosa vuol dire |
+| --- | --- |
+| `Lit` | Il texel ha una luce sua |
+| `Hidden` | La superficie è dentro qualcos'altro (`insideFraction` oltre 0,5), e la sua luce non vale niente |
+| `Free` | Nessuna superficie lo tocca |
+
+**Il riempimento** (`fillLightmap`) dà una luce a chi non ne ha. Un texel nascosto la prende dal pezzo di superficie a cui appartiene, così un muro resta chiaro fino al piede del mobile che ha davanti. I texel liberi la prendono dai vicini, fino a 4 texel di distanza: il filtro della GPU legge anche loro.
+
+**Il denoiser** è la rete di Open Image Denoise fatta per le lightmap. Lavora sulla CPU, con thread suoi. I pezzi di superficie (*chart*) stanno a due o tre texel l'uno dall'altro, e da sola la rete porta la luce di uno chiaro in quello scuro accanto: per questo ogni pezzo si divide prima per la sua luce media, e si rimoltiplica dopo.
+
+**Le cuciture** sono i bordi che il layout ha tagliato: la superficie è intera, ma i due lati stanno in due posti della pagina, con due luci un po' diverse. `closeLightmapSeams` cambia i texel lungo il taglio quel tanto che basta perché il filtro legga la stessa luce sui due lati. Uno spigolo vero, come quello di una scatola, non è una cucitura: lì la luce cambia davvero.
+
 ## Chi ha una lightmap
 
 Lo decide il [livello](scene.md#le-lightmap-di-un-livello): tutti gli oggetti fermi, tranne quelli esclusi. Ciò che ha una massa, e ciò che gli sta attaccato, prenderà la luce dalle sonde (M15.1).
@@ -154,6 +188,19 @@ La stanza ha le pareti chiare, e la luce vi rimbalza a lungo. Con i rimbalzi fis
 | 16 | 6,92 lx | 2.080 ms |
 | Fino a 64, 3 sicuri | 7,08 lx | 700 ms |
 
+Il denoiser e le cuciture, sulla pagina della stanza, contro un riferimento di 1.024 campioni:
+
+| Campioni | Errore mediano, con il rumore | Dopo il denoiser | Differenza tra i due lati delle cuciture, prima | Dopo |
+| --- | --- | --- | --- | --- |
+| 16 | 33,4% | 16,7% | 16,7% | 1,7% |
+| 64 | 23,0% | 13,0% | 13,4% | 1,2% |
+| 256 | 15,9% | 11,0% | 11,4% | 1,0% |
+
+- Il riferimento ha anche lui un rumore, metà di quello di 256 campioni: gli errori veri sono un po' più bassi di così.
+- Senza dividere ogni pezzo per la sua luce media, con 64 campioni i texel ai bordi sbaglierebbero del 27% invece che del 10%.
+- Anche nel riferimento i due lati delle cuciture differiscono dell'11%. Sono quasi tutti pezzi minuscoli, dove un texel copre mezza superficie.
+- Tempi: 3 s il denoiser, 1,7 s chiudere le 71.883 cuciture, 0,3 s cercarle. Il riempimento è sotto il decimo di secondo.
+
 ## Come si controlla
 
 `tests/bake/PathTracerTests.cpp` confronta il path tracer con luce che si conosce:
@@ -163,6 +210,8 @@ La stanza ha le pareti chiare, e la luce vi rimbalza a lungo. Con i rimbalzi fis
 - un quadrato luminoso visto da sotto, e il rumore che si dimezza con il quadruplo dei campioni;
 - due lampade che illuminano un pavimento, visto da chi dà loro le spalle;
 - maschere, vetro, texel dentro un solido, oggetti che si muovono.
+
+`tests/bake/LightmapImageTests.cpp`, `DenoiserTests.cpp` e `LightmapSeamsTests.cpp` controllano il resto su pagine piccole: un rumore noto, un pezzo cento volte più chiaro di quello accanto, una cucitura tra due quadrati. La luce del path tracer con 16 campioni, dopo il denoiser, sta entro l'8% da quella con 1.024.
 
 Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest --preset debug -R ray-queries`.
 
@@ -179,6 +228,6 @@ Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest
 | Funzione | Quando |
 | --- | --- |
 | La prova sulla RTX 4060 | Non prima del 6 gennaio 2027 |
-| Togliere il rumore e le cuciture, comprimere in BC6H | M14.3 |
+| Comprimere in BC6H e BC7, e salvare come asset | Il resto di M14.3 |
 | Le lightmap nel gioco, e il calcolo dall'editor | M14.4 |
 | Le sonde di irradianza e di riflessione | M15 |

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; la prossima è M14.3, che aspetta l'approvazione di Open Image Denoise. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; M14.3, cioè denoiser, cuciture e compressione, è in corso, con Open Image Denoise approvata. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -277,10 +277,10 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M13 | Editor: programma separato o modalità del gioco | *Decisa il 1º gennaio 2027:* programma separato, `kay-editor` in `tools/editor/`, che contiene il gioco, con "gioca nell'editor" | D17 |
 | M13 | Selezione nell'editor | *Decisa il 1º gennaio 2027:* un ID buffer, solo nell'editor. In M13.2 è diventato grande un pixel, con due pass suoi al posto di un target di "GBuffer" | — |
 | M13 | Materiali modificati nell'editor | *Decisa il 1º gennaio 2027:* un file per materiale, con un GUID suo, come gli altri asset; il livello e le mesh lo indicano per GUID. Scartata la correzione scritta nel livello. Resta da pianificare il lavoro | — |
-| M14 | Rappresentazione delle lightmap | Irradianza direzionale: L0 in BC6H più la direzione della luminanza in BC7, circa 2 byte per texel | — |
+| M14 | Rappresentazione delle lightmap | *Decisa il 1º gennaio 2027:* irradianza direzionale, cioè il colore in BC6H più la direzione della luce in BC7, circa 2 byte per texel. Le normal map continuano a cambiare la luce indiretta | — |
 | M14 | UV, densità e pagine delle lightmap | *Decise il 1º gennaio 2027:* seconde UV in un buffer a parte; 20 texel per metro di partenza, modificabili per livello e per oggetto; tutti gli oggetti fermi, con esclusioni; pagine da 2048 al massimo, o da 1024 | — |
-| M14 | Denoiser | Open Image Denoise 2, pacchetto binario, solo negli strumenti | — |
-| M14 | Codificatore BC6H | Un compute shader nostro; Compressonator come riferimento nei test | — |
+| M14 | Denoiser | *Decisa il 1º gennaio 2027:* Open Image Denoise 2.5.1, pacchetto binario ufficiale, solo negli strumenti | — |
+| M14 | Codificatore BC6H | *Decisa il 1º gennaio 2027:* un compute shader nostro, senza altre dipendenze; i test misurano la qualità contro i valori non compressi | — |
 | M15 | Streaming delle mipmap | Immagine ricreata quando cambiano i mip residenti, senza sparse residency | — |
 | M17 | Upscaler e latenza | TAA nostra, FSR 3.1 e SGSR 2, con gli shader compilati da Slang come pass del grafo; DLSS, Reflex e Anti-Lag facoltativi | D23 |
 | M18 | Port Windows | Sì, se D1 comprende Windows; serve una macchina con Windows | D1 |
@@ -338,7 +338,7 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | **Approvata il 1º gennaio 2027.** Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
 | M13 | ImGuizmo 1.10 | MIT | Gizmo di traslazione, rotazione e scala | **Approvata il 1º gennaio 2027.** Solo in `kay-editor`, dietro un nostro file: tiene il suo stato in una variabile globale e usa parti interne di ImGui, quindi si ricontrolla a ogni aggiornamento di ImGui |
 | M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | **Approvata il 1º gennaio 2027.** Solo nel cooker |
-| M14 | Open Image Denoise 2 | Apache 2.0 | Toglie il rumore dalle lightmap | Solo negli strumenti; pacchetto binario ufficiale, che contiene TBB (Apache 2.0) |
+| M14 | Open Image Denoise 2.5.1 | Apache 2.0 | Toglie il rumore dalle lightmap | **Approvata il 1º gennaio 2027.** Solo negli strumenti, mai nel gioco; pacchetto binario ufficiale, scaricato dalla build con URL e SHA256, che contiene TBB (Apache 2.0) |
 | M16 | SMAA, implementazione di riferimento | MIT | Antialiasing morfologico (M16.2) | Shader HLSL e texture precalcolate `AreaTex` e `SearchTex`, compilati con Slang come pass del grafo |
 | M17 | FSR 3.1, shader del FidelityFX SDK | MIT | Upscaler per tutte le GPU | Shader compilati con Slang come pass del grafo |
 | M17 | Snapdragon GSR 2 | BSD-3 | Upscaler economico per la 610M | Come FSR 3.1 |
@@ -5879,25 +5879,26 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 ### M14.3 · Denoiser, cuciture e compressione
 
-**Stato:** da fare
+**Stato:** in corso dal 1º gennaio 2027
 
 **Obiettivo.** Dal risultato rumoroso alla texture finale: senza rumore, senza cuciture visibili tra le isole, compressa in BC6H, salvata come asset cotto.
 
 **Leggi prima:** M14.2; il formato KTX2 e la cache del cooker (M8.2, M8.3).
 
-**Decisioni da prendere**, con la raccomandazione:
+**Decisioni** (quelle sul denoiser, sul formato e sul codificatore le ha prese il progetto il 1º gennaio 2027):
 
-- **Denoiser:** Open Image Denoise 2, con albedo e normale come guide. Si usa il pacchetto binario ufficiale, scaricato con URL e SHA256, che contiene anche TBB: compilarla dai sorgenti chiede altri strumenti (*da verificare*).
-  - Verificato il 1º gennaio 2027: la 2.5.1 (agosto 2026) ha un filtro fatto per le lightmap, `RTLightmap`, per la luce e per le sue direzioni. Non prende albedo e normale come guide. Il pacchetto è di 67 MB per Linux e 57 per Windows; gira sulla CPU con SSE4.1 e sulle GPU NVIDIA da Turing in poi, quindi sulla RTX 4060; la Radeon di workstation1 no.
-  - Alternativa: un filtro nostro *à-trous* guidato da normale e posizione. È più leggero, ma di qualità minore.
+- **Denoiser:** Open Image Denoise 2.5.1, solo negli strumenti. Si usa il pacchetto binario ufficiale, scaricato con URL e SHA256, che contiene anche TBB.
+  - Ha un filtro fatto per le lightmap, `RTLightmap`, per la luce e per le sue direzioni, che non prende albedo e normale come guide. Il pacchetto è di 67 MB per Linux e 57 per Windows; gira sulla CPU con SSE4.1 e sulle GPU NVIDIA da Turing in poi, quindi sulla RTX 4060; la Radeon di workstation1 no.
+  - Scartato: un filtro nostro *à-trous* guidato da normale e posizione, più leggero ma di qualità minore.
+- **Formato:** il colore della luce in BC6H e la sua direzione in BC7, circa 2 byte per texel: circa 4 MB per la pagina della stanza.
 - **Riempimento:** i texel non validi e il margine delle isole prendono il valore dei vicini validi.
 - **Cuciture:** i texel ai due lati di un taglio tra isole si portano allo stesso valore.
-- **BC6H:** un codificatore in compute shader scritto da noi, veloce. Compressonator (MIT) resta come riferimento di qualità nei test.
+- **BC6H:** un codificatore in compute shader scritto da noi. Nessuna dipendenza in più: i test misurano l'errore contro i valori non compressi, decodificati dalla GPU.
 - **Uscita:** le lightmap sono asset cotti, con GUID e voce nel database; il livello indica la sua pagina dell'atlante.
 
 **Lavoro**
 
-- [ ] Denoiser, riempimento, cuciture.
+- [x] Denoiser, riempimento, cuciture.
 - [ ] Codificatore BC6H e scrittura in KTX2.
 - [ ] Salvataggio come asset del livello.
 
@@ -5915,7 +5916,15 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 **Note di lavoro**
 
-—
+*1º gennaio 2027, prima parte: denoiser, riempimento e cuciture.*
+
+- Open Image Denoise 2.5.1 arriva dal pacchetto ufficiale per Linux, con URL e SHA256. Si usa la sua API in C, sulla CPU: la libreria si carica dalla cartella dove CMake la scompatta. Su Windows le sue DLL vanno copiate accanto ai programmi (M18).
+- **La luce passava da un pezzo all'altro.** I pezzi stanno a due o tre texel, e la rete mescolava quelli chiari con quelli scuri. Rimedio: dividere ogni pezzo per la sua luce media. Provati e scartati, misurando contro 1.024 campioni:
+  - ogni pezzo da solo, con 32 texel di margine: 120 s invece di 3, e un errore più grande;
+  - rimettere a ogni pezzo l'energia di partenza: toglie il 5% di luce persa con 16 campioni, ma ogni texel sbaglia di più;
+  - le direzioni pesate con la loro luce, o espresse rispetto alla normale: un po' peggio di come sono.
+- **Le cuciture:** nella stanza sono 71.883, quasi tutte tra pezzi minuscoli. Anche nel riferimento i due lati differiscono dell'11%, perché un texel copre mezza superficie. Chiuderle del tutto sposta i texel che hanno già la luce giusta; il costo scelto (0,2) lascia l'1% di differenza.
+- ThreadSanitizer segnala i passaggi interni di TBB, che non è compilata con lui: un'eccezione in `tests/tsan.supp`.
 
 ### M14.4 · Lightmap a runtime e calcolo dall'editor (chiude M14)
 
@@ -5927,8 +5936,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 **Decisioni da prendere**, con la raccomandazione:
 
-- **Rappresentazione:** irradianza direzionale, cioè L0 a colori in BC6H più la direzione della sola luminanza (L1) in BC7: circa 2 byte per texel. Le normal map continuano a cambiare la luce indiretta.
-  - Alternative: solo irradianza (1 byte per texel, ma le normal map perdono la luce indiretta); L1 a colori (circa 4 byte per texel). Si confrontano nella stanza.
+- **Rappresentazione:** *decisa il 1º gennaio 2027* (M14.3): il colore in BC6H più la direzione della luce in BC7.
 - **Modi delle luci** (`RenderLight::bakeMode`):
   - *Baked:* diretta e indiretta nelle lightmap, nessun costo a runtime, nessun riflesso speculare diretto;
   - *Mixed:* indiretta nelle lightmap, diretta calcolata a runtime con l'ombra;

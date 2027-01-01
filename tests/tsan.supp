@@ -33,3 +33,8 @@ race:pthread_barrier_destroy
 # libdbus, which SDL uses: it locks a connection and the list of the connections in both orders, all on the
 # main thread. Seen on 30 December 2026.
 deadlock:libdbus-1.so.3
+
+# oneTBB (12.19), which Open Image Denoise 2.5.1 works with: both come already compiled, without
+# ThreadSanitizer, which does not see how their threads hand over their lists of tasks. Seen with
+# tests/bake/DenoiserTests.cpp on 1 January 2027.
+race:libtbb.so

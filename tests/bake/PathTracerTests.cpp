@@ -16,7 +16,10 @@
 
 #include "kay/assets/Image.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/bake/Denoiser.h"
+#include "kay/bake/LightmapAtlas.h"
 #include "kay/bake/LightmapGBuffer.h"
+#include "kay/bake/LightmapImage.h"
 #include "kay/bake/PathTracer.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
@@ -38,6 +41,7 @@ using kay::assets::MeshPart;
 using kay::assets::MeshVertex;
 using kay::assets::SceneAsset;
 using kay::assets::SceneMesh;
+using kay::bake::LightmapImage;
 using kay::bake::LightmapTexel;
 using kay::bake::PathTracer;
 using kay::bake::PathTracerSettings;
@@ -532,6 +536,61 @@ TEST_CASE("bake::PathTracer: a texel inside something is told from one that some
         part.closed = true;
     }
     CHECK(lightOf(*device, room.asset, work)[0].insideFraction == 1.0f);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("bake::PathTracer: with the denoiser a few samples are as good as many")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    // A room with colored walls, a lamp in a corner and a shelf that throws a shadow: the whole floor.
+    Model room({colored(Vec3(0.7f)), colored(Vec3(0.8f, 0.2f, 0.1f))});
+    addRoom(room.mesh(), Vec3(2.0f, 1.25f, 2.0f), 0);
+    addQuad(room.mesh(), {-1.0f, -0.4f, 0.5f}, {1.6f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, 1);
+    addQuad(room.mesh(), {-1.0f, -0.4f, -0.5f}, {1.6f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 1);
+    constexpr u16 kSide = 64;
+    Work work;
+    RenderLight& lamp = work.lights.emplace_back();
+    lamp.position = Vec3(1.5f, 0.8f, -1.5f);
+    lamp.intensity = 200.0f;
+    for (u16 y = 0; y < kSide; ++y)
+    {
+        for (u16 x = 0; x < kSide; ++x)
+        {
+            const Vec3 position(-2.0f + 4.0f * (x + 0.5f) / kSide, -1.25f, -2.0f + 4.0f * (y + 0.5f) / kSide);
+            work.texels.push_back(texelAt(position, {0.0f, 1.0f, 0.0f}, x, y));
+        }
+    }
+    work.samples = 16;
+    const std::vector<TexelLight> few = lightOf(*device, room.asset, work);
+    work.samples = 1024;
+    work.settings.seed = 2;
+    const std::vector<TexelLight> many = lightOf(*device, room.asset, work);
+
+    const kay::bake::LightmapSize size{kSide, kSide};
+    const LightmapImage noisy = kay::bake::buildLightmapImage(size, work.texels, few);
+    const LightmapImage reference = kay::bake::buildLightmapImage(size, work.texels, many);
+    LightmapImage denoised = noisy;
+    std::optional<kay::bake::Denoiser> denoiser = kay::bake::Denoiser::create();
+    REQUIRE(denoiser.has_value());
+    REQUIRE(denoiser->denoise(denoised));
+    const auto errorOf = [&](const LightmapImage& image)
+    {
+        f64 sum = 0.0;
+        for (usize i = 0; i < image.light.size(); ++i)
+        {
+            sum += f64{glm::length(image.light[i] - reference.light[i]) / glm::length(reference.light[i])};
+        }
+        return sum / static_cast<f64>(image.light.size());
+    };
+    MESSAGE("16 samples are " << errorOf(noisy) << " away from 1024, and " << errorOf(denoised)
+                              << " without their noise");
+    // The reference has a noise of its own: an eighth of that of 16 samples.
+    CHECK(errorOf(denoised) < 0.08);
+    CHECK(errorOf(denoised) < 0.2 * errorOf(noisy));
     checkNoMessages(*device);
 }
 
