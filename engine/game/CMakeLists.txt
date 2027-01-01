@@ -15,7 +15,7 @@ target_sources(kay-game
         src/GameCVars.cpp
         src/InputBinding.cpp
         src/InputSettings.cpp
-        src/LevelLightmaps.cpp
+        src/LevelLight.cpp
         src/Motion.cpp
         src/SceneBodies.cpp
         src/SceneView.cpp
@@ -36,7 +36,7 @@ target_sources(kay-game
             include/kay/game/GameCVars.h
             include/kay/game/InputBinding.h
             include/kay/game/InputSettings.h
-            include/kay/game/LevelLightmaps.h
+            include/kay/game/LevelLight.h
             include/kay/game/Motion.h
             include/kay/game/SceneBodies.h
             include/kay/game/SceneView.h

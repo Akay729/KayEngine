@@ -10,14 +10,17 @@ import common.clusters;
 import common.frame;
 import common.gbuffer;
 import common.lights;
+import common.probes;
 import common.surface;
 
-// Scalar layout, 104 bytes: draw at 0, lights at 48. Mirrored by ForwardPushConstants in
-// engine/render/src/GpuTypes.h.
+// Scalar layout, 116 bytes: draw at 0, lights at 48, ambientLights at 104, ambientLight at 112. Mirrored by
+// ForwardPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     DrawConstants draw;
     SceneLights lights; // of this frame: the ones of the pass "Lighting"
+    AmbientLight* ambientLights;
+    uint ambientLight; // into ambientLights: in place of SceneLights::ambientLuminance; 0 without one
 };
 
 [[vk::push_constant]]
@@ -37,6 +40,10 @@ float4 shade(VertexOutput input, bool isFrontFace)
     lit.normal = surface.normal;
     lit.baseColor = surface.baseColor;
     lit.ambient = float3(lights.ambientLuminance);
+    if (pushConstants.ambientLight != 0)
+    {
+        lit.ambient = ambientLuminance(pushConstants.ambientLights[pushConstants.ambientLight], surface.normal);
+    }
     // Of the material's map alone: the ambient occlusion of the frame is that of the surface behind.
     lit.occlusion = surface.occlusion;
     lit.roughness = surface.roughness;

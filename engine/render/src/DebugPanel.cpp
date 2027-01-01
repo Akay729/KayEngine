@@ -492,6 +492,10 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     ImGui::SliderFloat("Ambient", &settings.ambientLuminance, 0.0f, RenderSettings::kMaxAmbientLuminance,
                        "%.3g cd/m2", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
     ImGui::Checkbox("Lightmaps", &settings.lightmaps);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!settings.lightmaps);
+    ImGui::Checkbox("Light probes", &settings.lightProbes);
+    ImGui::EndDisabled();
     ImGui::SliderFloat("Emissive", &settings.emissiveScale, 0.0f, RenderSettings::kMaxEmissiveScale, "x %.3g",
                        ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 

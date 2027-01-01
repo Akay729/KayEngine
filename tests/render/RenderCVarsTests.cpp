@@ -93,6 +93,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.ambientLuminance 12.5",
                                         "r.emissiveScale 100",
                                         "r.lightmaps off",
+                                        "r.lightProbes off",
                                         "r.clusterMaxLights 128",
                                         "r.ambientOcclusion.quality ultra",
                                         "r.ambientOcclusion.halfResolution off",
@@ -172,7 +173,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 7u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 52u);
+    CHECK(program.registry.variables().size() == 53u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")
@@ -284,6 +285,7 @@ TEST_CASE("render::registerCVars: what is saved is the player's choice, not the 
     CHECK((flags("r.ambientLuminance") == CVarFlags::None));
     CHECK((flags("r.emissiveScale") == CVarFlags::None));
     CHECK((flags("r.lightmaps") == CVarFlags::None));
+    CHECK((flags("r.lightProbes") == CVarFlags::None));
 
     // For the players the debugging is not there.
     RenderSettings settings;

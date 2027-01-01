@@ -17,7 +17,7 @@
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
-#include "kay/game/LevelLightmaps.h"
+#include "kay/game/LevelLight.h"
 
 namespace kay::sandbox
 {
@@ -62,12 +62,18 @@ void ContentReloader::start(std::string_view folder, CookedContent content, u32 
     }
 }
 
-void ContentReloader::followLightmaps(render::GpuLightmaps& lightmaps)
+ContentReloader::LightTimes ContentReloader::lightTimes() const
+{
+    const Guid& level = *m_content.levelGuid;
+    return {fileTime(assets::cookedLightmapsGuid(level), assets::CookedKind::Lightmaps),
+            fileTime(assets::cookedLightProbesGuid(level), assets::CookedKind::LightProbes)};
+}
+
+void ContentReloader::followLight(game::LevelLight& light)
 {
     KAY_ASSERT(m_content.levelGuid.has_value());
-    m_lightmaps = &lightmaps;
-    m_lightmapsTime =
-        fileTime(assets::cookedLightmapsGuid(*m_content.levelGuid), assets::CookedKind::Lightmaps);
+    m_light = &light;
+    m_lightTimes = lightTimes();
 }
 
 bool ContentReloader::watch(ContentSources sources)
@@ -145,9 +151,9 @@ void ContentReloader::update(u32 maxImageSize)
         finishLoading();
     }
     m_assets.update();
-    if (m_lightmaps != nullptr)
+    if (m_light != nullptr)
     {
-        m_lightmaps->update();
+        m_light->update();
     }
 }
 
@@ -189,7 +195,7 @@ void ContentReloader::loadChanges()
     m_loadedImages = 0;
     m_failedImages = 0;
     m_loadedMaterials = false;
-    m_loadedLightmaps = false;
+    m_loadedLight = false;
     bool sceneChanged = false;
     for (usize i = 0; i < m_scenes.size(); ++i)
     {
@@ -210,18 +216,16 @@ void ContentReloader::loadChanges()
             loadImage(i);
         }
     }
-    if (m_lightmaps != nullptr)
+    if (m_light != nullptr)
     {
-        const auto time =
-            fileTime(assets::cookedLightmapsGuid(*m_content.levelGuid), assets::CookedKind::Lightmaps);
-        if (time != m_lightmapsTime)
+        const LightTimes times = lightTimes();
+        if (times != m_lightTimes)
         {
-            m_lightmapsTime = time;
-            m_loadedLightmaps =
-                game::streamLightmaps(m_reader, m_files, m_folder, *m_content.levelGuid, *m_lightmaps);
+            m_lightTimes = times;
+            m_loadedLight = m_light->stream(m_reader, m_files, m_folder, *m_content.levelGuid);
         }
     }
-    m_loading = m_loadedImages > 0 || m_loadedMaterials || m_loadedLightmaps;
+    m_loading = m_loadedImages > 0 || m_loadedMaterials || m_loadedLight;
 }
 
 void ContentReloader::loadScene()
@@ -278,7 +282,7 @@ void ContentReloader::loadImage(u32 index)
 void ContentReloader::finishLoading()
 {
     if (m_reader.pendingCount() > 0 || !m_assets.loadingProgress().isDone() ||
-        (m_lightmaps != nullptr && m_lightmaps->isLoading()))
+        (m_light != nullptr && m_light->isLoading()))
     {
         return;
     }
@@ -291,9 +295,9 @@ void ContentReloader::finishLoading()
     {
         what += what.empty() ? "the materials" : " and the materials";
     }
-    if (m_loadedLightmaps)
+    if (m_loadedLight)
     {
-        what += what.empty() ? "the lightmaps" : " and the lightmaps";
+        what += what.empty() ? "the baked light" : " and the baked light";
     }
     const f64 milliseconds = m_stopwatch.elapsedMilliseconds();
     logInfo("Loaded again: {} in {:.0f} ms, of which kay-cook {:.0f}", what, milliseconds,

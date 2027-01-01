@@ -46,6 +46,7 @@ struct FramePart
     bool moving = false;
     bool shadowOnly = false; // RenderInstance::shadowOnly
     u32 lightmap = 0;        // where its lightmap is (GpuLightmaps::find); 0 without one
+    u32 ambientLight = 0;    // RenderInstance::ambientLight, in the frames that use it; 0 without one
     // The material is transparent (assets::AlphaMode::Blend): the pass "Transparent" draws it. Its variant is
     // the one with an alpha mask, for the shadow map.
     bool transparent = false;
@@ -113,10 +114,11 @@ public:
     // Takes in the instances of `view`, whose meshes are in `assets`; an instance whose mesh is not there is
     // skipped. Call it once per frame, before the passes that draw them: the buffers rotate over
     // rhi::kFramesInFlight frames, and the one written now was last read by the frame that finished
-    // kFramesInFlight frames ago. With `lightmaps` the parts know where theirs are (FramePart::lightmap).
-    // False (logged) when the buffer cannot be created: then there is nothing to draw.
+    // kFramesInFlight frames ago. With `lightmaps` the parts know where theirs are (FramePart::lightmap), and
+    // with `ambientLights` which light of the view they have around them (FramePart::ambientLight). False
+    // (logged) when the buffer cannot be created: then there is nothing to draw.
     [[nodiscard]] bool update(const RenderView& view, const GpuAssets& assets,
-                              const GpuLightmaps* lightmaps = nullptr);
+                              const GpuLightmaps* lightmaps = nullptr, bool ambientLights = false);
 
     // About the last update. The parts of all the instances: first the opaque ones, those of one variant next
     // to each other, so that a pass binds each pipeline once, and within a variant in the order of the view;
@@ -125,6 +127,10 @@ public:
     // The address (Device::bufferAddress) of the data of the instances, one after the other as in the view:
     // Instance in shaders/gbuffer.slang. 0 when there are no instances.
     [[nodiscard]] u64 instanceData() const;
+    // The address of RenderView::ambientLights for the shaders, AmbientLight in shaders/common/probes.slang:
+    // FramePart::ambientLight counts from there, and its 0 is no light. Without them it is still the address
+    // of some memory, which a shader may read and not use; 0 when there are no instances.
+    [[nodiscard]] u64 ambientLightData() const;
     // The instances skipped because their mesh is unknown.
     [[nodiscard]] u32 skippedInstances() const;
     // The bytes of system memory that the lists of the parts hold.

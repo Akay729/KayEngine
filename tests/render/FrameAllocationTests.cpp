@@ -185,7 +185,7 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     {
         settings.gbufferView = GBufferView::LightmapUv;
     }
-    SUBCASE("the lightmaps, one of which has all the light of a lamp")
+    SUBCASE("the lightmaps, one of which has all the light of a lamp, and the light of the probes")
     {
         withLightmaps = true;
     }
@@ -219,6 +219,10 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
             instance.lightmap = 1;
         }
         view.lights.back().bakeMode = kay::assets::BakeMode::Baked;
+        // The cube, which moves.
+        view.instances[0].lightmap = 0;
+        view.instances[0].ambientLight = 1;
+        view.ambientLights.emplace_back().coefficients[0] = Vec3(10.0f);
     }
     DebugDraw debugDraw;
     kay::render::RenderGraph graph;

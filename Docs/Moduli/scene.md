@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::scene` (porta con sé `kay::assets`, `kay::math` e `kay::core`) |
-| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `Level.h`, `CommandBuffer.h`, `VisibleCells.h` e `Reflection.h`, con le [descrizioni](core.md#descrivere-un-tipo) |
+| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `Level.h`, `LevelProbes.h`, `CommandBuffer.h`, `VisibleCells.h` e `Reflection.h`, con le [descrizioni](core.md#descrivere-un-tipo) |
 | Namespace | `kay::scene` |
 | Dipende da | `core`, `math`, `io`, `assets` |
 
@@ -212,12 +212,42 @@ Le lampade hanno tre modi (`assets::BakeMode`):
 | Modo | Nelle lightmap | Nel gioco, a ogni frame | Per cosa |
 | --- | --- | --- | --- |
 | `mixed` | i rimbalzi | la luce diretta, con i riflessi e l'ombra | quasi tutte |
-| `baked` | tutto | niente: non costa, ma non fa riflessi e non arriva a ciò che si muove | tante luci di contorno |
+| `baked` | tutto | niente: non costa, ma non fa riflessi, e a ciò che si muove arriva solo dalle [sonde](#la-luce-in-un-punto), senza ombre | tante luci di contorno |
 | `realtime` | niente | la luce diretta | ciò che si accende, si spegne o si sposta |
 
 I campi di un nodo si cambiano dall'ispettore dell'[editor](editor.md); `lightmaps`, per ora, solo nel file. Chi non li tocca non li trova scritti nel livello.
 
 In `kay/scene/LevelLightmaps.h`, `stillNodes(level)` dice quali nodi non si muovono mai, `lightmapNodes(level)` quali di loro hanno una lightmap, e `addLightmapNeeds` quanti texel servono a ogni mesh: la stessa risposta per `kay-cook` e per `bake`. Una mesh usata più volte ha un solo layout, fine quanto chiede il nodo più esigente.
+
+#### La luce in un punto
+
+Ciò che si muove non ha una lightmap: prende la luce da una griglia di *sonde*, punti in cui `kay-bake` calcola la luce che arriva da ogni parte. Il livello ne ha una griglia per cella, o una sola su tutto se non ha celle.
+
+| Campo | Default | Che cosa dice |
+| --- | --- | --- |
+| `probes.spacing` | 0,5 | La distanza tra due sonde, in metri, da 0,1 a 10. È un massimo: una griglia la accorcia un poco, per riempire la sua cella con un numero intero di passi |
+| `probeSpacing` di una cella | 0 | Una distanza sua; 0: quella del livello |
+
+Anche questi campi, per ora, si cambiano solo nel file.
+
+```cpp
+#include "kay/scene/LevelProbes.h"
+
+// Quanta luce arriva in quel punto, in lux, a un lato rivolto in ogni direzione.
+const std::optional<kay::math::SphericalHarmonics> luce = kay::scene::probeLight(sonde, punto);
+if (luce)
+{
+    const kay::math::Vec3 dallAlto = kay::math::valueAt(*luce, kay::math::Vec3(0.0f, 1.0f, 0.0f));
+}
+```
+
+- **Mescola le otto sonde attorno al punto**, e cambia senza scatti mentre ci si sposta, anche da una cella all'altra.
+- **Una sonda dietro un muro non conta:** ognuna sa quanto sono lontane le superfici attorno a lei. Se nessuna vede il punto, valgono quelle vicine, piuttosto che il buio.
+- **Una sonda dentro un solido non conta mai.**
+- Lontano da ogni griglia il risultato è `nullopt`.
+- Le sonde (`assets::LightProbes`) si leggono con `assets::openCookedLightProbes`. Il gioco non lo fa da sé: c'è [`game::LevelLight`](game.md#la-luce-di-un-livello), che dà la luce agli oggetti.
+
+`probeGrids(level, bounds)` dice dove stanno le griglie: la usa `kay-bake`.
 
 ### Celle e portali
 

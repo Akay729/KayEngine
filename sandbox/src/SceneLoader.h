@@ -13,9 +13,9 @@
 #include "kay/core/Guid.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/game/LevelLight.h"
 #include "kay/io/AsyncReader.h"
 #include "kay/render/GpuAssets.h"
-#include "kay/render/GpuLightmaps.h"
 
 namespace kay
 {
@@ -59,9 +59,9 @@ public:
     // mesh (scene::AssetPlacement::firstMesh). Once.
     [[nodiscard]] u32 start(std::string_view folder, const assets::CookedScene& scene,
                             u32 maxImageSize = assets::kAnyImageSize);
-    // Asks for the lightmaps of the level whose Guid is `level` too (game::streamLightmaps): `lightmaps`,
-    // which must outlive this, gets them during the same updates. After start.
-    void startLightmaps(std::string_view folder, const Guid& level, render::GpuLightmaps& lightmaps);
+    // Asks for the light of the level whose Guid is `level` too (game::LevelLight::stream): `light`, which
+    // must outlive this, gets it during the same updates. After start.
+    void startLight(std::string_view folder, const Guid& level, game::LevelLight& light);
     // Takes what has been read, and sends it to the GPU (GpuAssets::update): once per iteration, after
     // Device::beginFrame, whether it draws or not. When the last piece is there it logs what the loading
     // took.
@@ -80,7 +80,7 @@ public:
 private:
     const io::FileSystem& m_files;
     render::GpuAssets& m_assets;
-    render::GpuLightmaps* m_lightmaps = nullptr; // with startLightmaps
+    game::LevelLight* m_light = nullptr; // with startLight
     // Declared after everything that its requests use, so that it goes first.
     Stopwatch m_stopwatch;
     std::vector<f64> m_frameTimes;

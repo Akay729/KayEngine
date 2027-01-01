@@ -18,6 +18,7 @@
 #include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/math/Math.h"
+#include "kay/math/SphericalHarmonics.h"
 #include "kay/rhi/Buffer.h"
 
 namespace kay::render
@@ -84,6 +85,7 @@ struct FrameGeometry::Impl
     std::vector<FramePart> parts;
     usize opaqueCount = 0; // the parts before the transparent ones
     u64 instanceData = 0;
+    u64 ambientLightData = 0;
     u32 skipped = 0;
     std::vector<FramePart> inViewOrder; // update's working memory
 
@@ -119,7 +121,8 @@ FrameGeometry::FrameGeometry(FrameGeometry&& other) noexcept = default;
 
 FrameGeometry& FrameGeometry::operator=(FrameGeometry&& other) noexcept = default;
 
-bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets, const GpuLightmaps* lightmaps)
+bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets, const GpuLightmaps* lightmaps,
+                           bool ambientLights)
 {
     KAY_PROFILE_ZONE("Frame geometry");
     KAY_ASSERT_MSG(m_impl != nullptr, "FrameGeometry::update on a moved-from object");
@@ -128,18 +131,37 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets, cons
     impl.opaqueCount = 0;
     impl.inViewOrder.clear();
     impl.instanceData = 0;
+    impl.ambientLightData = 0;
     impl.skipped = 0;
     if (view.instances.empty())
     {
         return true;
     }
-    const rhi::BufferHandle buffer = impl.instanceBuffer.take(view.instances.size() * sizeof(GpuInstance));
+    // The ambient lights go after the instances, the one that is no light first.
+    const u64 instanceBytes = view.instances.size() * sizeof(GpuInstance);
+    const usize lightCount = ambientLights && !view.ambientLights.empty() ? view.ambientLights.size() + 1 : 0;
+    const rhi::BufferHandle buffer =
+        impl.instanceBuffer.take(instanceBytes + lightCount * sizeof(GpuAmbientLight));
     if (!buffer)
     {
         return false; // the device has logged why
     }
     const std::span<std::byte> memory = impl.device->mappedMemory(buffer);
     impl.instanceData = impl.device->bufferAddress(buffer);
+    impl.ambientLightData = impl.instanceData + (lightCount > 0 ? instanceBytes : 0);
+    for (usize i = 0; i < lightCount; ++i)
+    {
+        GpuAmbientLight light;
+        if (i > 0)
+        {
+            // What a matte surface makes of its illuminance: the luminance of a light that is the same all
+            // around it.
+            math::SphericalHarmonics luminance = view.ambientLights[i - 1];
+            luminance *= 1.0f / math::kPi;
+            light.coefficients = luminance.coefficients;
+        }
+        std::memcpy(memory.data() + instanceBytes + i * sizeof(GpuAmbientLight), &light, sizeof(light));
+    }
 
     for (usize i = 0; i < view.instances.size(); ++i)
     {
@@ -163,6 +185,10 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets, cons
         part.moving = instance.previousWorld.has_value() && *instance.previousWorld != instance.world;
         part.shadowOnly = instance.shadowOnly;
         part.lightmap = lightmaps != nullptr && mesh.lightmapUvs ? lightmaps->find(instance.lightmap) : 0;
+        KAY_ASSERT_MSG(instance.ambientLight <= view.ambientLights.size(),
+                       "RenderInstance::ambientLight: there is no light {} in the view",
+                       instance.ambientLight);
+        part.ambientLight = lightCount > 0 ? instance.ambientLight : 0;
         part.scale = largestScale(instance.world);
         for (usize index = 0; index < mesh.parts.size(); ++index)
         {
@@ -207,6 +233,12 @@ u64 FrameGeometry::instanceData() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->instanceData;
+}
+
+u64 FrameGeometry::ambientLightData() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->ambientLightData;
 }
 
 u32 FrameGeometry::skippedInstances() const

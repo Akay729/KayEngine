@@ -6,14 +6,13 @@
 
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Lightmaps.h"
-#include "kay/game/LevelLightmaps.h"
 #include "kay/scene/Level.h"
 
 namespace kay::editor
 {
 
 LightmapLibrary::LightmapLibrary(rhi::Device& device, const io::FileSystem& files, std::string cookedFolder)
-    : m_files(files), m_cookedFolder(std::move(cookedFolder)), m_lightmaps(device)
+    : m_files(files), m_cookedFolder(std::move(cookedFolder)), m_light(device)
 {
 }
 
@@ -26,8 +25,7 @@ void LightmapLibrary::load(std::string_view path)
     {
         m_meshes.clear();
         m_pageCount = 0;
-        m_lightmaps.begin({});
-        m_lightmaps.waitForUploads();
+        m_light.clear();
     }
 }
 
@@ -47,7 +45,7 @@ bool LightmapLibrary::open(std::string_view path)
     }
     // The level as it was when they were put in the game.
     const std::optional<scene::Level> level = scene::openCookedLevel(m_files, m_cookedFolder, source->guid);
-    if (!level || !game::loadLightmaps(m_files, m_cookedFolder, source->guid, m_lightmaps))
+    if (!level || !m_light.load(m_files, m_cookedFolder, source->guid))
     {
         return false; // already logged why
     }

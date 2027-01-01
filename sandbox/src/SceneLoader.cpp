@@ -10,7 +10,7 @@
 #include <imgui.h>
 
 #include "kay/core/Log.h"
-#include "kay/game/LevelLightmaps.h"
+#include "kay/game/LevelLight.h"
 
 namespace kay::sandbox
 {
@@ -38,10 +38,10 @@ u32 SceneLoader::start(std::string_view folder, const assets::CookedScene& scene
     return loading.firstMesh;
 }
 
-void SceneLoader::startLightmaps(std::string_view folder, const Guid& level, render::GpuLightmaps& lightmaps)
+void SceneLoader::startLight(std::string_view folder, const Guid& level, game::LevelLight& light)
 {
-    m_lightmaps = &lightmaps;
-    game::streamLightmaps(m_reader, m_files, folder, level, lightmaps); // on failure the level has none
+    m_light = &light;
+    light.stream(m_reader, m_files, folder, level); // on failure the level has none
 }
 
 void SceneLoader::update()
@@ -55,12 +55,12 @@ void SceneLoader::update()
         m_reader.update();
     }
     m_assets.update();
-    if (m_lightmaps != nullptr)
+    if (m_light != nullptr)
     {
-        m_lightmaps->update();
+        m_light->update();
     }
     const render::LoadingProgress now = progress();
-    if (!now.isDone() || (m_lightmaps != nullptr && m_lightmaps->isLoading()))
+    if (!now.isDone() || (m_light != nullptr && m_light->isLoading()))
     {
         return;
     }

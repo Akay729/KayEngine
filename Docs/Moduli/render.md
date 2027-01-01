@@ -332,6 +332,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | `depthViewRange` | `20` | Distanza in metri che la vista `Depth` mostra bianca, da `kMinDepthViewRange` (1) a `kMaxDepthViewRange` (1000) |
 | `ambientLuminance` | `5` | Luminanza della luce ambiente uniforme del pass "Lighting", in cd/m², da 0 a `kMaxAmbientLuminance` (10000, un cielo coperto luminoso). Fa le veci della luce che rimbalza nella stanza, per chi non ha una lightmap. Il default è circa quella che le lampade di un soggiorno lasciano sulle pareti la sera: con molta di più, gli aloni attorno alle lampade spariscono. Fino a M5.4 era 20 |
 | `lightmaps` | `true` | Chi ha una [lightmap](#le-lightmap) ne prende la luce al posto di quella uniforme, e le lampade `Baked` non si calcolano. Spento, o senza lightmap, l'immagine è quella di un livello mai passato da `kay-bake` |
+| `lightProbes` | `true` | Nei frame che mostrano le lightmap, chi non ne ha prende la [luce delle sonde](#la-luce-di-chi-non-ha-una-lightmap) al posto di quella uniforme. Spento, perde anche quella delle lampade `Baked` |
 | `emissiveScale` | `1` | Moltiplica la luce emessa dai materiali, da 0 a `kMaxEmissiveScale` (10000). A 1 un colore emissivo di 1 vale 1 cd/m², l'unità di glTF: vedi [L'unità dell'emissivo](#lunità-dellemissivo) |
 | `ambientOcclusion` | vedi sotto | Le impostazioni dell'[occlusione ambientale](#locclusione-ambientale) (`AmbientOcclusionSettings`) |
 | `shadow` | vedi sotto | Le impostazioni dell'[ombra della spot](#lombra-della-spot) (`ShadowSettings`) |
@@ -415,6 +416,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 | `r.exposure.mode`, `.ev100`, `.compensation`, `.minEv100`, `.maxEv100`, `.lowPercentile`, `.highPercentile`, `.speedToLight`, `.speedToDark`; `r.tonemapper`, `r.dithering` | `Saved` |
 | `r.ambientLuminance`, `r.emissiveScale` | nessuno: dipendono dalla scena |
 | `r.lightmaps` | nessuno: serve a confrontare |
+| `r.lightProbes` | nessuno: serve a confrontare |
 | `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`, `r.recording.parallel`, `.minDraws`, `r.uploadMiBPerFrame`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
 
 - Un campo nuovo di `RenderSettings` va [descritto](core.md#descrivere-un-tipo) in `engine/render/src/Reflection.cpp`, con nome, intervallo e una frase: la variabile nasce da lì.
@@ -1012,7 +1014,7 @@ gpuLightmaps.update();
 renderer->addFrame(graph, uscita, renderView, gpuAssets, settings, &debugDraw, &gpuLightmaps);
 ```
 
-Chi legge i file cotti di un livello non scrive questo codice: c'è [`game::streamLightmaps`](game.md#le-lightmap-di-un-livello).
+Chi legge i file cotti di un livello non scrive questo codice: c'è [`game::LevelLight`](game.md#la-luce-di-un-livello).
 
 - **Si accendono tutte insieme**, quando anche l'ultima pagina è sulla GPU. Intanto il livello si vede con la luce uniforme.
 - **Si possono cambiare mentre si guarda:** un altro `begin` prepara le nuove, e quelle in uso restano finché le altre non sono complete. Se un'immagine non si legge, un errore lo dice e non cambia niente.
@@ -1022,7 +1024,7 @@ Chi legge i file cotti di un livello non scrive questo codice: c'è [`game::stre
 
 **Le normal map** restano visibili anche nell'ombra: la seconda immagine di ogni pagina dice da dove viene la luce, e una superficie inclinata da quella parte ne prende di più. Il conto è esatto per una lampada sola e per una luce uguale da metà dello spazio. La seconda immagine si legge solo per i materiali con una normal map.
 
-**Le lampade** seguono il loro [modo](scene.md#le-lightmap-di-un-livello) (`RenderLight::bakeMode`). Quelle `Baked` escono dal frame, perché la loro luce è già tutta nelle lightmap: non arrivano nemmeno a ciò che si muove. Con le lightmap spente, o non ancora calcolate, illuminano come le altre.
+**Le lampade** seguono il loro [modo](scene.md#le-lightmap-di-un-livello) (`RenderLight::bakeMode`). Quelle `Baked` escono dal frame, perché la loro luce è già tutta nelle lightmap. A ciò che si muove la portano le [sonde](#la-luce-di-chi-non-ha-una-lightmap). Con le lightmap spente, o non ancora calcolate, illuminano come le altre.
 
 **Quanto costano**, nella stanza a 1280×720, sulla Radeon del Ryzen 3 5300U, `release`, 1º gennaio 2027:
 
@@ -1038,6 +1040,22 @@ Chi legge i file cotti di un livello non scrive questo codice: c'è [`game::stre
 - **Le altre diciotto pipeline** nascono nel primo frame che mostra le lightmap: 2 ms, oppure 85 la prima volta in assoluto, quando il driver non ha ancora niente nella sua cache.
 
 `tests/render/LightmapTests.cpp` controlla tutto questo su un quadrato bianco che riempie l'immagine, dove un pixel vale la luce del suo texel divisa per π.
+
+### La luce di chi non ha una lightmap
+
+Nei frame che mostrano le lightmap, un oggetto che non ne ha può avere una luce tutta sua, diversa per ogni lato:
+
+```cpp
+// Nella RenderView: l'illuminamento, in lux, di un lato rivolto in ogni direzione (math::SphericalHarmonics).
+view.ambientLights.push_back(luce);
+istanza.ambientLight = static_cast<kay::u32>(view.ambientLights.size()); // il suo numero più 1; 0: nessuna
+```
+
+La riempie [`game::LevelLight`](game.md#la-luce-di-un-livello) dalle sonde del livello. `FrameGeometry` mette le luci in fondo al buffer delle istanze; "GBuffer" le scrive nel target `indirect`, come quelle delle lightmap, e "Transparent" le usa al posto della luce uniforme, perché i trasparenti non leggono le lightmap. La stessa funzione (`shaders/common/probes.slang`) serve a tutti e due.
+
+- **Solo insieme alle lightmap.** Queste luci contengono anche le lampade `Baked`, che solo allora escono dal frame. Negli altri frame non contano, e non costano niente.
+- **La lightmap viene prima:** chi ha tutte e due usa la lightmap, tranne per le sue parti trasparenti.
+- `lightProbes` le spegne: per confrontare, o per misurare.
 
 ## L'occlusione ambientale
 
@@ -1583,6 +1601,7 @@ view.cameraCut = salto; // la camera è saltata altrove: la TAA riparte da zero
 | `camera.previousClipFromWorld` | `projection * view` del frame prima, per la [velocity](#il-jitter-e-la-velocity); `nullopt`, il default, vuol dire come questo frame |
 | `instances` | Le mesh da disegnare: per ciascuna `mesh`, il numero che il programma le ha dato (lo stesso dato alla scena), e `world`, la trasformazione dallo spazio della mesh al mondo. Un determinante negativo specchia la mesh e rende orarie le facce davanti. `previousWorld` è la trasformazione del frame prima, per la velocity: `nullopt`, il default, vuol dire come `world`. `id` è il numero che [`takePick`](#scegliere-con-il-puntatore) restituisce. `shadowOnly` segna un'istanza che la camera non può vedere ma la luce con l'ombra sì: finisce solo nella shadow map. Il costruttore `RenderInstance{mesh, world}` o `{mesh, world, previousWorld}` li riempie |
 | `lights` | Le luci nel mondo: `type` (`assets::LightType`), `position`, `direction` (lunga 1, verso cui la luce illumina), `color` (RGB lineare), `intensity` (candele, o lux per le direzionali), `range` (0: nessun limite), `innerConeAngle` e `outerConeAngle` per gli spot |
+| `ambientLights` | Le luci che arrivano da tutte le parti a qualche istanza: `RenderInstance::ambientLight` ne dice il numero più 1, 0 per nessuna. Contano solo [con le lightmap](#la-luce-di-chi-non-ha-una-lightmap) |
 | `background` | Il colore lineare dell'immagine dove non si disegna nulla, in cd/m²: il pass "GBuffer" ci pulisce `hdr`. `clear()` lo riporta a nero |
 | `deltaSeconds` | I secondi passati dal frame precedente, per l'adattamento dell'esposizione automatica. 0, il valore dopo `clear()`, la tiene ferma |
 | `cameraCut` | Vero nel frame in cui la camera salta altrove o la scena cambia: la [TAA](#lantialiasing-temporale) dimentica la storia, che mostra un'altra inquadratura. Quel frame lascia vuoto `camera.previousClipFromWorld`. `clear()` lo riporta a falso |
@@ -1634,7 +1653,7 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 | Uscita HDR | Quando serve | Oggi l'uscita è sRGB a 8 bit; su uno schermo HDR la curva dovrebbe arrivare oltre il bianco |
 | Scartare ciò che è nascosto dietro altro | Culling sulla GPU in M24 (v0.5, proposta) | Oggi si scarta ciò che è fuori dall'inquadratura e, in un livello con le celle, ciò che sta nelle stanze che non si vedono (M9.2) |
 | Mesh con meno triangoli da lontano (livelli di dettaglio) | Da decidere con M8.2 | Dalla vista iniziale della stanza l'82% dei triangoli inquadrati è più piccolo di un pixel a 1280×720: è l'[ottimizzazione](../ottimizzazioni.md#livelli-di-dettaglio-delle-mesh) che rende di più |
-| Luce ambiente vera per ciò che si muove, e riflessi della stanza | Sonde, M15 (v0.3) | Oggi solo gli oggetti fermi hanno la luce del loro punto, dalle [lightmap](#le-lightmap); gli altri ne hanno una uniforme |
+| Riflessi della stanza | Sonde di riflessione, M15.2 (v0.3) | Oggi il riflesso della luce ambiente è quello della [lightmap](#le-lightmap) o della [sonda](#la-luce-di-chi-non-ha-una-lightmap): il colore è giusto, ma non si vede che cosa c'è attorno |
 | Energia dello scattering multiplo | Con la tabella DFG delle sonde (M15) | I materiali ruvidi, soprattutto i metalli, perdono un po' di luce, come nella specifica glTF |
 | Occlusione ambientale più pulita e più economica | Accumulo nel tempo con la TAA (M32.1) | Oggi lo schema delle fette è fermo e ogni frame parte da zero: con la TAA gli stessi punti, spalmati su più frame, danno meno rumore. Non c'è una piramide della profondità, che chiede temporanee con mipmap, né una correzione per gli oggetti sottili |
 | Antialiasing | FXAA, SMAA e SSAA in M16 (v0.4) | Oggi ci sono la TAA (M6.5), il default, e l'MSAA (M6.6); con `AntiAliasing::None` i bordi sono seghettati. Ogni tecnica entra nel selettore `RenderSettings::antiAliasing` quando arriva. Con l'MSAA i bordi dei trasparenti restano seghettati: un target a più campioni solo se le immagini lo chiedono |

@@ -32,6 +32,7 @@
 #include "kay/core/JobSystem.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/game/LevelLight.h"
 #include "kay/import/LightmapFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
@@ -41,6 +42,7 @@
 #include "kay/rhi/Device.h"
 #include "kay/scene/Level.h"
 #include "kay/scene/Scene.h"
+#include "scene/TestProbes.h"
 
 namespace
 {
@@ -57,6 +59,13 @@ using kay::scene::LightSource;
 using kay::scene::Scene;
 using kay::scene::Transform;
 using kay::tests::ExpectedErrors;
+
+// Probes in one place of a level, with this light.
+[[nodiscard]] kay::assets::LightProbes testProbes(const Vec3& illuminance)
+{
+    return kay::tests::openProbes({Vec3(0.0f), Vec3(1.0f)}, {2, 2, 2},
+                                  [&illuminance](const Vec3&) { return illuminance; });
+}
 
 // A content folder with the same glTF file twice, in scenes/ and in more/, and levels/both.level.json, which
 // has the nodes of both and a place to start.
@@ -319,7 +328,7 @@ TEST_CASE("sandbox::SceneLoader: the two models of a level, each with its materi
     CHECK(device->validationMessageCount() == 0u);
 }
 
-TEST_CASE("sandbox::SceneLoader: the lightmaps of a level, and those that take their place")
+TEST_CASE("sandbox::SceneLoader: the light of a level, and the one that takes its place")
 {
     LevelContent content;
     for (LevelNode& node : content.level.nodes)
@@ -337,7 +346,8 @@ TEST_CASE("sandbox::SceneLoader: the lightmaps of a level, and those that take t
     std::optional<kay::rhi::Device> device = kay::rhi::Device::create(desc);
     REQUIRE(device.has_value());
     kay::render::GpuAssets assets(*device);
-    kay::render::GpuLightmaps lightmaps(*device);
+    kay::game::LevelLight light(*device);
+    const kay::render::GpuLightmaps& lightmaps = light.lightmaps();
     const auto runUntil = [&device](const std::function<bool()>& done)
     {
         const kay::Stopwatch stopwatch;
@@ -352,7 +362,7 @@ TEST_CASE("sandbox::SceneLoader: the lightmaps of a level, and those that take t
     {
         kay::sandbox::SceneLoader loader(content.files, *content.jobs, assets);
         const u32 first = loader.start(kay::sandbox::kCookedPath, setup.cooked->parts);
-        loader.startLightmaps(kay::sandbox::kCookedPath, level, lightmaps);
+        loader.startLight(kay::sandbox::kCookedPath, level, light);
         runUntil(
             [&loader]
             {
@@ -365,15 +375,18 @@ TEST_CASE("sandbox::SceneLoader: the lightmaps of a level, and those that take t
     // A level that kay-bake has not seen: none, and that is fine.
     static_cast<void>(load());
     CHECK(lightmaps.isEmpty());
+    CHECK(light.probes().isEmpty());
 
     // The loader has finished only when they are there too.
     const std::filesystem::path file = content.scratch.path() / "levels" / "both.lightmaps";
     kay::import::BakedLightmaps baked = kay::tests::testLightmaps(content.files, content.level);
     REQUIRE(baked.places.size() > 2);
+    baked.probes = testProbes(Vec3(10.0f, 20.0f, 30.0f));
     REQUIRE(kay::import::writeLightmapFile(file, baked, *content.jobs));
     content.cook();
     const u32 first = load();
-    CHECK_FALSE(lightmaps.isLoading());
+    CHECK_FALSE(light.isLoading());
+    CHECK((light.probes() == baked.probes));
     for (const kay::import::BakedPlace& place : baked.places)
     {
         CHECK(lightmaps.find(place.place.node) != 0);
@@ -383,7 +396,7 @@ TEST_CASE("sandbox::SceneLoader: the lightmaps of a level, and those that take t
     kay::sandbox::ContentReloader reloader(content.files, *content.jobs, assets);
     reloader.start(kay::sandbox::kCookedPath, *setup.cooked, assets.assetOf(first),
                    kay::assets::kAnyImageSize);
-    reloader.followLightmaps(lightmaps);
+    reloader.followLight(light);
     REQUIRE(reloader.watch(
         {content.scratch.path(), content.scratch.path() / kay::assets::kCookedFolder, KAY_COOK_COMMAND}));
     const u32 removed = baked.places.back().place.node;
@@ -395,9 +408,21 @@ TEST_CASE("sandbox::SceneLoader: the lightmaps of a level, and those that take t
             reloader.update(kay::assets::kAnyImageSize);
             return reloader.reloadCount() == 1;
         });
-    CHECK(reloader.status().starts_with("the lightmaps in "));
+    CHECK(reloader.status().starts_with("the baked light in "));
     CHECK(lightmaps.find(removed) == 0);
     CHECK(lightmaps.find(baked.places.front().place.node) != 0);
+    CHECK((light.probes() == baked.probes));
+
+    // Other probes alone.
+    baked.probes = testProbes(Vec3(30.0f, 20.0f, 10.0f));
+    REQUIRE(kay::import::writeLightmapFile(file, baked, *content.jobs));
+    runUntil(
+        [&reloader]
+        {
+            reloader.update(kay::assets::kAnyImageSize);
+            return reloader.reloadCount() == 2;
+        });
+    CHECK((light.probes() == baked.probes));
     CHECK(device->validationMessageCount() == 0u);
 }
 

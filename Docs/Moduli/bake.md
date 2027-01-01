@@ -1,12 +1,12 @@
 # bake
 
-> **Stato: parziale.** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Lo si lancia da riga di comando o [dall'editor](editor.md#calcolare-le-lightmap) (M14). Le sonde, che danno la luce a ciò che si muove e i riflessi, arrivano con M15.
+> **Stato: parziale.** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Lo si lancia da riga di comando o [dall'editor](editor.md#calcolare-le-lightmap) (M14). Da M15.1 calcola anche le [sonde](#le-sonde), che danno la luce a ciò che si muove. Quelle per i riflessi arrivano con M15.2.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-bake` |
 | Target CMake | `kay::bake`, la libreria che fa il lavoro |
-| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"`, `#include "kay/bake/LightmapImage.h"`, `#include "kay/bake/LightmapFilter.h"`, `#include "kay/bake/Denoiser.h"`, `#include "kay/bake/LightmapSeams.h"`, `#include "kay/bake/Bc6hEncoder.h"`, `#include "kay/bake/LevelBaker.h"` |
+| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"`, `#include "kay/bake/LightmapImage.h"`, `#include "kay/bake/LightmapFilter.h"`, `#include "kay/bake/Denoiser.h"`, `#include "kay/bake/LightmapSeams.h"`, `#include "kay/bake/Bc6hEncoder.h"`, `#include "kay/bake/ProbeBuilder.h"`, `#include "kay/bake/LevelBaker.h"` |
 | Shader | `bin/shaders/path_tracer.spv` e `bc6h_encoder.spv`, da `tools/bake/shaders/` |
 | Sorgente | `tools/bake/` |
 | Dipende da | `core`, `math`, `assets`, `import`, `rhi`, `render`, `scene`, `game`; Open Image Denoise |
@@ -14,7 +14,7 @@
 
 ## A cosa serve
 
-Calcola prima, con calma, la luce che nel gioco costerebbe troppo: la luce che rimbalza tra le pareti diventa una texture, la *lightmap*, e il gioco la legge soltanto.
+Calcola prima, con calma, la luce che nel gioco costerebbe troppo: la luce che rimbalza tra le pareti diventa una texture, la *lightmap*, e il gioco la legge soltanto. Per ciò che si muove, la stessa luce sta in una griglia di punti, le *sonde*.
 
 ## Calcolare un livello
 
@@ -49,7 +49,7 @@ Esce con 0 se le lightmap ci sono, 1 se non si possono calcolare, 2 se è chiama
 
 ### Il file `.lightmaps`
 
-- Sta accanto al livello, `room.lightmaps` per `room.level.json`. È un [pacchetto](io.md#i-pacchetti) con una tabella in JSON e due immagini KTX2 per pagina.
+- Sta accanto al livello, `room.lightmaps` per `room.level.json`. È un [pacchetto](io.md#i-pacchetti) con una tabella in JSON, due immagini KTX2 per pagina e le sonde.
 - **È un sorgente:** `kay-cook` non lo rifà, e cancellarlo vuol dire ricalcolare. Non va nel repository di questo progetto (`.gitignore`), perché pesa megabyte e ognuno lo può rifare.
 - **Se una mesh cambia dopo il calcolo**, o cambia la densità di un oggetto, la sua luce non sta più al posto giusto: `kay-cook` lascia quell'oggetto senza lightmap, con un avviso, e tiene le altre. Un oggetto spostato tiene la sua, che però ha la luce del posto di prima.
 
@@ -252,7 +252,24 @@ La **direzione** della luce va in BC7, con il codificatore delle altre texture (
 
 ## Chi ha una lightmap
 
-Lo decide il [livello](scene.md#le-lightmap-di-un-livello): tutti gli oggetti fermi, tranne quelli esclusi. Ciò che ha una massa, e ciò che gli sta attaccato, prenderà la luce dalle sonde (M15.1).
+Lo decide il [livello](scene.md#le-lightmap-di-un-livello): tutti gli oggetti fermi, tranne quelli esclusi. Ciò che ha una massa, e ciò che gli sta attaccato, prende la luce dalle sonde.
+
+## Le sonde
+
+Dopo le pagine, `LevelBaker` calcola le sonde: la luce che arriva in un punto da ogni parte, per gli oggetti che non hanno una lightmap. Dove stanno lo decide il [livello](scene.md#la-luce-in-un-punto).
+
+Una sonda (`assets::LightProbe`, 82 byte) contiene:
+
+- **l'illuminamento** di una superficie rivolta in ogni direzione, in lux: nove colori, le armoniche sferiche fino al grado 2 ([`math::SphericalHarmonics`](math.md#armoniche-sferiche)). Ci sono gli stessi contributi di una lightmap: i rimbalzi, le superfici luminose, il cielo e le lampade `baked`;
+- **quanto sono lontane le superfici** in 26 direzioni, fino a due passi della griglia: così il gioco sa quali sonde stanno dietro un muro;
+- **se sta dentro un solido**, e allora non la usa nessuno.
+
+Il calcolo:
+
+- **Lo stesso path tracer dei texel** segue i raggi, che però partono in ogni direzione. I campioni sono otto volte quelli di un texel (`LevelBaker::kProbeSamples`), perché nessuna rete toglie poi il rumore.
+- **Il rumore** lo riduce `buildLightProbes`: mescola ogni sonda con quelle accanto che vede, sempre a coppie opposte, così una luce che cresce da un lato all'altro resta com'è. La luce diretta delle lampade `baked` non ha rumore e non si tocca.
+
+Nella stanza, a mezzo metro l'una dall'altra, sono 7.500: 600 KiB. L'errore della luce media di una sonda tipica (la mediana) è del 6,5% con 512 campioni, del 2,3% con 4.096. Una su cento sbaglia ancora del 18%: di solito è vicina a un pannello piccolo e molto chiaro, che pochi raggi trovano.
 
 ## Vederle nel gioco
 
@@ -393,4 +410,4 @@ Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest
 | Funzione | Quando |
 | --- | --- |
 | La prova sulla RTX 4060 | Non prima del 6 gennaio 2027 |
-| Le sonde di irradianza e di riflessione | M15 |
+| Le sonde di riflessione | M15.2 |

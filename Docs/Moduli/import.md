@@ -274,13 +274,13 @@ Il risultato non cambia con il numero di thread.
 
 ### Scrivere i file cotti
 
-`writeCookedMesh`, `writeCookedCollision`, `writeCookedScene`, `writeCookedLevel` e `writeCookedLightmaps` (`CookedWriter.h`) e `writeKtx2` (`Ktx2Writer.h`, per le immagini) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
+`writeCookedMesh`, `writeCookedCollision`, `writeCookedScene`, `writeCookedLevel`, `writeCookedLightmaps` e `writeCookedLightProbes` (`CookedWriter.h`) e `writeKtx2` (`Ktx2Writer.h`, per le immagini) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
 
 Le immagini sono file **KTX2**, un formato di Khronos che altri programmi sanno aprire. Si controllano con `ktx validate` di KTX-Software, se è installato: dà solo due avvisi, per le due voci nostre (`KayKey`, da cosa è stato fatto il file, e `KayHash`, l'hash del resto). Con l'opzione `-e` gli avvisi diventano errori.
 
 ### Il file delle lightmap
 
-`writeLightmapFile` e `readLightmapFile` (`kay/import/LightmapFile.h`) scrivono e leggono il file che [`kay-bake`](bake.md#il-file-lightmaps) lascia accanto a un livello. `lightmapLayoutHash(mesh)` dice se una mesh ha ancora il layout di quando la sua luce è stata calcolata: non dipende dall'ordine di vertici e triangoli, che una nuova versione di `kay-cook` può cambiare.
+`writeLightmapFile` e `readLightmapFile` (`kay/import/LightmapFile.h`) scrivono e leggono il file che [`kay-bake`](bake.md#il-file-lightmaps) lascia accanto a un livello, sonde comprese. `lightmapLayoutHash(mesh)` dice se una mesh ha ancora il layout di quando la sua luce è stata calcolata: non dipende dall'ordine di vertici e triangoli, che una nuova versione di `kay-cook` può cambiare.
 
 ## Regole
 

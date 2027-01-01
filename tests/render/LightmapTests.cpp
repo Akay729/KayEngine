@@ -24,10 +24,12 @@
 #include "kay/core/Guid.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/math/SphericalHarmonics.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/GpuLightmaps.h"
+#include "kay/render/LightingPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -48,6 +50,7 @@ using kay::usize;
 using kay::assets::BakeMode;
 using kay::assets::PixelFormat;
 using kay::math::Mat4;
+using kay::math::SphericalHarmonics;
 using kay::math::Vec3;
 using kay::render::AntiAliasing;
 using kay::render::GBufferView;
@@ -725,6 +728,106 @@ TEST_CASE("render::Renderer: the lamps that are all in the lightmaps light nothi
     CHECK(fixture.renderer->shadedLightCount() == 1);
     fixture.view.lights = {lamp(BakeMode::Mixed)};
     CHECK(fixture.draw().middle().x == mixed);
+    CHECK(fixture.device->validationMessageCount() == 0);
+}
+
+TEST_CASE("render::Renderer: an object without a lightmap has the light around it, another on each side")
+{
+    LightmapFixture fixture;
+    // Three lamps as the harmonics have them: a red one in front of the square, a blue one behind it, and a
+    // green one on its right.
+    SphericalHarmonics lamps;
+    kay::math::addLight(lamps, Vec3(0.0f, 0.0f, 1.0f), Vec3(300.0f, 0.0f, 0.0f));
+    kay::math::addLight(lamps, Vec3(0.0f, 0.0f, -1.0f), Vec3(0.0f, 0.0f, 200.0f));
+    kay::math::addLight(lamps, Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f, 100.0f, 0.0f));
+    const SphericalHarmonics around = kay::math::illuminanceFrom(lamps);
+    Vec3 normal(0.0f, 0.0f, 1.0f);
+    Mat4 world(1.0f);
+    f32 alpha = 1.0f;
+    kay::assets::Material material = whiteMaterial();
+    SUBCASE("the front") {}
+    SUBCASE("turned toward the green one, as far as the camera sees it")
+    {
+        world = glm::rotate(world, kay::math::radians(40.0f), Vec3(0.0f, 1.0f, 0.0f));
+        normal = Vec3(world[2]);
+    }
+    SUBCASE("the back of a thin surface has the light of its side")
+    {
+        // The front looks at -Z, the camera sees the back.
+        world = glm::rotate(world, kay::math::radians(180.0f), Vec3(0.0f, 1.0f, 0.0f));
+        material.doubleSided = true;
+    }
+    SUBCASE("with the MSAA")
+    {
+        fixture.settings.antiAliasing = AntiAliasing::Msaa;
+    }
+    SUBCASE("with the TAA, moving")
+    {
+        fixture.settings.antiAliasing = AntiAliasing::Taa;
+    }
+    SUBCASE("an alpha mask")
+    {
+        material.alphaMode = kay::assets::AlphaMode::Mask;
+    }
+    SUBCASE("a glass")
+    {
+        material.alphaMode = kay::assets::AlphaMode::Blend;
+        alpha = 0.5f;
+        material.baseColorFactor[3] = alpha;
+    }
+    fixture.load(makePage(kLights));
+    fixture.add(squareAsset(material), 0, world);
+    fixture.view.instances[0].previousWorld = glm::translate(world, Vec3(0.001f, 0.0f, 0.0f));
+    // The second of the list; the first must not be taken for it.
+    fixture.view.ambientLights = {SphericalHarmonics{}, around};
+    fixture.view.instances[0].ambientLight = 2;
+    const Vec3 luminance = glm::max(kay::math::valueAt(around, normal), Vec3(0.0f)) / kay::math::kPi;
+    REQUIRE(luminance.x > 50.0f);
+    const auto check = [&](const Vec3& color, const Vec3& expected)
+    {
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            CAPTURE(channel);
+            CHECK(std::abs(color[channel] - expected[channel] * alpha) < 1.0f);
+        }
+    };
+    check(fixture.draw().middle(), luminance);
+
+    // Off, and in a frame without lightmaps, the uniform ambient light.
+    const Vec3 uniform(fixture.settings.ambientLuminance);
+    fixture.settings.antiAliasing = fixture.settings.antiAliasing == AntiAliasing::Taa
+                                        ? AntiAliasing::None // without the history
+                                        : fixture.settings.antiAliasing;
+    checkLight(fixture.draw(false).middle(), uniform * alpha, 0.002f);
+    fixture.settings.lightProbes = false;
+    checkLight(fixture.draw().middle(), uniform * alpha, 0.002f);
+    fixture.settings.lightProbes = true;
+    // Of the light around it, as of the other, the pass "Lighting" makes what one sees.
+    fixture.settings.setPassEnabled(kay::render::LightingPass::kName, false);
+    CHECK((fixture.draw().middle() == Vec3(0.0f)));
+    CHECK(fixture.device->validationMessageCount() == 0);
+}
+
+TEST_CASE("render::Renderer: the light around an object, its lightmap, and no light at all")
+{
+    LightmapFixture fixture;
+    fixture.load(makePage(Vec3(100.0f)));
+    fixture.add(squareAsset(whiteMaterial()), kNode);
+    SphericalHarmonics around;
+    around.coefficients[0] = Vec3(1000.0f);
+    fixture.view.ambientLights = {around, SphericalHarmonics{}};
+    // The lightmap comes first.
+    fixture.view.instances[0].ambientLight = 1;
+    checkLight(fixture.draw().middle(), Vec3(100.0f / kay::math::kPi));
+    fixture.view.instances[0].lightmap = 0;
+    checkLight(fixture.draw().middle(), Vec3(1000.0f * 0.282095f / kay::math::kPi));
+    // In the dark it is dark, and the uniform light does not come back.
+    fixture.view.instances[0].ambientLight = 2;
+    CHECK(fixture.draw().middle().x < 1e-3f);
+    // The view of the lightmaps shows this light too.
+    fixture.settings.gbufferView = GBufferView::Lightmap;
+    fixture.view.instances[0].ambientLight = 1;
+    checkLight(fixture.draw().middle(), Vec3(1000.0f * 0.282095f / kay::math::kPi));
     CHECK(fixture.device->validationMessageCount() == 0);
 }
 

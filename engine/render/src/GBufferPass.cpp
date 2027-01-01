@@ -423,6 +423,7 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     if (withLightmaps)
     {
         shared.lightmapPlaces = impl.device->bufferAddress(params.lightmaps->places());
+        shared.ambientLights = geometry.ambientLightData();
     }
     pass.executeDraws(
         static_cast<u32>(impl.visible.parts.size()),
@@ -467,6 +468,7 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
                 constants.draw.material = mesh.parts[part.part].material;
                 constants.draw.flags = part.mirrored ? kInstanceMirrored : 0u;
                 constants.lightmap = part.lightmap;
+                constants.ambientLight = part.ambientLight;
                 commands.pushConstants(constants);
                 commands.drawIndexed(visible.indexCount, 1, visible.firstIndex);
             }

@@ -314,7 +314,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     const bool lighting = settings.isPassEnabled(LightingPass::kName);
     result.velocity = gbuffer.velocity;
     const Stopwatch cullingStopwatch;
-    if (!impl.geometry->update(view, assets, impl.lightmapsShown ? lightmaps : nullptr))
+    if (!impl.geometry->update(view, assets, impl.lightmapsShown ? lightmaps : nullptr,
+                               impl.lightmapsShown && settings.lightProbes))
     {
         return std::nullopt; // the geometry has logged why
     }

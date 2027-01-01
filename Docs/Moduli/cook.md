@@ -98,7 +98,7 @@ Gli oggetti fermi di un livello prendono la luce da una [lightmap](bake.md), e p
 
 ## Le lightmap
 
-Se accanto a un livello c'è il file `.lightmaps` che ha scritto [`kay-bake`](bake.md#calcolare-un-livello), `kay-cook` lo mette tra i file cotti del livello: un elenco (`.klightmaps`) che dice dove sta la luce di ogni oggetto, e due immagini per pagina. Senza quel file il livello si cuoce lo stesso.
+Se accanto a un livello c'è il file `.lightmaps` che ha scritto [`kay-bake`](bake.md#calcolare-un-livello), `kay-cook` lo mette tra i file cotti del livello: un elenco (`.klightmaps`) che dice dove sta la luce di ogni oggetto, e due immagini per pagina. Le sonde vanno in un file a parte (`.klightprobes`), che si riscrive solo se cambiano. Senza quel file il livello si cuoce lo stesso.
 
 - **Un oggetto la cui mesh è cambiata dopo il calcolo resta senza lightmap**, e così uno nuovo: un avviso dice quanti sono.
 - Un file `.lightmaps` rovinato è un errore, e del livello resta la versione di prima.

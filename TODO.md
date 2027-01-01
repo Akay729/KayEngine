@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: `kay-bake` calcola anche le sonde di irradianza, e il gioco ancora non le usa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: ciò che si muove prende la luce dalle sonde che `kay-bake` calcola. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -188,9 +188,9 @@ Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v
 | M15 · Sonde e streaming delle texture | v0.3 | Gli oggetti mobili prendono la luce dalle sonde, le superfici riflettono la stanza, e con lo streaming la stanza sta nel budget della 610M: **v0.3** | Nessuna |
 | M16 · FXAA, SMAA, SSAA e risoluzione dinamica | v0.4 | Il selettore dell'antialiasing offre tutte le tecniche, ognuna con il suo costo, e la risoluzione scende da sola per restare nei 16,6 ms | SMAA |
 | M17 · Upscaler, preset di qualità e latenza | v0.4 | Upscaler a scelta tra TAA, FSR 3.1 e SGSR 2; preset scelto dalla GPU al primo avvio; latenza misurata | Shader di FSR 3.1 e di SGSR 2 |
-| M18 · Port Windows | v0.4 | Su Windows si compila con MSVC senza warning, i test passano e la sandbox apre la stanza. Solo se D1 comprende Windows | Nessuna |
+| M18 · Port Windows | v0.4 | Su Windows si compila con MSVC senza warning, i test passano e la sandbox apre la stanza. **Sospesa** dal 1º gennaio 2027: manca un PC con Windows, e si riprende quando lo dice il progetto, non prima del 6 gennaio | Nessuna |
 | M19 · Test di prestazioni e di immagine | v0.4 | La stanza con la luce precalcolata gira a 60 fps a 1440p nativi sulla RTX 4060, misurata da un test: fine della fase 1, **v0.4** | NVIDIA FLIP |
-| M20 · Entità, eventi e gameplay ricaricabile | v0.5 *(proposta)* | Entità, eventi e trigger in una libreria di gameplay che si ricarica senza chiudere il gioco | Luau, solo con D14 |
+| M20 · Entità, eventi e gameplay ricaricabile | v0.5 *(proposta)* | Entità, eventi e trigger in una libreria di gameplay che si ricarica senza chiudere il gioco, scritti per la coop in rete | Nessuna per M20; la tappa di rete che la precede ne avrà |
 | M21 · Camera di gioco, salvataggi e streaming per celle | v0.5 *(proposta)* | Un livello più grande della memoria della 610M si attraversa senza caricamenti, e la partita si salva | Nessuna |
 | M22 · Interfaccia di gioco, testo e localizzazione | v0.5 *(proposta)* | Menu con mouse, tastiera e gamepad, in due lingue, leggibili a 1280 × 800 | Clay o RmlUi (D15), msdf-atlas-gen |
 | M23 · Audio delle stanze | v0.5 *(proposta)* | Riverbero per stanza, muri che attutiscono, suoni che arrivano dai portali | Nessuna |
@@ -199,7 +199,7 @@ Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v
 | M26 · Animazione: scheletri, clip e skinning | v0.6 *(proposta)* | Un personaggio animato cammina; pose nei job, skinning sulla GPU | ozz-animation |
 | M27 · Grafo di animazione, IK e ragdoll | v0.6 *(proposta)* | Fusioni morbide, piedi sui gradini, ragdoll | imgui-node-editor o imnodes |
 | M28 · Ombre in cache, ombre di contatto e subsurface scattering | v0.6 *(proposta)* | Più luci con l'ombra nel budget, ombre di contatto, pelle (fase 2) | Nessuna |
-| M29 · Editor completo | v0.6 *(proposta)* | Un livello si costruisce tutto nell'editor: **v0.6** | Nessuna |
+| M29 · Editor completo | v0.6 *(proposta)* | Un livello si costruisce tutto nell'editor, e le sue regole anche senza scrivere C++ (*visual scripting*): **v0.6** | Nessuna |
 | M30 · Navigazione | v0.7 *(proposta)* | I personaggi trovano la strada, anche quando una porta si chiude | Recast e Detour |
 | M31 · Percezione, comportamenti e coperture | v0.7 *(proposta)* | Un nemico vede, sente, cerca e si copre | Steam Audio, facoltativo |
 | M32 · GTAO completo, SSR e luci ad area | v0.7 *(proposta)* | Occlusione, riflessi e luci ad area con un costo per preset (fase 2): **v0.7** | Nessuna |
@@ -284,16 +284,23 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M14 | Dove si leggono le lightmap | *Decisa il 1º gennaio 2027:* nel pass "GBuffer", che scrive la loro luce in un target a parte, `indirect`; "Lighting" la moltiplica per l'occlusione ambientale | — |
 | M14 | Codificatore BC6H | *Decisa il 1º gennaio 2027:* un compute shader nostro, senza altre dipendenze; i test misurano la qualità contro i valori non compressi | — |
 | M15 | Sonde di irradianza | *Decise il 1º gennaio 2027:* una griglia per cella, o una sola su tutto il livello se non ha celle, con una sonda ogni 0,5 m di partenza; ogni oggetto mobile prende una luce sola, mescolata dalla CPU; ogni sonda sa quanto sono lontane le superfici attorno, e chi sta dietro un muro non la usa; niente sonde messe a mano | — |
-| M15 | Streaming delle mipmap | Immagine ricreata quando cambiano i mip residenti, senza sparse residency | — |
-| M17 | Upscaler e latenza | TAA nostra, FSR 3.1 e SGSR 2, con gli shader compilati da Slang come pass del grafo; DLSS, Reflex e Anti-Lag facoltativi | D23 |
-| M18 | Port Windows | Sì, se D1 comprende Windows; serve una macchina con Windows | D1 |
-| M19 | Runner con GPU per i test di prestazioni | Sul desktop, solo per i branch fidati | — |
-| v0.5 | Tipo di gioco | Da decidere: prima o terza persona, combattimento, stealth o esplorazione, personaggi visti da vicino | D2 |
-| v0.5 | Multiplayer | No, a meno di un motivo forte. Se sì, una tappa di rete prima di M20 | D3 |
-| v0.5 | Scripting | Solo C++ ricaricabile; Luau se arrivano level designer o modder | D14 |
+| M15 | Sonde di riflessione | *Decise il 1º gennaio 2027:* una per cella, messa da sola, più quelle aggiunte a mano nell'editor, ognuna con la sua scatola; facce da 512 texel di partenza, che il livello e la sonda possono cambiare | — |
+| M15 | Streaming delle mipmap | Immagine ricreata quando cambiano i mip residenti, senza sparse residency. Dettaglio tecnico, lasciato a chi la scrive | — |
+| M16 | SMAA | *Decisa il 1º gennaio 2027:* ora il codice di riferimento; una versione nostra dopo le tappe ([Dopo le tappe](#dopo-le-tappe)) | — |
+| M16 | Risoluzione dinamica | *Decisa il 1º gennaio 2027:* accesa di partenza, con un interruttore facile da trovare | — |
+| M17 | Upscaler e latenza | *Decisa il 1º gennaio 2027:* TAA nostra, FSR 3.1 e SGSR 2, con gli shader compilati da Slang come pass del grafo; DLSS, Reflex e Anti-Lag facoltativi, fuori dal repository | D23 |
+| M17 | Preset al primo avvio | *Decisa il 1º gennaio 2027:* un elenco delle GPU più una breve misura. L'elenco è un file del repository: la prova scrive il suo risultato, e chi sviluppa o prova lo aggiunge con un comando. Niente parte da solo verso internet | — |
+| M18 | Port Windows | *Rimandata il 1º gennaio 2027:* le macchine del progetto non hanno Windows. Non si scrive niente finché il progetto non lo riprende, non prima del 6 gennaio 2027 | D1 |
+| M19 | Dove girano i test | *Decisa il 1º gennaio 2027:* solo sui PC del progetto. Niente GitHub Actions | — |
+| v0.5 | Tipo di gioco | *Decisa il 1º gennaio 2027:* infiltrazione (*stealth*) sul modello di MGS5, con un combattimento dinamico che usa l'ambiente: trappole, modi di spostare un nemico dove serve, stati come stordito, avvelenato, rallentato, in fiamme. L'engine dà sistemi che altri possono estendere per il loro gioco. I dettagli si approfondiscono a engine finito | D2 |
+| v0.5 | Spazi | *Decisa il 1º gennaio 2027:* basi al chiuso con cortili e piccole zone aperte. Vegetazione e luce calcolata in tempo reale arrivano dopo le tappe | — |
+| v0.5 | Multiplayer | *Decisa il 1º gennaio 2027:* **sì, in tutto l'engine.** Un gioco fatto con KayEngine deve poter diventare multiplayer, almeno su PC, senza riscrivere interi moduli, e l'engine gli dà gli strumenti. Si punta alla coop locale e online tra un gruppo di 4 persone; niente matchmaking né grandi server. Ogni scelta futura ne tiene conto. Serve una tappa di rete prima di M20, ancora da pianificare. **Aperto:** se "coop locale" vuol dire anche più giocatori sullo stesso schermo | D3 |
+| v0.5 | Scripting | *Decisa il 1º gennaio 2027:* per ora solo C++ ricaricabile. Più avanti un *visual scripting* per chi disegna i livelli, cioè regole costruite collegando nodi, come i Blueprint di Unreal: M29.4 | D14 |
 | v0.5 | Interfaccia di gioco | Clay con un renderer nostro se l'interfaccia è poca; RmlUi se le schermate sono molte | D15 |
 | v0.5 | Lingue e scritture | Solo lingue latine all'inizio, con la struttura pronta per le altre | D16 |
-| v0.5 | Modding | Da decidere insieme a D14 | D24 |
+| v0.5 | Modding | Da decidere: lo scripting (D14) è deciso, questo no | D24 |
+| M20 | Sistemi di base del gioco | *Decisa il 1º gennaio 2027:* salute e danni, inventario, obiettivi e missioni, torcia e luci portatili, abbastanza ricchi da essere estesi da chi fa il gioco. Il Gameplay Ability System di Unreal è un esempio da tenere a mente, non da copiare. Per mostrarli bastano pillole: niente asset né animazioni da scaricare | — |
+| M21 | Salvataggi | *Decisa il 1º gennaio 2027:* l'engine offre sia quelli automatici nei punti scelti dal livello, sia quelli a mano con più slot; chi fa il gioco sceglie. La scena dimostrativa li usa tutti e due | — |
 | M25 | Crash report | sentry-native con il consenso esplicito, solo quando arrivano tester esterni | D18 |
 | M25 | SDK proprietari | Moduli facoltativi, fuori dal repository e spenti di default | D21 |
 | M31 | Decisioni dell'IA | Un behavior tree piccolo, o una utility AI per comportamenti più naturali | — |
@@ -342,10 +349,10 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | M13 | ImGuizmo 1.10 | MIT | Gizmo di traslazione, rotazione e scala | **Approvata il 1º gennaio 2027.** Solo in `kay-editor`, dietro un nostro file: tiene il suo stato in una variabile globale e usa parti interne di ImGui, quindi si ricontrolla a ogni aggiornamento di ImGui |
 | M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | **Approvata il 1º gennaio 2027.** Solo nel cooker |
 | M14 | Open Image Denoise 2.5.1 | Apache 2.0 | Toglie il rumore dalle lightmap | **Approvata il 1º gennaio 2027.** Solo negli strumenti, mai nel gioco; pacchetto binario ufficiale, scaricato dalla build con URL e SHA256, che contiene TBB (Apache 2.0) |
-| M16 | SMAA, implementazione di riferimento | MIT | Antialiasing morfologico (M16.2) | Shader HLSL e texture precalcolate `AreaTex` e `SearchTex`, compilati con Slang come pass del grafo |
-| M17 | FSR 3.1, shader del FidelityFX SDK | MIT | Upscaler per tutte le GPU | Shader compilati con Slang come pass del grafo |
-| M17 | Snapdragon GSR 2 | BSD-3 | Upscaler economico per la 610M | Come FSR 3.1 |
-| M19 | NVIDIA FLIP | BSD-3 | Confronto delle immagini nei test | Solo nei test |
+| M16 | SMAA, implementazione di riferimento | MIT | Antialiasing morfologico (M16.2) | **Approvata il 1º gennaio 2027.** Shader HLSL e texture precalcolate `AreaTex` e `SearchTex`, compilati con Slang come pass del grafo. Dopo le tappe la sostituisce una versione nostra |
+| M17 | FSR 3.1, shader del FidelityFX SDK | MIT | Upscaler per tutte le GPU | **Approvata il 1º gennaio 2027.** Shader compilati con Slang come pass del grafo |
+| M17 | Snapdragon GSR 2 | BSD-3 | Upscaler economico per le GPU deboli | **Approvata il 1º gennaio 2027.** Come FSR 3.1 |
+| M19 | NVIDIA FLIP | BSD-3 | Confronto delle immagini nei test | **Approvata il 1º gennaio 2027.** Solo nei test |
 | M22 | Clay oppure RmlUi, secondo D15 | zlib; MIT | Interfaccia di gioco | |
 | M22 | msdfgen e msdf-atlas-gen | MIT | Atlanti dei font | Solo nel cooker |
 | M25 | AFL++ | Apache 2.0 | Fuzzing dei caricatori | Strumento esterno, non entra nel gioco |
@@ -6066,7 +6073,7 @@ Chiude la **v0.3**.
 
 - [x] Baker: calcolo delle sonde, filtro del loro rumore, file e cottura.
 - [x] `scene`: le griglie di un livello e la luce in un punto (`probeGrids`, `probeLight`).
-- [ ] `game` e `render`: caricamento delle sonde; le istanze senza lightmap le leggono, anche quelle trasparenti; una variabile per spegnerle.
+- [x] `game` e `render`: caricamento delle sonde; le istanze senza lightmap le leggono, anche quelle trasparenti; una variabile per spegnerle (`r.lightProbes`).
 - [ ] Disegno di debug delle sonde (sfere con la loro irradianza).
 
 **Test**
@@ -6093,6 +6100,14 @@ Chiude la **v0.3**.
 - **Il rumore.** La stanza è illuminata da pannelli piccoli e luminosi, che pochi raggi trovano: con 512 campioni per sonda la luce media sbagliava del 16% (mediana). Le prime direzioni seguono una sequenza regolare invece del caso, e `buildLightProbes` mescola ogni sonda con quelle accanto che vede, sempre a coppie opposte, così una luce che cresce in modo uniforme non si sposta. Con il filtro, la mediana scende dal 16,4% al 6,5% con 512 campioni, e al 2,3% con 4.096.
 - **I campioni** sono otto volte quelli di un texel. Un percorso di una sonda costa il doppio di quello di un texel: 0,6 milioni al secondo contro 1,15 sulla Radeon, che emula i raggi. Nella stanza sono 7.500 sonde.
 
+**1º gennaio 2027, parte 2: dai contenuti cotti all'immagine**
+
+- **Cosa c'è.** `game::LevelLight` tiene le lightmap e le sonde di un livello, e le porta dai file ai frame: sostituisce `streamLightmaps` e `loadLightmaps`. `RenderView::ambientLights` e `RenderInstance::ambientLight` portano le luci a `render`, che non conosce le sonde. Sandbox ed editor le usano, anche mentre si gioca dall'editor.
+- **Solo nei frame con le lightmap.** Le sonde contengono anche le lampade `Baked`: se il frame le calcola già, conterebbero due volte. Così non servono nuove pipeline, e i frame senza lightmap non pagano niente.
+- **I trasparenti fermi** la prendono anche loro: "Transparent" non legge le lightmap, e un bicchiere restava con la luce uniforme accanto a un tavolo con quella giusta.
+- **La scelta di chi ne ha bisogno** sta in `LevelLight::lightInstances` e non in `fillRenderView`, perché dipende dalle mesh sulla GPU: se hanno un layout, e se una parte è trasparente.
+- **Le luci stanno in fondo al buffer delle istanze**, 108 byte l'una. I push constant di "GBuffer" salgono da 72 a 88 byte, quelli di "Transparent" da 104 a 120: il minimo garantito da Vulkan è 128.
+
 ### M15.2 · Sonde di riflessione
 
 **Stato:** da fare
@@ -6101,9 +6116,13 @@ Chiude la **v0.3**.
 
 **Leggi prima:** M15.1; M5.2 (approssimazione di Karis); le luci clustered (M9.3).
 
-**Decisioni da prendere**, con la raccomandazione:
+**Decisioni**, prese il 1º gennaio 2027:
 
-- **Cattura:** il renderer del gioco disegna una cubemap dal punto della sonda, dopo le lightmap: costa poco ed è coerente con l'immagine. Le facce sono da 256 texel.
+- **Dove stanno:** una per cella, al centro, messa da sola; nell'editor se ne aggiungono altre a mano, ognuna con la sua scatola, dove una non basta.
+- **Cattura:** il renderer del gioco disegna una cubemap dal punto della sonda, dopo le lightmap: costa poco ed è coerente con l'immagine. Le facce sono da 512 texel di partenza, circa 2 MiB per sonda; il livello e la sonda possono cambiarle.
+
+I dettagli che restano, decisi da chi scrive la sotto-tappa a partire da queste raccomandazioni:
+
 - **Prefiltro:** GGX sui livelli di mipmap, con lo *split sum* di Karis, in un compute shader; il risultato in BC6H.
 - **Tabella DFG** al posto dell'approssimazione analitica, con la compensazione dell'energia per lo scattering multiplo, rimandata in M5.2.
 - **Proiezione:** un box di influenza con la correzione della parallasse, e una fusione morbida ai bordi.
@@ -6244,7 +6263,7 @@ Prima di cominciare va approvato SMAA (tabella delle dipendenze).
 **Decisioni da prendere**, con la raccomandazione:
 
 - **Codice:** l'implementazione di riferimento, `SMAA.hlsl` con le texture precalcolate `AreaTex` e `SearchTex`.
-  - È una dipendenza, da approvare.
+  - È una dipendenza, approvata il 1º gennaio 2027. Una versione nostra arriva [dopo le tappe](#dopo-le-tappe).
   - Si compila con Slang come pass del grafo, in `shaders/thirdparty/smaa/`. *Da verificare* che `slangc` la compili senza modifiche.
   - Le due texture precalcolate si caricano come texture normali, solo quando SMAA è scelto.
 - **Pass:** tre, come nel riferimento:
@@ -6338,6 +6357,7 @@ Prima di cominciare va approvato SMAA (tabella delle dipendenze).
 - **Immagini:** allocate una volta alla risoluzione massima dell'intervallo. Cambia solo la zona usata, quindi nessuna allocazione durante il gioco.
 - **Controllo:** dal tempo della GPU degli ultimi frame, contro l'obiettivo (16,6 ms a 60 fps), con passi piccoli e un'isteresi che evita le oscillazioni. Intervallo di default: dal 50 al 100%.
 - **Con gli altri antialiasing:** la salita di risoluzione la fa la TAA. Con MSAA, FXAA o SMAA l'immagine si allunga con il filtro di "Tonemap", come oggi.
+- **Di partenza è accesa** (decisione del progetto, 1º gennaio 2027), e si spegne facilmente: un interruttore in vista nel pannello, una variabile e un'opzione della sandbox. Con `--frames` e `--capture` resta spenta, perché misure e catture si possano ripetere.
 - **`--resolution`:** diventa il valore fisso quando la risoluzione dinamica è spenta.
 
 **Lavoro**
@@ -6456,6 +6476,7 @@ Prima di cominciare servono la decisione D23 (upscaler e latenza) e l'approvazio
 **Decisioni da prendere**, con la raccomandazione:
 
 - **Riconoscimento:** una tabella con produttore, modello e memoria video, più una breve misura al primo avvio (qualche secondo della stanza, o di una scena di prova, a scale diverse). Il risultato si salva e si ripete solo se cambia la GPU o il driver.
+- **L'elenco cresce** con ogni macchina provata (decisione del progetto, 1º gennaio 2027): la prova scrive la sua misura in un file, e un comando la aggiunge all'elenco del repository. Più macchine ci sono, migliore è la stima per quelle che non ci sono. Niente si manda via internet.
 - **Contenuto dei preset:**
   - risoluzione dell'ombra e PCF;
   - numero massimo di luci e di luci con l'ombra;
@@ -6526,7 +6547,7 @@ Prima di cominciare servono la decisione D23 (upscaler e latenza) e l'approvazio
 
 Criterio della tappa: su Windows 10 e 11 l'engine si compila con MSVC senza warning, i test passano e la sandbox apre la stanza.
 
-Dipende dalla decisione D1, da prendere entro M7. Se Windows non entra tra le piattaforme, la tappa si salta e la numerazione resta. Serve una macchina con Windows: basta il desktop con la RTX 4060 in dual boot.
+**Sospesa dal 1º gennaio 2027:** nessuna macchina del progetto ha Windows, nemmeno in dual boot o in una macchina virtuale. Non si prepara niente finché il progetto non la riprende, non prima del 6 gennaio 2027. Serve una macchina con Windows: basta il desktop con la RTX 4060 in dual boot.
 
 ### M18.1 · Compilazione con MSVC e CI
 
@@ -6628,7 +6649,7 @@ Prima di cominciare va approvato NVIDIA FLIP.
 - **Percorso:** registrato nella sandbox o nell'editor, salvato in JSON, ripetuto a passo fisso, indipendente dagli fps.
 - **Misure:** tempo del frame (media, 1% e 0,1% dei peggiori), millisecondi di ogni pass, memoria video e di sistema, tempo di caricamento. Il file è un CSV per ogni corsa.
 - **Soglie:** un file per macchina, in `tests/perf/`. Un peggioramento oltre la soglia fa fallire il test.
-- **Dove girano:** non nella suite normale, ma con una voce ctest a parte (etichetta `perf`), sulle macchine vere. Un runner della CI sul desktop esegue solo i branch fidati: su un repository pubblico eseguirebbe il codice di qualunque pull request.
+- **Dove girano:** non nella suite normale, ma con una voce ctest a parte (etichetta `perf`), sulle macchine vere. Si lanciano a mano sui PC del progetto: niente CI (1º gennaio 2027).
 
 **Lavoro**
 
@@ -6670,7 +6691,7 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 **Test:** una modifica voluta di uno shader fa fallire il confronto; i riferimenti rigenerati lo fanno ripassare.
 
-**Fatto quando:** i test a immagini girano nella suite su llvmpipe e nella CI.
+**Fatto quando:** i test a immagini girano nella suite su llvmpipe. Niente CI su GitHub (decisione del progetto, 1º gennaio 2027).
 
 **Documenti:** CLAUDE.md (come rigenerare i riferimenti), scheda `render.md`.
 
@@ -6719,7 +6740,14 @@ Le tappe da M20 a M39 seguono il calendario del documento sui sottosistemi (§7)
 
 Criterio: un piccolo livello usa entità, eventi e trigger scritti in una libreria di gameplay, che si ricompila e si ricarica senza chiudere il gioco.
 
-Decisioni prima della tappa: D14, D24. D4 è decisa dal 16 dicembre 2026: un ECS nostro, che nasce in M10.1. Dipendenze: nessuna; Luau solo se D14 lo sceglie.
+Decisioni, prese il 1º gennaio 2027:
+
+- **Multiplayer (D3):** tutto ciò che nasce qui vale anche in rete, per la coop tra 4 persone. Chi ospita decide che cosa è vero; chi gioca da solo passa dalla stessa strada. Prima di M20 serve una tappa di rete, da pianificare con il progetto: trasporto, replicazione, predizione, strumenti per provarla su una macchina sola. La libreria di trasporto sarà una dipendenza, da approvare.
+- **Linguaggio (D14):** C++ che si ricarica. Il *visual scripting* arriva in M29.4, e gli eventi e i componenti di M20 nascono descritti dalla reflection, perché i nodi li possano usare.
+- **Sistemi di base:** salute e danni, inventario, obiettivi e missioni, torcia e luci portatili, fatti per essere estesi da altri. Da approfondire il modello: attributi, effetti che durano nel tempo (stordimento, veleno, lentezza, fuoco) ed etichette, sull'esempio del Gameplay Ability System di Unreal.
+- **Il gioco a cui si punta (D2):** infiltrazione sul modello di MGS5, e scontri in cui l'ambiente è un'arma. Per mostrarlo bastano pillole: niente asset né animazioni da scaricare.
+
+Resta aperta D24, il modding. D4 è decisa dal 16 dicembre 2026: un ECS nostro, che nasce in M10.1. Dipendenze: nessuna, oltre a quella della tappa di rete.
 
 ### M20.1 · Entità di gioco e prefab
 
@@ -6730,20 +6758,26 @@ Decisioni prima della tappa: D14, D24. D4 è decisa dal 16 dicembre 2026: un ECS
 ### M20.2 · Stati di gioco, eventi e trigger
 
 - **Obiettivo:** il ciclo di una partita (avvio, menu, caricamento, gioco, pausa), eventi tipizzati tra i sistemi, volumi trigger, interazioni.
-- **Lavoro:** macchina a stati del gioco; bus di eventi consegnati al passo fisso; trigger con i sensori di Jolt; interazioni (usare, raccogliere, aprire); salute e inventario se D2 li prevede.
+- **Lavoro:** macchina a stati del gioco; bus di eventi consegnati al passo fisso; trigger con i sensori di Jolt; interazioni (usare, raccogliere, aprire); salute e danni, inventario, obiettivi, torcia.
 - **Fatto quando:** in un livello di prova un interruttore apre una porta e un oggetto raccolto finisce nell'inventario; il bus degli eventi ha i suoi test.
 
 ### M20.3 · Gameplay in C++ ricaricabile
 
 - **Obiettivo:** il codice di gioco sta in una libreria dinamica caricata con `SDL_LoadObject`, dietro un'API di `platform`. Si ricompila e si ricarica mentre il gioco gira; lo stato resta nella memoria dell'engine.
-- **Lavoro:** API tra engine e libreria, con una versione; ricarica guidata dal file watcher (M8.6); buffer degli input e opzioni "tieni premuto" o "premi una volta"; Luau qui, se D14 lo sceglie.
+- **Lavoro:** API tra engine e libreria, con una versione; ricarica guidata dal file watcher (M8.6); buffer degli input e opzioni "tieni premuto" o "premi una volta".
 - **Fatto quando:** cambiare una regola e ricompilare la applica in pochi secondi, senza riavviare; una modifica alla disposizione dei dati chiede il riavvio con un messaggio chiaro.
 
 ## M21 · Camera di gioco, salvataggi e streaming per celle *(proposta)*
 
 Criterio: si attraversa senza schermate di caricamento un livello più grande della memoria della 610M, e la partita si salva e si riprende.
 
-Decisioni prima della tappa: D2 (camera). Dipendenze: nessuna.
+Decisioni, prese il 1º gennaio 2027:
+
+- **Spazi:** basi al chiuso con cortili e piccole zone aperte. Celle, lightmap e sonde restano; si aggiungono il sole, il cielo e le loro ombre, in una sotto-tappa da pianificare.
+- **Salvataggi:** automatici nei punti scelti dal livello e a mano con più slot. L'engine offre tutti e due, chi fa il gioco sceglie. In rete salva chi ospita.
+- **Camera (D2):** sopra la spalla, come in MGS5, e in prima persona per mirare; il gioco sceglie.
+
+Dipendenze: nessuna.
 
 ### M21.1 · Camera di gioco
 
@@ -6930,6 +6964,12 @@ Criterio: un livello si costruisce tutto nell'editor, con prefab, celle e portal
 
 - **Obiettivo:** elenco dal database degli asset, anteprime disegnate dal renderer, trascinamento nella scena, reimport.
 - **Fatto quando:** le anteprime si generano in background, e l'editor resta sopra i 60 fps sulla RTX 4060.
+
+### M29.4 · Visual scripting
+
+- **Obiettivo:** chi disegna i livelli costruisce le regole collegando nodi, senza scrivere C++, come con i Blueprint di Unreal (D14, 1º gennaio 2027). I nodi sono gli eventi, i componenti e le funzioni di M20 descritti dalla reflection (M12.1); la finestra a nodi è quella di M27.
+- **Da decidere:** se i grafi si interpretano o diventano C++ ricaricabile, e come si comportano in rete.
+- **Fatto quando:** l'interruttore che apre la porta di M20.2 si rifà con soli nodi, e funziona anche in coop.
 
 **Release v0.7 · Intelligenza artificiale:** tappe da M30 a M32.
 
@@ -7126,7 +7166,7 @@ Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tapp
 
 | Lavoro | Perché | Note |
 | --- | --- | --- |
-| CI su GitHub Actions | Con più persone, "i test passano" deve valere per tutti, non solo in locale | Linux: build e ctest con llvmpipe e validation in un container Fedora. Windows: solo compilazione con MSVC. Conviene prima di M7: con il multithreading i test con ThreadSanitizer vanno lanciati spesso |
+| CI su GitHub Actions | Con più persone, "i test passano" deve valere per tutti, non solo in locale | *Scartata il 1º gennaio 2027:* i test girano solo sui PC del progetto. Se si cambia idea: Linux, build e ctest con llvmpipe e validation in un container Fedora; Windows, solo compilazione con MSVC |
 | Pull request e CI | Il codice entra in `main` solo con la CI verde | Oggi ogni tappa ha il suo branch (`m2`, `m3`, ...), unito a `main` a tappa chiusa, senza pull request né CI |
 | CONTRIBUTING.md | Le regole di lavoro oggi stanno in CLAUDE.md, scritto per Claude | Preparazione della macchina, definizione di "fatto", aggiornamento di §9 e delle schede, stile dei commit |
 | Equivalenti AMD e Intel delle GTX 10 | La tabella dei requisiti minimi oggi nomina solo NVIDIA e la 610M | |
@@ -7134,3 +7174,15 @@ Lavori che non appartengono a una tappa: si fanno quando servono, o tra una tapp
 | Fence di presentazione | Ricostruire la swapchain senza fermare la GPU | `VK_KHR_swapchain_maintenance1`; verificare che esista nel driver R580 |
 | Scrittura diretta nella memoria video con la Resizable BAR | Più veloce dove c'è | Solo come ottimizzazione misurata, mai come requisito |
 | Note delle tappe chiuse in un file a parte | TODO.md supera le 5500 righe: circa 1400 sono piano e note di M2–M4, circa 1550 il piano di M12–M39 | Solo se diventa scomodo: chi riprende legge la sotto-tappa in corso, non il file intero |
+
+## Dopo le tappe
+
+Lavori chiesti dal progetto il 1º gennaio 2027, da fare quando le tappe del piano sono finite. Ognuno si pianifica quando arriva il suo momento.
+
+| Lavoro | Che cosa | Note |
+| --- | --- | --- |
+| SMAA nostro | Una versione scritta da noi al posto del codice di riferimento di M16.2 | Il confronto è con quello: la stessa qualità, a un costo uguale o minore |
+| Ottimizzazione degli antialiasing | Un lavoro a fondo su tutti, **tranne la TAA**: MSAA, FXAA, SMAA, SSAA | Con le misure sulle macchine vere, prima e dopo |
+| Documentazione per chi comincia | Una cartella in `Docs/` che spiega come funziona l'engine anche a chi non ne ha mai usato uno, piena di esempi di codice, con stanze d'esempio che mostrano ogni parte | Le schede di `Docs/Moduli/` restano, per chi lo conosce già |
+| Infiltrazione e scontri con l'ambiente | Approfondire il gioco a cui si punta: trappole, nemici spinti dove serve, stati come stordito, avvelenato, rallentato, in fiamme | Parte dai sistemi di M20 e dall'IA di M31 |
+| Esterni | Vegetazione, e luce calcolata in tempo reale | Un cambio importante per il renderer, che oggi è pensato per gli interni |

@@ -23,9 +23,8 @@
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
-#include "kay/game/LevelLightmaps.h"
+#include "kay/game/LevelLight.h"
 #include "kay/import/LightmapFile.h"
-#include "kay/render/GpuLightmaps.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Level.h"
 #include "kay/scene/LevelLightmaps.h"
@@ -128,10 +127,11 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
         desc.applicationName = "kay-tests";
         std::optional<kay::rhi::Device> device = kay::rhi::Device::create(desc);
         REQUIRE(device.has_value());
-        kay::render::GpuLightmaps onGpu(*device);
-        REQUIRE(kay::game::loadLightmaps(content.files(), "content:/.cooked",
-                                         content.index().find(kLevelPath)->guid, onGpu));
+        kay::game::LevelLight levelLight(*device);
+        REQUIRE(levelLight.load(content.files(), "content:/.cooked", content.index().find(kLevelPath)->guid));
+        const kay::render::GpuLightmaps& onGpu = levelLight.lightmaps();
         CHECK_FALSE(onGpu.isEmpty());
+        CHECK_FALSE(levelLight.probes().isEmpty());
         for (const kay::assets::LightmapPlace& place : lightmaps->places)
         {
             CHECK(onGpu.find(place.node) != 0);

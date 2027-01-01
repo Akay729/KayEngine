@@ -7,7 +7,7 @@
 
 #include "kay/core/Guid.h"
 #include "kay/core/Types.h"
-#include "kay/render/GpuLightmaps.h"
+#include "kay/game/LevelLight.h"
 
 namespace kay::io
 {
@@ -22,9 +22,10 @@ class Device;
 namespace kay::editor
 {
 
-// The lightmaps of a level on the GPU, as kay-cook has made them, and the objects that they are of. The level
-// that is open may have changed since: an object that has moved keeps the light of where it was, and one that
-// has another mesh goes without, because its texels are those of the mesh that it had.
+// The light of a level, lightmaps and probes, as kay-cook has made it, and the objects that have a lightmap.
+// The level that is open may have changed since: an object that has moved keeps the light of where it was,
+// and one that has another mesh goes without, because its texels are those of the mesh that it had: it gets
+// the light of the probes, like those that have been added.
 class LightmapLibrary
 {
 public:
@@ -40,7 +41,7 @@ public:
     // Who the node is among the lightmaps (scene::MeshInstance::lightmap), when it has this mesh; 0 when it
     // has none.
     [[nodiscard]] u32 find(u32 node, const Guid& mesh) const;
-    [[nodiscard]] const render::GpuLightmaps& lightmaps() const { return m_lightmaps; }
+    [[nodiscard]] const game::LevelLight& light() const { return m_light; }
     [[nodiscard]] u32 objectCount() const { return static_cast<u32>(m_meshes.size()); }
     [[nodiscard]] u32 pageCount() const { return m_pageCount; }
     // Another number each time that they change.
@@ -52,7 +53,7 @@ private:
 
     const io::FileSystem& m_files;
     std::string m_cookedFolder;
-    render::GpuLightmaps m_lightmaps;
+    game::LevelLight m_light;
     std::unordered_map<u32, Guid> m_meshes; // of the nodes that have a lightmap, by id
     u32 m_pageCount = 0;
     u32 m_generation = 0;

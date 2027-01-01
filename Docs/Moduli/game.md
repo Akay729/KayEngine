@@ -1,11 +1,11 @@
 # game
 
-> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Da M10.5 fa camminare un personaggio, visto in prima o in terza persona. Da M11.3 fa sentire i passi, gli urti e le entità che suonano.
+> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Da M10.5 fa camminare un personaggio, visto in prima o in terza persona. Da M11.3 fa sentire i passi, gli urti e le entità che suonano. Da M15.1 dà a ciò che si muove la luce delle sonde del livello.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::audio`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `LevelLightmaps.h`, `GameCVars.h` |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `LevelLight.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
@@ -30,7 +30,7 @@
 - **`ContactSounds`:** i suoni di ciò che si tocca, cioè passi, atterraggi e urti, scelti dalla superficie.
 - **`SoundEmitter`:** il componente di ciò che suona, con il sistema `updateSounds`.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
-- **`streamLightmaps` e `loadLightmaps`:** portano le [lightmap](bake.md) di un livello sulla GPU.
+- **`LevelLight`:** la [luce calcolata](bake.md) di un livello, cioè le lightmap sulla GPU e le sonde per chi non ne ha.
 - **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
 
 ## Come si usa
@@ -359,18 +359,32 @@ mixer.update();
 - Ogni istanza porta anche dov'era disegnata nel frame prima. La camera del frame prima la ricorda il programma (`RenderCamera::previousClipFromWorld`), come lo sfondo e i secondi passati.
 - `renderLight` traduce una luce sola.
 
-### Le lightmap di un livello
+### La luce di un livello
 
 ```cpp
-#include "kay/game/LevelLightmaps.h"
+#include "kay/game/LevelLight.h"
 
-// Mentre i frame vanno avanti: le immagini arrivano una alla volta.
-kay::game::streamLightmaps(lettore, files, "content:/.cooked", guidDelLivello, gpuLightmaps);
-// Oppure tutte subito, prima del primo frame.
-kay::game::loadLightmaps(files, "content:/.cooked", guidDelLivello, gpuLightmaps);
+kay::game::LevelLight luce(*device); // dopo il device, e distrutta prima di lui
+
+// Mentre i frame vanno avanti: i file arrivano uno alla volta.
+luce.stream(lettore, files, "content:/.cooked", guidDelLivello);
+// Oppure tutti subito, prima del primo frame.
+luce.load(files, "content:/.cooked", guidDelLivello);
+
+// A ogni frame, dopo Device::beginFrame.
+luce.update();
+kay::game::fillRenderView(scene, aspect, view);
+luce.lightInstances(view, gpuAssets);
+renderer->addFrame(graph, uscita, view, gpuAssets, settings, &debugDraw, &luce.lightmaps());
 ```
 
-Aprono ciò che [`kay-cook`](cook.md) ha fatto delle lightmap del livello e lo danno a [`render::GpuLightmaps`](render.md#le-lightmap). Un livello mai passato da `kay-bake` non ne ha: non è un errore, e `gpuLightmaps` resta vuoto. Se un file è rovinato restituiscono `false`, con il motivo nel log, e non cambia niente.
+`LevelLight` tiene ciò che [`kay-bake`](bake.md) ha calcolato per un livello: le lightmap, che vanno a [`render::GpuLightmaps`](render.md#le-lightmap), e le [sonde](scene.md#la-luce-in-un-punto), che restano in memoria perché le legge la CPU.
+
+- **`lightInstances` dà la luce delle sonde a chi non ha una lightmap:** ciò che si muove, gli oggetti esclusi dal calcolo e quelli aggiunti dopo. Ogni oggetto ne prende una sola, quella del centro della sua scatola, diversa per ogni lato.
+- **Anche i vetri fermi la prendono**, perché una parte trasparente non legge la lightmap, neanche quando il resto della mesh ce l'ha.
+- **Chi è lontano da ogni sonda** resta con la luce uniforme. Lo stesso vale per tutti, se il livello non ha lightmap: le sonde contengono anche le lampade `Baked`, che in quel caso illuminano da sole.
+- Un livello mai passato da `kay-bake` non ha niente, e non è un errore. Se un file è rovinato, `load` e `stream` lo dicono nel log e restituiscono `false`.
+- Un livello nuovo prende il posto di quello di prima quando è pronto. `clear` toglie tutto.
 
 ## Regole
 

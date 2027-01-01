@@ -1,11 +1,11 @@
 # math
 
-> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita, la matrice di vista e la matrice delle normali. Da M6.1 anche i volumi con cui si decide cosa la camera può vedere: box, sfere, piani e frustum. Da M10.2 le pose, per ciò che si muove. Coperto da test.
+> **Stato: pronto.** Vettori, matrici e quaternioni di GLM 1.0.3 con le convenzioni del progetto, più la proiezione con la Z invertita, la matrice di vista e la matrice delle normali. Da M6.1 anche i volumi con cui si decide cosa la camera può vedere: box, sfere, piani e frustum. Da M10.2 le pose, per ciò che si muove. Da M15.1 le armoniche sferiche, per la luce che arriva da ogni parte. Coperto da test.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::math` (porta con sé `kay::core` e GLM) |
-| Header | `#include "kay/math/Math.h"`; `kay/math/Bounds.h` per i volumi; `kay/math/Pose.h` per le pose; `kay/math/Reflection.h` per [descrivere](core.md#descrivere-un-tipo) i tipi che li contengono |
+| Header | `#include "kay/math/Math.h"`; `kay/math/Bounds.h` per i volumi; `kay/math/Pose.h` per le pose; `kay/math/SphericalHarmonics.h` per le armoniche sferiche; `kay/math/Reflection.h` per [descrivere](core.md#descrivere-un-tipo) i tipi che li contengono |
 | Namespace | `kay::math` |
 | Dipende da | `core` |
 | Librerie | GLM 1.0.3, solo header |
@@ -25,7 +25,7 @@ Dà a tutti i moduli gli stessi tipi matematici, con le stesse convenzioni della
 - **Pose** (`Pose.h`, M10.2): posizione, rotazione e scala al posto di una matrice, e la strada tra due pose.
 - **Angoli:** `radians` e `degrees` (anche in `constexpr`), e la costante `kPi`.
 - **Sequenze di Halton:** `halton(indice, base)`, il numero `indice` della sequenza in quella base, in [0, 1): l'indice scritto nella base con le cifre specchiate dopo la virgola, così `halton(1, 2)` è 1/2, `halton(2, 2)` 1/4 e `halton(3, 2)` 3/4. I punti di due sequenze in basi prime diverse coprono un quadrato in modo uniforme, quanti che se ne prendano: il jitter della TAA usa le basi 2 e 3 ([render](render.md#il-jitter-e-la-velocity)).
-- **Mezza precisione:** `halfToFloat(u16)`, il valore di un float a 16 bit IEEE 754 come lo tengono le texture `RGBA16_SFLOAT`, esatto, infiniti e NaN compresi. Serve a rileggere `hdr`: la usano la cattura della sandbox (`--capture`) e i test.
+- **Mezza precisione:** `halfToFloat(u16)`, il valore di un float a 16 bit IEEE 754 come lo tengono le texture `RGBA16_SFLOAT`, esatto, infiniti e NaN compresi. Serve a rileggere `hdr`: la usano la cattura della sandbox (`--capture`) e i test. `floatToHalf` fa il contrario, arrotondando al più vicino.
 - **Tutto GLM:** prodotti, normalizzazioni, trasformazioni, quaternioni si scrivono con le funzioni di GLM (`glm::dot`, `glm::normalize`, `glm::translate`, ...), che lavorano direttamente su questi tipi.
 
 ## Come si usa
@@ -116,6 +116,25 @@ const Mat4 halfway = kay::math::interpolate(from, to, 0.5f).matrix(); // girato 
 
 - Ciò che si muove si descrive così e non con una matrice: la media di due matrici girate deforma l'oggetto. Posizione e scala vanno in linea retta, la rotazione a velocità costante lungo l'arco più corto.
 - `poseFromMatrix` dà a una matrice specchiata una scala negativa lungo x. Un taglio (*shear*), che nasce girando dentro un genitore con una scala non uniforme, si perde.
+
+## Armoniche sferiche
+
+Un colore diverso per ogni direzione, in nove coefficienti: quanto basta per la luce che una superficie opaca riceve da tutto ciò che ha attorno. Le usano le [sonde](bake.md#le-sonde).
+
+```cpp
+#include "kay/math/SphericalHarmonics.h"
+
+kay::math::SphericalHarmonics luce;
+// Una luce che viene dall'alto: la direzione è lunga 1, il colore è l'illuminamento di chi la guarda.
+kay::math::addLight(luce, Vec3(0.0f, 1.0f, 0.0f), Vec3(300.0f));
+// Quanta ne riceve un lato rivolto da una parte o dall'altra.
+const kay::math::SphericalHarmonics ricevuta = kay::math::illuminanceFrom(luce);
+const Vec3 sopra = kay::math::valueAt(ricevuta, Vec3(0.0f, 1.0f, 0.0f));
+```
+
+- Si sommano e si scalano: una media di più luci è la media dei coefficienti.
+- Sono morbide: una lampada sola diventa una macchia larga. Per l'illuminamento va bene, per un riflesso no.
+- Accanto a una luce forte il valore può scendere un poco sotto lo zero: chi disegna lo ferma a zero.
 
 ## Regole
 

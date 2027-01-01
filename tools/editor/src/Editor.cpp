@@ -683,6 +683,10 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
         // All the cells, also those that no portal shows: the camera goes through the walls.
         game::fillRenderView(m_levelScene.scene(), aspect, m_view);
     }
+    if (m_settings.lightmaps && m_settings.lightProbes)
+    {
+        m_lightmaps.light().lightInstances(m_view, m_library.assets());
+    }
     if (m_cameraCut)
     {
         m_previousClipFromWorld.reset();
@@ -696,7 +700,7 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
     m_viewStopwatch.reset();
     return m_renderer
         ->addFrame(graph, {image, size}, m_view, m_library.assets(), m_settings, &m_debugDraw,
-                   &m_lightmaps.lightmaps())
+                   &m_lightmaps.light().lightmaps())
         .has_value();
 }
 

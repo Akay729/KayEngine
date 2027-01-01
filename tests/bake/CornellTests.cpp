@@ -37,12 +37,11 @@
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
-#include "kay/game/LevelLightmaps.h"
+#include "kay/game/LevelLight.h"
 #include "kay/game/SceneView.h"
 #include "kay/import/ImageFile.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/GpuAssets.h"
-#include "kay/render/GpuLightmaps.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -105,7 +104,7 @@ struct CornellView
 {
     std::optional<kay::rhi::Device> device;
     std::optional<kay::render::GpuAssets> assets;
-    std::optional<kay::render::GpuLightmaps> lightmaps;
+    std::optional<kay::game::LevelLight> light;
     std::optional<kay::render::Renderer> renderer;
     std::optional<kay::render::TexturePool> pool;
     kay::rhi::TextureHandle output;
@@ -131,8 +130,8 @@ struct CornellView
         assets.emplace(*device);
         const std::optional<u32> firstMesh = assets->addAsset(*asset);
         REQUIRE(firstMesh.has_value());
-        lightmaps.emplace(*device);
-        REQUIRE(kay::game::loadLightmaps(content.files(), kCooked, guid, *lightmaps));
+        light.emplace(*device);
+        REQUIRE(light->load(content.files(), kCooked, guid));
         kay::scene::AssetPlacement placement;
         placement.firstMesh = *firstMesh;
         scene.addAsset(*asset, placement);
@@ -171,7 +170,7 @@ struct CornellView
             graph.importTexture(output, kay::rhi::TextureState::ColorAttachment, "Output");
         REQUIRE(renderer
                     ->addFrame(graph, {target, {kSize, kSize}}, view, *assets, settings, nullptr,
-                               withLightmaps ? &*lightmaps : nullptr)
+                               withLightmaps ? &light->lightmaps() : nullptr)
                     .has_value());
         bool executed = false;
         REQUIRE(device->submitImmediate(

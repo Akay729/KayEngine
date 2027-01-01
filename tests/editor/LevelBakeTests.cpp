@@ -251,7 +251,7 @@ TEST_CASE("editor::LightmapLibrary: the objects of a level have the lightmaps of
     REQUIRE(lightmaps.places.size() >= 2);
     CHECK(fixture.editor->lightmaps().objectCount() == lightmaps.places.size());
     CHECK(fixture.editor->lightmaps().pageCount() == 1);
-    CHECK_FALSE(fixture.editor->lightmaps().lightmaps().isEmpty());
+    CHECK_FALSE(fixture.editor->lightmaps().light().lightmaps().isEmpty());
     for (const kay::assets::LightmapPlace& place : lightmaps.places)
     {
         CHECK(fixture.lightmapOf(place.node) == place.node);
@@ -285,7 +285,7 @@ TEST_CASE("editor::LightmapLibrary: the objects of a level have the lightmaps of
     fixture.editor->newLevel();
     fixture.frames(2);
     CHECK(fixture.editor->lightmaps().objectCount() == 0);
-    CHECK(fixture.editor->lightmaps().lightmaps().isEmpty());
+    CHECK(fixture.editor->lightmaps().light().lightmaps().isEmpty());
     CHECK(fixture.present.device->validationMessageCount() == 0);
 }
 

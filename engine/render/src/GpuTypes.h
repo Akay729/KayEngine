@@ -9,6 +9,7 @@
 
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/math/SphericalHarmonics.h"
 
 namespace kay::render
 {
@@ -116,19 +117,31 @@ struct GpuLightmapPlace
 static_assert(sizeof(GpuLightmapPlace) == 24 && offsetof(GpuLightmapPlace, light) == 16,
               "must match LightmapPlace in shaders/common/lightmap.slang");
 
-// PushConstants in gbuffer.slang: 72 bytes.
+// AmbientLight in common/probes.slang: 108 bytes, one of RenderView::ambientLights divided by pi.
+struct GpuAmbientLight
+{
+    std::array<math::Vec3, math::kHarmonicCount> coefficients{};
+};
+static_assert(sizeof(GpuAmbientLight) == 108, "must match AmbientLight in shaders/common/probes.slang");
+
+// PushConstants in gbuffer.slang: 84 bytes, and 4 that nobody reads.
 struct GBufferPushConstants
 {
     GpuDrawConstants draw;
     // Only in the frames that show lightmaps:
     u64 lightmapUvs = 0;    // Device::bufferAddress of the mesh's GpuMesh::lightmapUvs, or any valid one
     u64 lightmapPlaces = 0; // of the table of GpuLightmaps
+    u64 ambientLights = 0;  // FrameGeometry::ambientLightData
     u32 lightmap = 0;       // into the table; 0 without a lightmap
-    u32 samples = 1;        // of the targets
+    u32 ambientLight = 0;   // into ambientLights; 0 without one
+    // In every frame:
+    u32 samples = 1; // of the targets
 };
-static_assert(sizeof(GBufferPushConstants) == 72 && offsetof(GBufferPushConstants, lightmapUvs) == 48 &&
-                  offsetof(GBufferPushConstants, lightmap) == 64 &&
-                  offsetof(GBufferPushConstants, samples) == 68,
+static_assert(sizeof(GBufferPushConstants) == 88 && offsetof(GBufferPushConstants, lightmapUvs) == 48 &&
+                  offsetof(GBufferPushConstants, ambientLights) == 64 &&
+                  offsetof(GBufferPushConstants, lightmap) == 72 &&
+                  offsetof(GBufferPushConstants, ambientLight) == 76 &&
+                  offsetof(GBufferPushConstants, samples) == 80,
               "must match PushConstants in shaders/gbuffer.slang");
 
 // PushConstants in shadow.slang: 96 bytes.
@@ -394,13 +407,17 @@ static_assert(offsetof(LightingPushConstants, lights) == 8 && offsetof(LightingP
                   offsetof(LightingPushConstants, indirect) == 100,
               "must match PushConstants in shaders/lighting.slang");
 
-// PushConstants in forward.slang: 104 bytes.
+// PushConstants in forward.slang: 116 bytes, and 4 that nobody reads.
 struct ForwardPushConstants
 {
     GpuDrawConstants draw;
     GpuSceneLights lights;
+    u64 ambientLights = 0; // FrameGeometry::ambientLightData
+    u32 ambientLight = 0;  // into ambientLights; 0 without one
 };
-static_assert(sizeof(ForwardPushConstants) == 104 && offsetof(ForwardPushConstants, lights) == 48,
+static_assert(sizeof(ForwardPushConstants) == 120 && offsetof(ForwardPushConstants, lights) == 48 &&
+                  offsetof(ForwardPushConstants, ambientLights) == 104 &&
+                  offsetof(ForwardPushConstants, ambientLight) == 112,
               "must match PushConstants in shaders/forward.slang");
 
 // exposure.slang: the side, in pixels, of the part of the image that one group of csHistogram covers (16

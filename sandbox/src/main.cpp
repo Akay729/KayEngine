@@ -78,7 +78,7 @@
 #include "kay/game/FixedStepClock.h"
 #include "kay/game/FlyCamera.h"
 #include "kay/game/GameCVars.h"
-#include "kay/game/LevelLightmaps.h"
+#include "kay/game/LevelLight.h"
 #include "kay/game/SceneBodies.h"
 #include "kay/game/SceneView.h"
 #include "kay/import/LightsFile.h"
@@ -99,7 +99,6 @@
 #include "kay/render/DebugPanel.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
-#include "kay/render/GpuLightmaps.h"
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderCVars.h"
 #include "kay/render/RenderGraph.h"
@@ -1618,7 +1617,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // Both are declared after the device, so they go first.
     GpuAssets gpuAssets(*device);
     // The light that kay-bake has computed for the level, when it has.
-    kay::render::GpuLightmaps gpuLightmaps(*device);
+    kay::game::LevelLight levelLight(*device);
     const std::optional<kay::Guid> levelGuid = setup->cooked ? setup->cooked->levelGuid : std::nullopt;
     std::optional<u32> firstMesh;
     // Brings the meshes and the images of a cooked scene while the frames go on.
@@ -1630,7 +1629,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             sceneLoader->start(kay::sandbox::kCookedPath, setup->cooked->parts, settings.textureMaxSize);
         if (levelGuid)
         {
-            sceneLoader->startLightmaps(kay::sandbox::kCookedPath, *levelGuid, gpuLightmaps);
+            sceneLoader->startLight(kay::sandbox::kCookedPath, *levelGuid, levelLight);
         }
     }
     else
@@ -1640,7 +1639,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         device->flushUploads();
         if (levelGuid)
         {
-            kay::game::loadLightmaps(files, kay::sandbox::kCookedPath, *levelGuid, gpuLightmaps);
+            levelLight.load(files, kay::sandbox::kCookedPath, *levelGuid);
         }
         if (firstMesh && setup->fromFile)
         {
@@ -1662,7 +1661,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                                gpuAssets.assetOf(*firstMesh), settings.textureMaxSize);
         if (levelGuid)
         {
-            contentReloader->followLightmaps(gpuLightmaps);
+            contentReloader->followLight(levelLight);
         }
         // Not from the package, which kay-cook would write whole every time.
         std::error_code error;
@@ -2099,6 +2098,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 visibleCells.update(scene.cells(), camera.position, visibleClipFromWorld);
             }
             hidden = kay::game::fillRenderView(scene, aspect, renderView, &visibleCells);
+            if (settings.lightmaps && settings.lightProbes)
+            {
+                levelLight.lightInstances(renderView, gpuAssets);
+            }
             const f64 viewMilliseconds = viewStopwatch.elapsedMilliseconds();
             renderView.camera.previousClipFromWorld = previousClipFromWorld;
             previousClipFromWorld = renderView.camera.projection * renderView.camera.view;
@@ -2142,8 +2145,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
             {
                 kay::sandbox::addHighlight(debugDraw, scene.world(), player.reached()->entity);
             }
-            const std::optional<kay::render::FrameResult> frame = renderer->addFrame(
-                graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw, &gpuLightmaps);
+            const std::optional<kay::render::FrameResult> frame =
+                renderer->addFrame(graph, {backbuffer, outputSize}, renderView, gpuAssets, settings,
+                                   &debugDraw, &levelLight.lightmaps());
             if (!frame)
             {
                 return 1; // the Renderer has already logged why

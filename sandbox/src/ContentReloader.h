@@ -6,6 +6,7 @@
 // on the GPU, while the frames go on. For who works on the content: what F5 does for the shaders. Compiled
 // into the tests too (tests/sandbox/).
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -17,12 +18,12 @@
 #include "kay/core/Guid.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/game/LevelLight.h"
 #include "kay/io/AsyncReader.h"
 #include "kay/io/FileSystem.h"
 #include "kay/platform/FileWatcher.h"
 #include "kay/platform/Process.h"
 #include "kay/render/GpuAssets.h"
-#include "kay/render/GpuLightmaps.h"
 
 namespace kay
 {
@@ -55,9 +56,10 @@ public:
     // From now on the images and the materials of `asset` follow the files of `content`, in `folder`, of
     // which it is made. Its images have been loaded, or are being loaded, with `maxImageSize`.
     void start(std::string_view folder, CookedContent content, u32 asset, u32 maxImageSize);
-    // Also the lightmaps of the level, which are in `lightmaps` or on their way there: when kay-bake makes
-    // others, they take their place. After start, for a level of the content; `lightmaps` must outlive this.
-    void followLightmaps(render::GpuLightmaps& lightmaps);
+    // Also the light of the level, which is in `light` or on its way there: when kay-bake makes other
+    // lightmaps and probes, they take its place. After start, for a level of the content; `light` must
+    // outlive this.
+    void followLight(game::LevelLight& light);
     // Starts to watch the sources. False, after logging why, when they cannot be: then nothing is made again.
     bool watch(ContentSources sources);
     [[nodiscard]] bool isWatching() const { return m_watcher.has_value(); }
@@ -81,6 +83,9 @@ private:
     // The lines that the panel shows.
     static constexpr usize kMaxHistory = 6;
 
+    // When the cooked lightmaps and the cooked probes of the level were written.
+    using LightTimes = std::array<std::optional<std::filesystem::file_time_type>, 2>;
+
     void say(std::string status);
     void startCooking();
     void finishCooking();
@@ -89,12 +94,13 @@ private:
     void loadScene();
     void loadImage(u32 index);
     void finishLoading();
+    [[nodiscard]] LightTimes lightTimes() const;
     [[nodiscard]] std::optional<std::filesystem::file_time_type> fileTime(const Guid& guid,
                                                                           assets::CookedKind kind) const;
 
     const io::FileSystem& m_files;
     render::GpuAssets& m_assets;
-    render::GpuLightmaps* m_lightmaps = nullptr; // with followLightmaps
+    game::LevelLight* m_light = nullptr; // with followLight
 
     std::string m_folder;
     CookedContent m_content;
@@ -105,7 +111,7 @@ private:
     std::vector<std::optional<std::filesystem::file_time_type>> m_sceneTimes;
     std::vector<std::optional<std::filesystem::file_time_type>> m_meshTimes;
     std::vector<std::optional<std::filesystem::file_time_type>> m_imageTimes;
-    std::optional<std::filesystem::file_time_type> m_lightmapsTime;
+    LightTimes m_lightTimes;
 
     ContentSources m_sources;
     std::optional<platform::FileWatcher> m_watcher;
@@ -116,7 +122,7 @@ private:
     u32 m_loadedImages = 0;
     u32 m_failedImages = 0; // of those
     bool m_loadedMaterials = false;
-    bool m_loadedLightmaps = false;
+    bool m_loadedLight = false;
     Stopwatch m_stopwatch; // since the change that is being made or loaded
     f64 m_cookingMilliseconds = 0.0;
 

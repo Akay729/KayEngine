@@ -413,6 +413,10 @@ struct RenderSettings
     // the lightmaps (assets::BakeMode::Baked) are left out of the frame. Off, or without lightmaps, those
     // lights shine as the others: the image is the one of a level that has never been through kay-bake.
     bool lightmaps = true;
+    // In the frames that show lightmaps, what has none gets the light of the probes around it
+    // (RenderView::ambientLights) in place of the uniform ambient one. Off, it does not even have the lights
+    // that are all in the lightmaps: to see what the probes do.
+    bool lightProbes = true;
     AmbientOcclusionSettings ambientOcclusion;
     ShadowSettings shadow;
     LightClusterSettings lightClusters;

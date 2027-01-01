@@ -7,6 +7,7 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/math/SphericalHarmonics.h"
 
 namespace kay::render
 {
@@ -53,6 +54,9 @@ struct RenderInstance
     bool shadowOnly = false;
     // Who it is in the lightmaps (GpuLightmaps), assets::LightmapPlace::node; 0: it has none.
     u32 lightmap = 0;
+    // The light around it, for what has no lightmap: its number in RenderView::ambientLights plus 1. 0: the
+    // uniform ambient light of the settings.
+    u32 ambientLight = 0;
 };
 
 // A light in world space (KHR_lights_punctual, as assets::Light).
@@ -82,6 +86,11 @@ struct RenderView
     RenderCamera camera;
     std::vector<RenderInstance> instances;
     std::vector<RenderLight> lights;
+    // The light that reaches some instances from all around them, as the probes of a level have it
+    // (RenderInstance::ambientLight): the illuminance, in lux, of their sides that face each direction. It
+    // has what the lightmaps have too, the lamps that are all in them (assets::BakeMode::Baked) included, so
+    // only the frames that show lightmaps use it.
+    std::vector<math::SphericalHarmonics> ambientLights;
     // Linear color of the image where nothing is drawn: a luminance, in cd/m², as all the light of the frame.
     math::Vec3 background{0.0f};
     // The time since the frame before this one, in seconds: the automatic exposure adapts by it. 0 stops the
@@ -97,6 +106,7 @@ struct RenderView
         camera = {};
         instances.clear();
         lights.clear();
+        ambientLights.clear();
         background = math::Vec3(0.0f);
         deltaSeconds = 0.0f;
         cameraCut = false;

@@ -8,16 +8,18 @@
 // Coverage, which turn the alpha into the samples the fragment covers instead of discarding it.
 // shaders/gbuffer_lightmaps.slang compiles this file again with KAY_LIGHTMAPS defined, for the frames that show
 // lightmaps: then every entry point also writes the light that the lightmap of the object has
-// (common/lightmap.slang).
+// (common/lightmap.slang), or the one of the probes around it (common/probes.slang).
 
 import common.bindless;
 import common.frame;
 import common.gbuffer;
 import common.lightmap;
 import common.mesh;
+import common.probes;
 import common.surface;
 
-// Scalar layout, 72 bytes: draw at 0, lightmapUvs at 48, lightmapPlaces at 56, lightmap at 64, samples at 68.
+// Scalar layout, 84 bytes: draw at 0, lightmapUvs at 48, lightmapPlaces at 56, ambientLights at 64, lightmap at 72,
+// ambientLight at 76, samples at 80.
 // Mirrored by GBufferPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
@@ -25,8 +27,10 @@ struct PushConstants
     // Only with KAY_LIGHTMAPS:
     uint* lightmapUvs; // for each vertex, u in the low 16 bits and v in the high ones; only with a lightmap
     LightmapPlace* lightmapPlaces;
-    uint lightmap; // into lightmapPlaces; 0 without a lightmap
-    uint samples;  // of the targets: 1, 2, 4 or 8
+    AmbientLight* ambientLights;
+    uint lightmap;     // into lightmapPlaces; 0 without a lightmap
+    uint ambientLight; // into ambientLights; 0 without one. What has a lightmap does not use it
+    uint samples;      // of the targets: 1, 2, 4 or 8
 };
 
 [[vk::push_constant]]
@@ -106,7 +110,8 @@ struct GBufferOutput
     float4 material : SV_Target2;
     float4 hdr : SV_Target3;
 #ifdef KAY_LIGHTMAPS
-    float3 indirect : SV_Target4; // the light of the lightmap, as lightmapLuminance gives it; 0 without one
+    // The light of the lightmap, as lightmapLuminance gives it, or of the probes; 0 without either.
+    float3 indirect : SV_Target4;
 #endif
 };
 
@@ -168,6 +173,11 @@ GBufferOutput shade(MeshVertexOutput mesh, bool isFrontFace, uint sampleMask, ui
                                       surface.normal * side, surface.smoothNormal * side,
                                       material.normalTexture != kNoTexture);
         output.indirect = min(light, kMaxHdr);
+    }
+    else if (pushConstants.ambientLight != 0)
+    {
+        output.indirect =
+            min(ambientLuminance(pushConstants.ambientLights[pushConstants.ambientLight], surface.normal), kMaxHdr);
     }
 #endif
     return output;

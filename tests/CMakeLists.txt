@@ -60,6 +60,7 @@ add_executable(kay-tests
     game/GameCVarsTests.cpp
     game/InputBindingTests.cpp
     game/InputSettingsTests.cpp
+    game/LevelLightTests.cpp
     game/MotionTests.cpp
     game/SceneBodiesTests.cpp
     game/SceneViewTests.cpp

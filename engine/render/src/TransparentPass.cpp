@@ -202,6 +202,7 @@ GraphTexture TransparentPass::addPass(RenderGraph& graph, const GBufferTargets& 
     shared.draw.instances = geometry.instanceData();
     shared.draw.materials = impl.device->bufferAddress(assets.materialBuffer());
     shared.draw.emissiveScale = params.emissiveScale;
+    shared.ambientLights = geometry.ambientLightData();
     if (params.lights)
     {
         shared.lights = gpuSceneLights(*params.lights);
@@ -218,9 +219,11 @@ GraphTexture TransparentPass::addPass(RenderGraph& graph, const GBufferTargets& 
         shared.lights.shadow = frameConstants;
         shared.lights.directionalLights = frameConstants;
     }
+    // Turned off, "Lighting" leaves what reflects light black: the transparent surfaces too.
+    const bool lit = params.lights.has_value();
     pass.executeDraws(
         static_cast<u32>(impl.draws.size()),
-        [&impl, &geometry, &assets, shared, reactive](rhi::CommandList& commands, u32 begin, u32 end)
+        [&impl, &geometry, &assets, shared, reactive, lit](rhi::CommandList& commands, u32 begin, u32 end)
         {
             ForwardPushConstants constants = shared; // every part of the draws changes its own
             const auto& pipelines = reactive ? impl.reactivePipelines : impl.pipelines;
@@ -246,6 +249,7 @@ GraphTexture TransparentPass::addPass(RenderGraph& graph, const GBufferTargets& 
                 constants.draw.instance = part.instance;
                 constants.draw.material = mesh.parts[part.part].material;
                 constants.draw.flags = part.mirrored ? kInstanceMirrored : 0u;
+                constants.ambientLight = lit ? part.ambientLight : 0;
                 commands.pushConstants(constants);
                 commands.drawIndexed(draw.indexCount, 1, draw.firstIndex);
             }
