@@ -92,6 +92,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
                                         "r.jitter on",
                                         "r.ambientLuminance 12.5",
                                         "r.emissiveScale 100",
+                                        "r.lightmaps off",
                                         "r.clusterMaxLights 128",
                                         "r.ambientOcclusion.quality ultra",
                                         "r.ambientOcclusion.halfResolution off",
@@ -145,6 +146,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     CHECK(settings.jitter);
     CHECK(settings.ambientLuminance == 12.5f);
     CHECK(settings.emissiveScale == 100.0f);
+    CHECK_FALSE(settings.lightmaps);
     CHECK(settings.lightClusters.maxLights == 128u);
     CHECK((settings.ambientOcclusion.quality == kay::render::AmbientOcclusionQuality::Ultra));
     CHECK_FALSE(settings.ambientOcclusion.halfResolution);
@@ -170,7 +172,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 7u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 51u);
+    CHECK(program.registry.variables().size() == 52u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")
@@ -281,6 +283,7 @@ TEST_CASE("render::registerCVars: what is saved is the player's choice, not the 
     }
     CHECK((flags("r.ambientLuminance") == CVarFlags::None));
     CHECK((flags("r.emissiveScale") == CVarFlags::None));
+    CHECK((flags("r.lightmaps") == CVarFlags::None));
 
     // For the players the debugging is not there.
     RenderSettings settings;

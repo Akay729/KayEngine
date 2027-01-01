@@ -13,9 +13,11 @@
 #include "SceneLoader.h"
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedFile.h"
+#include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
+#include "kay/game/LevelLightmaps.h"
 
 namespace kay::sandbox
 {
@@ -58,6 +60,14 @@ void ContentReloader::start(std::string_view folder, CookedContent content, u32 
     {
         m_imageTimes.push_back(fileTime(image, assets::CookedKind::Image));
     }
+}
+
+void ContentReloader::followLightmaps(render::GpuLightmaps& lightmaps)
+{
+    KAY_ASSERT(m_content.levelGuid.has_value());
+    m_lightmaps = &lightmaps;
+    m_lightmapsTime =
+        fileTime(assets::cookedLightmapsGuid(*m_content.levelGuid), assets::CookedKind::Lightmaps);
 }
 
 bool ContentReloader::watch(ContentSources sources)
@@ -135,6 +145,10 @@ void ContentReloader::update(u32 maxImageSize)
         finishLoading();
     }
     m_assets.update();
+    if (m_lightmaps != nullptr)
+    {
+        m_lightmaps->update();
+    }
 }
 
 void ContentReloader::startCooking()
@@ -175,6 +189,7 @@ void ContentReloader::loadChanges()
     m_loadedImages = 0;
     m_failedImages = 0;
     m_loadedMaterials = false;
+    m_loadedLightmaps = false;
     bool sceneChanged = false;
     for (usize i = 0; i < m_scenes.size(); ++i)
     {
@@ -195,7 +210,18 @@ void ContentReloader::loadChanges()
             loadImage(i);
         }
     }
-    m_loading = m_loadedImages > 0 || m_loadedMaterials;
+    if (m_lightmaps != nullptr)
+    {
+        const auto time =
+            fileTime(assets::cookedLightmapsGuid(*m_content.levelGuid), assets::CookedKind::Lightmaps);
+        if (time != m_lightmapsTime)
+        {
+            m_lightmapsTime = time;
+            m_loadedLightmaps =
+                game::streamLightmaps(m_reader, m_files, m_folder, *m_content.levelGuid, *m_lightmaps);
+        }
+    }
+    m_loading = m_loadedImages > 0 || m_loadedMaterials || m_loadedLightmaps;
 }
 
 void ContentReloader::loadScene()
@@ -251,7 +277,8 @@ void ContentReloader::loadImage(u32 index)
 
 void ContentReloader::finishLoading()
 {
-    if (m_reader.pendingCount() > 0 || !m_assets.loadingProgress().isDone())
+    if (m_reader.pendingCount() > 0 || !m_assets.loadingProgress().isDone() ||
+        (m_lightmaps != nullptr && m_lightmaps->isLoading()))
     {
         return;
     }
@@ -263,6 +290,10 @@ void ContentReloader::finishLoading()
     if (m_loadedMaterials)
     {
         what += what.empty() ? "the materials" : " and the materials";
+    }
+    if (m_loadedLightmaps)
+    {
+        what += what.empty() ? "the lightmaps" : " and the lightmaps";
     }
     const f64 milliseconds = m_stopwatch.elapsedMilliseconds();
     logInfo("Loaded again: {} in {:.0f} ms, of which kay-cook {:.0f}", what, milliseconds,

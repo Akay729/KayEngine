@@ -1,6 +1,6 @@
 # bake
 
-> **Stato: in costruzione (M14).** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco. Nel gioco si vedranno da M14.4.
+> **Stato: in costruzione (M14).** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Manca il calcolo dall'editor.
 
 | | |
 | --- | --- |
@@ -249,6 +249,16 @@ La **direzione** della luce va in BC7, con il codificatore delle altre texture (
 
 Lo decide il [livello](scene.md#le-lightmap-di-un-livello): tutti gli oggetti fermi, tranne quelli esclusi. Ciò che ha una massa, e ciò che gli sta attaccato, prenderà la luce dalle sonde (M15.1).
 
+## Vederle nel gioco
+
+```sh
+./build/release/bin/kay-sandbox --level room                            # con le lightmap, se ci sono
+./build/release/bin/kay-sandbox --level room --set r.lightmaps=off      # senza
+./build/release/bin/kay-sandbox --level room --view lightmap            # la loro luce da sola
+```
+
+Con `--content cooked` la sandbox aspetta quelle nuove: si lancia `kay-bake`, e quando finisce la stanza cambia luce da sola. Come entrano nell'immagine, e quanto costano, è in [render](render.md#le-lightmap).
+
 ## Vedere i texel
 
 ```sh
@@ -363,5 +373,5 @@ Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest
 | Funzione | Quando |
 | --- | --- |
 | La prova sulla RTX 4060 | Non prima del 6 gennaio 2027 |
-| Le lightmap nel gioco, i modi delle luci e il calcolo dall'editor | M14.4 |
+| Il calcolo dall'editor | M14.4 |
 | Le sonde di irradianza e di riflessione | M15 |

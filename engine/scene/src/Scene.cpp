@@ -69,8 +69,8 @@ std::vector<Entity> Scene::addAsset(const assets::SceneAsset& asset, const Asset
         {
             KAY_ASSERT_MSG(source.mesh < asset.meshes.size(),
                            "addAsset: a node places a mesh that does not exist");
-            m_world.add(entity,
-                        MeshInstance(placement.firstMesh + source.mesh, asset.meshes[source.mesh].bounds));
+            m_world.add(entity, MeshInstance(placement.firstMesh + source.mesh,
+                                             asset.meshes[source.mesh].bounds, source.lightmap));
         }
         if (source.light != assets::kNoIndex)
         {

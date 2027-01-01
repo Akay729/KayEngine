@@ -71,6 +71,8 @@ public struct LitSurface
     public float3 position;  // world space, meters
     public float3 normal;    // world space, unit
     public float3 baseColor; // linear
+    public float3 ambient;   // the luminance of what is around it, in cd/m²: SceneLights::ambientLuminance, or the
+                             // one of its lightmap
     public float occlusion;  // of the ambient light: 1 where nothing hides it
     public float roughness;  // perceptual
     public float metallic;
@@ -168,8 +170,8 @@ public float3 reflectedRadiance(SceneLights lights, LitSurface surface, float3 c
     let toCamera = normalize(cameraPosition - surface.position);
     // What the BRDF needs of the view, once for all the lights.
     let view = brdfView(material, surface.normal, toCamera);
-    var radiance = ambientRadiance(material, surface.normal, toCamera, lights.ambientLuminance,
-                                   surface.occlusion, lights.multipleBounces != 0);
+    var radiance = ambientRadiance(material, surface.normal, toCamera, surface.ambient, surface.occlusion,
+                                   lights.multipleBounces != 0);
     if (lights.clusterMaxLights == 0)
     {
         for (uint i = 0; i < lights.lightCount; ++i)

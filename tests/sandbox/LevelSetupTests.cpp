@@ -24,16 +24,20 @@
 #include "SceneSetup.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
+#include "cook/TestLightmaps.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
+#include "kay/core/Guid.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/import/LightmapFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
 #include "kay/physics/PhysicsLibrary.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Level.h"
 #include "kay/scene/Scene.h"
@@ -312,6 +316,88 @@ TEST_CASE("sandbox::SceneLoader: the two models of a level, each with its materi
     CAPTURE(reloader.status());
     CHECK(reloader.reloadCount() == 1);
     CHECK(reloader.status().starts_with("the materials in "));
+    CHECK(device->validationMessageCount() == 0u);
+}
+
+TEST_CASE("sandbox::SceneLoader: the lightmaps of a level, and those that take their place")
+{
+    LevelContent content;
+    for (LevelNode& node : content.level.nodes)
+    {
+        node.mass = 0.0f; // what moves has none
+    }
+    content.write(content.level);
+    content.cook();
+    content.folders.stream = true;
+    SceneSetup setup = content.setUp();
+    REQUIRE(setup.cooked->levelGuid.has_value());
+    const kay::Guid level = *setup.cooked->levelGuid;
+    kay::rhi::DeviceDesc desc;
+    desc.applicationName = "kay-tests";
+    std::optional<kay::rhi::Device> device = kay::rhi::Device::create(desc);
+    REQUIRE(device.has_value());
+    kay::render::GpuAssets assets(*device);
+    kay::render::GpuLightmaps lightmaps(*device);
+    const auto runUntil = [&device](const std::function<bool()>& done)
+    {
+        const kay::Stopwatch stopwatch;
+        while (!done() && stopwatch.elapsedSeconds() < 60.0)
+        {
+            device->updateUploads(); // beginFrame, on a device with a window
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE(done());
+    };
+    const auto load = [&]
+    {
+        kay::sandbox::SceneLoader loader(content.files, *content.jobs, assets);
+        const u32 first = loader.start(kay::sandbox::kCookedPath, setup.cooked->parts);
+        loader.startLightmaps(kay::sandbox::kCookedPath, level, lightmaps);
+        runUntil(
+            [&loader]
+            {
+                loader.update();
+                return loader.isDone();
+            });
+        return first;
+    };
+
+    // A level that kay-bake has not seen: none, and that is fine.
+    static_cast<void>(load());
+    CHECK(lightmaps.isEmpty());
+
+    // The loader has finished only when they are there too.
+    const std::filesystem::path file = content.scratch.path() / "levels" / "both.lightmaps";
+    kay::import::BakedLightmaps baked = kay::tests::testLightmaps(content.files, content.level);
+    REQUIRE(baked.places.size() > 2);
+    REQUIRE(kay::import::writeLightmapFile(file, baked, *content.jobs));
+    content.cook();
+    const u32 first = load();
+    CHECK_FALSE(lightmaps.isLoading());
+    for (const kay::import::BakedPlace& place : baked.places)
+    {
+        CHECK(lightmaps.find(place.place.node) != 0);
+    }
+
+    // kay-bake makes others, without one of the objects: they take the place of those in use.
+    kay::sandbox::ContentReloader reloader(content.files, *content.jobs, assets);
+    reloader.start(kay::sandbox::kCookedPath, *setup.cooked, assets.assetOf(first),
+                   kay::assets::kAnyImageSize);
+    reloader.followLightmaps(lightmaps);
+    REQUIRE(reloader.watch(
+        {content.scratch.path(), content.scratch.path() / kay::assets::kCookedFolder, KAY_COOK_COMMAND}));
+    const u32 removed = baked.places.back().place.node;
+    baked.places.pop_back();
+    REQUIRE(kay::import::writeLightmapFile(file, baked, *content.jobs));
+    runUntil(
+        [&reloader]
+        {
+            reloader.update(kay::assets::kAnyImageSize);
+            return reloader.reloadCount() == 1;
+        });
+    CHECK(reloader.status().starts_with("the lightmaps in "));
+    CHECK(lightmaps.find(removed) == 0);
+    CHECK(lightmaps.find(baked.places.front().place.node) != 0);
     CHECK(device->validationMessageCount() == 0u);
 }
 

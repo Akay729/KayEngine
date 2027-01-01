@@ -58,7 +58,8 @@ struct GBufferViewParams
 // format of hdr, whose place it takes: the program shows it instead of the final image. Colors and values
 // come out as they are stored: an albedo, a roughness of 0.5 as middle gray, a normal with x, y and z from -1
 // to 1 as red, green and blue from 0 to 1, the distance in gray up to the depth range. Where nothing was
-// drawn every view but the depth is black. Created after the Device and destroyed before it.
+// drawn every view but the depth is black. GBufferView::Lightmap is the exception: a light in cd/m², for the
+// program to show with an exposure and a tonemapping. Created after the Device and destroyed before it.
 class GBufferViewPass
 {
 public:

@@ -22,6 +22,7 @@
 #include "kay/platform/FileWatcher.h"
 #include "kay/platform/Process.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 
 namespace kay
 {
@@ -54,6 +55,9 @@ public:
     // From now on the images and the materials of `asset` follow the files of `content`, in `folder`, of
     // which it is made. Its images have been loaded, or are being loaded, with `maxImageSize`.
     void start(std::string_view folder, CookedContent content, u32 asset, u32 maxImageSize);
+    // Also the lightmaps of the level, which are in `lightmaps` or on their way there: when kay-bake makes
+    // others, they take their place. After start, for a level of the content; `lightmaps` must outlive this.
+    void followLightmaps(render::GpuLightmaps& lightmaps);
     // Starts to watch the sources. False, after logging why, when they cannot be: then nothing is made again.
     bool watch(ContentSources sources);
     [[nodiscard]] bool isWatching() const { return m_watcher.has_value(); }
@@ -90,6 +94,7 @@ private:
 
     const io::FileSystem& m_files;
     render::GpuAssets& m_assets;
+    render::GpuLightmaps* m_lightmaps = nullptr; // with followLightmaps
 
     std::string m_folder;
     CookedContent m_content;
@@ -100,6 +105,7 @@ private:
     std::vector<std::optional<std::filesystem::file_time_type>> m_sceneTimes;
     std::vector<std::optional<std::filesystem::file_time_type>> m_meshTimes;
     std::vector<std::optional<std::filesystem::file_time_type>> m_imageTimes;
+    std::optional<std::filesystem::file_time_type> m_lightmapsTime;
 
     ContentSources m_sources;
     std::optional<platform::FileWatcher> m_watcher;
@@ -110,6 +116,7 @@ private:
     u32 m_loadedImages = 0;
     u32 m_failedImages = 0; // of those
     bool m_loadedMaterials = false;
+    bool m_loadedLightmaps = false;
     Stopwatch m_stopwatch; // since the change that is being made or loaded
     f64 m_cookingMilliseconds = 0.0;
 

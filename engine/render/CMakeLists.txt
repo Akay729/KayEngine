@@ -18,6 +18,7 @@ target_sources(kay-render
         src/GBufferPass.cpp
         src/GBufferViewPass.cpp
         src/GpuAssets.cpp
+        src/GpuLightmaps.cpp
         src/GpuTypes.h
         src/ImGuiRenderer.cpp
         src/LightClustersPass.cpp
@@ -52,6 +53,7 @@ target_sources(kay-render
             include/kay/render/GBufferPass.h
             include/kay/render/GBufferViewPass.h
             include/kay/render/GpuAssets.h
+            include/kay/render/GpuLightmaps.h
             include/kay/render/ImGuiRenderer.h
             include/kay/render/LightClustersPass.h
             include/kay/render/LightingPass.h

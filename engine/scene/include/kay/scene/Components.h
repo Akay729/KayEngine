@@ -74,10 +74,15 @@ class MeshInstance
 public:
     // `mesh` is the program's number for the mesh, for example its index in the list of meshes it loaded on
     // the GPU; the scene only passes it on. `bounds` is the box around the mesh, in the space of the entity,
-    // which says in which cells it is: without one, in none.
-    explicit MeshInstance(u32 mesh, const math::Aabb& bounds = {}) : m_bounds(bounds), m_mesh(mesh) {}
+    // which says in which cells it is: without one, in none. `lightmap` is who it is in the lightmaps of its
+    // level (assets::Node::lightmap), passed on too; 0: it has none.
+    explicit MeshInstance(u32 mesh, const math::Aabb& bounds = {}, u32 lightmap = 0)
+        : m_bounds(bounds), m_mesh(mesh), m_lightmap(lightmap)
+    {
+    }
 
     [[nodiscard]] u32 mesh() const { return m_mesh; }
+    [[nodiscard]] u32 lightmap() const { return m_lightmap; }
     [[nodiscard]] const math::Aabb& bounds() const { return m_bounds; }
     // The cells of the level where it is, in order, as of the last updateTransforms: all those its box goes
     // into. None when it is outside of every cell, such as the outer walls of a building, or its size is not
@@ -90,6 +95,7 @@ private:
     math::Aabb m_bounds;
     std::vector<u32> m_cells;
     u32 m_mesh = 0;
+    u32 m_lightmap = 0;
     bool m_placed = false; // the scene has looked for its cells at least once
 };
 

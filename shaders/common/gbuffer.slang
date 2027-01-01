@@ -8,6 +8,8 @@
 //   1 normal    RG16_SNORM     world-space normal, octahedral (octahedralEncode)
 //   2 material  RGBA8_UNORM    roughness, metallic, shading model (0: standard), free
 //   3 hdr       RGBA16_SFLOAT  emitted light; the lighting pass adds the reflected light to it
+//   indirect    B10G11R11      only in the frames that show lightmaps: their light, as the luminance that the
+//                              same light from all around would have; 0 where there is none
 //   depth       D32_SFLOAT     reversed Z
 module gbuffer;
 

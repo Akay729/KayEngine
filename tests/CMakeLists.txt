@@ -28,6 +28,7 @@ add_executable(kay-tests
     bake/LightmapSeamsTests.cpp
     bake/PathTracerTests.cpp
     cook/ContentFixture.h
+    cook/TestLightmaps.h
     cook/CookerTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp
@@ -110,6 +111,7 @@ add_executable(kay-tests
     render/ImGuiRendererTests.cpp
     render/LightClustersTests.cpp
     render/LightingTests.cpp
+    render/LightmapTests.cpp
     render/LightmapViewTests.cpp
     render/MsaaTests.cpp
     render/RenderCVarsTests.cpp

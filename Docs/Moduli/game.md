@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::audio`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `GameCVars.h` |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `LevelLightmaps.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
@@ -30,6 +30,7 @@
 - **`ContactSounds`:** i suoni di ciò che si tocca, cioè passi, atterraggi e urti, scelti dalla superficie.
 - **`SoundEmitter`:** il componente di ciò che suona, con il sistema `updateSounds`.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
+- **`streamLightmaps` e `loadLightmaps`:** portano le [lightmap](bake.md) di un livello sulla GPU.
 - **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
 
 ## Come si usa
@@ -357,6 +358,19 @@ mixer.update();
 - Con le [celle visibili](scene.md#cosa-si-vede-da-qui), che si possono omettere, lascia fuori ciò che sta solo in quelle che non si vedono. Restano gli oggetti che la luce con l'ombra raggiunge, segnati `shadowOnly`. Il risultato, `HiddenFromView`, dice quanti ne ha tolti.
 - Ogni istanza porta anche dov'era disegnata nel frame prima. La camera del frame prima la ricorda il programma (`RenderCamera::previousClipFromWorld`), come lo sfondo e i secondi passati.
 - `renderLight` traduce una luce sola.
+
+### Le lightmap di un livello
+
+```cpp
+#include "kay/game/LevelLightmaps.h"
+
+// Mentre i frame vanno avanti: le immagini arrivano una alla volta.
+kay::game::streamLightmaps(lettore, files, "content:/.cooked", guidDelLivello, gpuLightmaps);
+// Oppure tutte subito, prima del primo frame.
+kay::game::loadLightmaps(files, "content:/.cooked", guidDelLivello, gpuLightmaps);
+```
+
+Aprono ciò che [`kay-cook`](cook.md) ha fatto delle lightmap del livello e lo danno a [`render::GpuLightmaps`](render.md#le-lightmap). Un livello mai passato da `kay-bake` non ne ha: non è un errore, e `gpuLightmaps` resta vuoto. Se un file è rovinato restituiscono `false`, con il motivo nel log, e non cambia niente.
 
 ## Regole
 

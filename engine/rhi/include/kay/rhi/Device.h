@@ -383,6 +383,10 @@ public:
     // (shaders/common/bindless.slang): in gTextures, or in gTexturesMultisampled for a texture of more than
     // one sample.
     [[nodiscard]] u32 textureIndex(TextureHandle texture) const;
+    // Whether a texture of `format` can be drawn into, as a color or depth attachment, and read by shaders
+    // afterwards. True for the formats of the G-buffer, which Vulkan guarantees; false for the compressed
+    // ones.
+    [[nodiscard]] bool canDrawInto(Format format) const;
     // The samples per pixel a texture of `format` can have when it is both drawn into, as a color or depth
     // attachment, and read by shaders: a mask in which each supported count is its own bit (1, 2, 4, 8), so
     // `(supportedSampleCounts(format) & 4) != 0` tells whether 4 samples work. It always includes 1, and 4

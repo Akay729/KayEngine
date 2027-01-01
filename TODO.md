@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; anche M14.3 è fatta: denoiser, cuciture, compressione, e il programma `kay-bake` che salva le lightmap di un livello. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; anche M14.3 è fatta: denoiser, cuciture, compressione, e il programma `kay-bake` che salva le lightmap di un livello. Di M14.4 sono fatti i modi delle luci e le lightmap nel gioco; mancano il calcolo dall'editor e il confronto con un'immagine salvata. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -5979,9 +5979,9 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 
 **Lavoro**
 
-- [ ] `render`: lightmap nel pass "GBuffer", modi delle luci nel pass "Lighting", vista di debug "Lightmap".
+- [x] `render`: lightmap nel pass "GBuffer", modi delle luci nel pass "Lighting", vista di debug "Lightmap".
 - [ ] Editor: pannello "Bake".
-- [x] `kay-bake` a riga di comando (fatto in M14.3). Resta da seguire i modi delle luci.
+- [x] `kay-bake` a riga di comando (fatto in M14.3), con i modi delle luci.
 - [ ] Misure del calcolo nella stanza, sulla RTX 4060 e, se le ray query ci sono, sulla 610M.
 
 **Test**
@@ -6003,6 +6003,15 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 - `assets::Light::bakeMode` e `scene::LevelNode::bakeEmission`, tutti e due nel livello e nell'ispettore dell'editor. Le luci dei file glTF non hanno un modo, perché le lightmap sono solo dei livelli.
 - Nel livello di prova le 31 plafoniere stanno esattamente su una lampada, e i 24 pezzi di corridoio attorno alle loro 17: la loro luce non entra più nel calcolo. Le altre superfici luminose sì.
 - Una lampada *Baked* illumina anche nel gioco finché il livello non ha le lightmap, o sono spente: altrimenti la stanza sarebbe buia (seconda parte).
+
+*1º gennaio 2027, seconda parte: le lightmap nel gioco.*
+
+- `render::GpuLightmaps` porta le pagine sulla GPU e dice dove ogni oggetto ha la sua; `game::streamLightmaps` la riempie dai file cotti. Le nuove prendono il posto delle vecchie solo quando sono complete, così la sandbox mostra da sola ciò che `kay-bake` ha appena finito.
+- La luce passa dal target `indirect`, di 4 byte per pixel. Provato anche a 8 byte: 0,88 ms invece di 0,50, e nell'immagine non si vede differenza.
+- **Il rilievo delle normal map** viene dalla direzione media della luce. La formula è esatta per una lampada sola e per mezzo spazio di luce uguale; in mezzo sfuma, e non salta quando la direzione è incerta.
+- **Anche il riflesso** usa la luce della lightmap, al posto di quella uniforme. Fino a M15.2 è il meglio che si può fare senza sonde.
+- Ciò che si muove tiene la luce uniforme fino a M15.1. Nella stanza si nota un po' sulla lampada a sospensione.
+- **Controllato:** le undici viste di confronto, senza lightmap, sono identiche a prima.
 
 ---
 

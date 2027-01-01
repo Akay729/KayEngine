@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -13,14 +14,18 @@
 
 #include "../rhi/PresentFixture.h"
 #include "AllocationCounter.h"
+#include "kay/assets/Image.h"
+#include "kay/assets/Lightmaps.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
+#include "kay/core/Guid.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/DebugDraw.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -104,6 +109,29 @@ constexpr f32 kDeltaSeconds = 1.0f / 60.0f;
     return view;
 }
 
+// A page of one black block, for the object 1.
+void loadBlackLightmap(kay::render::GpuLightmaps& lightmaps)
+{
+    kay::assets::Lightmaps description;
+    description.pages.push_back({4, 4, kay::Guid{1, 2}, kay::Guid{3, 4}});
+    description.places.push_back({1, 0, 0, 0, 4, 4});
+    const u32 loading = lightmaps.begin(description);
+    for (const auto which : {kay::render::LightmapImage::Light, kay::render::LightmapImage::Direction})
+    {
+        const auto image = std::make_shared<kay::assets::Image>();
+        image->width = 4;
+        image->height = 4;
+        image->format = which == kay::render::LightmapImage::Light ? kay::assets::PixelFormat::Bc6h
+                                                                   : kay::assets::PixelFormat::Bc7;
+        image->colorSpace = kay::assets::ColorSpace::Linear;
+        image->levels = kay::assets::imageLevels(image->format, 4, 4, 1);
+        image->pixels.resize(image->levels[0].size);
+        lightmaps.setImage(loading, 0, which, image);
+    }
+    lightmaps.waitForUploads();
+    REQUIRE_FALSE(lightmaps.isEmpty());
+}
+
 // The camera and the cube at frame `frame`: both move, so that every frame writes new data.
 void moveScene(RenderView& view, u32 frame)
 {
@@ -129,6 +157,7 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     bool debugShapes = false;
     // With more than one, several threads record the draws of "GBuffer" and "Shadow".
     u32 threads = 1;
+    bool withLightmaps = false;
     SUBCASE("the default settings, with the TAA") {}
     SUBCASE("the draws recorded by several threads")
     {
@@ -156,6 +185,10 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     {
         settings.gbufferView = GBufferView::LightmapUv;
     }
+    SUBCASE("the lightmaps, one of which has all the light of a lamp")
+    {
+        withLightmaps = true;
+    }
 
     kay::tests::PresentFixture fixture;
     REQUIRE(fixture.create(false));
@@ -177,6 +210,16 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     const kay::render::GraphRecording recording{&*jobs, /*minDrawsPerPart=*/1};
 
     RenderView view = sceneView(*mesh);
+    kay::render::GpuLightmaps lightmaps(device);
+    if (withLightmaps)
+    {
+        loadBlackLightmap(lightmaps);
+        for (kay::render::RenderInstance& instance : view.instances)
+        {
+            instance.lightmap = 1;
+        }
+        view.lights.back().bakeMode = kay::assets::BakeMode::Baked;
+    }
     DebugDraw debugDraw;
     kay::render::RenderGraph graph;
     kay::render::TexturePool pool(device);
@@ -192,7 +235,7 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
         const kay::render::GraphTexture backbuffer =
             graph.importTexture(device.backbuffer(), kay::rhi::TextureState::ColorAttachment, "Backbuffer");
         const std::optional<kay::render::FrameResult> result = renderer->addFrame(
-            graph, {backbuffer, device.backbufferSize()}, view, assets, settings, &debugDraw);
+            graph, {backbuffer, device.backbufferSize()}, view, assets, settings, &debugDraw, &lightmaps);
         kay::rhi::CommandList commands = device.commandList();
         return result.has_value() && graph.execute(pool, commands, recording);
     };

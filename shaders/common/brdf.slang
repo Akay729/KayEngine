@@ -180,13 +180,13 @@ public float specularOcclusion(float occlusion, float nDotV, float alpha)
     return saturate(pow(nDotV + occlusion, exp2(-16.0 * alpha - 1.0)) - 1.0 + occlusion);
 }
 
-// The light a surface sends toward v from a uniform environment of `luminance` cd/m² all around, of which
+// The light a surface sends toward v from a uniform environment of `luminance`, in cd/m², all around, of which
 // `occlusion` is the part that nothing hides: 1 for all of it. Like the specular lobe and the diffuse one of
 // evaluateBrdf, the diffuse part gets the light the specular part does not reflect: with no occlusion a white
 // surface sends back exactly the luminance of a white environment (the white furnace test), a metal only its
 // specular part. `multipleBounces` adds the light that the surfaces around send back
 // (multiBounceOcclusion).
-public float3 ambientRadiance(BrdfMaterial material, float3 n, float3 v, float luminance, float occlusion,
+public float3 ambientRadiance(BrdfMaterial material, float3 n, float3 v, float3 luminance, float occlusion,
                               bool multipleBounces)
 {
     let nDotV = max(dot(n, v), kMinNDotV);

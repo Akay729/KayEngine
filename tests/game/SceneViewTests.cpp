@@ -61,7 +61,7 @@ TEST_CASE("game::fillRenderView: the camera, instances and lights of the scene, 
     const Entity parent = createEntity(scene, {}, glm::translate(Mat4(1.0f), Vec3(2.0f, 0.0f, 0.0f)));
     const Entity child = createEntity(scene, parent, glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f)));
     scene.world().add(parent, MeshInstance(3));
-    scene.world().add(child, MeshInstance(4));
+    scene.world().add(child, MeshInstance(4, {}, 12));
     // A spot light 4 m up, turned to shine down: its -Z axis becomes -Y. The scale lengthens the axis, and
     // the direction must still come out of unit length.
     const Entity lamp =
@@ -106,6 +106,8 @@ TEST_CASE("game::fillRenderView: the camera, instances and lights of the scene, 
     checkNear(Vec3(instances[0].world[3]), {2.0f, 0.0f, 0.0f});
     CHECK(instances[1].mesh == 4);
     checkNear(Vec3(instances[1].world[3]), {2.0f, 1.0f, 0.0f});
+    CHECK(instances[0].lightmap == 0);
+    CHECK(instances[1].lightmap == 12);
 
     REQUIRE(view.lights.size() == 1);
     const kay::render::RenderLight& light = view.lights[0];

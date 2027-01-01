@@ -86,6 +86,10 @@ struct FrameLights
 // ShadowSettings; the point moves first along its normal by the normal offset, against acne. With the lists
 // of LightClustersPass (params.clusters) a pixel computes only the lights that reach its cluster.
 //
+// Where the surface has a lightmap (GBufferTargets::indirect), its light takes the place of the uniform
+// ambient one, for both parts: the surroundings of the point are as bright as the light that reaches it. The
+// same occlusions darken it.
+//
 // With a multisampled G-buffer (GBufferTargets::samples > 1) two passes write all of hdr, without blending,
 // with the emitted light of multisampledHdr: "Lighting" computes every pixel from its sample 0 and marks, in
 // a depth target of one sample, the pixels whose samples may hold different surfaces

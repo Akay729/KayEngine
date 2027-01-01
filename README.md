@@ -200,7 +200,7 @@ Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug 
 ./build/release/bin/kay-bake content levels/room.level.json
 ```
 
-[`kay-bake`](Docs/Moduli/bake.md) calcola la luce che rimbalza tra gli oggetti fermi di un livello e la scrive accanto a lui. Serve una GPU con le ray query; su quelle AMD che non ne hanno l'hardware si prova con `RADV_EXPERIMENTAL=emulate_rt` davanti al comando. Il gioco userà il risultato da M14.4.
+[`kay-bake`](Docs/Moduli/bake.md) calcola la luce che rimbalza tra gli oggetti fermi di un livello e la scrive accanto a lui. Serve una GPU con le ray query; su quelle AMD che non ne hanno l'hardware si prova con `RADV_EXPERIMENTAL=emulate_rt` davanti al comando. Dopo un altro giro di `kay-cook`, o della build, la sandbox le mostra.
 
 ### Camminare
 

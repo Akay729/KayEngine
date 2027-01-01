@@ -71,9 +71,9 @@ constexpr u64 kVelocityBytes = 4;
 
 } // namespace
 
-struct GBufferPass::Impl
+// The pipelines without the target `indirect`, or with it.
+struct ShaderPipelines
 {
-    rhi::Device* device = nullptr;
     // For the pipelines created after create: the SPIR-V, and the file it is read from again, so that a
     // pipeline created after F5 has the shader of the others.
     std::vector<std::byte> shader;
@@ -81,6 +81,13 @@ struct GBufferPass::Impl
     // By sampleCountIndex; empty until preparePipelines.
     std::array<PipelineSet, kSampleCountCount> pipelines{};
     std::array<bool, kSampleCountCount> created{};
+};
+
+struct GBufferPass::Impl
+{
+    rhi::Device* device = nullptr;
+    rhi::Format indirectFormat = rhi::Format::Undefined;
+    std::array<ShaderPipelines, 2> shaders; // without the lightmaps, and with them
     // About the last addPass: the parts to draw, which its pass function records.
     VisibleParts visible;
     // With the velocity of the moving parts only: within each pipeline variant, the parts that move after the
@@ -108,10 +115,11 @@ struct GBufferPass::Impl
                   });
     }
 
-    // Creates the pipelines of `samples` from `spirv`; false (logged) when one cannot be created.
-    bool createPipelines(u32 samples, std::span<const std::byte> spirv)
+    // Creates the pipelines of `samples`; false (logged) when one cannot be created.
+    bool createPipelines(u32 samples, bool lightmaps)
     {
-        PipelineSet& set = pipelines[sampleCountIndex(samples)];
+        ShaderPipelines& source = shaders[lightmaps ? 1 : 0];
+        PipelineSet& set = source.pipelines[sampleCountIndex(samples)];
         for (usize mode = 0; mode < kVelocityModeCount; ++mode)
         {
             const bool written = static_cast<VelocityMode>(mode) == VelocityMode::Written;
@@ -120,8 +128,8 @@ struct GBufferPass::Impl
             {
                 const PartVariant variant = PartVariant::fromIndex(index);
                 rhi::GraphicsPipelineDesc pipelineDesc;
-                pipelineDesc.shader = spirv;
-                pipelineDesc.shaderPath = shaderPath;
+                pipelineDesc.shader = source.shader;
+                pipelineDesc.shaderPath = source.shaderPath;
                 pipelineDesc.vertexEntryPoint = written ? "vsMainVelocity" : "vsMain";
                 // With MSAA the masked materials turn their alpha into coverage instead of discarding.
                 const char* masked = !variant.masked ? "" : (samples > 1 ? "MaskedCoverage" : "Masked");
@@ -129,13 +137,17 @@ struct GBufferPass::Impl
                     std::format("psMain{}{}", masked, written ? "Velocity" : "");
                 pipelineDesc.colorFormats = {kGBufferAlbedoFormat, kGBufferNormalFormat,
                                              kGBufferMaterialFormat, kGBufferHdrFormat};
-                if (written || kept)
+                if (lightmaps)
                 {
-                    pipelineDesc.colorFormats.push_back(kGBufferVelocityFormat);
+                    pipelineDesc.colorFormats.push_back(indirectFormat);
                 }
                 if (kept)
                 {
-                    pipelineDesc.keptColorTargets = 1u << 4; // the velocity
+                    pipelineDesc.keptColorTargets = 1u << pipelineDesc.colorFormats.size(); // the velocity
+                }
+                if (written || kept)
+                {
+                    pipelineDesc.colorFormats.push_back(kGBufferVelocityFormat);
                 }
                 pipelineDesc.depthFormat = kGBufferDepthFormat;
                 pipelineDesc.samples = samples;
@@ -143,24 +155,24 @@ struct GBufferPass::Impl
                 pipelineDesc.depthWrite = true;
                 pipelineDesc.cullMode = variant.cullMode;
                 pipelineDesc.debugName = std::format(
-                    "GBuffer, cull {}{}{}{}", cullName(variant.cullMode), variant.masked ? ", masked" : "",
-                    written ? ", velocity" : (kept ? ", velocity kept" : ""),
+                    "GBuffer, cull {}{}{}{}{}", cullName(variant.cullMode), variant.masked ? ", masked" : "",
+                    written ? ", velocity" : (kept ? ", velocity kept" : ""), lightmaps ? ", lightmaps" : "",
                     samples > 1 ? std::format(", {} samples", samples) : std::string());
                 set[mode][index] = device->createGraphicsPipeline(pipelineDesc);
                 if (!set[mode][index])
                 {
-                    destroy(samples);
+                    destroy(source, samples);
                     return false; // createGraphicsPipeline has logged why
                 }
             }
         }
-        created[sampleCountIndex(samples)] = true;
+        source.created[sampleCountIndex(samples)] = true;
         return true;
     }
 
-    void destroy(u32 samples)
+    void destroy(ShaderPipelines& source, u32 samples)
     {
-        PipelineSet& set = pipelines[sampleCountIndex(samples)];
+        PipelineSet& set = source.pipelines[sampleCountIndex(samples)];
         for (const auto& group : set)
         {
             for (const rhi::PipelineHandle pipeline : group)
@@ -169,20 +181,29 @@ struct GBufferPass::Impl
             }
         }
         set = {};
-        created[sampleCountIndex(samples)] = false;
+        source.created[sampleCountIndex(samples)] = false;
     }
 
     void destroy()
     {
-        for (const u32 samples : {1u, 2u, 4u, 8u})
+        for (ShaderPipelines& source : shaders)
         {
-            destroy(samples);
+            for (const u32 samples : {1u, 2u, 4u, 8u})
+            {
+                destroy(source, samples);
+            }
         }
     }
 };
 
+rhi::Format gbufferIndirectFormat(const rhi::Device& device)
+{
+    return device.canDrawInto(rhi::Format::Rg11b10Float) ? rhi::Format::Rg11b10Float
+                                                         : rhi::Format::Rgba16Float;
+}
+
 GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size, rhi::TextureUsage extraUsage,
-                                    bool velocity, u32 samples)
+                                    bool velocity, u32 samples, rhi::Format indirect)
 {
     KAY_ASSERT_MSG(samples == 1 || samples == 2 || samples == 4 || samples == 8, "{} samples", samples);
     const auto target = [&](rhi::Format format, const char* name, u32 count)
@@ -205,6 +226,10 @@ GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
         targets.velocity =
             target(kGBufferVelocityFormat, multisampled ? "Velocity (MSAA)" : "Velocity", samples);
     }
+    if (indirect != rhi::Format::Undefined)
+    {
+        targets.indirect = target(indirect, multisampled ? "Indirect (MSAA)" : "Indirect", samples);
+    }
     if (multisampled)
     {
         targets.multisampledHdr = target(kGBufferHdrFormat, "HDR (MSAA)", samples);
@@ -218,8 +243,9 @@ GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
 u32 msaaSampleCounts(const rhi::Device& device)
 {
     u32 counts = ~0u;
-    for (const rhi::Format format : {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat,
-                                     kGBufferHdrFormat, kGBufferDepthFormat, kGBufferVelocityFormat})
+    for (const rhi::Format format :
+         {kGBufferAlbedoFormat, kGBufferNormalFormat, kGBufferMaterialFormat, kGBufferHdrFormat,
+          kGBufferDepthFormat, kGBufferVelocityFormat, gbufferIndirectFormat(device)})
     {
         counts &= device.supportedSampleCounts(format);
     }
@@ -248,10 +274,11 @@ u32 nearestSampleCount(u32 supported, u32 requested)
     return nearest;
 }
 
-u64 gbufferBytes(platform::Extent2D size, bool velocity, u32 samples)
+u64 gbufferBytes(platform::Extent2D size, bool velocity, u32 samples, rhi::Format indirect)
 {
     const u64 pixels = u64{size.width} * size.height;
-    u64 perPixel = samples * (kGBufferSampleBytes + (velocity ? kVelocityBytes : 0));
+    u64 perPixel = samples * (kGBufferSampleBytes + (velocity ? kVelocityBytes : 0) +
+                              rhi::formatBytesPerPixel(indirect)); // 0 for Undefined
     if (samples > 1)
     {
         perPixel +=
@@ -264,32 +291,38 @@ std::optional<GBufferPass> GBufferPass::create(rhi::Device& device, const GBuffe
 {
     auto impl = std::make_unique<Impl>();
     impl->device = &device;
-    impl->shader.assign(desc.shader.begin(), desc.shader.end());
-    impl->shaderPath = desc.shaderPath;
-    if (!impl->createPipelines(1, impl->shader))
+    impl->indirectFormat = gbufferIndirectFormat(device);
+    impl->shaders[0].shader.assign(desc.shader.begin(), desc.shader.end());
+    impl->shaders[0].shaderPath = desc.shaderPath;
+    impl->shaders[1].shader.assign(desc.lightmapShader.begin(), desc.lightmapShader.end());
+    impl->shaders[1].shaderPath = desc.lightmapShaderPath;
+    if (!impl->createPipelines(1, false))
     {
         return std::nullopt;
     }
     return GBufferPass(std::move(impl));
 }
 
-bool GBufferPass::preparePipelines(u32 samples)
+bool GBufferPass::preparePipelines(u32 samples, bool lightmaps)
 {
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
-    if (impl.created[sampleCountIndex(samples)])
+    ShaderPipelines& source = impl.shaders[lightmaps ? 1 : 0];
+    if (source.created[sampleCountIndex(samples)])
     {
         return true;
     }
+    KAY_ASSERT_MSG(!source.shader.empty(),
+                   "GBufferPass::preparePipelines: lightmaps need GBufferPassDesc::lightmapShader");
     // The file again, if there is one: F5 may have changed it since create.
-    if (!impl.shaderPath.empty())
+    if (!source.shaderPath.empty())
     {
-        if (std::optional<std::vector<std::byte>> current = readBinaryFile(impl.shaderPath))
+        if (std::optional<std::vector<std::byte>> current = readBinaryFile(source.shaderPath))
         {
-            impl.shader = std::move(*current);
+            source.shader = std::move(*current);
         }
     }
-    return impl.createPipelines(samples, impl.shader);
+    return impl.createPipelines(samples, lightmaps);
 }
 
 GBufferPass::GBufferPass(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
@@ -334,8 +367,12 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     }
     // With MSAA the light and the depth go into their multisampled targets, then into hdr and depth.
     const bool multisampled = targets.samples > 1;
-    KAY_ASSERT_MSG(impl.created[sampleCountIndex(targets.samples)],
-                   "GBufferPass::addPass: call preparePipelines({}) first", targets.samples);
+    const bool withLightmaps = targets.indirect.isValid();
+    KAY_ASSERT_MSG(impl.shaders[withLightmaps ? 1 : 0].created[sampleCountIndex(targets.samples)],
+                   "GBufferPass::addPass: call preparePipelines({}, {}) first", targets.samples,
+                   withLightmaps);
+    KAY_ASSERT_MSG(!withLightmaps || (params.lightmaps != nullptr && !params.lightmaps->isEmpty()),
+                   "GBufferPass::addPass: the target indirect needs lightmaps");
     const GraphTexture hdr = multisampled ? targets.multisampledHdr : targets.hdr;
     const GraphTexture depth = multisampled ? targets.multisampledDepth : targets.depth;
     PassBuilder pass = graph.addPass(kName);
@@ -344,6 +381,10 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
         .colorAttachment(targets.material, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .colorAttachment(hdr, rhi::LoadOp::Clear, background)
         .depthAttachment(depth, rhi::LoadOp::Clear);
+    if (withLightmaps)
+    {
+        pass.colorAttachment(targets.indirect, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
+    }
     const bool withVelocity = targets.velocity.isValid();
     const bool movingOnly = withVelocity && params.velocityOfMovingPartsOnly;
     if (withVelocity)
@@ -379,13 +420,18 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
     shared.draw.materials = impl.device->bufferAddress(assets.materialBuffer());
     shared.draw.emissiveScale = params.emissiveScale;
     shared.samples = targets.samples;
+    if (withLightmaps)
+    {
+        shared.lightmapPlaces = impl.device->bufferAddress(params.lightmaps->places());
+    }
     pass.executeDraws(
         static_cast<u32>(impl.visible.parts.size()),
-        [&impl, &geometry, &assets, shared, withVelocity, movingOnly](rhi::CommandList& commands, u32 begin,
-                                                                      u32 end)
+        [&impl, &geometry, &assets, shared, withVelocity, movingOnly,
+         withLightmaps](rhi::CommandList& commands, u32 begin, u32 end)
         {
             GBufferPushConstants constants = shared; // every part of the draws changes its own
-            const PipelineSet& set = impl.pipelines[sampleCountIndex(constants.samples)];
+            const PipelineSet& set =
+                impl.shaders[withLightmaps ? 1 : 0].pipelines[sampleCountIndex(constants.samples)];
             const auto& none = set[static_cast<usize>(VelocityMode::None)];
             const auto& written = set[static_cast<usize>(VelocityMode::Written)];
             const auto& kept = set[static_cast<usize>(VelocityMode::Kept)];
@@ -408,11 +454,19 @@ void GBufferPass::addPass(RenderGraph& graph, const GBufferTargets& targets, u64
                 {
                     commands.bindIndexBuffer(mesh.indices, rhi::IndexType::U32);
                     constants.draw.vertices = impl.device->bufferAddress(mesh.vertices);
+                    if (withLightmaps)
+                    {
+                        // Without a layout the shader does not use them, but llvmpipe reads the address all
+                        // the same: it must be a valid one.
+                        constants.lightmapUvs =
+                            impl.device->bufferAddress(mesh.lightmapUvs ? mesh.lightmapUvs : mesh.vertices);
+                    }
                     boundMesh = part.mesh;
                 }
                 constants.draw.instance = part.instance;
                 constants.draw.material = mesh.parts[part.part].material;
                 constants.draw.flags = part.mirrored ? kInstanceMirrored : 0u;
+                constants.lightmap = part.lightmap;
                 commands.pushConstants(constants);
                 commands.drawIndexed(visible.indexCount, 1, visible.firstIndex);
             }
@@ -440,7 +494,8 @@ u64 GBufferPass::triangleCount() const
 u64 GBufferPass::systemMemoryBytes() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return heapBytes(m_impl->shader) + heapBytes(m_impl->visible.parts);
+    return heapBytes(m_impl->shaders[0].shader) + heapBytes(m_impl->shaders[1].shader) +
+           heapBytes(m_impl->visible.parts);
 }
 
 } // namespace kay::render

@@ -104,6 +104,10 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
     {
         pass.read(targets.velocity);
     }
+    if (targets.indirect)
+    {
+        pass.read(targets.indirect);
+    }
     if (targets.samples > 1)
     {
         pass.read(targets.multisampledDepth); // for the view "MSAA edges"
@@ -130,6 +134,10 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
                 if (targets.velocity)
                 {
                     constants.velocity = device->textureIndex(graph.texture(targets.velocity));
+                }
+                if (targets.indirect)
+                {
+                    constants.indirect = device->textureIndex(graph.texture(targets.indirect));
                 }
                 if (targets.samples > 1)
                 {

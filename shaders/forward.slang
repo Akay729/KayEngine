@@ -36,6 +36,7 @@ float4 shade(VertexOutput input, bool isFrontFace)
     lit.position = worldPosition(frame, input.position.xy, input.position.z);
     lit.normal = surface.normal;
     lit.baseColor = surface.baseColor;
+    lit.ambient = float3(lights.ambientLuminance);
     // Of the material's map alone: the ambient occlusion of the frame is that of the surface behind.
     lit.occlusion = surface.occlusion;
     lit.roughness = surface.roughness;

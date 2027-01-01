@@ -51,6 +51,8 @@ struct RenderInstance
     // The camera cannot see it, as an object in a room behind a wall, but the light that casts the shadow
     // can: only the shadow map has it (ShadowPass).
     bool shadowOnly = false;
+    // Who it is in the lightmaps (GpuLightmaps), assets::LightmapPlace::node; 0: it has none.
+    u32 lightmap = 0;
 };
 
 // A light in world space (KHR_lights_punctual, as assets::Light).
@@ -67,7 +69,8 @@ struct RenderLight
     // Casts a shadow, through a shadow map (ShadowPass). Only a spot light can, and only one per frame: the
     // first such spot among the lights LightingPass uses. Off by default: the program chooses the light.
     bool castsShadow = false;
-    // What the lightmaps have of it.
+    // What the lightmaps have of it. With BakeMode::Baked they have everything: the frames that show them
+    // leave the light out.
     assets::BakeMode bakeMode = assets::BakeMode::Mixed;
 };
 

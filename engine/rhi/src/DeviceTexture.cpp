@@ -40,6 +40,7 @@ FormatBlock formatBlock(Format format)
         case Format::Rgba8Unorm:
         case Format::Rgba8Srgb:
         case Format::Bgra8Srgb:
+        case Format::Rg11b10Float:
         case Format::Rg16Snorm:
         case Format::Rg16Float:
         case Format::R32Float:
@@ -91,6 +92,8 @@ VkFormat toVkFormat(Format format)
             return VK_FORMAT_B8G8R8A8_SRGB;
         case Format::Rgba16Float:
             return VK_FORMAT_R16G16B16A16_SFLOAT;
+        case Format::Rg11b10Float:
+            return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
         case Format::Rg16Snorm:
             return VK_FORMAT_R16G16_SNORM;
         case Format::Rg16Float:
@@ -1004,6 +1007,19 @@ u32 Device::textureIndex(TextureHandle texture) const
                        hasUsage(record->usage, TextureUsage::Storage),
                    "textureIndex: the texture is neither Sampled nor Storage");
     return texture.index();
+}
+
+bool Device::canDrawInto(Format format) const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    KAY_ASSERT_MSG(format != Format::Undefined, "canDrawInto: undefined format");
+    const VkFormatFeatureFlags needed = formatFeatures(
+        (isDepthFormat(format) ? TextureUsage::DepthAttachment : TextureUsage::ColorAttachment) |
+        TextureUsage::Sampled);
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(m_impl->device.physical_device.physical_device, toVkFormat(format),
+                                        &properties);
+    return (properties.optimalTilingFeatures & needed) == needed;
 }
 
 u32 Device::supportedSampleCounts(Format format) const

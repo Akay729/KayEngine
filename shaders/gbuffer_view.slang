@@ -24,14 +24,15 @@ static const uint kViewShadowMap = 8;
 static const uint kViewVelocity = 9;
 static const uint kViewMsaaEdges = 10;
 static const uint kViewLightCount = 11;
+static const uint kViewLightmap = 13;
 
 // The movement, in pixels a frame, that kViewVelocity shows with full red or green (render::kVelocityViewPixels).
 static const float kVelocityViewPixels = 8.0;
 
-// Scalar layout, 72 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
+// Scalar layout, 80 bytes: frame at 0, albedo at 8, normal at 12, material at 16, depth at 20,
 // ambientOcclusion at 24, view at 28, depthRange at 32, shadowMap at 36, shadowNearPlane at 40, velocity at 44,
-// samples at 48, multisampledDepth at 52, clusters at 56, clusterMaxLights at 64, lightCount at 68. Mirrored
-// by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
+// samples at 48, multisampledDepth at 52, clusters at 56, clusterMaxLights at 64, lightCount at 68, indirect at
+// 72, unused at 76. Mirrored by GBufferViewPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     FrameConstants* frame; // the constants of the frame that drew the G-buffer: its near plane
@@ -52,6 +53,8 @@ struct PushConstants
     uint* clusters;         // the lists of the clusters (common/clusters.slang)
     uint clusterMaxLights;  // that a list holds; 0: no clusters
     uint lightCount;        // the lights that every pixel computes, besides those of its cluster
+    uint indirect;          // Device::textureIndex of the light of the lightmaps, or kNoTexture without them
+    uint unused;
 };
 
 [[vk::push_constant]]
@@ -192,6 +195,11 @@ float4 psMain(float4 position : SV_Position) : SV_Target0
             }
             return shown(lightCountColor(count));
         }
+        case kViewLightmap:
+            // A light, in cd/m²: the program shows it with the exposure and the tonemapping of the final image.
+            return float4(pushConstants.indirect != kNoTexture ? load(pushConstants.indirect, pixel).rgb
+                                                               : float3(0.0),
+                          1.0);
         default:
             return float4(1.0, 0.0, 1.0, 1.0); // an unknown view: magenta
     }

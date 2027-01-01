@@ -33,7 +33,8 @@ KAY_REFLECT_ENUM(GBufferView, "render.GBufferView", KAY_ENUM_VALUE(Final, "final
                  KAY_ENUM_VALUE(Roughness, "roughness"), KAY_ENUM_VALUE(Metallic, "metallic"),
                  KAY_ENUM_VALUE(Depth, "depth"), KAY_ENUM_VALUE(ShadowMap, "shadow-map"),
                  KAY_ENUM_VALUE(Velocity, "velocity"), KAY_ENUM_VALUE(MsaaEdges, "msaa-edges"),
-                 KAY_ENUM_VALUE(LightCount, "light-count"), KAY_ENUM_VALUE(LightmapUv, "lightmap-uv"))
+                 KAY_ENUM_VALUE(LightCount, "light-count"), KAY_ENUM_VALUE(LightmapUv, "lightmap-uv"),
+                 KAY_ENUM_VALUE(Lightmap, "lightmap"))
 
 KAY_REFLECT_ENUM(AmbientOcclusionQuality, "render.AmbientOcclusionQuality", KAY_ENUM_VALUE(Low, "low"),
                  KAY_ENUM_VALUE(Medium, "medium"), KAY_ENUM_VALUE(High, "high"),
@@ -155,6 +156,7 @@ KAY_REFLECT(
               .flags = kDevelopment),
     KAY_FIELD(ambientLuminance, .description = "The uniform ambient light, in cd/m2", .unit = "cd/m2",
               .min = 0.0, .max = Self::kMaxAmbientLuminance),
+    KAY_FIELD(lightmaps, .description = "Lights what has a lightmap with it, and not with the ambient light"),
     KAY_FIELD(ambientOcclusion), KAY_FIELD(shadow), KAY_FIELD(lightClusters),
     KAY_FIELD(emissiveScale, .description = "Multiplies the light the materials emit", .min = 0.0,
               .max = Self::kMaxEmissiveScale),

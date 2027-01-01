@@ -77,6 +77,7 @@ HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::Ren
                 view.instances.emplace_back(source.mesh(), place.matrix(), place.previous());
             instance.id = entity.index();
             instance.shadowOnly = shadowOnly;
+            instance.lightmap = source.lightmap();
         });
     return hidden;
 }

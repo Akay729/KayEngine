@@ -1198,9 +1198,10 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
 {
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
-    for (const char* name : {"gbuffer.spv", "ambient_occlusion.spv", "light_clusters.spv", "lighting.spv",
-                             "lighting_vertex.spv", "forward.spv", "gbuffer_view.spv", "lightmap_view.spv",
-                             "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
+    for (const char* name :
+         {"gbuffer.spv", "gbuffer_lightmaps.spv", "ambient_occlusion.spv", "light_clusters.spv",
+          "lighting.spv", "lighting_vertex.spv", "forward.spv", "gbuffer_view.spv", "lightmap_view.spv",
+          "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -1221,7 +1222,8 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
     // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA), the six of
     // "LightmapView" and those of "LightClusters", "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has
-    // changed. Those of "GBuffer" with more samples come with the first frame that uses them.
+    // changed. Those of "GBuffer" with more samples, or with the lightmaps, come with the first frame that
+    // uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
     CHECK(result.checked == 49);
     CHECK(result.reloaded == 0);

@@ -383,6 +383,17 @@ TEST_CASE("scene::buildLevel: the models one after the other, and a node for eac
     CHECK(lamp.worldTransform[14] == doctest::Approx(-2.0f));
     CHECK(lamp.localTransform[13] == 0.75f);
     CHECK(built->asset.nodes[2].mesh == kNoIndex);
+    // Their lightmaps go by the numbers of the nodes in the level, all the way to the entities.
+    Scene scene;
+    const std::vector<Entity> entities = scene.addAsset(built->asset);
+    for (usize i = 0; i < built->asset.nodes.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(built->asset.nodes[i].lightmap == level.nodes[i].id);
+        const MeshInstance* const instance = scene.world().get<MeshInstance>(entities[i]);
+        CHECK((instance == nullptr ? 0 : instance->lightmap()) ==
+              (built->asset.nodes[i].mesh == kNoIndex ? 0 : level.nodes[i].id));
+    }
 
     REQUIRE(built->asset.cells.size() == 2);
     CHECK(built->asset.cells[0].planes.size() == 6);

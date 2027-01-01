@@ -194,6 +194,10 @@ TEST_CASE("rhi::Device: textures of every format and usage can be created")
     const TextureHandle floats =
         createTexture(*device, 64, 32, 1, Format::R32Float,
                       TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: floats");
+    REQUIRE(device->canDrawInto(Format::Rg11b10Float)); // as every GPU of the last ten years
+    const TextureHandle smallFloats =
+        createTexture(*device, 64, 32, 1, Format::Rg11b10Float,
+                      TextureUsage::ColorAttachment | TextureUsage::Sampled, "test: small floats");
     const TextureHandle storage =
         createTexture(*device, 64, 32, 1, Format::Rgba16Float, TextureUsage::Storage | TextureUsage::Sampled,
                       "test: storage");
@@ -206,15 +210,17 @@ TEST_CASE("rhi::Device: textures of every format and usage can be created")
     REQUIRE(pairs.isValid());
     REQUIRE(halfFloats.isValid());
     REQUIRE(floats.isValid());
+    REQUIRE(smallFloats.isValid());
     REQUIRE(storage.isValid());
     REQUIRE(data.isValid());
-    CHECK(device->memoryStats().liveTextures == 9u);
+    CHECK(device->memoryStats().liveTextures == 10u);
 
     // Every texture has its own bindless index.
-    std::vector<u32> indices = {
-        device->textureIndex(color),     device->textureIndex(depth),   device->textureIndex(normals),
-        device->textureIndex(occlusion), device->textureIndex(pairs),   device->textureIndex(halfFloats),
-        device->textureIndex(floats),    device->textureIndex(storage), device->textureIndex(data)};
+    std::vector<u32> indices = {device->textureIndex(color),   device->textureIndex(depth),
+                                device->textureIndex(normals), device->textureIndex(occlusion),
+                                device->textureIndex(pairs),   device->textureIndex(halfFloats),
+                                device->textureIndex(floats),  device->textureIndex(smallFloats),
+                                device->textureIndex(storage), device->textureIndex(data)};
     std::ranges::sort(indices);
     CHECK(std::ranges::adjacent_find(indices) == indices.end());
 
@@ -223,6 +229,24 @@ TEST_CASE("rhi::Device: textures of every format and usage can be created")
     REQUIRE(depthPixels.has_value());
     CHECK(depthPixels->size() == 64u * 32u * 4u);
 
+    checkNoMessages(*device);
+}
+
+TEST_CASE("rhi::Device: which formats can be drawn into")
+{
+    const std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    for (const Format format : {Format::Rgba8Unorm, Format::Rgba8Srgb, Format::Rgba16Float, Format::Rg16Snorm,
+                                Format::Rg16Float, Format::D32Float})
+    {
+        CAPTURE(static_cast<int>(format));
+        CHECK(device->canDrawInto(format));
+    }
+    for (const Format format : {Format::Bc4Unorm, Format::Bc6hUfloat, Format::Bc7Unorm})
+    {
+        CAPTURE(static_cast<int>(format));
+        CHECK_FALSE(device->canDrawInto(format));
+    }
     checkNoMessages(*device);
 }
 

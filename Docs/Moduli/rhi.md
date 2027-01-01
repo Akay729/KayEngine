@@ -215,6 +215,7 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [import](import.md#car
 | `Rgba8Unorm` | Dati (normal map, rugosità, maschere) | 4 |
 | `Bgra8Srgb` | Il formato della swapchain, se la GPU lo offre (altrimenti `Rgba8Srgb`): `backbufferFormat()` dice quale | 4 |
 | `Rgba16Float` | Colori HDR, render target | 8 |
+| `Rg11b10Float` | Colori HDR senza segno né alpha, render target (M14.4): la luce delle lightmap. Il blu ha un bit in meno: 3% al massimo di errore | 4 |
 | `Rg16Snorm` | Normali del G-buffer | 4 |
 | `Rg16Float` | Due valori con la virgola, render target: l'occlusione ambientale prima del filtro, con la profondità (M5.3); in M6.4 la velocità per la TAA | 4 |
 | `R8Unorm` | Un valore da 0 a 1, render target: l'occlusione ambientale (M5.3) | 1 |
@@ -242,6 +243,7 @@ Gli usi si combinano con `|`. Chiedi solo quelli che servono: su alcune GPU un u
 - `uploadTexture(texture, livello, pixel)` vuole esattamente i byte di quel livello, `formatImageBytes(formato, larghezza, altezza)`: larghezza × altezza × byte per pixel, righe dall'alto, senza spazi. Nei formati BC sono blocchi interi di 4 × 4 pixel, anche per un livello di 1 × 1 (`formatBlock` ne dà lato e byte). Come `uploadBuffer`, la copia arriva alla GPU al successivo `flushUploads`, `beginFrame` o `endFrame`; dopo, gli shader possono leggere la texture. Un livello più grande del buffer di staging viene copiato a fasce di righe.
 - `readTexture(texture, livello)` restituisce i byte di un livello, nello stesso formato di `uploadTexture`. Aspetta la GPU: serve a test e strumenti. Vuole l'uso `CopySource`.
 - `textureIndex(texture)` è l'indice della texture negli array bindless degli shader (`gTextures`, `gStorageTexturesRgba16f` e, per quelle a più campioni, `gTexturesMultisampled`, in [shader](shader.md#texture-bindless)).
+- `canDrawInto(formato)` dice se la GPU può disegnare in una texture di quel formato e poi leggerla. Serve per `Rg11b10Float`, che Vulkan non garantisce; per i formati del G-buffer è sempre sì.
 - `destroyTexture(texture)` funziona come `destroyBuffer`. In più, l'indice bindless torna libero solo quando la GPU ha finito con la texture: un frame in volo non legge mai un descriptor riscritto.
 - `replaceTexture(texture, nuova)` mette l'immagine di `nuova` al posto di quella di `texture`, che tiene handle e indice bindless: chi la usa non si accorge di nulla, anche se dimensione e formato sono altri. `nuova` si distrugge, insieme all'immagine vecchia. Serve durante lo sviluppo, quando un file cambia su disco: **aspetta che la GPU finisca tutto**, quindi non va chiamata a ogni frame. Le due texture sono `Sampled` e nessun pass ci disegna dentro; si può chiamare anche dentro un frame, e allora i disegni già registrati mostrano l'immagine nuova.
 - Una texture appena creata ha un contenuto indefinito finché qualcosa non la scrive.

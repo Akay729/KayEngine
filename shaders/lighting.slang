@@ -3,10 +3,11 @@
 // the G-buffer send toward the camera, from the lights and from a uniform ambient light
 // (common/lights.slang), with the BRDF of common/brdf.slang. Of the point and spot lights a pixel computes
 // only those that reach its cluster, when the pass "LightClusters" has made the lists
-// (common/clusters.slang). Additive blending sums it onto the emitted light that the G-buffer pass wrote.
-// Where nothing was drawn (depth 0, the far plane at infinity) it adds nothing. Two occlusions darken the
-// ambient light, and only that: the one of the material's map and the one computed every frame
-// (shaders/ambient_occlusion.slang). One spot light can cast a shadow, through the shadow map that the pass
+// (common/clusters.slang). Where a surface has a lightmap, its light takes the place of the uniform ambient one:
+// the pass "GBuffer" has read it into `indirect`. Additive blending sums the result onto the emitted light that
+// the G-buffer pass wrote. Where nothing was drawn (depth 0, the far plane at infinity) it adds nothing. Two
+// occlusions darken the ambient light, and only that: the one of the material's map and the one computed every
+// frame (shaders/ambient_occlusion.slang). One spot light can cast a shadow, through the shadow map that the pass
 // "Shadow" draws (shaders/shadow.slang). With a multisampled G-buffer (MSAA) two other passes write all of
 // hdr: psMainMultisampled computes every pixel from its sample 0 and marks those on the edges
 // (common/msaa.slang), psMainEdges computes those sample by sample. The vertex shaders are in
@@ -24,7 +25,7 @@ import common.msaa;
 static const uint kFlagEverySample = 1; // with MSAA every pixel is an edge, computed sample by sample
 
 // Scalar layout, 104 bytes: frame at 0, lights at 8, albedo at 64, normal at 68, material at 72, depth at 76,
-// ambientOcclusion at 80, emitted at 84, samples at 88, exposure at 92, flags at 96. Mirrored by
+// ambientOcclusion at 80, emitted at 84, samples at 88, exposure at 92, flags at 96, indirect at 100. Mirrored by
 // LightingPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
@@ -39,7 +40,7 @@ struct PushConstants
     uint samples;          // with MSAA: of the G-buffer, 2, 4 or 8
     float exposure;        // with MSAA: of the frame before, for the weights of the samples of an edge
     uint flags;            // kFlag*
-    uint unused;
+    uint indirect;         // Device::textureIndex of the light of the lightmaps, or kNoTexture without them
 };
 
 [[vk::push_constant]]
@@ -62,6 +63,15 @@ float3 sampleRadiance(int2 texel, float2 position, uint sampleIndex, float depth
     sample.position = worldPosition(frame, position, depth);
     sample.normal = octahedralDecode(loadSample(pushConstants.normal, texel, sampleIndex, multisampled).xy);
     sample.baseColor = albedo.rgb;
+    sample.ambient = float3(pushConstants.lights.ambientLuminance);
+    if (pushConstants.indirect != kNoTexture)
+    {
+        let indirect = loadSample(pushConstants.indirect, texel, sampleIndex, multisampled).rgb;
+        if (any(indirect > 0.0))
+        {
+            sample.ambient = indirect;
+        }
+    }
     // The map's occlusion in the alpha of albedo, and the computed one, of the whole pixel. The darker of the
     // two, as in Filament: both see the same corners, and the product would darken them twice.
     sample.occlusion = albedo.a;

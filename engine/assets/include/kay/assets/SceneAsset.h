@@ -202,6 +202,9 @@ struct Node
     // Kilograms of what the physics can move, such as a chair; 0 for what never moves. From the .meta of the
     // scene, as Material::surface.
     f32 mass = 0.0f;
+    // Who it is in the lightmaps of its level (LightmapPlace::node): scene::LevelNode::id. 0 for a node that
+    // is not of a level.
+    u32 lightmap = 0;
 
     [[nodiscard]] bool operator==(const Node& other) const = default;
 };

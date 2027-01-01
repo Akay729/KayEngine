@@ -91,6 +91,9 @@ struct CookedContent
     std::optional<Guid> scene;
     // The level, whose models are the files.
     std::optional<scene::Level> level;
+    // Of the level, when it is one of the content: its lightmaps go by it. nullopt for one with a path of its
+    // own.
+    std::optional<Guid> levelGuid;
     // As openCookedParts gives it: the meshes and the images have only their names, and the boxes.
     assets::CookedScene parts;
 };

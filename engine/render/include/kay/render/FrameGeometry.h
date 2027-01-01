@@ -10,6 +10,7 @@
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 #include "kay/render/RenderView.h"
 #include "kay/rhi/Device.h"
 #include "kay/rhi/Pipeline.h"
@@ -44,6 +45,7 @@ struct FramePart
     // its own velocity, for the others the camera's movement is enough.
     bool moving = false;
     bool shadowOnly = false; // RenderInstance::shadowOnly
+    u32 lightmap = 0;        // where its lightmap is (GpuLightmaps::find); 0 without one
     // The material is transparent (assets::AlphaMode::Blend): the pass "Transparent" draws it. Its variant is
     // the one with an alpha mask, for the shadow map.
     bool transparent = false;
@@ -111,9 +113,10 @@ public:
     // Takes in the instances of `view`, whose meshes are in `assets`; an instance whose mesh is not there is
     // skipped. Call it once per frame, before the passes that draw them: the buffers rotate over
     // rhi::kFramesInFlight frames, and the one written now was last read by the frame that finished
-    // kFramesInFlight frames ago. False (logged) when the buffer cannot be created: then there is nothing to
-    // draw.
-    [[nodiscard]] bool update(const RenderView& view, const GpuAssets& assets);
+    // kFramesInFlight frames ago. With `lightmaps` the parts know where theirs are (FramePart::lightmap).
+    // False (logged) when the buffer cannot be created: then there is nothing to draw.
+    [[nodiscard]] bool update(const RenderView& view, const GpuAssets& assets,
+                              const GpuLightmaps* lightmaps = nullptr);
 
     // About the last update. The parts of all the instances: first the opaque ones, those of one variant next
     // to each other, so that a pass binds each pipeline once, and within a variant in the order of the view;

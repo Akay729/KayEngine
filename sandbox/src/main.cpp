@@ -78,6 +78,7 @@
 #include "kay/game/FixedStepClock.h"
 #include "kay/game/FlyCamera.h"
 #include "kay/game/GameCVars.h"
+#include "kay/game/LevelLightmaps.h"
 #include "kay/game/SceneBodies.h"
 #include "kay/game/SceneView.h"
 #include "kay/import/LightsFile.h"
@@ -98,6 +99,7 @@
 #include "kay/render/DebugPanel.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderCVars.h"
 #include "kay/render/RenderGraph.h"
@@ -257,8 +259,9 @@ constexpr const char* kUsage =
     "                  map-occlusion, ambient-occlusion, normal, roughness, metallic, depth, shadow-map,\n"
     "                  velocity, msaa-edges (in red the pixels whose samples the MSAA computes one by one),\n"
     "                  light-count (how many lights each pixel computes: blue 1, green 4, yellow 16, red 64\n"
-    "                  or more) or lightmap-uv (the texels of the lightmaps as a checkerboard, dark red\n"
-    "                  where a mesh has none); the debug panel changes it too\n"
+    "                  or more), lightmap-uv (the texels of the lightmaps as a checkerboard, dark red\n"
+    "                  where a mesh has none) or lightmap (their light, as on white surfaces, black\n"
+    "                  where there is none); the debug panel changes it too\n"
     "  --ambient-occlusion LEVEL\n"
     "                  quality of the ambient occlusion: off, low, medium, high or ultra, with -half\n"
     "                  after it to compute it at half resolution (default: high-half); without, at full\n"
@@ -905,7 +908,7 @@ template <usize Size>
                     stderr,
                     "kay-sandbox: invalid view '%s': give final, albedo, map-occlusion, ambient-occlusion, "
                     "normal, roughness, metallic, depth, shadow-map, velocity, msaa-edges, "
-                    "light-count or lightmap-uv\n",
+                    "light-count, lightmap-uv or lightmap\n",
                     argv[i]);
                 return std::nullopt;
             }
@@ -1614,6 +1617,9 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // The asset on the GPU: the number of its first mesh goes to the scene below. The Renderer draws it.
     // Both are declared after the device, so they go first.
     GpuAssets gpuAssets(*device);
+    // The light that kay-bake has computed for the level, when it has.
+    kay::render::GpuLightmaps gpuLightmaps(*device);
+    const std::optional<kay::Guid> levelGuid = setup->cooked ? setup->cooked->levelGuid : std::nullopt;
     std::optional<u32> firstMesh;
     // Brings the meshes and the images of a cooked scene while the frames go on.
     std::optional<SceneLoader> sceneLoader;
@@ -1622,12 +1628,20 @@ void applyOptions(const Options& options, RenderSettings& settings)
         sceneLoader.emplace(files, *jobs, gpuAssets);
         firstMesh =
             sceneLoader->start(kay::sandbox::kCookedPath, setup->cooked->parts, settings.textureMaxSize);
+        if (levelGuid)
+        {
+            sceneLoader->startLightmaps(kay::sandbox::kCookedPath, *levelGuid, gpuLightmaps);
+        }
     }
     else
     {
         const kay::Stopwatch uploadStopwatch;
         firstMesh = gpuAssets.addAsset(setup->asset);
         device->flushUploads();
+        if (levelGuid)
+        {
+            kay::game::loadLightmaps(files, kay::sandbox::kCookedPath, *levelGuid, gpuLightmaps);
+        }
         if (firstMesh && setup->fromFile)
         {
             kay::logInfo(
@@ -1646,6 +1660,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
         contentReloader.emplace(files, *jobs, gpuAssets);
         contentReloader->start(kay::sandbox::kCookedPath, std::move(*setup->cooked),
                                gpuAssets.assetOf(*firstMesh), settings.textureMaxSize);
+        if (levelGuid)
+        {
+            contentReloader->followLightmaps(gpuLightmaps);
+        }
         // Not from the package, which kay-cook would write whole every time.
         std::error_code error;
         const std::filesystem::path sources = KAY_CONTENT_DIR;
@@ -2125,7 +2143,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 kay::sandbox::addHighlight(debugDraw, scene.world(), player.reached()->entity);
             }
             const std::optional<kay::render::FrameResult> frame = renderer->addFrame(
-                graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw);
+                graph, {backbuffer, outputSize}, renderView, gpuAssets, settings, &debugDraw, &gpuLightmaps);
             if (!frame)
             {
                 return 1; // the Renderer has already logged why

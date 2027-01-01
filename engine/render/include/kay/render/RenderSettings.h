@@ -61,6 +61,10 @@ enum class GBufferView : u8
     // The texels of the lightmaps (GpuMesh::lightmapUvs) as a checkerboard over the surfaces, with a tint for
     // each instance; flat dark red where a mesh has no layout.
     LightmapUv,
+    // The light of the lightmaps on the surfaces, as if they were all white (GBufferTargets::indirect): a
+    // light, shown with the exposure and the tonemapping of the final image. Black where there is none, and
+    // everywhere when the frame shows no lightmaps.
+    Lightmap,
 };
 
 // The movement, in pixels a frame, that the view Velocity shows with full red or green.
@@ -68,13 +72,13 @@ inline constexpr f32 kVelocityViewPixels = 8.0f;
 
 // Every GBufferView, in the order of the enum: for menus and for parsing.
 inline constexpr std::array kGBufferViews = {
-    GBufferView::Final,     GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
-    GBufferView::Normal,    GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
-    GBufferView::ShadowMap, GBufferView::Velocity,  GBufferView::MsaaEdges,    GBufferView::LightCount,
-    GBufferView::LightmapUv};
+    GBufferView::Final,      GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
+    GBufferView::Normal,     GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
+    GBufferView::ShadowMap,  GBufferView::Velocity,  GBufferView::MsaaEdges,    GBufferView::LightCount,
+    GBufferView::LightmapUv, GBufferView::Lightmap};
 
 // "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth",
-// "Shadow map", "Velocity", "MSAA edges", "Light count", "Lightmap UV".
+// "Shadow map", "Velocity", "MSAA edges", "Light count", "Lightmap UV", "Lightmap".
 [[nodiscard]] std::string_view toString(GBufferView view);
 // The view whose toString is `name`, ignoring case and with a hyphen in place of a space, as on a command
 // line ("map-occlusion"); nullopt for any other text.
@@ -405,6 +409,10 @@ struct RenderSettings
     // until the lightmaps and the probes of v0.3. The default is about what the lamps of a living room leave
     // on its walls in the evening: much more would hide the pools of light around them.
     f32 ambientLuminance = 5.0f;
+    // What has a lightmap gets its light in place of the uniform ambient one, and the lights that are all in
+    // the lightmaps (assets::BakeMode::Baked) are left out of the frame. Off, or without lightmaps, those
+    // lights shine as the others: the image is the one of a level that has never been through kay-bake.
+    bool lightmaps = true;
     AmbientOcclusionSettings ambientOcclusion;
     ShadowSettings shadow;
     LightClusterSettings lightClusters;

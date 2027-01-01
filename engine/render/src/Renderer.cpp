@@ -6,8 +6,10 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -16,6 +18,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
+#include "kay/core/Memory.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/math/Bounds.h"
@@ -72,6 +75,7 @@ struct Renderer::Impl
     u32 supportedSamples = 1;
     u32 samples = 1;
     u32 requestedSamples = 0;
+    rhi::Format indirectFormat = rhi::Format::Undefined; // gbufferIndirectFormat
     // The exposure that brought the last image to the screen, for the weights of the TAA in the next frame;
     // nullopt before the first one.
     std::optional<f32> lastExposure;
@@ -86,7 +90,9 @@ struct Renderer::Impl
     // About the last addFrame: the lights of the view, those the pass "Lighting" used, and the exposure.
     u32 lightCount = 0;
     u32 shadedLightCount = 0;
-    bool clustered = false; // it made the lists of the clusters
+    bool lightmapsShown = false;
+    std::vector<RenderLight> lightsWithoutBaked; // those of the view, when it shows the lightmaps
+    bool clustered = false;                      // it made the lists of the clusters
     u32 transparentDrawCount = 0;
     u64 transparentTriangleCount = 0;
     std::optional<ExposureReading> exposure;
@@ -98,6 +104,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     KAY_ASSERT_MSG(desc.outputFormat != rhi::Format::Undefined && !rhi::isDepthFormat(desc.outputFormat),
                    "RendererDesc::outputFormat must be a color format");
     const std::filesystem::path gbufferPath = desc.shaderFolder / "gbuffer.spv";
+    const std::filesystem::path gbufferLightmapsPath = desc.shaderFolder / "gbuffer_lightmaps.spv";
     const std::filesystem::path ambientOcclusionPath = desc.shaderFolder / "ambient_occlusion.spv";
     const std::filesystem::path lightClustersPath = desc.shaderFolder / "light_clusters.spv";
     const std::filesystem::path lightingPath = desc.shaderFolder / "lighting.spv";
@@ -111,6 +118,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path shadowPath = desc.shaderFolder / "shadow.spv";
     const std::filesystem::path taaPath = desc.shaderFolder / "taa.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
+    const std::optional<std::vector<std::byte>> gbufferLightmapsShader = readBinaryFile(gbufferLightmapsPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
     const std::optional<std::vector<std::byte>> lightClustersShader = readBinaryFile(lightClustersPath);
     const std::optional<std::vector<std::byte>> lightingShader = readBinaryFile(lightingPath);
@@ -123,9 +131,10 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
-    if (!gbufferShader || !ambientOcclusionShader || !lightClustersShader || !lightingShader ||
-        !lightingVertexShader || !forwardShader || !gbufferViewShader || !lightmapViewShader ||
-        !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader || !taaShader)
+    if (!gbufferShader || !gbufferLightmapsShader || !ambientOcclusionShader || !lightClustersShader ||
+        !lightingShader || !lightingVertexShader || !forwardShader || !gbufferViewShader ||
+        !lightmapViewShader || !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader ||
+        !taaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -139,6 +148,8 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     GBufferPassDesc gbufferDesc;
     gbufferDesc.shader = *gbufferShader;
     gbufferDesc.shaderPath = gbufferPath;
+    gbufferDesc.lightmapShader = *gbufferLightmapsShader;
+    gbufferDesc.lightmapShaderPath = gbufferLightmapsPath;
     impl->gbufferPass = GBufferPass::create(device, gbufferDesc);
     AmbientOcclusionPassDesc ambientOcclusionDesc;
     ambientOcclusionDesc.shader = *ambientOcclusionShader;
@@ -208,6 +219,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
         impl->pickingPass = PickingPass::create(device, pickingDesc);
     }
     impl->supportedSamples = msaaSampleCounts(device);
+    impl->indirectFormat = gbufferIndirectFormat(device);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass ||
         !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
         !impl->lightmapViewPass || !impl->exposurePass || !impl->tonemapPass ||
@@ -240,7 +252,8 @@ void Renderer::declarePasses(RenderSettings& settings)
 
 std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOutput& output,
                                               const RenderView& view, const GpuAssets& assets,
-                                              const RenderSettings& settings, DebugDraw* debugDraw)
+                                              const RenderSettings& settings, DebugDraw* debugDraw,
+                                              const GpuLightmaps* lightmaps)
 {
     KAY_PROFILE_ZONE("Add frame passes");
     KAY_ASSERT_MSG(m_impl != nullptr, "Renderer::addFrame on a moved-from renderer");
@@ -265,10 +278,23 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
                     settings.msaa.samples, impl.samples);
         }
         impl.requestedSamples = settings.msaa.samples;
-        if (!impl.gbufferPass->preparePipelines(impl.samples))
-        {
-            return std::nullopt; // preparePipelines has logged why
-        }
+    }
+    impl.lightmapsShown = settings.lightmaps && lightmaps != nullptr && !lightmaps->isEmpty();
+    if (!impl.gbufferPass->preparePipelines(impl.samples, impl.lightmapsShown))
+    {
+        return std::nullopt; // preparePipelines has logged why
+    }
+    // What the lightmaps have of a light cannot come from the light too.
+    std::span<const RenderLight> lights = view.lights;
+    const auto isBaked = [](const RenderLight& light)
+    {
+        return light.bakeMode == assets::BakeMode::Baked;
+    };
+    if (impl.lightmapsShown && std::ranges::any_of(lights, isBaked))
+    {
+        impl.lightsWithoutBaked.clear();
+        std::ranges::remove_copy_if(lights, std::back_inserter(impl.lightsWithoutBaked), isBaked);
+        lights = impl.lightsWithoutBaked;
     }
     result.jitter = jitter ? jitterOffset(impl.frameNumber) : math::Vec2(0.0f);
     // The projection the frame is drawn with: the camera's, moved by the jitter.
@@ -283,11 +309,12 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // frames and replaces them when the size changes. Turned off from the panel, the pass "GBuffer" only
     // clears them: "Tonemap" still reads hdr, which then holds the background.
     const GBufferTargets gbuffer =
-        createGBufferTargets(graph, result.imageSize, impl.extraUsage, velocity, impl.samples);
+        createGBufferTargets(graph, result.imageSize, impl.extraUsage, velocity, impl.samples,
+                             impl.lightmapsShown ? impl.indirectFormat : rhi::Format::Undefined);
     const bool lighting = settings.isPassEnabled(LightingPass::kName);
     result.velocity = gbuffer.velocity;
     const Stopwatch cullingStopwatch;
-    if (!impl.geometry->update(view, assets))
+    if (!impl.geometry->update(view, assets, impl.lightmapsShown ? lightmaps : nullptr))
     {
         return std::nullopt; // the geometry has logged why
     }
@@ -318,6 +345,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     }
     // The TAA computes from the depth the velocity of what stands still; the view Velocity shows the target.
     gbufferParams.velocityOfMovingPartsOnly = taa;
+    gbufferParams.lightmaps = lightmaps;
     impl.gbufferPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets, gbufferParams);
     impl.cullingMilliseconds = cullingStopwatch.elapsedMilliseconds();
     if (impl.pickingPass)
@@ -338,10 +366,10 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     const bool shadowNeeded = lighting || settings.gbufferView == GBufferView::ShadowMap;
     if (settings.isPassEnabled(ShadowPass::kName) && shadowNeeded)
     {
-        const usize usable = std::min<usize>(view.lights.size(), LightingPass::kMaxLights);
+        const usize usable = std::min<usize>(lights.size(), LightingPass::kMaxLights);
         for (usize i = 0; i < usable; ++i)
         {
-            const RenderLight& light = view.lights[i];
+            const RenderLight& light = lights[i];
             if (!light.castsShadow || light.type != assets::LightType::Spot)
             {
                 continue;
@@ -375,13 +403,13 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // them. Turned off, every pixel computes all the lights.
     std::optional<LightClusters> clusters;
     impl.clustered = false;
-    if (settings.isPassEnabled(LightClustersPass::kName) && !view.lights.empty() &&
+    if (settings.isPassEnabled(LightClustersPass::kName) && !lights.empty() &&
         (lighting || settings.gbufferView == GBufferView::LightCount))
     {
         const u32 maxLights = std::clamp(settings.lightClusters.maxLights, LightClusterSettings::kMinLights,
                                          LightClusterSettings::kMaxLights);
         clusters = impl.lightClustersPass->addPass(graph, frameConstants, view.camera.view, projection,
-                                                   view.lights, maxLights);
+                                                   lights, maxLights);
         if (!clusters)
         {
             return std::nullopt; // the pass has logged why
@@ -405,7 +433,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         lightingParams.clusters = clusters;
         lightingParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
         lightingParams.everySample = settings.msaa.everySample;
-        frameLights = impl.lightingPass->addPass(graph, gbuffer, frameConstants, view.lights, lightingParams);
+        frameLights = impl.lightingPass->addPass(graph, gbuffer, frameConstants, lights, lightingParams);
         impl.shadedLightCount = impl.lightingPass->lightCount();
     }
 
@@ -466,7 +494,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
 
     // The image the frame shows: hdr or the TAA's, exposed and tonemapped, or a target of the G-buffer or the
     // ambient occlusion as the pass "GBufferView" draws them, or the meshes again as "LightmapView" does,
-    // which are already what the screen must show.
+    // which are already what the screen must show. The view of the lightmaps' light is a light, and goes on
+    // as hdr does.
     TonemapParams tonemapParams;
     impl.exposure.reset();
     if (settings.gbufferView == GBufferView::LightmapUv)
@@ -492,18 +521,17 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
             viewParams.shadowMap = shadowMap->texture;
         }
         viewParams.clusters = clusters;
-        viewParams.lightCount =
-            static_cast<u32>(std::min<usize>(view.lights.size(), LightingPass::kMaxLights));
+        viewParams.lightCount = static_cast<u32>(std::min<usize>(lights.size(), LightingPass::kMaxLights));
         if (clusters)
         {
-            viewParams.lightCount = static_cast<u32>(
-                std::ranges::count(view.lights.begin(), view.lights.begin() + viewParams.lightCount,
-                                   assets::LightType::Directional, &RenderLight::type));
+            viewParams.lightCount =
+                static_cast<u32>(std::ranges::count(lights.begin(), lights.begin() + viewParams.lightCount,
+                                                    assets::LightType::Directional, &RenderLight::type));
         }
         viewParams.extraUsage = impl.extraUsage;
         result.image = impl.gbufferViewPass->addPass(graph, gbuffer, frameConstants, viewParams);
     }
-    else
+    if (!viewShown || settings.gbufferView == GBufferView::Lightmap)
     {
         tonemapParams.tonemapper = settings.tonemapper;
         tonemapParams.dithering = settings.dithering;
@@ -658,6 +686,12 @@ u32 Renderer::lightCount() const
     return m_impl->lightCount;
 }
 
+bool Renderer::showsLightmaps() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->lightmapsShown;
+}
+
 u32 Renderer::shadedLightCount() const
 {
     KAY_ASSERT(m_impl != nullptr);
@@ -681,7 +715,7 @@ u64 Renderer::systemMemoryBytes() const
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->geometry->systemMemoryBytes() + m_impl->gbufferPass->systemMemoryBytes() +
            m_impl->shadowPass->systemMemoryBytes() + m_impl->transparentPass->systemMemoryBytes() +
-           m_impl->lightmapViewPass->systemMemoryBytes();
+           m_impl->lightmapViewPass->systemMemoryBytes() + heapBytes(m_impl->lightsWithoutBaked);
 }
 
 } // namespace kay::render

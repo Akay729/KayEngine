@@ -193,7 +193,7 @@ void chooseStart(SceneSetup& setup)
         {
             return std::nullopt; // logged
         }
-        setup.cooked = CookedContent{*cooked, std::nullopt, std::move(*parts)};
+        setup.cooked = CookedContent{*cooked, std::nullopt, std::nullopt, std::move(*parts)};
     }
     if (cooked && folders.stream)
     {
@@ -241,13 +241,9 @@ void chooseStart(SceneSetup& setup)
 }
 
 // The level in `path`; `inContent` when it is the one of the content folder.
-[[nodiscard]] std::optional<scene::Level> readLevel(const std::filesystem::path& path, bool inContent,
-                                                    const SceneFolders& folders)
+[[nodiscard]] std::optional<scene::Level>
+readLevel(const std::filesystem::path& path, const std::optional<Guid>& cooked, const SceneFolders& folders)
 {
-    const std::optional<Guid> cooked =
-        inContent ? findCooked(folders, toUtf8String(path.lexically_relative(folders.content)),
-                               assets::CookedKind::Level)
-                  : std::nullopt;
     if (cooked)
     {
         return scene::openCookedLevel(*folders.cooked, kCookedPath, *cooked);
@@ -529,7 +525,11 @@ std::optional<SceneSetup> setUpLevel(std::string_view argument, const SceneFolde
     SceneSetup setup;
     setup.name = toUtf8String(path.filename());
     setup.fromFile = true;
-    setup.level = readLevel(path, inContent, folders);
+    const std::optional<Guid> guid =
+        inContent ? findCooked(folders, toUtf8String(path.lexically_relative(folders.content)),
+                               assets::CookedKind::Level)
+                  : std::nullopt;
+    setup.level = readLevel(path, guid, folders);
     if (!setup.level)
     {
         return std::nullopt; // logged
@@ -555,7 +555,7 @@ std::optional<SceneSetup> setUpLevel(std::string_view argument, const SceneFolde
         {
             return std::nullopt; // logged
         }
-        setup.cooked = CookedContent{std::nullopt, setup.level, std::move(*parts)};
+        setup.cooked = CookedContent{std::nullopt, setup.level, guid, std::move(*parts)};
         setup.toLoad = folders.stream;
         if (setup.toLoad)
         {

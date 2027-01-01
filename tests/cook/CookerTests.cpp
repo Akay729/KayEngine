@@ -25,6 +25,7 @@
 #include "LevelImporter.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
+#include "TestLightmaps.h"
 #include "audio/AudioFixture.h"
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedFile.h"
@@ -80,50 +81,6 @@ using kay::tests::sourceLevel;
 }
 
 using Paths = std::vector<std::string>;
-
-// Lightmaps for every object of a cooked level that gets one, all in the corner of a black page.
-[[nodiscard]] kay::import::BakedLightmaps testLightmaps(const Content& content,
-                                                        const kay::scene::Level& level)
-{
-    kay::import::BakedLightmaps lightmaps;
-    const std::vector<bool> lit = kay::scene::lightmapNodes(level);
-    u32 side = 4;
-    for (usize i = 0; i < level.nodes.size(); ++i)
-    {
-        if (!lit[i])
-        {
-            continue;
-        }
-        const std::string path =
-            "content:/.cooked/" + kay::assets::cookedFileName(level.nodes[i].mesh, CookedKind::Mesh);
-        const auto bytes = content.files().readFile(path);
-        REQUIRE(bytes.has_value());
-        const auto mesh = kay::assets::readCookedMesh(*bytes, path);
-        REQUIRE(mesh.has_value());
-        const u32 width = mesh->lightmap.width;
-        const u32 height = mesh->lightmap.height;
-        lightmaps.places.push_back(
-            {{level.nodes[i].id, 0, 0, 0, width, height}, kay::import::lightmapLayoutHash(*mesh)});
-        side = std::max({side, (width + 3) / 4 * 4, (height + 3) / 4 * 4});
-    }
-    std::ranges::sort(lightmaps.places, {},
-                      [](const kay::import::BakedPlace& baked) { return baked.place.node; });
-    const auto blackPage = [side](PixelFormat format)
-    {
-        kay::assets::Image image;
-        image.width = side;
-        image.height = side;
-        image.format = format;
-        image.colorSpace = ColorSpace::Linear;
-        image.levels = kay::assets::imageLevels(format, side, side, 1);
-        image.pixels.resize(image.levels[0].size);
-        const auto file = kay::import::writeKtx2(image, kay::hash128(image.pixels));
-        REQUIRE(file.has_value());
-        return *file;
-    };
-    lightmaps.pages.push_back({side, side, blackPage(PixelFormat::Bc6h), blackPage(PixelFormat::Bc7)});
-    return lightmaps;
-}
 
 } // namespace
 
@@ -1059,7 +1016,7 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
 
     // As kay-bake would write them: a page, where every object that gets a lightmap has a place.
     const std::filesystem::path path = content.folder() / kay::import::lightmapFilePath(kLevelPath);
-    const kay::import::BakedLightmaps baked = testLightmaps(content, *level);
+    const kay::import::BakedLightmaps baked = kay::tests::testLightmaps(content.files(), *level);
     REQUIRE(baked.places.size() > 1);
     std::optional<kay::JobSystem> jobs = kay::JobSystem::create({});
     REQUIRE(jobs.has_value());

@@ -20,7 +20,9 @@
 #include "kay/assets/Lightmaps.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
+#include "kay/game/LevelLightmaps.h"
 #include "kay/import/LightmapFile.h"
+#include "kay/render/GpuLightmaps.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Level.h"
 #include "kay/scene/LevelLightmaps.h"
@@ -108,6 +110,22 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
     REQUIRE(light.has_value());
     CHECK((light->format == kay::assets::PixelFormat::Bc6h));
     CHECK(std::ranges::any_of(light->pixels, [](std::byte value) { return value != std::byte{0}; }));
+
+    {
+        kay::rhi::DeviceDesc desc;
+        desc.applicationName = "kay-tests";
+        std::optional<kay::rhi::Device> device = kay::rhi::Device::create(desc);
+        REQUIRE(device.has_value());
+        kay::render::GpuLightmaps onGpu(*device);
+        REQUIRE(kay::game::loadLightmaps(content.files(), "content:/.cooked",
+                                         content.index().find(kLevelPath)->guid, onGpu));
+        CHECK_FALSE(onGpu.isEmpty());
+        for (const kay::assets::LightmapPlace& place : lightmaps->places)
+        {
+            CHECK(onGpu.find(place.node) != 0);
+        }
+        CHECK(device->validationMessageCount() == 0);
+    }
 
     // A level that kay-cook has not seen like this, and one that is not there.
     const ExpectedErrors expectedErrors;

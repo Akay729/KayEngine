@@ -37,6 +37,8 @@ public struct Surface
 {
     public float3 baseColor; // linear
     public float3 normal;    // world space, unit, on the side that the camera sees
+    public float3 smoothNormal; // the same without the normal map
+    public bool isFront;        // the camera sees the front of the surface
     public float roughness;  // perceptual
     public float metallic;
     public float occlusion; // of the ambient light, from the material's map: 1 where nothing hides it
@@ -68,6 +70,7 @@ public Surface surfaceAt(Material material, float4 baseColor, VertexOutput input
     {
         normal = -normal; // the back face of a double-sided material: the others are culled
     }
+    let smoothNormal = normal;
     if (material.normalTexture != kNoTexture && input.tangent.w != 0.0)
     {
         // The tangent made perpendicular to the normal, which interpolation may have bent.
@@ -105,6 +108,8 @@ public Surface surfaceAt(Material material, float4 baseColor, VertexOutput input
     Surface surface;
     surface.baseColor = baseColor.rgb;
     surface.normal = normal;
+    surface.smoothNormal = smoothNormal;
+    surface.isFront = frontFace;
     surface.roughness = roughness;
     surface.metallic = metallic;
     surface.occlusion = occlusion;

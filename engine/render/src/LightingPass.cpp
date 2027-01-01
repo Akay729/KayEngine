@@ -242,6 +242,10 @@ FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targ
         {
             pass.read(targets.multisampledHdr);
         }
+        if (targets.indirect)
+        {
+            pass.read(targets.indirect);
+        }
         if (params.ambientOcclusion)
         {
             pass.read(params.ambientOcclusion);
@@ -270,6 +274,10 @@ FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targ
         if (targets.samples > 1)
         {
             pushed.emitted = device->textureIndex(graph.texture(targets.multisampledHdr));
+        }
+        if (targets.indirect)
+        {
+            pushed.indirect = device->textureIndex(graph.texture(targets.indirect));
         }
         if (ambientOcclusion)
         {

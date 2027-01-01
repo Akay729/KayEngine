@@ -105,14 +105,30 @@ static_assert(offsetof(GpuDrawConstants, instances) == 8 && offsetof(GpuDrawCons
                   offsetof(GpuDrawConstants, flags) == 40 && offsetof(GpuDrawConstants, emissiveScale) == 44,
               "must match DrawConstants in shaders/common/surface.slang");
 
-// PushConstants in gbuffer.slang: 56 bytes.
+// LightmapPlace in common/lightmap.slang: 24 bytes, where an object has its lightmap.
+struct GpuLightmapPlace
+{
+    math::Vec2 scale{0.0f}; // from the uvs of the mesh's layout, from 0 to 1, to those of the page
+    math::Vec2 offset{0.0f};
+    u32 light = kNoTexture; // Device::textureIndex of the two images of the page
+    u32 direction = kNoTexture;
+};
+static_assert(sizeof(GpuLightmapPlace) == 24 && offsetof(GpuLightmapPlace, light) == 16,
+              "must match LightmapPlace in shaders/common/lightmap.slang");
+
+// PushConstants in gbuffer.slang: 72 bytes.
 struct GBufferPushConstants
 {
     GpuDrawConstants draw;
-    u32 samples = 1; // of the targets
-    u32 unused = 0;  // the padding, written so that no byte pushed is left undefined
+    // Only in the frames that show lightmaps:
+    u64 lightmapUvs = 0;    // Device::bufferAddress of the mesh's GpuMesh::lightmapUvs, or any valid one
+    u64 lightmapPlaces = 0; // of the table of GpuLightmaps
+    u32 lightmap = 0;       // into the table; 0 without a lightmap
+    u32 samples = 1;        // of the targets
 };
-static_assert(sizeof(GBufferPushConstants) == 56 && offsetof(GBufferPushConstants, samples) == 48,
+static_assert(sizeof(GBufferPushConstants) == 72 && offsetof(GBufferPushConstants, lightmapUvs) == 48 &&
+                  offsetof(GBufferPushConstants, lightmap) == 64 &&
+                  offsetof(GBufferPushConstants, samples) == 68,
               "must match PushConstants in shaders/gbuffer.slang");
 
 // PushConstants in shadow.slang: 96 bytes.
@@ -181,7 +197,7 @@ struct PickingReadPushConstants
 static_assert(sizeof(PickingReadPushConstants) == 16,
               "must match ReadPushConstants in shaders/picking.slang");
 
-// PushConstants in gbuffer_view.slang: 72 bytes.
+// PushConstants in gbuffer_view.slang: 80 bytes.
 struct GBufferViewPushConstants
 {
     u64 frame = 0;  // Device::bufferAddress of this frame's FrameConstants
@@ -202,8 +218,10 @@ struct GBufferViewPushConstants
     u64 clusters = 0;                   // Device::bufferAddress of the lists of the clusters
     u32 clusterMaxLights = 0;           // LightClusters::maxLights; 0: without clusters
     u32 lightCount = 0;                 // the lights that every pixel computes, besides those of its cluster
+    u32 indirect = kNoTexture;          // of the light of the lightmaps, if the frame shows them
+    u32 unused = 0;                     // the padding, written so that no byte pushed is left undefined
 };
-static_assert(sizeof(GBufferViewPushConstants) == 72,
+static_assert(sizeof(GBufferViewPushConstants) == 80,
               "must match PushConstants in shaders/gbuffer_view.slang");
 static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, ambientOcclusion) == 24 &&
@@ -214,7 +232,8 @@ static_assert(offsetof(GBufferViewPushConstants, albedo) == 8 &&
                   offsetof(GBufferViewPushConstants, velocity) == 44 &&
                   offsetof(GBufferViewPushConstants, samples) == 48 &&
                   offsetof(GBufferViewPushConstants, clusters) == 56 &&
-                  offsetof(GBufferViewPushConstants, clusterMaxLights) == 64,
+                  offsetof(GBufferViewPushConstants, clusterMaxLights) == 64 &&
+                  offsetof(GBufferViewPushConstants, indirect) == 72,
               "must match PushConstants in shaders/gbuffer_view.slang");
 
 // PushConstants in ambient_occlusion.slang: 48 bytes, the same for all of its passes.
@@ -362,7 +381,7 @@ struct LightingPushConstants
     u32 samples = 1;                   // of the G-buffer
     f32 exposure = 1.0f;               // with MSAA: of the frame before, for the weights of the samples
     u32 flags = 0;                     // kLightingEverySample
-    u32 unused = 0;                    // the padding, written so that no byte pushed is left undefined
+    u32 indirect = kNoTexture;         // of the light of the lightmaps, if the frame shows them
 };
 static_assert(sizeof(LightingPushConstants) == 104, "must match PushConstants in shaders/lighting.slang");
 static_assert(offsetof(LightingPushConstants, lights) == 8 && offsetof(LightingPushConstants, albedo) == 64 &&
@@ -371,7 +390,8 @@ static_assert(offsetof(LightingPushConstants, lights) == 8 && offsetof(LightingP
                   offsetof(LightingPushConstants, emitted) == 84 &&
                   offsetof(LightingPushConstants, samples) == 88 &&
                   offsetof(LightingPushConstants, exposure) == 92 &&
-                  offsetof(LightingPushConstants, flags) == 96,
+                  offsetof(LightingPushConstants, flags) == 96 &&
+                  offsetof(LightingPushConstants, indirect) == 100,
               "must match PushConstants in shaders/lighting.slang");
 
 // PushConstants in forward.slang: 104 bytes.

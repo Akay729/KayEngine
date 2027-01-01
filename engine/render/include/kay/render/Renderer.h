@@ -10,6 +10,7 @@
 #include "kay/platform/Window.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 #include "kay/render/LightClustersPass.h"
 #include "kay/render/PickingPass.h"
 #include "kay/render/RenderGraph.h"
@@ -83,7 +84,8 @@ struct FrameResult
 // the settings, with the emitted light in hdr; "AmbientOcclusion" and "AmbientOcclusionFilter", at half
 // resolution between "AmbientOcclusionDepth" and "AmbientOcclusionUpsample", compute how much of the ambient
 // light reaches each pixel; "LightClusters" lists the lights that reach each block of the view; "Lighting"
-// adds to hdr the light of the view's lights and of the ambient light; "Transparent" draws the transparent
+// adds to hdr the light of the view's lights and of the ambient light, or that of the lightmaps, which
+// "GBuffer" has read, where a surface has one; "Transparent" draws the transparent
 // surfaces over it, with the same lights; "Exposure" measures hdr, when the
 // settings ask for the automatic exposure; "Tonemap" brings hdr onto the output with the exposure and the
 // tonemapping curve, stretching it when it is smaller. When the settings ask for a target of the G-buffer, or
@@ -122,12 +124,16 @@ public:
     // instances) goes into buffers of this frame now, so call it once per frame, between Device::beginFrame
     // and the execution of the graph; `view` and `assets` must live until the graph has executed. With
     // `debugDraw` the frame takes in its shapes (DebugDraw::beginFrame, with RenderView::deltaSeconds) and
-    // draws its lines; its labels are for drawDebugLabels. nullopt (logged) when a buffer of the frame cannot
-    // be created: then the graph is incomplete and must not be executed.
+    // draws its lines; its labels are for drawDebugLabels. With `lightmaps`, unless they are empty or
+    // RenderSettings::lightmaps is off, they light the instances that have one (RenderInstance::lightmap),
+    // and the lights of the view that are all in them (assets::BakeMode::Baked) are left out. They must live
+    // until the graph has executed too. nullopt (logged) when a buffer of the frame, or a pipeline that it is
+    // the first to need, cannot be created: then the graph is incomplete and must not be executed.
     [[nodiscard]] std::optional<FrameResult> addFrame(RenderGraph& graph, const FrameOutput& output,
                                                       const RenderView& view, const GpuAssets& assets,
                                                       const RenderSettings& settings,
-                                                      DebugDraw* debugDraw = nullptr);
+                                                      DebugDraw* debugDraw = nullptr,
+                                                      const GpuLightmaps* lightmaps = nullptr);
 
     // Asks what the next addFrame will show at `position`, in pixels from the top left corner of its output
     // (the center of the first pixel is at 0.5): takePick gives the answer, once, rhi::kFramesInFlight frames
@@ -167,9 +173,12 @@ public:
     // MsaaSettings::samples or, when the GPU does not support it, the nearest one it supports.
     [[nodiscard]] u32 msaaSamples() const;
     // About the last addFrame: the lights of the view, and those the pass "Lighting" used: at most
-    // LightingPass::kMaxLights, none when the pass is turned off.
+    // LightingPass::kMaxLights, without those that are all in the lightmaps when the frame shows them; none
+    // when the pass is turned off.
     [[nodiscard]] u32 lightCount() const;
     [[nodiscard]] u32 shadedLightCount() const;
+    // Whether the last addFrame has shown the lightmaps.
+    [[nodiscard]] bool showsLightmaps() const;
     // About the lists of the lights, as the GPU counted them rhi::kFramesInFlight frames before the last
     // addFrame; nullopt in the first frames, and when that frame made no lists
     // (LightClustersPass::statistics).
@@ -177,7 +186,8 @@ public:
     // The exposure value of the last addFrame, without the compensation of the settings: the one of the
     // camera or of the settings, with a pixelCount of 0. With ExposureMode::Automatic the GPU works it out:
     // this is what it did rhi::kFramesInFlight frames before, and nullopt in the first frames. nullopt also
-    // for a view of the G-buffer, which is shown without an exposure, and before the first frame.
+    // for a view of the G-buffer, which is shown without an exposure (but for GBufferView::Lightmap), and
+    // before the first frame.
     [[nodiscard]] std::optional<ExposureReading> exposure() const;
     // The bytes of system memory that the passes hold: the lists of the parts to draw, and the SPIR-V they
     // keep. The video memory is in Device::memoryStats.

@@ -14,6 +14,7 @@
 #include "kay/platform/Window.h"
 #include "kay/render/FrameGeometry.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/rhi/Device.h"
 #include "kay/rhi/Texture.h"
@@ -36,8 +37,12 @@ inline constexpr rhi::Format kGBufferVelocityFormat = rhi::Format::Rg16Float;
 // far, with no history to read anyway, is the only one to share. Mirrored in shaders/taa.slang.
 inline constexpr f32 kVelocityFromDepth = -4.0f;
 
-// The textures of the G-buffer in a RenderGraph. With MSAA (samples > 1) albedo, normal, material and
-// velocity have that many samples per pixel; the pass "GBuffer" draws the light and the depth into
+// The format of GBufferTargets::indirect on `device`: 4 bytes a pixel (Rg11b10Float) where the GPU can draw
+// into it, otherwise Rgba16Float.
+[[nodiscard]] rhi::Format gbufferIndirectFormat(const rhi::Device& device);
+
+// The textures of the G-buffer in a RenderGraph. With MSAA (samples > 1) albedo, normal, material, indirect
+// and velocity have that many samples per pixel; the pass "GBuffer" draws the light and the depth into
 // multisampledHdr and multisampledDepth, and resolves them into hdr and depth, which keep one sample.
 struct GBufferTargets
 {
@@ -55,19 +60,26 @@ struct GBufferTargets
     // it. The surface at uv was at uv - velocity in the frame before; 0 where nothing is drawn, or
     // kVelocityFromDepth with GBufferPassParams::velocityOfMovingPartsOnly.
     GraphTexture velocity;
+    // Invalid unless asked for, in the frames that show lightmaps: then the pass "GBuffer" writes the light
+    // of the lightmap of each pixel, as the luminance, in cd/m², that the same light from all around would
+    // have. The pass "Lighting" takes it in place of the uniform ambient light; 0 where there is no lightmap.
+    GraphTexture indirect;
     // With MSAA only: the emitted light and the depth of every sample.
     GraphTexture multisampledHdr;
     GraphTexture multisampledDepth;
     platform::Extent2D size; // of every target, in pixels
-    u32 samples = 1;         // per pixel of albedo, normal, material, velocity and the multisampled targets
+    // Per pixel of albedo, normal, material, indirect, velocity and the multisampled targets.
+    u32 samples = 1;
 };
 
 // Declares the G-buffer as temporary textures of `graph`, `size` pixels each, with the velocity target if
 // `velocity`, and `samples` samples per pixel (1, or a count of msaaSampleCounts). `extraUsage` is added to
-// every target of one sample, for example CopySource to read them back in a test.
+// every target of one sample, for example CopySource to read them back in a test. With `indirect`, the format
+// of gbufferIndirectFormat, there is the target for the light of the lightmaps too.
 [[nodiscard]] GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
                                                   rhi::TextureUsage extraUsage = rhi::TextureUsage::None,
-                                                  bool velocity = false, u32 samples = 1);
+                                                  bool velocity = false, u32 samples = 1,
+                                                  rhi::Format indirect = rhi::Format::Undefined);
 
 // The samples per pixel that every target of the G-buffer supports on `device`, as
 // rhi::Device::supportedSampleCounts gives them: a mask in which each count is its own bit (1, 2, 4, 8).
@@ -79,7 +91,8 @@ struct GBufferTargets
 [[nodiscard]] u32 nearestSampleCount(u32 supported, u32 requested);
 // The bytes of the pixels of the G-buffer of createGBufferTargets, with these arguments: what the targets
 // occupy in video memory, without the GPU's padding.
-[[nodiscard]] u64 gbufferBytes(platform::Extent2D size, bool velocity, u32 samples);
+[[nodiscard]] u64 gbufferBytes(platform::Extent2D size, bool velocity, u32 samples,
+                               rhi::Format indirect = rhi::Format::Undefined);
 
 struct GBufferPassDesc
 {
@@ -87,6 +100,10 @@ struct GBufferPassDesc
     std::span<const std::byte> shader;
     // The file `shader` came from, so that Device::reloadShaders rebuilds the pipelines when it changes (F5).
     std::filesystem::path shaderPath;
+    // The same for shaders/gbuffer_lightmaps.slang (bin/shaders/gbuffer_lightmaps.spv), for the targets with
+    // GBufferTargets::indirect. Empty for a program that has none.
+    std::span<const std::byte> lightmapShader;
+    std::filesystem::path lightmapShaderPath;
 };
 
 // What a frame of the pass needs besides what it draws.
@@ -103,6 +120,8 @@ struct GBufferPassParams
     // From where the levels of detail of the parts are chosen. Without it, the parts have all their
     // triangles.
     std::optional<DetailView> detail;
+    // With the target `indirect`: the lightmaps that the geometry has been updated with.
+    const GpuLightmaps* lightmaps = nullptr;
     // With the velocity target: only the parts that move (FramePart::moving) write it. The others, and where
     // nothing is drawn, keep kVelocityFromDepth, and the pass "TAA" computes their velocity from the depth
     // and the camera of the two frames. It spares the target and the vertices' second position for all that
@@ -133,15 +152,16 @@ public:
     GBufferPass(const GBufferPass&) = delete;
     GBufferPass& operator=(const GBufferPass&) = delete;
 
-    // Creates the pipelines for targets of `samples` samples, if they do not exist yet: addPass needs them
-    // for multisampled targets. False (logged) when they cannot be created.
-    [[nodiscard]] bool preparePipelines(u32 samples);
+    // Creates the pipelines for targets of `samples` samples, with the target `indirect` if `lightmaps`, when
+    // they do not exist yet: addPass needs them for anything but one sample without lightmaps. False (logged)
+    // when they cannot be created.
+    [[nodiscard]] bool preparePipelines(u32 samples, bool lightmaps = false);
 
     // Adds the pass to `graph`: it clears the targets (hdr to params.background, depth to the far plane) and
     // draws the parts of `geometry`, updated for this frame with the same `assets`, seen by the camera of
     // `frameConstants`: the address FrameConstantsBuffer::write returned for this frame. `geometry` and
-    // `assets` must live, unchanged, until the graph has executed. Call it once per frame, after
-    // preparePipelines(targets.samples).
+    // `assets` must live, unchanged, until the graph has executed, and so must params.lightmaps. Call it once
+    // per frame, after preparePipelines(targets.samples, targets.indirect.isValid()).
     void addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
                  const FrameGeometry& geometry, const GpuAssets& assets, const GBufferPassParams& params);
 

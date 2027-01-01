@@ -62,7 +62,7 @@ std::vector<scene::Entity> addLevel(scene::Scene& scene, const scene::Level& lev
         {
             if (const LibraryMesh* const mesh = library.find(node.mesh))
             {
-                scene.world().add(entity, scene::MeshInstance(mesh->number, mesh->bounds));
+                scene.world().add(entity, scene::MeshInstance(mesh->number, mesh->bounds, node.id));
             }
             else
             {

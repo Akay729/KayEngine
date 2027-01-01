@@ -10,10 +10,12 @@
 #include <vector>
 
 #include "kay/assets/CookedAssets.h"
+#include "kay/core/Guid.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/io/AsyncReader.h"
 #include "kay/render/GpuAssets.h"
+#include "kay/render/GpuLightmaps.h"
 
 namespace kay
 {
@@ -57,6 +59,9 @@ public:
     // mesh (scene::AssetPlacement::firstMesh). Once.
     [[nodiscard]] u32 start(std::string_view folder, const assets::CookedScene& scene,
                             u32 maxImageSize = assets::kAnyImageSize);
+    // Asks for the lightmaps of the level whose Guid is `level` too (game::streamLightmaps): `lightmaps`,
+    // which must outlive this, gets them during the same updates. After start.
+    void startLightmaps(std::string_view folder, const Guid& level, render::GpuLightmaps& lightmaps);
     // Takes what has been read, and sends it to the GPU (GpuAssets::update): once per iteration, after
     // Device::beginFrame, whether it draws or not. When the last piece is there it logs what the loading
     // took.
@@ -73,7 +78,9 @@ public:
     void drawPanelSection() const;
 
 private:
+    const io::FileSystem& m_files;
     render::GpuAssets& m_assets;
+    render::GpuLightmaps* m_lightmaps = nullptr; // with startLightmaps
     // Declared after everything that its requests use, so that it goes first.
     Stopwatch m_stopwatch;
     std::vector<f64> m_frameTimes;

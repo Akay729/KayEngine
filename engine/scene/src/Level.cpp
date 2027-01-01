@@ -385,6 +385,7 @@ std::optional<assets::CookedScene> buildLevel(const Level& level, std::vector<as
         assets::Node& node = whole.asset.nodes.emplace_back();
         node.name = source.name;
         node.mass = source.mass;
+        node.lightmap = source.id;
         math::Mat4 world = source.pose().matrix();
         node.localTransform = toColumns(world);
         if (source.parent != 0)

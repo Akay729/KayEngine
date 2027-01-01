@@ -119,7 +119,7 @@ FrameGeometry::FrameGeometry(FrameGeometry&& other) noexcept = default;
 
 FrameGeometry& FrameGeometry::operator=(FrameGeometry&& other) noexcept = default;
 
-bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
+bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets, const GpuLightmaps* lightmaps)
 {
     KAY_PROFILE_ZONE("Frame geometry");
     KAY_ASSERT_MSG(m_impl != nullptr, "FrameGeometry::update on a moved-from object");
@@ -162,6 +162,7 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets)
         part.mirrored = glm::determinant(math::Mat3(instance.world)) < 0.0f;
         part.moving = instance.previousWorld.has_value() && *instance.previousWorld != instance.world;
         part.shadowOnly = instance.shadowOnly;
+        part.lightmap = lightmaps != nullptr && mesh.lightmapUvs ? lightmaps->find(instance.lightmap) : 0;
         part.scale = largestScale(instance.world);
         for (usize index = 0; index < mesh.parts.size(); ++index)
         {
