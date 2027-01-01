@@ -136,6 +136,20 @@ std::vector<std::byte> writeCookedMesh(const assets::SceneMesh& mesh, const Hash
                std::as_bytes(std::span(indices)));
     writer.add<assets::CookedMeshPart>(id(CookedMeshSection::Parts), parts);
     writer.add<assets::CookedMeshLod>(id(CookedMeshSection::Lods), lods);
+    if (!mesh.lightmap.isEmpty())
+    {
+        KAY_ASSERT_MSG(mesh.lightmap.uvs.size() == mesh.vertices.size(),
+                       "a layout on the lightmaps has a uv for each vertex");
+        constexpr usize kUvSize = sizeof(mesh.lightmap.uvs.front());
+        const assets::CookedLightmapLayout layout{mesh.lightmap.width, mesh.lightmap.height,
+                                                  mesh.lightmap.texelsPerUnit};
+        std::vector<unsigned char> uvs(meshopt_encodeVertexBufferBound(mesh.lightmap.uvs.size(), kUvSize));
+        uvs.resize(meshopt_encodeVertexBuffer(uvs.data(), uvs.size(), mesh.lightmap.uvs.data(),
+                                              mesh.lightmap.uvs.size(), kUvSize));
+        writer.add<assets::CookedLightmapLayout>(id(CookedMeshSection::Lightmap), std::span(&layout, 1));
+        writer.add(id(CookedMeshSection::LightmapUvs), kUvSize, mesh.lightmap.uvs.size(),
+                   std::as_bytes(std::span(uvs)));
+    }
     return writer.finish(assets::CookedKind::Mesh, key);
 }
 

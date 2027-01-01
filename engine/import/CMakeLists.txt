@@ -18,6 +18,7 @@ target_sources(kay-import
         src/ImageFile.cpp
         src/Ktx2Writer.cpp
         src/LevelImport.cpp
+        src/LightmapUnwrap.cpp
         src/LightsFile.cpp
         src/MeshOptimizer.cpp
         src/SceneMeshes.cpp
@@ -27,6 +28,7 @@ target_sources(kay-import
         src/StbImageResize.cpp
         src/StbImageResize.h
         src/TextureBuilder.cpp
+        src/Xatlas.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -37,6 +39,7 @@ target_sources(kay-import
             include/kay/import/ImageFile.h
             include/kay/import/Ktx2Writer.h
             include/kay/import/LevelImport.h
+            include/kay/import/LightmapUnwrap.h
             include/kay/import/LightsFile.h
             include/kay/import/MeshOptimizer.h
             include/kay/import/TextureBuilder.h)
@@ -45,11 +48,11 @@ target_sources(kay-import
 # data only does not link it, and leaves out the parsers of the source formats. No engine module uses it.
 target_link_libraries(kay-import
     PUBLIC kay::core kay::assets kay::scene kay::physics
-    PRIVATE kay::math kay-stb kay-stb-resize kay-bc7enc kay-cgltf meshoptimizer kay-engine-options)
+    PRIVATE kay::math kay-stb kay-stb-resize kay-bc7enc kay-cgltf kay-xatlas meshoptimizer kay-engine-options)
 
-# The two single-header libraries that work on whole images, optimized in the Debug builds too, like those of
+# The libraries that work on whole images and on whole meshes, optimized in the Debug builds too, like those of
 # kay_optimize_in_debug: without, the content takes three times as long to cook.
 if(NOT MSVC)
-    set_source_files_properties(src/StbImage.cpp src/StbImageResize.cpp
+    set_source_files_properties(src/StbImage.cpp src/StbImageResize.cpp src/Xatlas.cpp
         PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 endif()

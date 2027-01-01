@@ -40,6 +40,7 @@
 #include "kay/import/Gltf.h"
 #include "kay/import/ImageFile.h"
 #include "kay/import/Ktx2Writer.h"
+#include "kay/import/LightmapUnwrap.h"
 #include "kay/import/LightsFile.h"
 #include "kay/import/MeshOptimizer.h"
 #include "kay/import/TextureBuilder.h"
@@ -51,6 +52,7 @@
 #include "kay/physics/CollisionShape.h"
 #include "kay/physics/Surface.h"
 #include "kay/scene/Level.h"
+#include "kay/scene/LevelLightmaps.h"
 
 namespace kay::cook
 {
@@ -92,6 +94,16 @@ struct SourceFiles
     std::string path;
     std::vector<std::string> dependencies;
 };
+
+// The source of a level.
+struct LevelSource
+{
+    std::string text;
+    std::optional<scene::Level> level; // nullopt, logged, when the text is not one
+};
+
+// What the levels ask of the layouts of the meshes, by the Guid of the mesh.
+using LightmapNeeds = std::map<Guid, scene::LightmapNeed>;
 
 [[nodiscard]] std::string contentPath(std::string_view path)
 {
@@ -261,10 +273,57 @@ using SoundLengths = std::map<std::string, u64, std::less<>>;
     return data;
 }
 
+// The levels among `sources`, by their paths.
+[[nodiscard]] std::map<std::string, LevelSource> readLevels(const io::FileSystem& files,
+                                                            std::span<const Source> sources)
+{
+    std::map<std::string, LevelSource> levels;
+    for (const Source& source : sources)
+    {
+        if (source.kind != CookedKind::Level)
+        {
+            continue;
+        }
+        LevelSource& read = levels[source.path];
+        if (std::optional<std::string> text = files.readText(contentPath(source.path)))
+        {
+            read.text = std::move(*text);
+            read.level = scene::levelFromText(read.text, source.path);
+        }
+    }
+    return levels;
+}
+
+// For each model that a level names, what the levels that name it ask of their meshes: those of the model,
+// and those of the others that are with it.
+[[nodiscard]] std::map<Guid, LightmapNeeds> lightmapNeeds(const std::map<std::string, LevelSource>& levels)
+{
+    std::map<Guid, LightmapNeeds> needs;
+    for (const auto& [path, source] : levels)
+    {
+        if (!source.level)
+        {
+            continue;
+        }
+        for (const scene::LevelModel& model : source.level->models)
+        {
+            scene::addLightmapNeeds(*source.level, needs[model.guid]);
+        }
+    }
+    return needs;
+}
+
+void addNeed(Hasher& hasher, const scene::LightmapNeed& need)
+{
+    hasher.add(import::kLightmapUnwrapVersion);
+    hasher.add(need.texelsPerUnit);
+    hasher.add(need.maxSide);
+}
+
 // Of everything that a cooked source comes from. nullopt when one of the files is not there or cannot be
 // read.
 [[nodiscard]] std::optional<Hash128> sourceKey(const io::FileSystem& files, const SourceFiles& source,
-                                               const AssetMeta& meta)
+                                               const AssetMeta& meta, const LightmapNeeds& needs)
 {
     KAY_PROFILE_ZONE("Hash source");
     Hasher hasher;
@@ -279,6 +338,11 @@ using SoundLengths = std::map<std::string, u64, std::less<>>;
     hasher.add(assets::kMaxImageSize);
     hasher.add(assets::kMaxCompressedImageSize);
     addTo(hasher, meta);
+    for (const auto& [mesh, need] : needs)
+    {
+        hasher.add(toString(mesh));
+        addNeed(hasher, need);
+    }
     const auto addFile = [&](const std::string& path)
     {
         const std::string fullPath = contentPath(path);
@@ -319,8 +383,9 @@ using SoundLengths = std::map<std::string, u64, std::less<>>;
     return hasher.finish();
 }
 
-// Of a mesh as the source has it.
-[[nodiscard]] Hash128 meshKey(const assets::SceneMesh& mesh, const import::MeshOptimizerOptions& options)
+// Of a mesh as the source has it, with what the levels ask of its layout on the lightmaps, if they do.
+[[nodiscard]] Hash128 meshKey(const assets::SceneMesh& mesh, const import::MeshOptimizerOptions& options,
+                              const scene::LightmapNeed* lightmap)
 {
     Hasher hasher;
     hasher.add("mesh");
@@ -334,6 +399,11 @@ using SoundLengths = std::map<std::string, u64, std::less<>>;
         hasher.add(part.firstIndex);
         hasher.add(part.indexCount);
         hasher.add(part.material);
+    }
+    if (lightmap != nullptr)
+    {
+        addNeed(hasher, *lightmap);
+        hasher.addBytes(std::as_bytes(std::span(mesh.secondUvs)));
     }
     return hasher.finish();
 }
@@ -392,8 +462,10 @@ private:
 class Cooker
 {
 public:
-    Cooker(const io::FileSystem& files, JobSystem& jobs, bool force)
-        : m_files(files), m_jobs(jobs), m_force(force)
+    // `lightmaps` must live as long as the cooker.
+    Cooker(const io::FileSystem& files, JobSystem& jobs, bool force,
+           const std::map<Guid, LightmapNeeds>& lightmaps)
+        : m_files(files), m_jobs(jobs), m_force(force), m_lightmaps(lightmaps)
     {
     }
 
@@ -433,15 +505,14 @@ public:
 
     // The same for a level, after its models, which are among `sources`, those that are cooked. A level whose
     // models are not in the content folder is not a mistake: `cooked` stays as it was, without a path.
-    [[nodiscard]] bool cookLevel(const Source& source, const AssetMeta& meta, const CookedSource* previous,
-                                 std::span<const CookedSource> sources, CookedSource& cooked)
+    [[nodiscard]] bool cookLevel(const Source& source, const LevelSource& read, const AssetMeta& meta,
+                                 const CookedSource* previous, std::span<const CookedSource> sources,
+                                 CookedSource& cooked)
     {
-        const std::optional<std::string> text = m_files.readText(contentPath(source.path));
-        const std::optional<scene::Level> level =
-            text ? scene::levelFromText(*text, source.path) : std::nullopt;
+        const std::optional<scene::Level>& level = read.level;
         if (!level)
         {
-            return false; // logged
+            return false; // readLevels has logged why
         }
         std::vector<const CookedSource*> models;
         for (const scene::LevelModel& model : level->models)
@@ -465,7 +536,7 @@ public:
         {
             return false; // logged
         }
-        const Hash128 key = levelKey(*text, meta, models);
+        const Hash128 key = levelKey(read.text, meta, models);
         if (!m_force && previous != nullptr && previous->key == key && previous->guid == meta.guid &&
             hasItsFiles(*previous))
         {
@@ -534,7 +605,15 @@ private:
             return false;
         }
         return hasItsFiles(previous) &&
-               sourceKey(m_files, {source.path, previous.dependencies}, meta) == previous.key;
+               sourceKey(m_files, {source.path, previous.dependencies}, meta, needsOf(meta)) == previous.key;
+    }
+
+    // What the levels ask of the meshes of a scene; nothing when no level has it.
+    [[nodiscard]] const LightmapNeeds& needsOf(const AssetMeta& meta) const
+    {
+        static const LightmapNeeds kNone;
+        const auto found = m_lightmaps.find(meta.guid);
+        return found != m_lightmaps.end() ? found->second : kNone;
     }
 
     // Whether what was made of a source is still there.
@@ -579,13 +658,22 @@ private:
         return CookedFileEntry{guid, kind, bytes.size()};
     }
 
+    // `lightmap` is what the levels ask of its layout; nullptr when none lights it with a lightmap.
     [[nodiscard]] std::optional<CookedFileEntry> cookMesh(const Guid& guid, assets::SceneMesh& mesh,
-                                                          const import::MeshOptimizerOptions& options)
+                                                          const import::MeshOptimizerOptions& options,
+                                                          const scene::LightmapNeed* lightmap)
     {
-        const Hash128 key = meshKey(mesh, options);
+        const Hash128 key = meshKey(mesh, options, lightmap);
         if (std::optional<CookedFileEntry> file = reuse(guid, CookedKind::Mesh, key))
         {
             return file;
+        }
+        if (lightmap != nullptr &&
+            import::unwrapLightmap(mesh, {lightmap->texelsPerUnit, lightmap->maxSide}) !=
+                import::LightmapLayoutSource::None)
+        {
+            ++m_layouts;
+            m_layoutTexels += u64{mesh.lightmap.width} * mesh.lightmap.height;
         }
         import::optimizeMesh(mesh, options);
         return write(guid, CookedKind::Mesh, import::writeCookedMesh(mesh, key));
@@ -674,7 +762,8 @@ private:
         {
             return false;
         }
-        const std::optional<Hash128> key = sourceKey(m_files, {cooked.path, cooked.dependencies}, meta);
+        const std::optional<Hash128> key =
+            sourceKey(m_files, {cooked.path, cooked.dependencies}, meta, needsOf(meta));
         if (!key)
         {
             return false;
@@ -700,6 +789,9 @@ private:
         const usize meshCount = meshes.size();
         std::vector<std::optional<CookedFileEntry>> collisions(meshCount);
         const std::vector<f32> scales = import::largestScales(gltf->asset);
+        const LightmapNeeds& needs = needsOf(meta);
+        m_layouts = 0;
+        m_layoutTexels = 0;
         m_jobs.parallelFor(static_cast<u32>(guids.size()), 1,
                            [&](u32 begin, u32 end, u32)
                            {
@@ -709,7 +801,9 @@ private:
                                    {
                                        collisions[i] = cookCollision(guids[i], meshes[i], scales[i],
                                                                      gltf->asset.materials);
-                                       files[i] = cookMesh(guids[i], meshes[i], meta.meshes);
+                                       const auto need = needs.find(guids[i]);
+                                       files[i] = cookMesh(guids[i], meshes[i], meta.meshes,
+                                                           need != needs.end() ? &need->second : nullptr);
                                    }
                                    else
                                    {
@@ -721,6 +815,11 @@ private:
                                    }
                                }
                            });
+        if (m_layouts > 0)
+        {
+            logInfo("{}: {} meshes laid flat for the lightmaps, {:.2f} million texels", cooked.path,
+                    m_layouts.load(), static_cast<f64>(m_layoutTexels.load()) / 1e6);
+        }
         // In the order in which a scene loads them: the meshes, their shapes, the images.
         files.insert(files.begin() + static_cast<std::ptrdiff_t>(meshCount), collisions.begin(),
                      collisions.end());
@@ -746,7 +845,7 @@ private:
 
     [[nodiscard]] bool cookImage(CookedSource& cooked, const AssetMeta& meta)
     {
-        const std::optional<Hash128> key = sourceKey(m_files, {cooked.path, {}}, meta);
+        const std::optional<Hash128> key = sourceKey(m_files, {cooked.path, {}}, meta, needsOf(meta));
         const std::optional<std::vector<std::byte>> encoded = m_files.readFile(contentPath(cooked.path));
         if (!key || !encoded)
         {
@@ -766,6 +865,10 @@ private:
     const io::FileSystem& m_files;
     JobSystem& m_jobs;
     bool m_force = false;
+    const std::map<Guid, LightmapNeeds>& m_lightmaps; // by the Guid of the scene
+    // Of the scene that is being cooked: the meshes that now have a layout.
+    std::atomic<u32> m_layouts = 0;
+    std::atomic<u64> m_layoutTexels = 0;
     std::atomic<u32> m_cooked = 0;
     std::atomic<u32> m_upToDate = 0;
     std::atomic<u32> m_skipped = 0;
@@ -932,7 +1035,9 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
 
     CookReport report;
     const std::vector<DataFile> data = readData(files, dataPaths, report.failed);
-    Cooker cooker(files, jobs, options.force);
+    const std::map<std::string, LevelSource> levels = readLevels(files, found);
+    const std::map<Guid, LightmapNeeds> lightmaps = lightmapNeeds(levels);
+    Cooker cooker(files, jobs, options.force, lightmaps);
     std::vector<CookedSource> cooked;
     std::set<std::string> partsOfScenes;
     std::map<Guid, std::string> owners;
@@ -953,7 +1058,8 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
                 const auto [owner, isNew] = owners.try_emplace(meta->guid, source.path);
                 if (isNew)
                 {
-                    done = kind == CookedKind::Level ? cooker.cookLevel(source, *meta, before, cooked, result)
+                    done = kind == CookedKind::Level ? cooker.cookLevel(source, levels.at(source.path), *meta,
+                                                                        before, cooked, result)
                                                      : cooker.cook(source, *meta, before, result);
                 }
                 else

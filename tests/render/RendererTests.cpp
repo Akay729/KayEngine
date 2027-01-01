@@ -1199,8 +1199,8 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // The renderer's shaders, copied into a folder of the test, where one of them then changes.
     const kay::tests::ScratchDirectory scratch("kay-renderer-tests");
     for (const char* name : {"gbuffer.spv", "ambient_occlusion.spv", "light_clusters.spv", "lighting.spv",
-                             "lighting_vertex.spv", "forward.spv", "gbuffer_view.spv", "exposure.spv",
-                             "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
+                             "lighting_vertex.spv", "forward.spv", "gbuffer_view.spv", "lightmap_view.spv",
+                             "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -1219,11 +1219,11 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // as it is (for the parts that do not move, with the TAA), the six of "Shadow", the five of the ambient
     // occlusion (the first pass, the filter at full and at half resolution, the copy of the depth and the
     // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
-    // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA) and those of
-    // "LightClusters", "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has changed. Those of "GBuffer"
-    // with more samples come with the first frame that uses them.
+    // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA), the six of
+    // "LightmapView" and those of "LightClusters", "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has
+    // changed. Those of "GBuffer" with more samples come with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 43);
+    CHECK(result.checked == 49);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1231,7 +1231,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 43);
+    CHECK(result.checked == 49);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

@@ -255,9 +255,10 @@ constexpr const char* kUsage =
     "                  100); the debug panel changes it too\n"
     "  --view NAME     show a target of the G-buffer instead of the final image: final (default), albedo,\n"
     "                  map-occlusion, ambient-occlusion, normal, roughness, metallic, depth, shadow-map,\n"
-    "                  velocity, msaa-edges (in red the pixels whose samples the MSAA computes one by one)\n"
-    "                  or light-count (how many lights each pixel computes: blue 1, green 4, yellow 16,\n"
-    "                  red 64 or more); the debug panel changes it too\n"
+    "                  velocity, msaa-edges (in red the pixels whose samples the MSAA computes one by one),\n"
+    "                  light-count (how many lights each pixel computes: blue 1, green 4, yellow 16, red 64\n"
+    "                  or more) or lightmap-uv (the texels of the lightmaps as a checkerboard, dark red\n"
+    "                  where a mesh has none); the debug panel changes it too\n"
     "  --ambient-occlusion LEVEL\n"
     "                  quality of the ambient occlusion: off, low, medium, high or ultra, with -half\n"
     "                  after it to compute it at half resolution (default: high-half); without, at full\n"
@@ -903,8 +904,8 @@ template <usize Size>
                 std::fprintf(
                     stderr,
                     "kay-sandbox: invalid view '%s': give final, albedo, map-occlusion, ambient-occlusion, "
-                    "normal, roughness, metallic, depth, shadow-map, velocity, msaa-edges or "
-                    "light-count\n",
+                    "normal, roughness, metallic, depth, shadow-map, velocity, msaa-edges, "
+                    "light-count or lightmap-uv\n",
                     argv[i]);
                 return std::nullopt;
             }

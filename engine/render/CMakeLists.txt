@@ -22,6 +22,7 @@ target_sources(kay-render
         src/ImGuiRenderer.cpp
         src/LightClustersPass.cpp
         src/LightingPass.cpp
+        src/LightmapViewPass.cpp
         src/Reflection.cpp
         src/RenderCVars.cpp
         src/RenderGraph.cpp
@@ -54,6 +55,7 @@ target_sources(kay-render
             include/kay/render/ImGuiRenderer.h
             include/kay/render/LightClustersPass.h
             include/kay/render/LightingPass.h
+            include/kay/render/LightmapViewPass.h
             include/kay/render/Reflection.h
             include/kay/render/RenderCVars.h
             include/kay/render/RenderGraph.h

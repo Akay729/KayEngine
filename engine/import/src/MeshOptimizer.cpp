@@ -54,18 +54,36 @@ constexpr f32 kNormalWeight = 1.0f;
     return mesh.vertices.front().position.data();
 }
 
-// Makes one of the vertices that are equal to the last bit, and drops the unused ones.
+// Puts each vertex where `remap` says, among `count`, and the indices with them.
+void moveVertices(SceneMesh& mesh, std::span<const u32> remap, usize count)
+{
+    const auto moved = [&]<typename T>(const std::vector<T>& values)
+    {
+        std::vector<T> result(count);
+        meshopt_remapVertexBuffer(result.data(), values.data(), values.size(), sizeof(T), remap.data());
+        return result;
+    };
+    mesh.vertices = moved(mesh.vertices);
+    if (!mesh.lightmap.uvs.empty())
+    {
+        mesh.lightmap.uvs = moved(mesh.lightmap.uvs);
+    }
+    meshopt_remapIndexBuffer(mesh.indices.data(), mesh.indices.data(), mesh.indices.size(), remap.data());
+}
+
+// Makes one of the vertices that are equal to the last bit, and drops the unused ones. Those on two sides of
+// a cut of the lightmap are not equal.
 void mergeVertices(SceneMesh& mesh)
 {
+    const std::array<meshopt_Stream, 2> streams = {
+        meshopt_Stream{mesh.vertices.data(), sizeof(MeshVertex), sizeof(MeshVertex)},
+        meshopt_Stream{mesh.lightmap.uvs.data(), sizeof(mesh.lightmap.uvs.front()),
+                       sizeof(mesh.lightmap.uvs.front())}};
     std::vector<u32> remap(mesh.vertices.size());
-    const usize count =
-        meshopt_generateVertexRemap(remap.data(), mesh.indices.data(), mesh.indices.size(),
-                                    mesh.vertices.data(), mesh.vertices.size(), sizeof(MeshVertex));
-    std::vector<MeshVertex> vertices(count);
-    meshopt_remapVertexBuffer(vertices.data(), mesh.vertices.data(), mesh.vertices.size(), sizeof(MeshVertex),
-                              remap.data());
-    meshopt_remapIndexBuffer(mesh.indices.data(), mesh.indices.data(), mesh.indices.size(), remap.data());
-    mesh.vertices = std::move(vertices);
+    const usize count = meshopt_generateVertexRemapMulti(remap.data(), mesh.indices.data(),
+                                                         mesh.indices.size(), mesh.vertices.size(),
+                                                         streams.data(), mesh.lightmap.uvs.empty() ? 1 : 2);
+    moveVertices(mesh, remap, count);
 }
 
 // Puts the triangles in the order for the vertex cache and then for the overdraw.
@@ -229,6 +247,9 @@ bool isClosedPart(const SceneMesh& mesh, const MeshPart& part)
 void optimizeMesh(SceneMesh& mesh, const MeshOptimizerOptions& options)
 {
     KAY_PROFILE_ZONE("Optimize mesh");
+    KAY_ASSERT_MSG(mesh.lightmap.uvs.empty() || mesh.lightmap.uvs.size() == mesh.vertices.size(),
+                   "optimizeMesh: a layout on the lightmaps has a uv for each vertex");
+    mesh.secondUvs.clear(); // for unwrapLightmap, which comes before
     if (mesh.indices.empty())
     {
         mesh.vertices.clear();
@@ -267,11 +288,10 @@ void optimizeMesh(SceneMesh& mesh, const MeshOptimizerOptions& options)
         }
     }
     // The levels of detail come after the full parts, so these decide the order of the vertices.
-    std::vector<MeshVertex> vertices(mesh.vertices.size());
-    vertices.resize(meshopt_optimizeVertexFetch(vertices.data(), mesh.indices.data(), mesh.indices.size(),
-                                                mesh.vertices.data(), mesh.vertices.size(),
-                                                sizeof(MeshVertex)));
-    mesh.vertices = std::move(vertices);
+    std::vector<u32> remap(mesh.vertices.size());
+    const usize used = meshopt_optimizeVertexFetchRemap(remap.data(), mesh.indices.data(),
+                                                        mesh.indices.size(), mesh.vertices.size());
+    moveVertices(mesh, remap, used);
 }
 
 } // namespace kay::import

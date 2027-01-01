@@ -342,9 +342,29 @@ void addInfos(const assets::SceneAsset& asset, std::vector<GpuMaterialInfo>& inf
     }
 }
 
+// The uvs of the lightmap as the shaders read them; empty when the mesh has no layout.
+[[nodiscard]] std::span<const std::byte> lightmapUvBytes(const assets::SceneMesh& mesh)
+{
+    if (mesh.lightmap.isEmpty())
+    {
+        return {};
+    }
+    KAY_ASSERT_MSG(mesh.lightmap.uvs.size() == mesh.vertices.size(),
+                   "LightmapLayout: every vertex of the mesh needs its uv");
+    return std::as_bytes(std::span(mesh.lightmap.uvs));
+}
+
 [[nodiscard]] u64 geometryBytes(const assets::SceneMesh& mesh)
 {
-    return mesh.vertices.size() * sizeof(assets::MeshVertex) + mesh.indices.size() * sizeof(u32);
+    return mesh.vertices.size() * sizeof(assets::MeshVertex) + mesh.indices.size() * sizeof(u32) +
+           lightmapUvBytes(mesh).size();
+}
+
+void destroyBuffers(rhi::Device& device, const GpuMesh& mesh)
+{
+    device.destroyBuffer(mesh.vertices);
+    device.destroyBuffer(mesh.indices);
+    device.destroyBuffer(mesh.lightmapUvs);
 }
 
 } // namespace
@@ -353,14 +373,12 @@ void GpuAssets::Impl::destroyAll()
 {
     for (const UploadingPiece& piece : uploading)
     {
-        device->destroyBuffer(piece.mesh.vertices);
-        device->destroyBuffer(piece.mesh.indices);
+        destroyBuffers(*device, piece.mesh);
         device->destroyTexture(piece.texture);
     }
     for (const GpuMesh& mesh : meshes)
     {
-        device->destroyBuffer(mesh.vertices);
-        device->destroyBuffer(mesh.indices);
+        destroyBuffers(*device, mesh);
     }
     for (const rhi::TextureHandle texture : textures)
     {
@@ -464,6 +482,7 @@ bool GpuAssets::Impl::startPiece(const ArrivedPiece& piece)
     }
 
     const assets::SceneMesh& source = *piece.mesh;
+    bool sent = true; // every copy so far; upload.ticket is that of the last one
     const auto create = [&](std::span<const std::byte> bytes, bool indexData, std::string debugName)
     {
         rhi::BufferDesc desc;
@@ -471,22 +490,24 @@ bool GpuAssets::Impl::startPiece(const ArrivedPiece& piece)
         desc.indexData = indexData;
         desc.debugName = std::move(debugName);
         const rhi::BufferHandle buffer = device->createBuffer(desc);
-        if (buffer)
-        {
-            upload.ticket = device->uploadBufferAsync(buffer, 0, bytes, piece.mesh);
-        }
+        upload.ticket =
+            buffer ? device->uploadBufferAsync(buffer, 0, bytes, piece.mesh) : rhi::UploadTicket{};
+        sent = sent && upload.ticket.isValid();
         return buffer;
     };
     const AssetState& asset = state(piece.asset);
     upload.mesh.vertices =
         create(std::as_bytes(std::span(source.vertices)), false, source.name + " vertices");
-    const bool verticesSent = upload.ticket.isValid();
-    upload.ticket = {};
     upload.mesh.indices = create(std::as_bytes(std::span(source.indices)), true, source.name + " indices");
-    if (!verticesSent || !upload.ticket.isValid())
+    if (!source.lightmap.isEmpty())
     {
-        device->destroyBuffer(upload.mesh.vertices);
-        device->destroyBuffer(upload.mesh.indices);
+        upload.mesh.lightmapUvs = create(lightmapUvBytes(source), false, source.name + " lightmap uvs");
+        upload.mesh.lightmapWidth = source.lightmap.width;
+        upload.mesh.lightmapHeight = source.lightmap.height;
+    }
+    if (!sent)
+    {
+        destroyBuffers(*device, upload.mesh);
         return false;
     }
     upload.mesh.parts = convertParts(source, asset.firstMaterial, asset.materials.size());
@@ -578,8 +599,7 @@ void GpuAssets::Impl::finishPieces()
             }
             else // startMaterials has failed
             {
-                device->destroyBuffer(piece.mesh.vertices);
-                device->destroyBuffer(piece.mesh.indices);
+                destroyBuffers(*device, piece.mesh);
             }
             const u32 id = piece.asset;
             uploading.pop_front();
@@ -684,7 +704,7 @@ std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
     }
     addInfos(asset, infos);
 
-    // Meshes: a vertex and an index buffer each.
+    // Meshes: a vertex and an index buffer each, and the uvs of the lightmap for those with a layout.
     std::vector<GpuMesh> meshes;
     meshes.reserve(asset.meshes.size());
     for (const assets::SceneMesh& source : asset.meshes)
@@ -699,6 +719,17 @@ std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
             if (!mesh.vertices || !mesh.indices)
             {
                 return fail();
+            }
+            if (!source.lightmap.isEmpty())
+            {
+                mesh.lightmapUvs = createBufferWith(device, lightmapUvBytes(source), false,
+                                                    source.name + " lightmap uvs", created);
+                if (!mesh.lightmapUvs)
+                {
+                    return fail();
+                }
+                mesh.lightmapWidth = source.lightmap.width;
+                mesh.lightmapHeight = source.lightmap.height;
             }
             mesh.parts = convertParts(source, firstMaterial, asset.materials.size());
             mesh.bounds = source.bounds;

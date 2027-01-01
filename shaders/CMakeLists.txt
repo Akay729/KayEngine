@@ -14,6 +14,7 @@ kay_add_shaders(kay-shaders
         light_clusters.slang
         lighting.slang
         lighting_vertex.slang
+        lightmap_view.slang
         picking.slang
         shadow.slang
         taa.slang

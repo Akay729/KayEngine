@@ -31,7 +31,8 @@ struct GBufferViewPassDesc
 // What one frame of the pass shows.
 struct GBufferViewParams
 {
-    // The target to show; not GBufferView::Final, which needs no pass: the program shows hdr.
+    // The target to show; not GBufferView::Final, which needs no pass: the program shows hdr. Nor
+    // GBufferView::LightmapUv, which LightmapViewPass draws.
     GBufferView view = GBufferView::Albedo;
     // Distance shown white by GBufferView::Depth, in meters (RenderSettings::depthViewRange).
     f32 depthRange = 20.0f;

@@ -147,6 +147,30 @@ static_assert(offsetof(PickingPushConstants, instances) == 64 &&
                   offsetof(PickingPushConstants, number) == 96,
               "must match PushConstants in shaders/picking.slang");
 
+// PushConstants in lightmap_view.slang: 120 bytes.
+struct LightmapViewPushConstants
+{
+    math::Mat4 clipFromWorld{1.0f};
+    u64 instances = 0;   // Device::bufferAddress of this frame's GpuInstance array
+    u64 vertices = 0;    // of the mesh's vertex buffer
+    u64 lightmapUvs = 0; // of the mesh's GpuMesh::lightmapUvs, or any valid address when the sides are 0
+    u64 materials = 0;   // of GpuAssets' GpuMaterial table
+    u32 instance = 0;
+    u32 material = 0;
+    u32 lightmapWidth = 0; // in texels; 0 without a layout
+    u32 lightmapHeight = 0;
+    u32 number = 0; // RenderInstance::id, for the tint
+    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
+};
+static_assert(sizeof(LightmapViewPushConstants) == 120,
+              "must match PushConstants in shaders/lightmap_view.slang");
+static_assert(offsetof(LightmapViewPushConstants, instances) == 64 &&
+                  offsetof(LightmapViewPushConstants, lightmapUvs) == 80 &&
+                  offsetof(LightmapViewPushConstants, instance) == 96 &&
+                  offsetof(LightmapViewPushConstants, lightmapWidth) == 104 &&
+                  offsetof(LightmapViewPushConstants, number) == 112,
+              "must match PushConstants in shaders/lightmap_view.slang");
+
 // ReadPushConstants in picking.slang: 16 bytes.
 struct PickingReadPushConstants
 {

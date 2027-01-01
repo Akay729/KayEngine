@@ -41,6 +41,12 @@ struct GpuMesh
 {
     rhi::BufferHandle vertices;
     rhi::BufferHandle indices;
+    // Where each vertex is in the mesh's lightmap (assets::LightmapLayout::uvs): two u16 a vertex, from 0 to
+    // 65535 over the rectangle of lightmapWidth x lightmapHeight texels. Invalid, and the sides 0, when the
+    // mesh has no layout.
+    rhi::BufferHandle lightmapUvs;
+    u32 lightmapWidth = 0;
+    u32 lightmapHeight = 0;
     std::vector<GpuMeshPart> parts;
     math::Aabb bounds; // of the asset's mesh
 };
@@ -108,11 +114,11 @@ public:
     GpuAssets(const GpuAssets&) = delete;
     GpuAssets& operator=(const GpuAssets&) = delete;
 
-    // Uploads the meshes (a vertex and an index buffer each), the images (Rgba8Srgb or Rgba8Unorm, as their
-    // color space says) and the materials of `asset`. The copies reach the GPU at the device's next
-    // flushUploads, beginFrame or endFrame. Returns the number of the asset's first mesh; nullopt (logged)
-    // when a buffer or texture cannot be created, and then nothing of the asset stays. Not inside
-    // Device::submitImmediate, which does not allow uploads.
+    // Uploads the meshes (a vertex and an index buffer each, and the uvs of the lightmap for those with a
+    // layout), the images (Rgba8Srgb or Rgba8Unorm, as their color space says) and the materials of `asset`.
+    // The copies reach the GPU at the device's next flushUploads, beginFrame or endFrame. Returns the number
+    // of the asset's first mesh; nullopt (logged) when a buffer or texture cannot be created, and then
+    // nothing of the asset stays. Not inside Device::submitImmediate, which does not allow uploads.
     [[nodiscard]] std::optional<u32> addAsset(const assets::SceneAsset& asset);
 
     // Makes room for the meshes, the materials and the images of `asset`, of which only the lists count:

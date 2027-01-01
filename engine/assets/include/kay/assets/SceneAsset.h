@@ -53,6 +53,25 @@ struct CollisionTriangles
     std::vector<u32> indices;
 };
 
+// The longest side of a page of lightmaps, and so of the layout of a mesh, in texels.
+inline constexpr u32 kMaxLightmapSide = 2048;
+
+// How the surface of a mesh lies flat on a lightmap: a rectangle of texels in which every piece of it, a
+// "chart", has a place of its own. Each instance of the mesh that has a lightmap gets such a rectangle.
+struct LightmapLayout
+{
+    u32 width = 0; // in texels, with the free ones around the charts; 0: the mesh has no layout
+    u32 height = 0;
+    // The texels that a length of 1 in the space of the mesh takes, at least: small charts have more.
+    f32 texelsPerUnit = 0.0f;
+    // One for each vertex: from 0, the left and the top of the rectangle, to 65535, its right and its bottom.
+    // In a list of their own, and on the GPU in a buffer of their own, because only what reads the lightmaps
+    // needs them.
+    std::vector<std::array<u16, 2>> uvs;
+
+    [[nodiscard]] bool isEmpty() const { return width == 0; }
+};
+
 // A mesh: the vertices and indices of all its parts, one part after the other. The indices point straight
 // into `vertices`, without a base vertex per part. Front faces are counter-clockwise, as in glTF, unless the
 // node that places the mesh mirrors it: a world transform with a negative determinant makes them clockwise.
@@ -68,6 +87,12 @@ struct SceneMesh
     // (import::buildCollision). Empty for nearly all the meshes, and for those that are cooked: their shapes
     // are in a file of their own (CookedCollision).
     CollisionTriangles collision;
+    // Only of a cooked mesh that a level lights with lightmaps.
+    LightmapLayout lightmap;
+    // The second uvs of the file (TEXCOORD_1), one for each vertex, when all of its parts have them: where
+    // people put those for a lightmap. Only for the cooker, which makes `lightmap` of them if it can
+    // (import::unwrapLightmap).
+    std::vector<std::array<f32, 2>> secondUvs;
 };
 
 // Fills the bounds of the parts of `mesh`, and its own, from the positions of the vertices. loadGltf has done

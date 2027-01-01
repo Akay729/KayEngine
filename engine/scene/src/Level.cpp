@@ -46,6 +46,9 @@ KAY_REFLECT(LevelNode, "scene.LevelNode", 1,
                       .flags = FieldFlags::OmitDefault),
             KAY_FIELD(mass, .description = "What it weighs, if it can be moved; 0 for what never moves",
                       .unit = "kg", .min = 0.0, .max = 50000.0, .flags = FieldFlags::OmitDefault),
+            KAY_FIELD(lightmapDensity,
+                      .description = "Texels of its lightmap, next to those of the level: 0 for no lightmap",
+                      .min = 0.0, .max = 8.0, .flags = FieldFlags::OmitDefault),
             KAY_FIELD(start, .description = "Who plays starts here", .flags = FieldFlags::OmitDefault))
 
 KAY_REFLECT(LevelCell, "scene.LevelCell", 1, KAY_FIELD(name, .description = "Without dots"),
@@ -62,7 +65,15 @@ KAY_REFLECT(LevelPortal, "scene.LevelPortal", 1, KAY_FIELD(name, .description = 
 KAY_REFLECT(LevelSetting, "scene.LevelSetting", 1, KAY_FIELD(name, .description = "Of the variable"),
             KAY_FIELD(value, .description = "As one types it in the console"))
 
+KAY_REFLECT(LevelLightmaps, "scene.LevelLightmaps", 1,
+            KAY_FIELD(texelsPerMeter, .description = "How fine the lightmaps are", .unit = "1/m",
+                      .min = Self::kMinTexelsPerMeter, .max = Self::kMaxTexelsPerMeter),
+            KAY_FIELD(pageSide, .description = "Side of their textures, at most", .unit = "texel",
+                      .choices = Self::kPageSides))
+
 KAY_REFLECT(Level, "scene.Level", 1,
+            KAY_FIELD(lightmaps, .description = "The textures with the light computed ahead",
+                      .flags = FieldFlags::OmitDefault),
             KAY_FIELD(models, .description = "The glTF files that its meshes come from"),
             KAY_FIELD(settings, .description = "The variables of the engine that it changes"),
             KAY_FIELD(nodes, .description = "What there is, the parents before their children"),

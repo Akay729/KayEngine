@@ -32,6 +32,7 @@
 #include "kay/import/CookedWriter.h"
 #include "kay/import/Gltf.h"
 #include "kay/import/Ktx2Writer.h"
+#include "kay/import/LightmapUnwrap.h"
 #include "kay/import/MeshOptimizer.h"
 #include "kay/io/AsyncReader.h"
 #include "kay/io/FileSystem.h"
@@ -82,6 +83,7 @@ constexpr Hash128 kKey{0x1111222233334444ull, 0x5555666677778888ull};
     part.indexCount = static_cast<u32>(mesh.indices.size()) - part.firstIndex;
     part.material = kay::assets::kNoIndex;
     mesh.parts.push_back(part);
+    REQUIRE((kay::import::unwrapLightmap(mesh, {24.0f}) == kay::import::LightmapLayoutSource::Computed));
     kay::import::optimizeMesh(mesh);
     REQUIRE(mesh.parts[0].lodCount > 0);
     return mesh;
@@ -328,6 +330,21 @@ TEST_CASE("assets::readCookedMesh: the mesh that was written")
     CHECK(sameVertices(read->vertices, mesh.vertices));
     CHECK((turned(read->indices) == turned(mesh.indices)));
     checkSameParts(*read, mesh);
+    REQUIRE_FALSE(mesh.lightmap.isEmpty());
+    CHECK(read->lightmap.width == mesh.lightmap.width);
+    CHECK(read->lightmap.height == mesh.lightmap.height);
+    CHECK(read->lightmap.texelsPerUnit == mesh.lightmap.texelsPerUnit);
+    CHECK((read->lightmap.uvs == mesh.lightmap.uvs));
+
+    // Without a layout the file has nothing of it.
+    SceneMesh plain = mesh;
+    plain.lightmap = {};
+    const Bytes plainFile = kay::import::writeCookedMesh(plain, kKey);
+    CHECK(plainFile.size() < file.size());
+    const std::optional<SceneMesh> readPlain = kay::assets::readCookedMesh(plainFile, "test");
+    REQUIRE(readPlain.has_value());
+    CHECK(readPlain->lightmap.isEmpty());
+    CHECK(readPlain->lightmap.uvs.empty());
 
     // A mesh of nothing, as a glTF mesh made of lines becomes.
     const std::optional<SceneMesh> empty =
@@ -697,6 +714,9 @@ TEST_CASE("assets: a cooked file that says false things of itself does no harm")
                 REQUIRE(mesh.has_value());
                 REQUIRE(std::ranges::all_of(mesh->indices,
                                             [&mesh](u32 index) { return index < mesh->vertices.size(); }));
+                const kay::assets::LightmapLayout& layout = mesh->lightmap;
+                REQUIRE(layout.uvs.size() == (layout.isEmpty() ? 0 : mesh->vertices.size()));
+                REQUIRE(std::max(layout.width, layout.height) <= kay::assets::kMaxLightmapSide);
             }
             else if (file.kind == CookedKind::Image)
             {

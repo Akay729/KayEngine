@@ -78,6 +78,26 @@ template <typename T, typename Decode>
                                     reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size()) == 0;
 }
 
+// The layout on the lightmaps of `mesh`, which has its vertices.
+[[nodiscard]] bool readLightmap(const CookedReader& reader, SceneMesh& mesh)
+{
+    const auto layout = reader.records<CookedLightmapLayout>(id(CookedMeshSection::Lightmap));
+    if (!layout || layout->size() != 1)
+    {
+        return false;
+    }
+    const CookedLightmapLayout& record = layout->front();
+    mesh.lightmap.width = record.width;
+    mesh.lightmap.height = record.height;
+    mesh.lightmap.texelsPerUnit = record.texelsPerUnit;
+    return record.width > 0 && record.width <= kMaxLightmapSide && record.height > 0 &&
+           record.height <= kMaxLightmapSide && record.texelsPerUnit > 0.0f &&
+           std::isfinite(record.texelsPerUnit) &&
+           decodeSection(reader, CookedMeshSection::LightmapUvs, mesh.lightmap.uvs,
+                         meshopt_decodeVertexBuffer) &&
+           mesh.lightmap.uvs.size() == mesh.vertices.size();
+}
+
 // The names of a scene.
 class Strings
 {
@@ -384,6 +404,10 @@ std::optional<SceneMesh> readCookedMesh(std::span<const std::byte> file, std::st
             part.lods[i] = MeshLod{lod.firstIndex, lod.indexCount, lod.error};
         }
         mesh.bounds.merge(part.bounds);
+    }
+    if (reader->find(id(CookedMeshSection::Lightmap)) != nullptr && !readLightmap(*reader, mesh))
+    {
+        return damaged(name, "its layout on the lightmaps cannot be read");
     }
     return mesh;
 }

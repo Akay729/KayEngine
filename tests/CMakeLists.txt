@@ -17,6 +17,8 @@ add_executable(kay-tests
     audio/SoundDataTests.cpp
     audio/SoundPlayerTests.cpp
     audio/SoundStreamTests.cpp
+    bake/LightmapAtlasTests.cpp
+    bake/LightmapGBufferTests.cpp
     cook/CookerTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp
@@ -58,6 +60,7 @@ add_executable(kay-tests
     import/ImageFileTests.cpp
     import/LevelFile.h
     import/LevelImportTests.cpp
+    import/LightmapUnwrapTests.cpp
     import/LightsFileTests.cpp
     import/MeshOptimizerTests.cpp
     import/TextureBuilderTests.cpp
@@ -97,6 +100,7 @@ add_executable(kay-tests
     render/ImGuiRendererTests.cpp
     render/LightClustersTests.cpp
     render/LightingTests.cpp
+    render/LightmapViewTests.cpp
     render/MsaaTests.cpp
     render/RenderCVarsTests.cpp
     render/RenderGraphGpuTests.cpp
@@ -152,6 +156,7 @@ add_executable(kay-tests
     scene/CameraTests.cpp
     scene/CellGraphTests.cpp
     scene/CommandBufferTests.cpp
+    scene/LevelLightmapsTests.cpp
     scene/LevelTests.cpp
     scene/SceneTests.cpp
     scene/TestLevelTests.cpp
@@ -165,7 +170,7 @@ add_executable(kay-tests
 # platform alone.
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
-            kay::physics kay::audio kay::game kay::import SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
+            kay::physics kay::audio kay::game kay::import kay::bake SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
             kay-imguizmo kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

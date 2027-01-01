@@ -6,6 +6,7 @@
 // place. People and the editor write it in JSON (content/levels/<name>.level.json), and kay-cook makes of it
 // the binary file that the game reads.
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -58,6 +59,9 @@ struct LevelNode
     std::optional<assets::Light> light;
     // Kilograms of what the physics can move; 0 for what never moves (assets::Node::mass).
     f32 mass = 0.0f;
+    // The texels of its lightmap, compared with those of the level (LevelLightmaps::texelsPerMeter): 0.5 for
+    // half as many per meter, 0 for no lightmap. What moves has none (lightmapNodes).
+    f32 lightmapDensity = 1.0f;
     // Who plays starts here, standing on this point, and looks along -Z. The first one counts.
     bool start = false;
 
@@ -99,8 +103,23 @@ struct LevelSetting
     [[nodiscard]] bool operator==(const LevelSetting& other) const = default;
 };
 
+// The lightmaps of the level: the textures with the light that is computed ahead, for what never moves.
+struct LevelLightmaps
+{
+    static constexpr std::array<u32, 2> kPageSides = {1024, 2048};
+    static_assert(kPageSides.back() == assets::kMaxLightmapSide);
+    static constexpr f32 kMinTexelsPerMeter = 1.0f;
+    static constexpr f32 kMaxTexelsPerMeter = 200.0f;
+
+    f32 texelsPerMeter = 20.0f;
+    u32 pageSide = 2048; // of each texture, in texels, at most: one of kPageSides
+
+    [[nodiscard]] bool operator==(const LevelLightmaps& other) const = default;
+};
+
 struct Level
 {
+    LevelLightmaps lightmaps;
     std::vector<LevelModel> models;
     std::vector<LevelNode> nodes; // the parents before their children
     std::vector<LevelCell> cells;
@@ -115,6 +134,7 @@ KAY_DESCRIBED(LevelNode);
 KAY_DESCRIBED(LevelCell);
 KAY_DESCRIBED(LevelPortal);
 KAY_DESCRIBED(LevelSetting);
+KAY_DESCRIBED(LevelLightmaps);
 KAY_DESCRIBED(Level);
 
 // Why `level` cannot be used: an id that is there twice, a parent that comes after its child, a portal to a
@@ -149,10 +169,10 @@ buildLevel(const Level& level, std::vector<assets::CookedScene> models, std::str
                                                                 std::string_view folder, const Level& level,
                                                                 std::string_view name);
 
-// Gives the variables that the level names the values that it wants, and returns how many have changed. Call it
-// after the choices of the user and those of the command line: a variable that is not at its default any more
-// keeps what it has. One that is not there, that is up to the user alone (CVarFlags::Saved) or that refuses
-// the value is a warning.
+// Gives the variables that the level names the values that it wants, and returns how many have changed. Call
+// it after the choices of the user and those of the command line: a variable that is not at its default any
+// more keeps what it has. One that is not there, that is up to the user alone (CVarFlags::Saved) or that
+// refuses the value is a warning.
 u32 applySettings(const Level& level, CVarRegistry& variables);
 
 // The place in level.nodes of the node `id`; nullopt when there is none.

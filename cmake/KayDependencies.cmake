@@ -18,6 +18,7 @@
 #   yyjson          JSON reading and writing, behind kay::io::Json (engine/io)
 #   meshoptimizer   the order of vertices and indices, the levels of detail and the compression of the cooked
 #                   meshes (engine/import), which engine/assets decodes
+#   xatlas          the layout of the meshes on the lightmaps (engine/import)
 #   Jolt Physics    collision detection and rigid bodies, behind kay/physics/PhysicsWorld.h (engine/physics)
 #   miniaudio       the output of the sound, its mixer and, with stb_vorbis, the reader of WAV and Ogg Vorbis, behind
 #                   kay/audio (engine/audio)
@@ -26,7 +27,7 @@
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
-# kay-bc7enc only by kay-import (and the tests, for the decoders), Jolt only by kay-physics, kay-miniaudio only by
+# kay-bc7enc only by kay-import (and the tests, for the decoders), kay-xatlas only by kay-import, Jolt only by kay-physics, kay-miniaudio only by
 # kay-audio, kay-imguizmo only by kay-editor (and the tests). Each library built into the programs copies its license
 # texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
@@ -287,6 +288,18 @@ FetchContent_MakeAvailable(meshoptimizer)
 kay_add_license(NAME meshoptimizer VERSION 1.0 TERMS "MIT" SOURCE_DIR "${meshoptimizer_SOURCE_DIR}" FILES LICENSE.md)
 target_link_libraries(meshoptimizer PRIVATE kay-sanitizers)
 kay_optimize_in_debug(meshoptimizer)
+
+# xatlas, which lays the meshes flat for the lightmaps: only engine/import/src/Xatlas.cpp sees its source, which it
+# compiles without the threads and the messages of the library. Its project, for premake, is not used. It has no
+# releases: this is the last commit.
+FetchContent_Declare(xatlas
+    URL https://github.com/jpcy/xatlas/archive/f700c7790aaa030e794b52ba7791a05c085faf0c.tar.gz
+    URL_HASH SHA256=57b56dbedab3bf0a487e4c0ed3cc3fe79210d4a008d59a8326af59196a3487eb
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(xatlas)
+kay_add_license(NAME xatlas VERSION "commit f700c77" TERMS "MIT" SOURCE_DIR "${xatlas_SOURCE_DIR}" FILES LICENSE)
+add_library(kay-xatlas INTERFACE)
+target_include_directories(kay-xatlas SYSTEM INTERFACE "${xatlas_SOURCE_DIR}/source/xatlas")
 
 # yyjson, in C, behind kay::io::Json (engine/io): only engine/io/src/Json.cpp includes its header. Standard JSON
 # only, from memory, without JSON Pointer and patches; the depth limit is Json::kMaxDepth.

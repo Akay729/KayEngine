@@ -103,6 +103,7 @@ const Guid kLampModel = kay::derivedGuid({}, "test", "lamp");
     lamp.name = "Lamp \"blue\"";
     lamp.position = {0.0f, 0.75f, 0.0f};
     lamp.mesh = testModel(kLampModel, "lamp").meshes[0];
+    lamp.lightmapDensity = 0.5f;
     lamp.light.emplace();
     lamp.light->type = LightType::Spot;
     lamp.light->color = {0.2f, 0.4f, 1.0f};
@@ -128,6 +129,8 @@ const Guid kLampModel = kay::derivedGuid({}, "test", "lamp");
                       "hall",
                       {{2.0f, -2.0f, -0.5f}, {2.0f, 0.0f, -0.5f}, {2.0f, 0.0f, 0.5f}, {2.0f, -2.0f, 0.5f}}}};
     level.settings = {{"r.exposure.ev100", "4.5"}, {"r.bloom", "off"}};
+    level.lightmaps.texelsPerMeter = 32.0f;
+    level.lightmaps.pageSide = 1024;
     return level;
 }
 
@@ -167,8 +170,8 @@ TEST_CASE("scene::levelToText: what a node does not have is not in the file")
     const std::string text = textOf(level);
     CHECK(text.find("\"$type\": \"scene.Level\"") != std::string::npos);
     CHECK(text.find("\"Empty\"") != std::string::npos);
-    for (const std::string_view field :
-         {"parent", "position", "rotation", "scale", "mesh", "light", "mass", "start"})
+    for (const std::string_view field : {"parent", "position", "rotation", "scale", "mesh", "light", "mass",
+                                         "start", "lightmapDensity", "lightmaps"})
     {
         CAPTURE(field);
         CHECK(text.find('"' + std::string(field) + '"') == std::string::npos);
@@ -225,6 +228,21 @@ TEST_CASE("scene::findProblem: what makes a level unusable")
     {
         level.nodes[0].mass = -1.0f;
         expected = "mass";
+    }
+    SUBCASE("lightmaps without texels")
+    {
+        level.lightmaps.texelsPerMeter = 0.0f;
+        expected = "texelsPerMeter";
+    }
+    SUBCASE("a side that the textures of the lightmaps cannot have")
+    {
+        level.lightmaps.pageSide = 1000;
+        expected = "pageSide";
+    }
+    SUBCASE("a node with a negative density")
+    {
+        level.nodes[1].lightmapDensity = -1.0f;
+        expected = "lightmapDensity";
     }
     SUBCASE("a cell whose name has a dot")
     {

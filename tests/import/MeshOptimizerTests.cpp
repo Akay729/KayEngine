@@ -171,6 +171,29 @@ TEST_CASE("import::optimizeMesh: equal vertices become one, unused ones go")
     CHECK((trianglesOf(mesh, 0, 6) == before));
     CHECK(mesh.bounds.max.x == 1.0f);
 
+    // Two that only the lightmap keeps apart stay two, each with its own place.
+    SceneMesh cut;
+    cut.vertices = {vertexAt(0.0f, 0.0f), vertexAt(1.0f, 0.0f), vertexAt(1.0f, 1.0f),
+                    vertexAt(0.0f, 0.0f), vertexAt(1.0f, 1.0f), vertexAt(0.0f, 1.0f)};
+    cut.indices = {0, 1, 2, 3, 4, 5};
+    cut.parts.push_back(part);
+    cut.lightmap.width = 16;
+    cut.lightmap.height = 16;
+    cut.lightmap.uvs = {{1, 1}, {9, 1}, {9, 9}, {1, 1}, {20, 9}, {1, 9}};
+    optimizeMesh(cut);
+    CHECK(cut.vertices.size() == 5);
+    REQUIRE(cut.lightmap.uvs.size() == 5);
+    std::vector<std::array<kay::u16, 2>> corners;
+    for (usize i = 0; i < 5; ++i)
+    {
+        if (cut.vertices[i].position == std::array<f32, 3>{1.0f, 1.0f, 0.0f})
+        {
+            corners.push_back(cut.lightmap.uvs[i]);
+        }
+    }
+    std::ranges::sort(corners);
+    CHECK((corners == std::vector<std::array<kay::u16, 2>>{{9, 9}, {20, 9}}));
+
     // Nothing at all is fine too.
     SceneMesh empty;
     optimizeMesh(empty);

@@ -392,8 +392,8 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     const platform::Extent2D scene = settings.sceneExtent(output);
     text("3D image {}x{}, output {}x{}", scene.width, scene.height, output.width, output.height);
 
-    // The final image, a target of the G-buffer or the ambient occlusion (GBufferViewPass); the depth shows
-    // up to a range.
+    // The final image, a target of the G-buffer or the ambient occlusion (GBufferViewPass), or the lightmaps'
+    // layout (LightmapViewPass); the depth shows up to a range.
     if (ImGui::BeginCombo("View", toString(settings.gbufferView).data()))
     {
         for (const GBufferView view : kGBufferViews)

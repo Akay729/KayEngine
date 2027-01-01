@@ -575,6 +575,40 @@ TEST_CASE("import::loadGltf: a BLEND material that lets nothing be seen through 
     CHECK((file->images[2].use == TextureUse::ColorAndAlpha));
 }
 
+TEST_CASE("import::loadGltf: the second uvs, when all the parts of a mesh have them")
+{
+    // Three positions, then three uvs: a primitive with them, and a mesh where another has none.
+    const ScratchDirectory scratch("kay-gltf-tests");
+    const std::array<f32, 15> numbers = {0.0f, 0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 0.0f, 1.0f,
+                                         0.0f, 0.0f, 0.5f, 0.25f, 0.5f, 0.0f, 1.0f};
+    REQUIRE(kay::writeBinaryFile(scratch.path() / "uvs.bin", std::as_bytes(std::span(numbers))));
+    const std::string text = R"({
+        "asset": {"version": "2.0"},
+        "buffers": [{"uri": "uvs.bin", "byteLength": 60}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                       "min": [0, 0, 0], "max": [1, 1, 0]},
+                      {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}],
+        "meshes": [{"name": "All", "primitives": [
+                       {"attributes": {"POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1}}]},
+                   {"name": "Some", "primitives": [
+                       {"attributes": {"POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 1}},
+                       {"attributes": {"POSITION": 0}}]}]
+    })";
+    REQUIRE(kay::writeBinaryFile(scratch.path() / "uvs.gltf", std::as_bytes(std::span(text))));
+    const std::optional<SceneAsset> scene = kay::import::loadGltf(scratch.path() / "uvs.gltf");
+    REQUIRE(scene.has_value());
+    REQUIRE(scene->meshes.size() == 2);
+    const SceneMesh& all = scene->meshes[0];
+    REQUIRE(all.secondUvs.size() == all.vertices.size());
+    for (usize i = 0; i < all.vertices.size(); ++i)
+    {
+        CHECK((all.secondUvs[i] == all.vertices[i].uv));
+    }
+    CHECK(scene->meshes[1].vertices.size() == 6);
+    CHECK(scene->meshes[1].secondUvs.empty());
+}
+
 TEST_CASE("import::loadGltf: files that cannot be loaded give nothing")
 {
     const ExpectedErrors expectedErrors;

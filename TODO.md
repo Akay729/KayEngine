@@ -99,7 +99,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M13.2 Selezione e gizmo | fatta il 1º gennaio 2027 |
 | | M13.3 Annulla, ripeti e ispettore | fatta il 1º gennaio 2027, tranne i materiali |
 | | M13.4 Gioca nell'editor | fatta il 1º gennaio 2027 |
-| M14 | M14.1 UV delle lightmap e atlante | da fare |
+| M14 | M14.1 UV delle lightmap e atlante | in corso dal 1º gennaio 2027 |
 | | M14.2 Strutture di accelerazione e path tracer | da fare |
 | | M14.3 Denoiser, cuciture e compressione | da fare |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | da fare |
@@ -335,7 +335,7 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | M11 | stb_vorbis | MIT o pubblico dominio | Musica e voci in Vorbis | Approvata il 31 dicembre 2026 (1.25), entra in M11.3. Ha avuto falle con i file malformati, oggi chiuse: `kay-cook` controlla ogni file prima del gioco |
 | M13 | Dear ImGui, variante *docking* della stessa versione | MIT | Pannelli agganciabili dell'editor | **Approvata il 1º gennaio 2027.** Cambia solo il tag: da `v1.93.1` a `v1.93.1-docking` |
 | M13 | ImGuizmo 1.10 | MIT | Gizmo di traslazione, rotazione e scala | **Approvata il 1º gennaio 2027.** Solo in `kay-editor`, dietro un nostro file: tiene il suo stato in una variabile globale e usa parti interne di ImGui, quindi si ricontrolla a ogni aggiornamento di ImGui |
-| M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | Solo nel cooker |
+| M14 | xatlas | MIT | UV delle lightmap dove Blender non le ha | **Approvata il 1º gennaio 2027.** Solo nel cooker |
 | M14 | Open Image Denoise 2 | Apache 2.0 | Toglie il rumore dalle lightmap | Solo negli strumenti; pacchetto binario ufficiale, che contiene TBB (Apache 2.0) |
 | M16 | SMAA, implementazione di riferimento | MIT | Antialiasing morfologico (M16.2) | Shader HLSL e texture precalcolate `AreaTex` e `SearchTex`, compilati con Slang come pass del grafo |
 | M17 | FSR 3.1, shader del FidelityFX SDK | MIT | Upscaler per tutte le GPU | Shader compilati con Slang come pass del grafo |
@@ -5778,13 +5778,13 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 ### M14.1 · UV delle lightmap e atlante
 
-**Stato:** da fare
+**Stato:** in corso dal 1º gennaio 2027
 
 **Obiettivo.** Ogni istanza statica riceve una zona di un atlante di lightmap, con le sue UV. Un G-buffer delle lightmap dice, per ogni texel, posizione e normale sulla superficie.
 
 **Leggi prima:** il cooker (M8.2) e i `.meta`; `assets::Mesh` (le UV); M12.3 (il livello elenca le istanze).
 
-**Decisioni da prendere**, con la raccomandazione:
+**Decisioni**, prese il 1º gennaio 2027. Densità di partenza: 20 texel per metro, che il livello e ogni oggetto possono cambiare. Lightmap a tutti gli oggetti fermi, con esclusioni nel livello. Pagine da 2048 al massimo, o da 1024. Le seconde UV stanno in un buffer a parte, 4 byte per vertice. Le raccomandazioni da cui si è partiti:
 
 - **UV:** quelle di Blender (`TEXCOORD_1`) dove ci sono; xatlas, nel cooker, per le altre.
 - **Densità:** un numero di texel per metro, per livello e modificabile per istanza. Il valore di partenza va misurato, per esempio 10 texel per metro nella stanza.
@@ -5794,9 +5794,9 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 **Lavoro**
 
-- [ ] `assets` e cooker: seconda serie di UV; xatlas dove manca.
-- [ ] Impaginazione dell'atlante e G-buffer delle lightmap.
-- [ ] Vista di debug "Lightmap UV", con una scacchiera alla densità dei texel.
+- [x] `assets` e cooker: seconda serie di UV; xatlas dove manca.
+- [x] Impaginazione dell'atlante e G-buffer delle lightmap.
+- [x] Vista di debug "Lightmap UV", con una scacchiera alla densità dei texel.
 
 **Test**
 
@@ -5812,7 +5812,11 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 **Note di lavoro**
 
-—
+- **Fatto:** il livello dice la densità (`lightmaps`, e `lightmapDensity` per nodo); `kay-cook` legge prima i livelli e stende solo le mesh che qualcuno illumina; `tools/bake` ha atlante e G-buffer; la sandbox ha `--view lightmap-uv`.
+- **Nei contenuti veri** hanno le UV 49 mesh della stanza e 18 del livello di prova, 2,1 milioni di texel. Nessun pezzo è sopra un altro; 98 texel su 701.852 (0,014%) sono letti per due isole vicine, in quattro mesh: la causa non è ancora trovata.
+- **I triangoli senza area** non entrano in nessuna isola di xatlas. Ognuno va in un punto solo del layout: con gli angoli in isole diverse copriva mezza pagina.
+- **Aperto, il tempo:** rifare tutta la cottura dura 73 s (`profile`, Ryzen 3 5300U), una volta sola. 58 s sono di una mesh, `NurbsPath.001`, 215.868 triangoli e 7.111 isole. Con le posizioni in metri, e non in texel, xatlas ci mette 6 s e fa 555 isole, ma va controllato che non scarti i triangoli più piccoli.
+- **Manca:** atlante e G-buffer sulla stanza vera, il costo nel gioco prima e dopo (vertici in più, livelli di dettaglio), le 11 viste di confronto, `release`, sanitizer e llvmpipe per tutta la suite, schede dei moduli, ARCHITECTURE.md, README.md e CLAUDE.md.
 
 ### M14.2 · Strutture di accelerazione e path tracer
 

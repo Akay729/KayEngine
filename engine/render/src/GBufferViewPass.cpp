@@ -74,7 +74,8 @@ GraphTexture GBufferViewPass::addPass(RenderGraph& graph, const GBufferTargets& 
                                       const GBufferViewParams& params) const
 {
     KAY_ASSERT_MSG(m_pipeline, "GBufferViewPass::addPass on a moved-from pass");
-    KAY_ASSERT_MSG(params.view != GBufferView::Final, "GBufferViewPass shows a target, not the final image");
+    KAY_ASSERT_MSG(params.view != GBufferView::Final && params.view != GBufferView::LightmapUv,
+                   "GBufferViewPass shows a target, not the final image or what LightmapViewPass draws");
     const GraphTexture image = graph.createTexture(TransientTextureDesc{
         targets.size.width, targets.size.height, kGBufferHdrFormat, params.extraUsage, "GBuffer view", 1});
     GBufferViewPushConstants constants;

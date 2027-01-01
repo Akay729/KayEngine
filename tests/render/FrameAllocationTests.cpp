@@ -60,6 +60,9 @@ constexpr f32 kDeltaSeconds = 1.0f / 60.0f;
     part.material = 0;
     mesh.parts.push_back(part);
     kay::assets::computeBounds(mesh);
+    mesh.lightmap.width = 16; // for the view that shows it
+    mesh.lightmap.height = 16;
+    mesh.lightmap.uvs.resize(mesh.vertices.size());
     asset.materials.emplace_back();
     // The same cube of glass.
     kay::assets::SceneMesh glass = mesh;
@@ -148,6 +151,10 @@ TEST_CASE("render::Renderer: a frame that has settled allocates no memory")
     SUBCASE("a target of the G-buffer")
     {
         settings.gbufferView = GBufferView::Normal;
+    }
+    SUBCASE("the layout of the lightmaps")
+    {
+        settings.gbufferView = GBufferView::LightmapUv;
     }
 
     kay::tests::PresentFixture fixture;

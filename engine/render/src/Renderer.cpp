@@ -28,6 +28,7 @@
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/LightingPass.h"
+#include "kay/render/LightmapViewPass.h"
 #include "kay/render/PickingPass.h"
 #include "kay/render/ShadowPass.h"
 #include "kay/render/TaaPass.h"
@@ -56,6 +57,7 @@ struct Renderer::Impl
     std::optional<LightingPass> lightingPass;
     std::optional<TransparentPass> transparentPass;
     std::optional<GBufferViewPass> gbufferViewPass;
+    std::optional<LightmapViewPass> lightmapViewPass;
     std::optional<ExposurePass> exposurePass;
     std::optional<TonemapPass> tonemapPass;
     std::optional<TonemapPass> capturePass; // with RendererDesc::capture: the same for kCaptureFormat
@@ -102,6 +104,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path lightingVertexPath = desc.shaderFolder / "lighting_vertex.spv";
     const std::filesystem::path forwardPath = desc.shaderFolder / "forward.spv";
     const std::filesystem::path gbufferViewPath = desc.shaderFolder / "gbuffer_view.spv";
+    const std::filesystem::path lightmapViewPath = desc.shaderFolder / "lightmap_view.spv";
     const std::filesystem::path exposurePath = desc.shaderFolder / "exposure.spv";
     const std::filesystem::path tonemapPath = desc.shaderFolder / "tonemap.spv";
     const std::filesystem::path debugDrawPath = desc.shaderFolder / "debug_draw.spv";
@@ -114,14 +117,15 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> lightingVertexShader = readBinaryFile(lightingVertexPath);
     const std::optional<std::vector<std::byte>> forwardShader = readBinaryFile(forwardPath);
     const std::optional<std::vector<std::byte>> gbufferViewShader = readBinaryFile(gbufferViewPath);
+    const std::optional<std::vector<std::byte>> lightmapViewShader = readBinaryFile(lightmapViewPath);
     const std::optional<std::vector<std::byte>> exposureShader = readBinaryFile(exposurePath);
     const std::optional<std::vector<std::byte>> tonemapShader = readBinaryFile(tonemapPath);
     const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
     if (!gbufferShader || !ambientOcclusionShader || !lightClustersShader || !lightingShader ||
-        !lightingVertexShader || !forwardShader || !gbufferViewShader || !exposureShader || !tonemapShader ||
-        !debugDrawShader || !shadowShader || !taaShader)
+        !lightingVertexShader || !forwardShader || !gbufferViewShader || !lightmapViewShader ||
+        !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader || !taaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -160,6 +164,10 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     gbufferViewDesc.shader = *gbufferViewShader;
     gbufferViewDesc.shaderPath = gbufferViewPath;
     impl->gbufferViewPass = GBufferViewPass::create(device, gbufferViewDesc);
+    LightmapViewPassDesc lightmapViewDesc;
+    lightmapViewDesc.shader = *lightmapViewShader;
+    lightmapViewDesc.shaderPath = lightmapViewPath;
+    impl->lightmapViewPass = LightmapViewPass::create(device, lightmapViewDesc);
     ExposurePassDesc exposureDesc;
     exposureDesc.shader = *exposureShader;
     exposureDesc.shaderPath = exposurePath;
@@ -202,8 +210,9 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     impl->supportedSamples = msaaSampleCounts(device);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass ||
         !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
-        !impl->exposurePass || !impl->tonemapPass || (desc.capture && !impl->capturePass) ||
-        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass || (desc.picking && !impl->pickingPass))
+        !impl->lightmapViewPass || !impl->exposurePass || !impl->tonemapPass ||
+        (desc.capture && !impl->capturePass) || !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass ||
+        (desc.picking && !impl->pickingPass))
     {
         return std::nullopt; // the device has logged why
     }
@@ -456,10 +465,23 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     }
 
     // The image the frame shows: hdr or the TAA's, exposed and tonemapped, or a target of the G-buffer or the
-    // ambient occlusion as the pass "GBufferView" draws them, which is already what the screen must show.
+    // ambient occlusion as the pass "GBufferView" draws them, or the meshes again as "LightmapView" does,
+    // which are already what the screen must show.
     TonemapParams tonemapParams;
     impl.exposure.reset();
-    if (settings.gbufferView != GBufferView::Final)
+    if (settings.gbufferView == GBufferView::LightmapUv)
+    {
+        // The parts the pass "GBuffer" has drawn.
+        LightmapViewParams viewParams;
+        viewParams.clipFromWorld = projection * view.camera.view;
+        viewParams.size = result.imageSize;
+        viewParams.drawInstances = gbufferParams.drawInstances;
+        viewParams.frustum = gbufferParams.frustum;
+        viewParams.detail = gbufferParams.detail;
+        viewParams.extraUsage = impl.extraUsage;
+        result.image = impl.lightmapViewPass->addPass(graph, *impl.geometry, view, assets, viewParams);
+    }
+    else if (viewShown)
     {
         GBufferViewParams viewParams;
         viewParams.view = settings.gbufferView;
@@ -658,7 +680,8 @@ u64 Renderer::systemMemoryBytes() const
 {
     KAY_ASSERT(m_impl != nullptr);
     return m_impl->geometry->systemMemoryBytes() + m_impl->gbufferPass->systemMemoryBytes() +
-           m_impl->shadowPass->systemMemoryBytes() + m_impl->transparentPass->systemMemoryBytes();
+           m_impl->shadowPass->systemMemoryBytes() + m_impl->transparentPass->systemMemoryBytes() +
+           m_impl->lightmapViewPass->systemMemoryBytes();
 }
 
 } // namespace kay::render

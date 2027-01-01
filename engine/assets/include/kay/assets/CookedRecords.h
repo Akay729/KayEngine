@@ -28,6 +28,9 @@ enum class CookedMeshSection : u32
     Indices = 2,  // u32, in its index codec: those of the full parts, then those of their levels of detail
     Parts = 3,    // CookedMeshPart
     Lods = 4,     // CookedMeshLod: those of the first part, from the finest, then those of the second...
+    // Only of a mesh with a LightmapLayout:
+    Lightmap = 5,    // one CookedLightmapLayout
+    LightmapUvs = 6, // LightmapLayout::uvs, in the vertex codec
 };
 
 struct CookedMeshPart
@@ -50,6 +53,14 @@ struct CookedMeshLod
     f32 error = 0.0f; // meters
 };
 static_assert(sizeof(CookedMeshLod) == 12);
+
+struct CookedLightmapLayout
+{
+    u32 width = 0;
+    u32 height = 0;
+    f32 texelsPerUnit = 0.0f;
+};
+static_assert(sizeof(CookedLightmapLayout) == 12);
 
 // CookedKind::Collision.
 enum class CookedCollisionSection : u32

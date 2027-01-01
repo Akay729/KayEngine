@@ -8,6 +8,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,6 +40,7 @@
 #include "kay/physics/CollisionShape.h"
 #include "kay/physics/PhysicsLibrary.h"
 #include "kay/scene/Level.h"
+#include "kay/scene/LevelLightmaps.h"
 
 namespace
 {
@@ -961,6 +963,110 @@ TEST_CASE("cook::cookContent: a level, after the scene that has its meshes")
     report = content.cook();
     CHECK(report.cooked == 2);
     CHECK(report.failed == 0);
+}
+
+TEST_CASE("cook::cookContent: the meshes that a level lights are laid flat, and no others")
+{
+    const Content content;
+    REQUIRE(importTestLevel(content));
+    std::optional<kay::scene::Level> level = sourceLevel(content);
+    REQUIRE(level.has_value());
+    const auto save = [&content, &level]
+    {
+        const std::optional<std::string> text = kay::scene::levelToText(*level);
+        REQUIRE(text.has_value());
+        content.write(kLevelPath, *text);
+    };
+    // The layouts of the cooked meshes, by their Guids.
+    const auto layouts = [&content]
+    {
+        std::map<kay::Guid, kay::assets::LightmapLayout> found;
+        const CookedIndex index = content.index();
+        for (const CookedFileEntry& file : index.find("scenes/scene.gltf")->files)
+        {
+            if (file.kind != CookedKind::Mesh)
+            {
+                continue;
+            }
+            const auto bytes = content.files().readFile("content:/.cooked/" +
+                                                        kay::assets::cookedFileName(file.guid, file.kind));
+            REQUIRE(bytes.has_value());
+            const auto mesh = kay::assets::readCookedMesh(*bytes, "test");
+            REQUIRE(mesh.has_value());
+            if (!mesh->lightmap.isEmpty())
+            {
+                found.emplace(file.guid, mesh->lightmap);
+            }
+        }
+        return found;
+    };
+
+    // Everything stays still: every mesh that the level places has a layout, as fine as it asks for.
+    for (kay::scene::LevelNode& node : level->nodes)
+    {
+        node.mass = 0.0f;
+    }
+    save();
+    CHECK(content.cook().failed == 0);
+    std::map<kay::Guid, kay::scene::LightmapNeed> needs;
+    kay::scene::addLightmapNeeds(*level, needs);
+    REQUIRE_FALSE(needs.empty());
+    const auto first = layouts();
+    CHECK(first.size() == needs.size());
+    for (const auto& [guid, layout] : first)
+    {
+        REQUIRE(needs.contains(guid));
+        CHECK(layout.texelsPerUnit >= needs.at(guid).texelsPerUnit);
+    }
+    CookReport report = content.cook();
+    CHECK(report.cooked == 0);
+    CHECK(report.filesWritten == 0);
+
+    // A change that asks for nothing else leaves the scene alone.
+    level->nodes[0].name += " again";
+    save();
+    report = content.cook();
+    CHECK(report.cooked == 1);
+    CHECK(report.failed == 0);
+
+    // One mesh twice as fine: its file, and no other mesh's.
+    const kay::Guid mesh = needs.begin()->first;
+    for (kay::scene::LevelNode& node : level->nodes)
+    {
+        node.lightmapDensity = node.mesh == mesh ? 2.0f : 1.0f;
+    }
+    save();
+    CHECK(content.cook().failed == 0);
+    const auto finer = layouts();
+    CHECK(finer.size() == first.size());
+    for (const auto& [guid, layout] : finer)
+    {
+        const bool isSame = layout.uvs == first.at(guid).uvs && layout.width == first.at(guid).width;
+        CHECK(isSame == (guid != mesh));
+    }
+
+    // Excluded, and then something that moves.
+    for (kay::scene::LevelNode& node : level->nodes)
+    {
+        node.lightmapDensity = node.mesh == mesh ? 0.0f : 1.0f;
+    }
+    save();
+    CHECK(content.cook().failed == 0);
+    CHECK(layouts().size() == first.size() - 1);
+    CHECK_FALSE(layouts().contains(mesh));
+    for (kay::scene::LevelNode& node : level->nodes)
+    {
+        node.lightmapDensity = 1.0f;
+        node.mass = node.mesh.isValid() ? 1.0f : 0.0f;
+    }
+    save();
+    CHECK(content.cook().failed == 0);
+    CHECK(layouts().empty());
+
+    // Without the level nobody asks for anything.
+    content.remove(kLevelPath);
+    CHECK(content.cook().failed == 0);
+    CHECK(layouts().empty());
 }
 
 TEST_CASE("cook::cookContent: a level whose models are not there is left out, one with a mistake fails")

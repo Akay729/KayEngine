@@ -34,8 +34,8 @@ inline constexpr std::array kFrameRateLimits = {FrameRateLimit::Off, FrameRateLi
 [[nodiscard]] std::string_view toString(FrameRateLimit limit);
 
 // What the frame shows: its final image or, to inspect what the passes before "Lighting" wrote, a target of
-// the G-buffer or the ambient occlusion, as GBufferViewPass draws it. The same names work on the command line
-// (gbufferViewFromString).
+// the G-buffer or the ambient occlusion, as GBufferViewPass draws it; or the layout of the lightmaps, which
+// LightmapViewPass draws. The same names work on the command line (gbufferViewFromString).
 enum class GBufferView : u8
 {
     Final,            // the frame's image: the hdr target, lit by the pass "Lighting"
@@ -58,6 +58,9 @@ enum class GBufferView : u8
     // How many lights the pass "Lighting" computes in each pixel: black for none, blue for 1, green for 4,
     // yellow for 16, red for 64 and more. Without the pass "LightClusters" they are all those of the view.
     LightCount,
+    // The texels of the lightmaps (GpuMesh::lightmapUvs) as a checkerboard over the surfaces, with a tint for
+    // each instance; flat dark red where a mesh has no layout.
+    LightmapUv,
 };
 
 // The movement, in pixels a frame, that the view Velocity shows with full red or green.
@@ -67,10 +70,11 @@ inline constexpr f32 kVelocityViewPixels = 8.0f;
 inline constexpr std::array kGBufferViews = {
     GBufferView::Final,     GBufferView::Albedo,    GBufferView::MapOcclusion, GBufferView::AmbientOcclusion,
     GBufferView::Normal,    GBufferView::Roughness, GBufferView::Metallic,     GBufferView::Depth,
-    GBufferView::ShadowMap, GBufferView::Velocity,  GBufferView::MsaaEdges,    GBufferView::LightCount};
+    GBufferView::ShadowMap, GBufferView::Velocity,  GBufferView::MsaaEdges,    GBufferView::LightCount,
+    GBufferView::LightmapUv};
 
 // "Final", "Albedo", "Map occlusion", "Ambient occlusion", "Normal", "Roughness", "Metallic", "Depth",
-// "Shadow map", "Velocity", "MSAA edges", "Light count".
+// "Shadow map", "Velocity", "MSAA edges", "Light count", "Lightmap UV".
 [[nodiscard]] std::string_view toString(GBufferView view);
 // The view whose toString is `name`, ignoring case and with a hyphen in place of a space, as on a command
 // line ("map-occlusion"); nullopt for any other text.

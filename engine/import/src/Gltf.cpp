@@ -574,9 +574,9 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
     }
     // An attribute of TEXCOORD_0 and the like, when it has the right type and one value per vertex.
     const auto attribute = [&](cgltf_attribute_type type, cgltf_size components,
-                               std::string_view attributeName) -> const cgltf_accessor*
+                               std::string_view attributeName, cgltf_int set = 0) -> const cgltf_accessor*
     {
-        const cgltf_accessor* const accessor = cgltf_find_accessor(&primitive, type, 0);
+        const cgltf_accessor* const accessor = cgltf_find_accessor(&primitive, type, set);
         if (accessor == nullptr)
         {
             return nullptr;
@@ -594,6 +594,7 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
     const cgltf_accessor* const tangents =
         normals != nullptr ? attribute(cgltf_attribute_type_tangent, 4, "tangents") : nullptr;
     const cgltf_accessor* const uvs = attribute(cgltf_attribute_type_texcoord, 2, "uvs");
+    const cgltf_accessor* const secondUvs = attribute(cgltf_attribute_type_texcoord, 2, "second uvs", 1);
 
     // The indices of the triangles: from the primitive, or 0, 1, 2, ... when it has none.
     std::vector<u32> indices;
@@ -639,10 +640,13 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
     const std::vector<f32> normalValues = normals != nullptr ? readFloats(*normals) : std::vector<f32>{};
     const std::vector<f32> tangentValues = tangents != nullptr ? readFloats(*tangents) : std::vector<f32>{};
     const std::vector<f32> uvValues = uvs != nullptr ? readFloats(*uvs) : std::vector<f32>{};
+    const std::vector<f32> secondUvValues =
+        secondUvs != nullptr ? readFloats(*secondUvs) : std::vector<f32>{};
     if (positionValues.size() != vertexCount * 3 ||
         (normals != nullptr && normalValues.size() != vertexCount * 3) ||
         (tangents != nullptr && tangentValues.size() != vertexCount * 4) ||
-        (uvs != nullptr && uvValues.size() != vertexCount * 2))
+        (uvs != nullptr && uvValues.size() != vertexCount * 2) ||
+        (secondUvs != nullptr && secondUvValues.size() != vertexCount * 2))
     {
         logWarn("Mesh '{}': the vertex data of primitive {} cannot be read: it is skipped", mesh.name,
                 primitiveIndex);
@@ -672,6 +676,14 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
         }
         return vertex;
     };
+    // To be called with the vertices: appendMesh drops the list when it is not as long as theirs.
+    const auto addSecondUv = [&](usize i)
+    {
+        if (secondUvs != nullptr)
+        {
+            mesh.secondUvs.push_back({secondUvValues[i * 2], secondUvValues[i * 2 + 1]});
+        }
+    };
 
     MeshPart part;
     part.firstIndex = static_cast<u32>(mesh.indices.size());
@@ -686,6 +698,7 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
         for (usize i = 0; i < vertexCount; ++i)
         {
             mesh.vertices.push_back(vertexAt(i));
+            addSecondUv(i);
         }
         for (const u32 index : indices)
         {
@@ -705,6 +718,10 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
                 corner.normal = normal;
                 mesh.indices.push_back(static_cast<u32>(mesh.vertices.size()));
                 mesh.vertices.push_back(corner);
+            }
+            for (usize corner = 0; corner < 3; ++corner)
+            {
+                addSecondUv(indices[first + corner]);
             }
         }
     }
@@ -934,6 +951,10 @@ void convert(const cgltf_data& data, ImageLoader& images, const LoadImages& load
         for (cgltf_size primitive = 0; primitive < source.primitives_count; ++primitive)
         {
             appendPrimitive(data, source.primitives[primitive], primitive, asset.materials, mesh);
+        }
+        if (mesh.secondUvs.size() != mesh.vertices.size())
+        {
+            mesh.secondUvs.clear(); // a part has none: they are of no use to the others
         }
         assets::computeBounds(mesh);
         asset.meshes.push_back(std::move(mesh));

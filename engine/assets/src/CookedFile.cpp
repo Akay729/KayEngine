@@ -85,7 +85,6 @@ u32 cookedVersion(CookedKind kind)
         case CookedKind::Scene:
             return 4;
         case CookedKind::Mesh:
-            return 1;
         case CookedKind::Image:
             return 2;
         case CookedKind::Collision:
