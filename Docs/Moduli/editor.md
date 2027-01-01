@@ -1,6 +1,6 @@
 # editor
 
-> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Oggetti e luci si scelgono con un clic e si spostano con i gizmo (M13.2). Annulla, ripeti e ispettore (M13.3) e "gioca nell'editor" (M13.4) arrivano nelle prossime sotto-tappe di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
+> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Oggetti e luci si scelgono con un clic e si spostano con i gizmo (M13.2), si aggiungono, si cancellano e si cambiano nell'ispettore, e ogni modifica si annulla (M13.3). "Gioca nell'editor" (M13.4) arriva nella prossima sotto-tappa di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
 
 | | |
 | --- | --- |
@@ -38,8 +38,8 @@ Esce con codice 1 anche quando la validation o il loader Vulkan hanno segnalato 
 | Finestra | Cosa mostra |
 | --- | --- |
 | Viewport | la vista 3D, disegnata dallo stesso [`Renderer`](render.md#il-frame-standard) del gioco in un'immagine grande quanto la finestra; in alto a sinistra gli strumenti |
-| Outliner | i nodi del livello ad albero, con il loro tipo; un clic li sceglie, e chi si sceglie nella vista si vede anche qui. La riga in alto cerca un nome, e allora i nodi trovati stanno uno sotto l'altro |
-| Inspector | il nodo scelto: per ora vuota, si riempie in M13.3 |
+| Outliner | i nodi del livello ad albero, con il loro tipo; un clic li sceglie, e chi si sceglie nella vista si vede anche qui. Trascinando un nodo su un altro lo si fa suo figlio, e nel vuoto lo si stacca: resta dov'è nel mondo. La riga in alto cerca un nome, e allora i nodi trovati stanno uno sotto l'altro |
+| Inspector | i campi del nodo scelto per ultimo: nome, posa, mesh, luce, massa, punto di partenza |
 | KayEngine | il [pannello di debug](render.md#il-pannello) del gioco: tempi di ogni pass, ultimi frame, memoria, impostazioni; in fondo i numeri del livello e il posto della camera |
 | Console | il log e le [variabili](render.md#la-console) |
 
@@ -55,6 +55,8 @@ Si spostano e si agganciano trascinando il loro titolo. I posti restano da un av
 | W, E, R | il gizmo sposta, ruota o scala |
 | F | porta la camera davanti a ciò che è scelto |
 | Esc | non sceglie niente |
+| Ctrl+Z, Ctrl+Y | annulla, ripeti; il menu Edit dice che cosa |
+| Ctrl+D, Canc | duplica o cancella ciò che è scelto, con tutto ciò che ha sotto |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | livello nuovo, apri, salva, salva con nome |
 | Ctrl+Q | esce |
 
@@ -71,7 +73,21 @@ Il gizmo sta sul nodo scelto per ultimo: si trascina una freccia per andare lung
 
 Luci e nodi vuoti non hanno niente da mostrare, quindi la vista ci mette un segno: una sfera con la direzione della luce, o tre assi. Si cliccano come il resto, e `Window > Markers` li nasconde. Ciò che è scelto ha un box attorno, che le superfici davanti nascondono.
 
-Strumento, passi e segni restano da un avvio all'altro.
+Assi, passi e segni restano da un avvio all'altro.
+
+### Aggiungere e cambiare le cose
+
+Il menu Add mette nel livello, due metri davanti alla camera, un nodo vuoto, una luce o una mesh. Le mesh sono quelle di tutti i modelli che `kay-cook` ha fatto, con una riga per cercarle; il modello entra da solo nell'elenco del livello. "Start of the player" mette il punto di partenza dove si trova la camera.
+
+L'ispettore nasce dalla [descrizione dei tipi](core.md#descrivere-un-tipo): nomi, intervalli, unità e spiegazioni sono quelli scritti nel codice, e un campo nuovo di `LevelNode` ci arriva da solo.
+
+- Un valore si trascina, o si scrive dopo un Ctrl+clic. Resta sempre nel suo intervallo.
+- Le rotazioni sono in gradi.
+- Con più nodi scelti si cambia solo l'ultimo; il gizmo invece li muove tutti.
+
+Ogni modifica è un passo che si annulla. Trascinare un valore, o scriverlo, è un passo solo; lo è anche ogni movimento del gizmo. I passi non hanno un numero massimo, ma insieme occupano al più 64 MiB: oltre, si dimenticano i più vecchi.
+
+Un asterisco nel titolo dice che c'è qualcosa da salvare, e sparisce anche annullando fino a com'era il file. Chi chiude, o apre un altro livello, trova una domanda: salvare, non salvare, restare.
 
 ### Aprire e salvare
 
@@ -86,7 +102,9 @@ Strumento, passi e segni restano da un avvio all'altro.
 
 | File | Compito |
 | --- | --- |
-| `EditorDocument` | il livello che si modifica, `scene::Level`, e il suo file |
+| `EditorDocument` | il livello che si modifica, `scene::Level`, il suo file e i suoi passi |
+| `EditorCommand`, `CommandHistory` | un passo, cioè i nodi e i modelli com'erano e come sono, e la pila dei passi |
+| `LevelEdits` | le modifiche al documento: aggiungere, cancellare, duplicare, cambiare genitore |
 | `LevelScene` | la `scene::Scene` che lo mostra: segue il documento, aggiornando ciò che è cambiato o rifacendosi da capo quando cambiano nodi, mesh o stanze |
 | `ModelLibrary` | i modelli cotti che il livello usa, interi e sulla GPU |
 | `ViewportPanel` | l'immagine della vista 3D, che si rifà quando la finestra cambia dimensione |
@@ -96,6 +114,8 @@ Strumento, passi e segni restano da un avvio all'altro.
 | `Markers` | i segni di luci e nodi vuoti, e il raggio che li trova |
 | `ViewportTools` | la barra, i tasti e i clic della vista; il `Renderer` dice [che cosa c'è sotto il puntatore](render.md#scegliere-con-il-puntatore) |
 | `OutlinerPanel` | l'albero dei nodi: disegna solo le righe in vista |
+| `InspectorPanel`, `PropertyGrid` | i campi del nodo scelto; il secondo fa i widget per qualunque tipo descritto |
+| `MeshPicker` | l'elenco delle mesh che si possono mettere nel livello |
 | `EditorPreferences` | ciò che l'editor ricorda di chi lo usa |
 | `Editor` | li mette insieme: menu, finestre, camera, frame |
 
@@ -108,5 +128,8 @@ Conta il documento: la scena si costruisce da lui e non il contrario, quindi sal
 - Le mesh di un livello si caricano tutte prima del primo frame: la stanza di prova ferma il programma per un attimo.
 - Chi cambia un glTF mentre l'editor è aperto deve riaprire il livello.
 - Un solo livello aperto alla volta, e una sola vista.
-- Non si modificano materiali, celle e portali: le celle restano quelle che arrivano dal glTF.
+- Non si modificano i materiali, che restano del glTF: servirebbe un file loro, e quel formato non è ancora deciso.
+- Non si modificano celle, portali e impostazioni del livello. Le prime due restano quelle che arrivano dal glTF, le ultime si scrivono nel file.
+- L'ispettore cambia un nodo alla volta.
+- Un modello resta nell'elenco del livello anche quando se ne cancella l'ultima mesh.
 - Provato solo su Linux.

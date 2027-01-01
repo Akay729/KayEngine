@@ -308,7 +308,7 @@ template <typename Number>
     kay::Stopwatch stopwatch;
     u64 frameCount = 0;
     u64 drawnFrames = 0;
-    while (!window->shouldClose() && !editor->wantsToQuit() && frameCount < options.frameLimit)
+    while (!editor->wantsToQuit() && frameCount < options.frameLimit)
     {
         device->waitForFrameRateLimit();
         platform->pumpEvents(*window, input);

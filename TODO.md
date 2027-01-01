@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13, l'editor, è in corso sul branch `m13`: M13.1, il programma `kay-editor`, e M13.2, selezione e gizmo, sono chiuse. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13, l'editor, è in corso sul branch `m13`: M13.1, il programma `kay-editor`, M13.2, selezione e gizmo, e M13.3, annulla, ripeti e ispettore, sono chiuse; restano fuori i materiali, che chiedono una scelta sul formato. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -97,7 +97,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M12.3 Formato dei livelli | fatta il 1º gennaio 2027 |
 | M13 | M13.1 Programma kay-editor | fatta il 1º gennaio 2027 |
 | | M13.2 Selezione e gizmo | fatta il 1º gennaio 2027 |
-| | M13.3 Annulla, ripeti e ispettore | da fare |
+| | M13.3 Annulla, ripeti e ispettore | fatta il 1º gennaio 2027, tranne i materiali |
 | | M13.4 Gioca nell'editor | da fare |
 | M14 | M14.1 UV delle lightmap e atlante | da fare |
 | | M14.2 Strutture di accelerazione e path tracer | da fare |
@@ -5666,7 +5666,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 - **Diverso dal piano:** l'ID buffer non lo scrive "GBuffer". Lo scrivono due pass loro, "Picking" e "PickingRead", grandi un pixel e presenti solo nel frame del clic.
   - "GBuffer" ha lo stesso costo di prima, perché non è cambiato: il test chiesto dal piano non serve più.
   - Si scelgono anche i vetri, che nel G-buffer non ci sono; con l'MSAA non cambia niente; in `rhi` non serve un formato nuovo.
-- **Costo** sulla Radeon, vista a 955×635: circa 0,02 ms i due pass, 0,27 ms in più per tutto il frame del clic. La risposta arriva dopo `rhi::kFramesInFlight` frame, non uno.
+- **Costo** sulla Radeon, vista a 955×635: al massimo 0,018 ms i due pass insieme. Il frame del clic dura come gli altri nella stanza, e 0,7 ms in più nel livello di prova: il perché non è stato cercato, capita una volta per clic. La risposta arriva dopo `rhi::kFramesInFlight` frame, non uno.
 - **Il gizmo al centro della mesh** quando l'origine del nodo ne è lontana (fuori dal suo box, allargato del 10%): nella stanza 25 nodi su 72 hanno l'origine nel centro del mondo, e il gizmo sarebbe stato lontano da ciò che muove.
 - **Luci e nodi vuoti** si scelgono con un raggio contro una piccola sfera. Le celle non si scelgono: non si modificano ancora.
 - **ImGuizmo** tiene il suo stato in una variabile globale: la conosce solo `Gizmo.cpp`. La proiezione con il piano lontano all'infinito la confonde, e riceve una copia con un piano finito.
@@ -5675,7 +5675,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 ### M13.3 · Annulla, ripeti e ispettore
 
-**Stato:** da fare
+**Stato:** fatta il 1º gennaio 2027, tranne i materiali
 
 **Obiettivo.** Ogni modifica si annulla e si ripete. L'ispettore mostra e modifica i campi dell'oggetto scelto, costruito dalla reflection.
 
@@ -5692,9 +5692,9 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Lavoro**
 
-- [ ] Pila dei comandi e comandi di base.
-- [ ] Ispettore dalla reflection.
-- [ ] Creazione e cancellazione di oggetti.
+- [x] Pila dei comandi e comandi di base.
+- [x] Ispettore dalla reflection.
+- [x] Creazione e cancellazione di oggetti.
 
 **Test**
 
@@ -5710,7 +5710,14 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Note di lavoro**
 
-—
+- **Manca una parte del criterio:** i materiali non si modificano. Da M12.3 restano nel glTF, che l'editor non scrive. Per cambiarli serve decidere dove stanno: un file loro, con un GUID, o una correzione scritta nel livello. È una scelta sul formato dei file, e la lascio al progetto.
+- **Un comando solo** (`EditorCommand`) invece di cinque: confronta nodi e modelli del documento prima e dopo, e tiene solo ciò che è cambiato. Annullando tutto, il JSON è identico all'originale; ripetendo tutto, a quello modificato: provato sui livelli `room` e `test`.
+- **Passi fusi:** le modifiche di fila allo stesso campo dell'ispettore sono un passo. Ogni movimento del gizmo ne è uno a sé, altrimenti due spostamenti di fila si annullerebbero insieme. Dopo un salvataggio comincia sempre un passo nuovo.
+- **Il testo si applica a ogni lettera:** cliccando altrove non si perde niente, Esc rimette quello di prima.
+- **Ispettore:** rotazioni in gradi; con più nodi scelti si modifica solo l'ultimo. Celle, portali e impostazioni del livello non si modificano.
+- **Oggetti nuovi** due metri davanti alla camera. Le luci nascono con 64 candele, o 100 lux le direzionali: valori che in una stanza si vedono.
+- **Chiudere la finestra** passa dall'editor: `platform::Window::cancelClose()` è nuova, e serve a chi risponde "Cancel".
+- **Un modello** resta nell'elenco del livello quando se ne cancella l'ultima mesh.
 
 ### M13.4 · Gioca nell'editor (chiude M13)
 

@@ -50,6 +50,9 @@ public:
     [[nodiscard]] bool shouldClose() const;
     // Asks the main loop to close the window.
     void requestClose();
+    // Goes on all the same: whoever asked has changed their mind, when the program asked them about something
+    // that is not saved.
+    void cancelClose();
     // Drawable size in pixels (HiDPI aware).
     [[nodiscard]] Extent2D pixelSize() const;
     // Size in window coordinates, those of the mouse (Input::mouseX). On a HiDPI display it is smaller than

@@ -17,6 +17,7 @@ void EditorDocument::create()
 {
     m_level = {};
     m_file.clear();
+    m_history.clear();
     ++m_generation;
 }
 
@@ -34,6 +35,7 @@ bool EditorDocument::open(const std::filesystem::path& file)
     }
     m_level = std::move(*level);
     m_file = file;
+    m_history.clear();
     ++m_generation;
     logInfo("Level '{}': {} nodes, {} cells", name(), m_level.nodes.size(), m_level.cells.size());
     return true;
@@ -62,19 +64,22 @@ bool EditorDocument::saveAs(const std::filesystem::path& file)
         return false; // already logged why
     }
     m_file = std::move(path);
+    m_history.markSaved();
     logInfo("Level saved in {}", toUtf8String(m_file));
     return true;
 }
 
-void EditorDocument::setPoses(std::span<const NodePose> poses)
+bool EditorDocument::change(const scene::Level& next, std::string name, std::string mergeKey)
 {
-    for (const NodePose& moved : poses)
+    if (const std::string problem = scene::findProblem(next); !problem.empty())
     {
-        if (const std::optional<usize> index = scene::findNode(m_level, moved.node))
-        {
-            m_level.nodes[*index].setPose(moved.pose);
-        }
+        logError("{}: {}", name, problem);
+        return false;
     }
+    EditorCommand command(std::move(name), m_level, next, std::move(mergeKey));
+    command.apply(m_level);
+    m_history.add(std::move(command));
+    return true;
 }
 
 std::string EditorDocument::name() const

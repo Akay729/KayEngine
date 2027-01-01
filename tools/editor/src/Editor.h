@@ -9,7 +9,9 @@
 
 #include "EditorDocument.h"
 #include "EditorPreferences.h"
+#include "InspectorPanel.h"
 #include "LevelScene.h"
+#include "MeshPicker.h"
 #include "ModelLibrary.h"
 #include "OutlinerPanel.h"
 #include "Selection.h"
@@ -115,7 +117,8 @@ public:
     // At the end of each iteration; `drawnGraph` is nullptr when no frame was drawn.
     void endFrame(const render::RenderGraph* drawnGraph);
 
-    [[nodiscard]] const EditorDocument& document() const { return m_document; }
+    // What the user does by hand in the windows, for whoever does it in another way.
+    [[nodiscard]] EditorDocument& document() { return m_document; }
     [[nodiscard]] LevelScene& levelScene() { return m_levelScene; }
     [[nodiscard]] Selection& selection() { return m_selection; }
     [[nodiscard]] const ModelLibrary& library() const { return m_library; }
@@ -123,9 +126,9 @@ public:
     [[nodiscard]] const ViewportTools& tools() const { return m_tools; }
     [[nodiscard]] render::RenderSettings& settings() { return m_settings; }
     [[nodiscard]] CVarRegistry& variables() { return m_variables; }
-    // Whether the user wants to leave, from the menu.
+    // Whether the user wants to leave, and has answered about what is not saved.
     [[nodiscard]] bool wantsToQuit() const { return m_quit; }
-    // "room - KayEngine Editor"
+    // "room - KayEngine Editor", with a star after the name when there is something to save.
     [[nodiscard]] std::string title() const;
 
 private:
@@ -136,6 +139,19 @@ private:
         Save,
         SaveAs,
         Quit,
+        Undo,
+        Redo,
+        Duplicate,
+        Delete,
+    };
+    // What the menu Add makes.
+    enum class NewNode : u8
+    {
+        Empty,
+        PointLight,
+        SpotLight,
+        DirectionalLight,
+        Start,
     };
 
     explicit Editor(const EditorDesc& desc);
@@ -150,6 +166,18 @@ private:
     void rememberPreferences();
 
     void carryOut(Request request);
+    // New, Open and Quit, after which the level that is open is no more.
+    void leaveLevel(Request request);
+    // What was waiting for the level to be saved goes on.
+    void continueAfterSave(bool saved);
+    void duplicateSelection();
+    void deleteSelection();
+    void addNewNode(NewNode what);
+    void addMesh(const CatalogMesh& mesh);
+    // In front of the camera, where one sees it.
+    void addInFront(scene::Level next, scene::LevelNode node, std::string name);
+    // Loads the models that have come into the level since the last time.
+    void loadNewModels();
     void showDialog(platform::FileDialogKind kind);
     void takeDialogResult();
     void moveCamera(const platform::Input& input, u64 frameNanoseconds);
@@ -157,7 +185,8 @@ private:
     void drawInterface();
     void drawMenu();
     void drawDockspace();
-    void drawInspector();
+    void drawAddMenu();
+    void drawQuestion();
     void drawStatistics();
     [[nodiscard]] bool addView(render::RenderGraph& graph, render::GraphTexture image);
 
@@ -170,6 +199,7 @@ private:
 
     EditorDocument m_document;
     ModelLibrary m_library;
+    std::vector<scene::LevelModel> m_loadedModels; // those of the level when the library loaded them
     LevelScene m_levelScene;
     Selection m_selection;
 
@@ -188,6 +218,8 @@ private:
     ViewportTools m_tools;
     render::DebugDraw m_debugDraw; // over the 3D view
     OutlinerPanel m_outliner;
+    InspectorPanel m_inspector;
+    MeshPicker m_meshPicker;
     bool m_resetLayout = false;
     // The frames until the 3D view gets the keyboard, which at the start the line of the console takes.
     u32 m_focusView = 3;
@@ -199,6 +231,10 @@ private:
     Stopwatch m_interfaceStopwatch; // since the last frame
 
     std::vector<Request> m_requests; // of the menu, for the next update
+    // One that would lose what is not saved: first while the user is asked, then while the level is saved.
+    std::optional<Request> m_asked;
+    std::optional<Request> m_discarded; // the same, when the user does not want to save
+    std::optional<Request> m_afterSave;
     platform::FileDialog m_dialog;
     platform::FileDialogKind m_dialogKind = platform::FileDialogKind::Open;
     std::string m_shownTitle;

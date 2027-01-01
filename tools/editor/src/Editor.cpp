@@ -5,11 +5,13 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <span>
 #include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h> // the DockBuilder functions
 
+#include "LevelEdits.h"
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Log.h"
@@ -27,7 +29,7 @@ namespace
 
 constexpr std::string_view kCookedFolder = "content:/.cooked";
 constexpr std::string_view kPreferencesPath = "user:/editor.json";
-constexpr const char* kInspectorName = "Inspector";
+constexpr const char* kQuestionName = "Unsaved changes";
 constexpr const char* kLevelFilterName = "Levels";
 constexpr const char* kLevelFilterExtension = "level.json";
 
@@ -38,8 +40,20 @@ constexpr std::string_view kEmissiveScaleName = "r.emissiveScale";
 
 // The color, linear, of what no window covers, for as long as the windows are being moved.
 constexpr std::array<f32, 4> kBackdrop{0.01f, 0.01f, 0.012f, 1.0f};
+// Where something new is put, from the camera: near enough to be in the room.
+constexpr f32 kNewNodeDistance = 2.0f; // meters
+// Of the camera over the feet of who starts to play.
+constexpr f32 kEyeHeight = 1.7f; // meters
 // Of the 3D view where nothing is drawn, in cd/m²: a dark blue.
 constexpr math::Vec3 kEmptySpace{2.6f, 2.6f, 4.1f};
+
+// "Sofa", or "3 nodes": for the names of the steps.
+[[nodiscard]] std::string describe(const scene::Level& level, std::span<const u32> nodes)
+{
+    const std::optional<usize> first =
+        nodes.size() == 1 ? scene::findNode(level, nodes.front()) : std::nullopt;
+    return first ? level.nodes[*first].name : std::format("{} nodes", nodes.size());
+}
 
 } // namespace
 
@@ -59,7 +73,8 @@ Editor::Editor(const EditorDesc& desc)
     : m_desc(desc), m_library(*desc.device, *desc.files, *desc.jobs, std::string(kCookedFolder)),
       m_cameraActions(game::addFlyCameraActions(m_actions)),
       m_bindings(*desc.files, m_actions, {"editor:/input/editor.json", {}}),
-      m_console(m_variables, *desc.log), m_viewport(*desc.device)
+      m_console(m_variables, *desc.log), m_viewport(*desc.device),
+      m_meshPicker(MeshCatalog(*desc.files, std::string(kCookedFolder)))
 {
 }
 
@@ -170,7 +185,7 @@ void Editor::showLevel()
 {
     const scene::Level& level = m_document.level();
     m_selection.clear();
-    m_library.load(level, m_settings.textureMaxSize);
+    loadNewModels();
     m_levelScene.update(level, m_library);
     std::vector<scene::Entity> entities;
     entities.reserve(level.nodes.size());
@@ -181,6 +196,16 @@ void Editor::showLevel()
     placeCamera(m_levelScene.camera(), level, m_levelScene.scene(), entities, m_levelScene.bounds());
     m_cameraCut = true;
     applyLevelSettings();
+}
+
+void Editor::loadNewModels()
+{
+    const scene::Level& level = m_document.level();
+    if (level.models != m_loadedModels)
+    {
+        m_library.load(level, m_settings.textureMaxSize);
+        m_loadedModels = level.models;
+    }
 }
 
 void Editor::applyLevelSettings()
@@ -214,16 +239,26 @@ void Editor::applyLevelSettings()
 
 std::string Editor::title() const
 {
-    return std::format("{} - KayEngine Editor", m_document.name());
+    return std::format("{}{} - KayEngine Editor", m_document.name(), m_document.isModified() ? "*" : "");
 }
 
 void Editor::update(const platform::Input& input, u64 frameNanoseconds)
 {
     takeDialogResult();
+    if (m_desc.window != nullptr && m_desc.window->shouldClose())
+    {
+        m_desc.window->cancelClose(); // it is the editor that leaves, when there is nothing to lose
+        m_requests.push_back(Request::Quit);
+    }
     for (const Request request : std::exchange(m_requests, {}))
     {
         carryOut(request);
     }
+    if (const std::optional<Request> request = std::exchange(m_discarded, std::nullopt))
+    {
+        leaveLevel(*request); // not in the middle of a frame, which draws the level
+    }
+    loadNewModels();
     moveCamera(input, frameNanoseconds);
 
     f32 refreshRate = 0.0f;
@@ -244,24 +279,158 @@ void Editor::carryOut(Request request)
     switch (request)
     {
         case Request::New:
-            newLevel();
-            break;
         case Request::Open:
-            showDialog(platform::FileDialogKind::Open);
+        case Request::Quit:
+            if (m_document.isModified())
+            {
+                m_asked = request; // drawQuestion
+                break;
+            }
+            leaveLevel(request);
             break;
         case Request::Save:
             if (m_document.hasFile())
             {
-                saveLevel();
+                continueAfterSave(saveLevel());
                 break;
             }
             [[fallthrough]];
         case Request::SaveAs:
             showDialog(platform::FileDialogKind::Save);
             break;
-        case Request::Quit:
-            m_quit = true;
+        case Request::Undo:
+            m_document.undo();
             break;
+        case Request::Redo:
+            m_document.redo();
+            break;
+        case Request::Duplicate:
+            duplicateSelection();
+            break;
+        case Request::Delete:
+            deleteSelection();
+            break;
+    }
+}
+
+void Editor::leaveLevel(Request request)
+{
+    if (request == Request::New)
+    {
+        newLevel();
+    }
+    else if (request == Request::Open)
+    {
+        showDialog(platform::FileDialogKind::Open);
+    }
+    else
+    {
+        m_quit = true;
+    }
+}
+
+void Editor::continueAfterSave(bool saved)
+{
+    const std::optional<Request> next = std::exchange(m_afterSave, std::nullopt);
+    if (next && saved)
+    {
+        leaveLevel(*next);
+    }
+}
+
+void Editor::duplicateSelection()
+{
+    const std::vector<u32> roots = m_selection.roots(m_document.level());
+    if (roots.empty())
+    {
+        return;
+    }
+    scene::Level next = m_document.level();
+    std::vector<u32> copies = duplicateNodes(next, roots);
+    if (m_document.change(next, "Duplicate " + describe(m_document.level(), roots)))
+    {
+        m_selection.set(std::move(copies));
+    }
+}
+
+void Editor::deleteSelection()
+{
+    const std::vector<u32> roots = m_selection.roots(m_document.level());
+    if (roots.empty())
+    {
+        return;
+    }
+    scene::Level next = m_document.level();
+    removeNodes(next, roots);
+    m_document.change(next, "Delete " + describe(m_document.level(), roots));
+}
+
+void Editor::addNewNode(NewNode what)
+{
+    scene::LevelNode node;
+    switch (what)
+    {
+        case NewNode::Empty:
+            node.name = "Empty";
+            break;
+        case NewNode::PointLight:
+            node.name = "Point light";
+            node.light = makeLight(assets::LightType::Point);
+            break;
+        case NewNode::SpotLight:
+        case NewNode::DirectionalLight:
+        {
+            const bool isSpot = what == NewNode::SpotLight;
+            node.name = isSpot ? "Spot light" : "Directional light";
+            node.light = makeLight(isSpot ? assets::LightType::Spot : assets::LightType::Directional);
+            // Down: a light shines along -Z.
+            node.rotation = glm::angleAxis(math::radians(-90.0f), math::Vec3(1.0f, 0.0f, 0.0f));
+            break;
+        }
+        case NewNode::Start:
+        {
+            // Where the camera is, looking where it looks.
+            const scene::Camera& camera = m_levelScene.camera();
+            node.name = "Start";
+            node.start = true;
+            node.position = camera.position - math::Vec3(0.0f, kEyeHeight, 0.0f);
+            node.rotation = glm::angleAxis(camera.yaw, math::Vec3(0.0f, 1.0f, 0.0f));
+            scene::Level next = m_document.level();
+            const u32 id = addNode(next, std::move(node));
+            if (m_document.change(next, "Add a start"))
+            {
+                m_selection.set(id);
+            }
+            return;
+        }
+    }
+    std::string name = "Add " + node.name;
+    addInFront(m_document.level(), std::move(node), std::move(name));
+}
+
+void Editor::addMesh(const CatalogMesh& mesh)
+{
+    scene::Level next = m_document.level();
+    addModel(next, mesh.model);
+    scene::LevelNode node;
+    node.name = mesh.name;
+    node.mesh = mesh.guid;
+    if (!mesh.bounds.isEmpty())
+    {
+        node.position = -mesh.bounds.center(); // which can be far from the origin of the mesh
+    }
+    addInFront(std::move(next), std::move(node), "Add " + mesh.name);
+}
+
+void Editor::addInFront(scene::Level next, scene::LevelNode node, std::string name)
+{
+    const scene::Camera& camera = m_levelScene.camera();
+    const math::Vec3 forward = -math::Vec3(glm::inverse(camera.viewMatrix())[2]);
+    node.position += camera.position + forward * kNewNodeDistance;
+    const u32 id = addNode(next, std::move(node));
+    if (m_document.change(next, std::move(name)))
+    {
+        m_selection.set(id);
     }
 }
 
@@ -283,17 +452,17 @@ void Editor::showDialog(platform::FileDialogKind kind)
 void Editor::takeDialogResult()
 {
     const std::optional<platform::FileDialogResult> result = m_dialog.takeResult();
-    if (!result || result->path.empty())
+    if (!result)
     {
         return;
     }
-    if (m_dialogKind == platform::FileDialogKind::Open)
+    if (m_dialogKind == platform::FileDialogKind::Save)
+    {
+        continueAfterSave(!result->path.empty() && saveLevelAs(result->path));
+    }
+    else if (!result->path.empty())
     {
         openLevel(result->path);
-    }
-    else
-    {
-        saveLevelAs(result->path);
     }
 }
 
@@ -401,10 +570,24 @@ void Editor::drawInterface()
     m_viewport.end();
     if (!poses.empty())
     {
-        m_document.setPoses(poses);
+        constexpr std::array<std::string_view, 3> kToolNames{"Move ", "Rotate ", "Scale "}; // as MoveTool
+        scene::Level next = level;
+        setPoses(next, poses);
+        m_document.change(next,
+                          std::string(kToolNames[static_cast<usize>(m_tools.tool())]) +
+                              describe(level, m_selection.roots(level)),
+                          std::format("gizmo:{}", m_tools.movement()));
     }
-    m_outliner.draw(level, m_selection);
-    drawInspector();
+    if (const std::optional<OutlinerPanel::Drop> drop = m_outliner.draw(level, m_selection))
+    {
+        scene::Level next = level;
+        if (setParent(next, drop->nodes, drop->parent))
+        {
+            m_document.change(next, "Change the parent of " + describe(level, drop->nodes));
+        }
+    }
+    m_inspector.draw(m_document, m_selection, m_meshPicker);
+    drawQuestion();
     drawStatistics();
     m_console.draw();
     if (m_focusView > 0 && --m_focusView == 0)
@@ -419,18 +602,19 @@ void Editor::drawInterface()
 
 void Editor::drawMenu()
 {
-    const auto item = [this](const char* label, const char* keys, ImGuiKeyChord chord, Request request)
+    const auto item =
+        [this](std::string label, const char* keys, ImGuiKeyChord chord, Request request, bool enabled = true)
     {
         // The keys work with the menu closed too, and not while the camera has the keyboard.
-        const bool pressed =
-            chord != ImGuiKey_None && !m_mouseHeld && ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
+        const bool pressed = enabled && !m_mouseHeld && !m_tools.isMoving() &&
+                             ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
         if (pressed)
         {
             m_requests.push_back(request);
         }
-        return [this, label, keys, request]
+        return [this, label = std::move(label), keys, request, enabled]
         {
-            if (ImGui::MenuItem(label, keys))
+            if (ImGui::MenuItem(label.c_str(), keys, false, enabled))
             {
                 m_requests.push_back(request);
             }
@@ -442,6 +626,15 @@ void Editor::drawMenu()
     const auto saveAsItem =
         item("Save as...", "Ctrl+Shift+S", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, Request::SaveAs);
     const auto quitItem = item("Quit", "Ctrl+Q", ImGuiMod_Ctrl | ImGuiKey_Q, Request::Quit);
+    const CommandHistory& history = m_document.history();
+    const auto undoItem = item("Undo " + history.undoName() + "###undo", "Ctrl+Z", ImGuiMod_Ctrl | ImGuiKey_Z,
+                               Request::Undo, history.canUndo());
+    const auto redoItem = item("Redo " + history.redoName() + "###redo", "Ctrl+Y", ImGuiMod_Ctrl | ImGuiKey_Y,
+                               Request::Redo, history.canRedo());
+    const bool chosen = !m_selection.isEmpty();
+    const auto duplicateItem =
+        item("Duplicate", "Ctrl+D", ImGuiMod_Ctrl | ImGuiKey_D, Request::Duplicate, chosen);
+    const auto deleteItem = item("Delete", "Del", ImGuiKey_Delete, Request::Delete, chosen);
 
     if (!ImGui::BeginMainMenuBar())
     {
@@ -457,6 +650,20 @@ void Editor::drawMenu()
         quitItem();
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("Edit"))
+    {
+        undoItem();
+        redoItem();
+        ImGui::Separator();
+        duplicateItem();
+        deleteItem();
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Add"))
+    {
+        drawAddMenu();
+        ImGui::EndMenu();
+    }
     if (ImGui::BeginMenu("Window"))
     {
         if (ImGui::MenuItem("Console", nullptr, m_console.isShown()))
@@ -470,6 +677,32 @@ void Editor::drawMenu()
         ImGui::EndMenu();
     }
     ImGui::EndMainMenuBar();
+}
+
+void Editor::drawAddMenu()
+{
+    constexpr std::array<std::pair<const char*, NewNode>, 5> kItems{{
+        {"Empty node", NewNode::Empty},
+        {"Point light", NewNode::PointLight},
+        {"Spot light", NewNode::SpotLight},
+        {"Directional light", NewNode::DirectionalLight},
+        {"Start of the player", NewNode::Start},
+    }};
+    for (const auto& [label, what] : kItems)
+    {
+        if (ImGui::MenuItem(label))
+        {
+            addNewNode(what);
+        }
+    }
+    if (ImGui::BeginMenu("Mesh"))
+    {
+        if (const CatalogMesh* const mesh = m_meshPicker.drawChoices())
+        {
+            addMesh(*mesh);
+        }
+        ImGui::EndMenu();
+    }
 }
 
 void Editor::drawDockspace()
@@ -488,7 +721,7 @@ void Editor::drawDockspace()
         const ImGuiID right = ImGui::DockBuilderSplitNode(middle, ImGuiDir_Right, 0.27f, nullptr, &middle);
         const ImGuiID below = ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, 0.25f, nullptr, &middle);
         ImGui::DockBuilderDockWindow(OutlinerPanel::kWindowName, left);
-        ImGui::DockBuilderDockWindow(kInspectorName, right);
+        ImGui::DockBuilderDockWindow(InspectorPanel::kWindowName, right);
         ImGui::DockBuilderDockWindow(render::DebugPanel::kWindowName, right);
         ImGui::DockBuilderDockWindow(render::Console::kWindowName, below);
         ImGui::DockBuilderDockWindow(ViewportPanel::kWindowName, middle);
@@ -497,23 +730,43 @@ void Editor::drawDockspace()
     ImGui::DockSpaceOverViewport(dockspace);
 }
 
-void Editor::drawInspector()
+void Editor::drawQuestion()
 {
-    if (ImGui::Begin(kInspectorName))
+    if (m_asked && !ImGui::IsPopupOpen(kQuestionName))
     {
-        const std::optional<usize> active = scene::findNode(m_document.level(), m_selection.active());
-        if (active)
-        {
-            const scene::LevelNode& node = m_document.level().nodes[*active];
-            ImGui::Text("%s", node.name.c_str());
-            ImGui::TextDisabled("%s", kindOf(node));
-        }
-        else
-        {
-            ImGui::TextDisabled("Nothing is selected");
-        }
+        ImGui::OpenPopup(kQuestionName);
     }
-    ImGui::End();
+    const ImVec2 middle = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(middle, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(kQuestionName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        return;
+    }
+    ImGui::Text("%s has changes that are not saved.", m_document.name().c_str());
+    bool answered = false;
+    if (ImGui::Button("Save"))
+    {
+        m_afterSave = m_asked;
+        m_requests.push_back(Request::Save);
+        answered = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Don't save"))
+    {
+        m_discarded = m_asked;
+        answered = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    {
+        answered = true;
+    }
+    if (answered)
+    {
+        m_asked.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 void Editor::drawStatistics()

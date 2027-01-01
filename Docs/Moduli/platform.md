@@ -91,7 +91,7 @@ while (!window->shouldClose())
 
 ### La finestra
 
-- `shouldClose()` diventa vero quando l'utente chiude la finestra; `requestClose()` fa lo stesso dal codice.
+- `shouldClose()` diventa vero quando l'utente chiude la finestra; `requestClose()` fa lo stesso dal codice. `cancelClose()` lo riporta a falso: serve a un programma che, prima di chiudere, chiede che cosa fare di ciò che non è salvato.
 - `pixelSize()` è la dimensione in pixel della superficie in cui si disegna. Su uno schermo HiDPI può essere più grande di quella chiesta in `WindowDesc`, che è in coordinate della finestra.
 - `size()` è la dimensione in coordinate della finestra, le stesse del mouse. Con una scala di 2, una finestra di 1280×720 ha `size()` 1280×720 e `pixelSize()` 2560×1440. Serve a chi lavora con il mouse sopra l'immagine, come ImGui ([render](render.md#imgui)).
 - `consumeResized()` restituisce `true` una sola volta dopo ogni cambio della dimensione in pixel.

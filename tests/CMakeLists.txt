@@ -125,10 +125,13 @@ add_executable(kay-tests
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
     rhi/UploadTests.cpp
+    editor/CommandHistoryTests.cpp
     editor/EditorDocumentTests.cpp
     editor/EditorTests.cpp
+    editor/LevelEditsTests.cpp
     editor/NodeMoveTests.cpp
     editor/OutlinerPanelTests.cpp
+    editor/PropertyGridTests.cpp
     editor/SelectionTests.cpp
     editor/ViewportToolsTests.cpp
     sandbox/ContentReloaderTests.cpp
@@ -191,15 +194,21 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/SceneSettings.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src")
 # And everything of kay-editor but its window and its loop (tests/editor/).
-target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/Editor.cpp"
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/CommandHistory.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/Editor.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorCommand.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorDocument.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorPreferences.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Gizmo.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/InspectorPanel.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/LevelEdits.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/LevelScene.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Markers.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/MeshPicker.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/ModelLibrary.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/NodeMove.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/OutlinerPanel.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/PropertyGrid.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Selection.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/ViewportPanel.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/ViewportTools.cpp")

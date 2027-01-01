@@ -147,6 +147,11 @@ void Window::requestClose()
     m_closeRequested = true;
 }
 
+void Window::cancelClose()
+{
+    m_closeRequested = false;
+}
+
 Extent2D Window::pixelSize() const
 {
     return m_pixelSize;

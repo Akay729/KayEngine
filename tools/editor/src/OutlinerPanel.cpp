@@ -2,6 +2,7 @@
 #include "OutlinerPanel.h"
 
 #include <algorithm>
+#include <cstring>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -9,14 +10,19 @@
 #include <imgui.h>
 
 #include "Selection.h"
+#include "kay/core/Assert.h"
 
 namespace kay::editor
 {
 namespace
 {
 
-// Whether `text` contains `part`, upper and lower case being the same for the letters of ASCII.
-[[nodiscard]] bool containsIgnoringCase(std::string_view text, std::string_view part)
+// What a row that is being dragged carries: the id of its node.
+constexpr const char* kNodePayload = "kay.node";
+
+} // namespace
+
+bool containsIgnoringCase(std::string_view text, std::string_view part)
 {
     const auto lower = [](char c)
     {
@@ -24,8 +30,6 @@ namespace
     };
     return !std::ranges::search(text, part, {}, lower, lower).empty() || part.empty();
 }
-
-} // namespace
 
 const char* kindOf(const scene::LevelNode& node)
 {
@@ -131,12 +135,31 @@ void OutlinerPanel::click(const scene::Level& level, usize row, Selection& selec
     selection.set(std::move(chosen));
 }
 
-void OutlinerPanel::draw(const scene::Level& level, Selection& selection)
+void OutlinerPanel::receiveDrop(const scene::Level& level, const Selection& selection, u32 parent,
+                                std::optional<Drop>& drop)
 {
+    if (!ImGui::BeginDragDropTarget())
+    {
+        return;
+    }
+    if (const ImGuiPayload* const payload = ImGui::AcceptDragDropPayload(kNodePayload))
+    {
+        u32 node = 0;
+        KAY_ASSERT(payload->DataSize == static_cast<int>(sizeof(node)));
+        std::memcpy(&node, payload->Data, sizeof(node));
+        // One of those that are chosen takes the others with it.
+        drop = Drop{selection.contains(node) ? selection.roots(level) : std::vector<u32>{node}, parent};
+    }
+    ImGui::EndDragDropTarget();
+}
+
+std::optional<OutlinerPanel::Drop> OutlinerPanel::draw(const scene::Level& level, Selection& selection)
+{
+    std::optional<Drop> drop;
     if (!ImGui::Begin(kWindowName))
     {
         ImGui::End();
-        return;
+        return drop;
     }
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##filter", "Search", m_filter.data(), m_filter.size());
@@ -200,10 +223,24 @@ void OutlinerPanel::draw(const scene::Level& level, Selection& selection)
                         m_closed.insert(node.id);
                     }
                 }
-                if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+                // When the button goes up, and not down: a row of several can be dragged with the others.
+                if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+                    !ImGui::IsItemToggledOpen() && m_pressedRow == node.id)
                 {
                     clicked = static_cast<usize>(i);
                 }
+                if (ImGui::IsItemClicked())
+                {
+                    m_pressedRow = node.id;
+                }
+                if (ImGui::BeginDragDropSource())
+                {
+                    ImGui::SetDragDropPayload(kNodePayload, &node.id, sizeof(node.id));
+                    ImGui::TextUnformatted(node.name.c_str());
+                    ImGui::EndDragDropSource();
+                    m_pressedRow = 0; // it is not a click any more
+                }
+                receiveDrop(level, selection, node.id, drop);
                 if (i == revealed && !ImGui::IsItemVisible())
                 {
                     ImGui::SetScrollHereY();
@@ -222,10 +259,15 @@ void OutlinerPanel::draw(const scene::Level& level, Selection& selection)
         {
             click(level, *clicked, selection);
         }
+        // The room below the rows, for what goes with nothing.
+        const ImVec2 rest = ImGui::GetContentRegionAvail();
+        ImGui::Dummy(ImVec2(std::max(rest.x, 1.0f), std::max(rest.y, ImGui::GetTextLineHeight())));
+        receiveDrop(level, selection, 0, drop);
     }
     ImGui::EndChild();
     m_shownActive = selection.active();
     ImGui::End();
+    return drop;
 }
 
 } // namespace kay::editor

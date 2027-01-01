@@ -39,8 +39,10 @@ public:
     // chosen: none in most frames.
     [[nodiscard]] std::vector<NodePose> draw(const View& view, Selection& selection, GizmoSettings& settings);
 
-    // Whether somebody holds the gizmo: all the poses since they took it are one movement.
+    // Whether somebody holds the gizmo: all the poses since they took it are one movement, whose number is
+    // another for each.
     [[nodiscard]] bool isMoving() const { return m_move.has_value(); }
+    [[nodiscard]] u32 movement() const { return m_movement; }
     [[nodiscard]] MoveTool tool() const { return m_tool; }
 
 private:
@@ -61,7 +63,8 @@ private:
 
     MoveTool m_tool = MoveTool::Translate;
     std::optional<NodeMove> m_move; // while somebody holds the gizmo
-    math::Mat4 m_pivot{1.0f};       // of the gizmo, as it left it
+    u32 m_movement = 0;
+    math::Mat4 m_pivot{1.0f}; // of the gizmo, as it left it
     std::optional<Click> m_click;
 };
 

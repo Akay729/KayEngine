@@ -1494,7 +1494,7 @@ if (const std::optional<kay::render::PickResult> found = renderer->takePick())
 - Si scelgono anche i trasparenti, come un vetro. Non si sceglie ciò che la maschera alfa taglia via, né un trasparente del tutto invisibile.
 - `RenderInstance::id` lo decide il programma, fino a `PickingPass::kMaxId` (circa 16 milioni). `game::fillRenderView` ci mette l'indice dell'entità.
 - Due clic nello stesso frame: vale l'ultimo.
-- **Costo**, sulla Radeon del Ryzen 3 5300U, con la vista 3D dell'editor a 955×635: "Picking" 0,013 ms nella stanza e 0,001 nel livello di prova, "PickingRead" 0,005 e 0,018. Il frame del clic, tutto compreso, dura 0,27 ms in più sulla GPU; gli altri come prima. Da misurare sulla RTX 4060.
+- **Costo**, sulla Radeon del Ryzen 3 5300U, con la vista 3D dell'editor a 955×635, due prove da 300 clic: "Picking" 0,005–0,013 ms nella stanza e meno di 0,001 nel livello di prova, "PickingRead" 0,004 e 0,007–0,013. Il frame del clic, tutto compreso, nella stanza dura come gli altri; nel livello di prova 0,7 ms in più sulla GPU (7,6–7,7 contro 6,9–7,0), e i due pass da soli non lo spiegano. Gli altri frame costano come prima. Da misurare sulla RTX 4060.
 
 ## RenderView
 

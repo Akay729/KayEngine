@@ -2,24 +2,36 @@
 # kay-editor: opens a level of a content folder, shows it as the game draws it, and saves it.
 add_executable(kay-editor
     src/main.cpp
+    src/CommandHistory.cpp
+    src/CommandHistory.h
     src/Editor.cpp
     src/Editor.h
+    src/EditorCommand.cpp
+    src/EditorCommand.h
     src/EditorDocument.cpp
     src/EditorDocument.h
     src/EditorPreferences.cpp
     src/EditorPreferences.h
     src/Gizmo.cpp
     src/Gizmo.h
+    src/InspectorPanel.cpp
+    src/InspectorPanel.h
+    src/LevelEdits.cpp
+    src/LevelEdits.h
     src/LevelScene.cpp
     src/LevelScene.h
     src/Markers.cpp
     src/Markers.h
+    src/MeshPicker.cpp
+    src/MeshPicker.h
     src/ModelLibrary.cpp
     src/ModelLibrary.h
     src/NodeMove.cpp
     src/NodeMove.h
     src/OutlinerPanel.cpp
     src/OutlinerPanel.h
+    src/PropertyGrid.cpp
+    src/PropertyGrid.h
     src/Selection.cpp
     src/Selection.h
     src/ViewportPanel.cpp

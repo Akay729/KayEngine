@@ -184,6 +184,7 @@ std::vector<NodePose> ViewportTools::drawGizmo(const View& view, const Selection
     if (!m_move)
     {
         m_move.emplace(view.level, selection.roots(view.level), m_tool, before);
+        ++m_movement;
     }
     return moved ? m_move->posesAt(m_pivot) : std::vector<NodePose>();
 }
