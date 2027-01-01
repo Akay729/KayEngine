@@ -233,6 +233,8 @@ void sign(CookedKind kind, Bytes& file)
             return kay::assets::readCookedCollision(file, "test").has_value();
         case CookedKind::Level:
             return kay::scene::readCookedLevel(file, "test").has_value();
+        case CookedKind::Lightmaps:
+            return kay::assets::readCookedLightmaps(file, "test").has_value();
     }
     return false;
 }
@@ -269,6 +271,15 @@ void sign(CookedKind kind, Bytes& file)
     return level;
 }
 
+[[nodiscard]] kay::assets::Lightmaps testLightmaps()
+{
+    const std::vector<kay::Guid> images = newGuids(4);
+    kay::assets::Lightmaps lightmaps;
+    lightmaps.pages = {{64, 32, images[0], images[1]}, {8, 2048, images[2], images[3]}};
+    lightmaps.places = {{2, 0, 0, 0, 64, 32}, {5, 1, 4, 2000, 4, 48}, {9, 1, 0, 0, 7, 5}};
+    return lightmaps;
+}
+
 struct TestFile
 {
     CookedKind kind = CookedKind::Scene;
@@ -282,6 +293,7 @@ struct TestFile
             {CookedKind::Image, ktx2Of(smallImage())},
             {CookedKind::Collision, kay::import::writeCookedCollision(testCollision(), kKey)},
             {CookedKind::Level, kay::import::writeCookedLevel(testLevel(), kKey)},
+            {CookedKind::Lightmaps, kay::import::writeCookedLightmaps(testLightmaps(), kKey)},
             {CookedKind::Scene, kay::import::writeCookedScene(scene, newGuids(scene.meshes.size()),
                                                               newGuids(scene.images.size()), kKey)}};
 }
@@ -367,6 +379,39 @@ TEST_CASE("assets::readCookedCollision: the shapes that were written")
         kay::assets::readCookedCollision(kay::import::writeCookedCollision({}, kKey), "test");
     REQUIRE(empty.has_value());
     CHECK(empty->surface.empty());
+}
+
+TEST_CASE("assets::readCookedLightmaps: the lightmaps that were written, and none that make no sense")
+{
+    using kay::assets::Lightmaps;
+    const Lightmaps lightmaps = testLightmaps();
+    const Bytes file = kay::import::writeCookedLightmaps(lightmaps, kKey);
+    const std::optional<Lightmaps> read = kay::assets::readCookedLightmaps(file, "test");
+    REQUIRE(read.has_value());
+    CHECK((*read == lightmaps));
+    CHECK_FALSE(read->isEmpty());
+    REQUIRE(read->find(5) != nullptr);
+    CHECK((*read->find(5) == lightmaps.places[1]));
+    CHECK(read->find(1) == nullptr);
+    CHECK(read->find(6) == nullptr);
+    CHECK(read->find(10) == nullptr);
+
+    const ExpectedErrors expectedErrors;
+    const auto isRefused = [](const auto& change)
+    {
+        Lightmaps changed = testLightmaps();
+        change(changed);
+        return !kay::assets::readCookedLightmaps(kay::import::writeCookedLightmaps(changed, kKey), "test");
+    };
+    CHECK_FALSE(isRefused([](Lightmaps&) {}));
+    CHECK(isRefused([](Lightmaps& changed) { changed.pages[0].width = 62; }));
+    CHECK(isRefused([](Lightmaps& changed) { changed.pages[1].height = 4096; }));
+    CHECK(isRefused([](Lightmaps& changed) { changed.pages[1].direction = {}; }));
+    CHECK(isRefused([](Lightmaps& changed) { changed.places[1].page = 2; }));
+    CHECK(isRefused([](Lightmaps& changed) { changed.places[1].x = 5; }));
+    CHECK(isRefused([](Lightmaps& changed) { changed.places[1].y = ~0u; }));
+    CHECK(isRefused([](Lightmaps& changed) { changed.places[2].width = 0; }));
+    CHECK(isRefused([](Lightmaps& changed) { changed.places[2].node = 5; }));
 }
 
 TEST_CASE("assets::readKtx2: the image that was written, in every format")

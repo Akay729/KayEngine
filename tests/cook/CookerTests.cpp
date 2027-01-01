@@ -20,6 +20,7 @@
 #include <doctest/doctest.h>
 
 #include "AssetMeta.h"
+#include "ContentFixture.h"
 #include "Cooker.h"
 #include "LevelImporter.h"
 #include "ScopedLogLevel.h"
@@ -29,13 +30,17 @@
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Image.h"
+#include "kay/assets/Lightmaps.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
+#include "kay/core/Hash.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Types.h"
 #include "kay/import/Gltf.h"
 #include "kay/import/ImageFile.h"
+#include "kay/import/Ktx2Writer.h"
+#include "kay/import/LightmapFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/physics/CollisionShape.h"
 #include "kay/physics/PhysicsLibrary.h"
@@ -57,110 +62,12 @@ using kay::assets::CookedSource;
 using kay::assets::PixelFormat;
 using kay::assets::SceneAsset;
 using kay::cook::CookReport;
+using kay::tests::Content;
 using kay::tests::ExpectedErrors;
-using kay::tests::ScratchDirectory;
-
-// A content folder with the files of tests/import/data/: scenes/scene.gltf with its buffer and its images,
-// and textures/alone.png, which no scene uses.
-class Content
-{
-public:
-    Content() : m_scratch("kay-cook")
-    {
-        for (const std::string_view name : {"scene.gltf", "scene.bin", "rgba_2x2.png", "orange_16x8.jpg"})
-        {
-            copy(name, std::string("scenes/") + std::string(name));
-        }
-        copy("rgba_2x2.png", "textures/alone.png");
-        REQUIRE(m_files.mount("content", folder()));
-    }
-
-    [[nodiscard]] std::filesystem::path folder() const { return m_scratch.path(); }
-    [[nodiscard]] std::filesystem::path cookedFolder() const { return folder() / kay::assets::kCookedFolder; }
-    [[nodiscard]] const kay::io::FileSystem& files() const { return m_files; }
-
-    void copy(std::string_view testFile, std::string_view path) const
-    {
-        const std::filesystem::path target = folder() / path;
-        std::error_code error;
-        std::filesystem::create_directories(target.parent_path(), error);
-        const std::filesystem::path source =
-            std::filesystem::path(KAY_TEST_DATA_DIR) / "import" / "data" / testFile;
-        REQUIRE(std::filesystem::copy_file(source, target, std::filesystem::copy_options::overwrite_existing,
-                                           error));
-    }
-
-    void write(std::string_view path, std::string_view text) const
-    {
-        REQUIRE(kay::writeBinaryFile(folder() / path, std::as_bytes(std::span(text))));
-    }
-
-    [[nodiscard]] std::string read(std::string_view path) const
-    {
-        return kay::readTextFile(folder() / path).value_or("");
-    }
-
-    void remove(std::string_view path) const
-    {
-        std::error_code error;
-        REQUIRE(std::filesystem::remove(folder() / path, error));
-    }
-
-    // Changes a setting in the .meta of `source`, which must have it.
-    void set(std::string_view source, std::string_view from, std::string_view to) const
-    {
-        const std::string path = std::string(source) + ".meta";
-        std::string meta = read(path);
-        const usize at = meta.find(from);
-        REQUIRE(at != std::string::npos);
-        write(path, meta.replace(at, from.size(), to));
-    }
-
-    // Cooks, without the warnings that the test scene makes on purpose.
-    [[nodiscard]] CookReport cook(bool force = false, const std::filesystem::path& package = {}) const
-    {
-        const ExpectedErrors expectedErrors;
-        kay::JobSystemDesc jobsDesc;
-        jobsDesc.threadCount = 3;
-        std::optional<kay::JobSystem> jobs = kay::JobSystem::create(jobsDesc);
-        REQUIRE(jobs.has_value());
-        kay::cook::CookOptions options;
-        options.contentFolder = folder();
-        options.cookedFolder = cookedFolder();
-        options.package = package;
-        options.force = force;
-        const kay::physics::PhysicsLibrary physics;
-        const std::optional<CookReport> report = kay::cook::cookContent(options, *jobs);
-        REQUIRE(report.has_value());
-        return *report;
-    }
-
-    [[nodiscard]] CookedIndex index() const
-    {
-        std::optional<CookedIndex> index = CookedIndex::load(m_files, "content:/.cooked");
-        REQUIRE(index.has_value());
-        return std::move(*index);
-    }
-
-    // The cooked files that are in the folder.
-    [[nodiscard]] std::vector<std::string> cookedFiles() const
-    {
-        std::vector<std::string> names;
-        for (const kay::io::DirectoryEntry& entry :
-             m_files.listDirectory("content:/.cooked").value_or(std::vector<kay::io::DirectoryEntry>{}))
-        {
-            if (entry.name.find(".k") != std::string::npos)
-            {
-                names.push_back(entry.name);
-            }
-        }
-        return names;
-    }
-
-private:
-    ScratchDirectory m_scratch;
-    kay::io::FileSystem m_files;
-};
+using kay::tests::importTestLevel;
+using kay::tests::kLevelPath;
+using kay::tests::saveLevel;
+using kay::tests::sourceLevel;
 
 [[nodiscard]] std::vector<std::string> pathsOf(const CookedIndex& index)
 {
@@ -174,22 +81,48 @@ private:
 
 using Paths = std::vector<std::string>;
 
-// Makes content/levels/scene.level.json of scenes/scene.gltf.
-[[nodiscard]] bool importTestLevel(const Content& content, bool replace = false)
+// Lightmaps for every object of a cooked level that gets one, all in the corner of a black page.
+[[nodiscard]] kay::import::BakedLightmaps testLightmaps(const Content& content,
+                                                        const kay::scene::Level& level)
 {
-    const ExpectedErrors expectedErrors; // the test scene warns on purpose
-    kay::cook::LevelImportOptions options;
-    options.contentFolder = content.folder();
-    options.scene = "scenes/scene.gltf";
-    options.replace = replace;
-    return kay::cook::importLevel(options);
-}
-
-constexpr std::string_view kLevelPath = "levels/scene.level.json";
-
-[[nodiscard]] std::optional<kay::scene::Level> sourceLevel(const Content& content)
-{
-    return kay::scene::levelFromText(content.read(kLevelPath), kLevelPath);
+    kay::import::BakedLightmaps lightmaps;
+    const std::vector<bool> lit = kay::scene::lightmapNodes(level);
+    u32 side = 4;
+    for (usize i = 0; i < level.nodes.size(); ++i)
+    {
+        if (!lit[i])
+        {
+            continue;
+        }
+        const std::string path =
+            "content:/.cooked/" + kay::assets::cookedFileName(level.nodes[i].mesh, CookedKind::Mesh);
+        const auto bytes = content.files().readFile(path);
+        REQUIRE(bytes.has_value());
+        const auto mesh = kay::assets::readCookedMesh(*bytes, path);
+        REQUIRE(mesh.has_value());
+        const u32 width = mesh->lightmap.width;
+        const u32 height = mesh->lightmap.height;
+        lightmaps.places.push_back(
+            {{level.nodes[i].id, 0, 0, 0, width, height}, kay::import::lightmapLayoutHash(*mesh)});
+        side = std::max({side, (width + 3) / 4 * 4, (height + 3) / 4 * 4});
+    }
+    std::ranges::sort(lightmaps.places, {},
+                      [](const kay::import::BakedPlace& baked) { return baked.place.node; });
+    const auto blackPage = [side](PixelFormat format)
+    {
+        kay::assets::Image image;
+        image.width = side;
+        image.height = side;
+        image.format = format;
+        image.colorSpace = ColorSpace::Linear;
+        image.levels = kay::assets::imageLevels(format, side, side, 1);
+        image.pixels.resize(image.levels[0].size);
+        const auto file = kay::import::writeKtx2(image, kay::hash128(image.pixels));
+        REQUIRE(file.has_value());
+        return *file;
+    };
+    lightmaps.pages.push_back({side, side, blackPage(PixelFormat::Bc6h), blackPage(PixelFormat::Bc7)});
+    return lightmaps;
 }
 
 } // namespace
@@ -971,12 +904,6 @@ TEST_CASE("cook::cookContent: the meshes that a level lights are laid flat, and 
     REQUIRE(importTestLevel(content));
     std::optional<kay::scene::Level> level = sourceLevel(content);
     REQUIRE(level.has_value());
-    const auto save = [&content, &level]
-    {
-        const std::optional<std::string> text = kay::scene::levelToText(*level);
-        REQUIRE(text.has_value());
-        content.write(kLevelPath, *text);
-    };
     // The layouts of the cooked meshes, by their Guids.
     const auto layouts = [&content]
     {
@@ -1006,7 +933,7 @@ TEST_CASE("cook::cookContent: the meshes that a level lights are laid flat, and 
     {
         node.mass = 0.0f;
     }
-    save();
+    saveLevel(content, *level);
     CHECK(content.cook().failed == 0);
     std::map<kay::Guid, kay::scene::LightmapNeed> needs;
     kay::scene::addLightmapNeeds(*level, needs);
@@ -1024,7 +951,7 @@ TEST_CASE("cook::cookContent: the meshes that a level lights are laid flat, and 
 
     // A change that asks for nothing else leaves the scene alone.
     level->nodes[0].name += " again";
-    save();
+    saveLevel(content, *level);
     report = content.cook();
     CHECK(report.cooked == 1);
     CHECK(report.failed == 0);
@@ -1035,7 +962,7 @@ TEST_CASE("cook::cookContent: the meshes that a level lights are laid flat, and 
     {
         node.lightmapDensity = node.mesh == mesh ? 2.0f : 1.0f;
     }
-    save();
+    saveLevel(content, *level);
     CHECK(content.cook().failed == 0);
     const auto finer = layouts();
     CHECK(finer.size() == first.size());
@@ -1050,7 +977,7 @@ TEST_CASE("cook::cookContent: the meshes that a level lights are laid flat, and 
     {
         node.lightmapDensity = node.mesh == mesh ? 0.0f : 1.0f;
     }
-    save();
+    saveLevel(content, *level);
     CHECK(content.cook().failed == 0);
     CHECK(layouts().size() == first.size() - 1);
     CHECK_FALSE(layouts().contains(mesh));
@@ -1059,7 +986,7 @@ TEST_CASE("cook::cookContent: the meshes that a level lights are laid flat, and 
         node.lightmapDensity = 1.0f;
         node.mass = node.mesh.isValid() ? 1.0f : 0.0f;
     }
-    save();
+    saveLevel(content, *level);
     CHECK(content.cook().failed == 0);
     CHECK(layouts().empty());
 
@@ -1107,4 +1034,102 @@ TEST_CASE("cook::cookContent: a level whose models are not there is left out, on
     content.write(kLevelPath, text);
     CHECK(content.cook().failed == 0);
     CHECK(content.index().find(kLevelPath) != nullptr);
+}
+
+TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for the meshes that have changed")
+{
+    const Content content;
+    REQUIRE(importTestLevel(content));
+    std::optional<kay::scene::Level> level = sourceLevel(content);
+    REQUIRE(level.has_value());
+    for (kay::scene::LevelNode& node : level->nodes)
+    {
+        node.mass = 0.0f;
+    }
+    saveLevel(content, *level);
+    CHECK(content.cook().failed == 0);
+    const auto lightmaps = [&content]
+    {
+        std::optional<kay::assets::Lightmaps> opened = kay::assets::openCookedLightmaps(
+            content.files(), "content:/.cooked", content.index().find(kLevelPath)->guid);
+        REQUIRE(opened.has_value());
+        return std::move(*opened);
+    };
+    CHECK(lightmaps().isEmpty());
+
+    // As kay-bake would write them: a page, where every object that gets a lightmap has a place.
+    const std::filesystem::path path = content.folder() / kay::import::lightmapFilePath(kLevelPath);
+    const kay::import::BakedLightmaps baked = testLightmaps(content, *level);
+    REQUIRE(baked.places.size() > 1);
+    std::optional<kay::JobSystem> jobs = kay::JobSystem::create({});
+    REQUIRE(jobs.has_value());
+    REQUIRE(kay::import::writeLightmapFile(path, baked, *jobs));
+    const std::filesystem::path package = content.cookedFolder() / "content.kpak";
+    CookReport report = content.cook(false, package);
+    CHECK(report.cooked == 1);
+    CHECK(report.upToDate == 2);
+    CHECK(report.failed == 0);
+    const CookedIndex index = content.index();
+    const CookedSource* const cooked = index.find(kLevelPath);
+    CHECK(cooked->dependencies == Paths{"levels/scene.lightmaps"});
+    REQUIRE(cooked->files.size() == 4);
+    CHECK((cooked->files[0].kind == CookedKind::Level));
+    CHECK((cooked->files[1].kind == CookedKind::Lightmaps));
+    const auto placesOf = [](const kay::import::BakedLightmaps& from)
+    {
+        std::vector<kay::assets::LightmapPlace> places;
+        for (const kay::import::BakedPlace& place : from.places)
+        {
+            places.push_back(place.place);
+        }
+        return places;
+    };
+    const kay::assets::Lightmaps first = lightmaps();
+    CHECK((first.places == placesOf(baked)));
+    REQUIRE(first.pages.size() == 1);
+
+    // The package has them too, and the images are those that the pages say.
+    kay::io::FileSystem packaged;
+    REQUIRE(packaged.mountPackage("content", package));
+    const auto light = kay::assets::loadCookedImage(packaged, "content:/.cooked", first.pages[0].light);
+    const auto direction =
+        kay::assets::loadCookedImage(packaged, "content:/.cooked", first.pages[0].direction);
+    REQUIRE(light.has_value());
+    REQUIRE(direction.has_value());
+    CHECK((light->format == PixelFormat::Bc6h));
+    CHECK((direction->format == PixelFormat::Bc7));
+    CHECK(light->width == first.pages[0].width);
+    CHECK(direction->height == first.pages[0].height);
+    CHECK(content.cook().upToDate == 3);
+
+    // An object that moves keeps its lightmap, which is where it was; one that is finer than it was, and so
+    // has another layout, goes without, like those with the same mesh.
+    level->nodes[0].position.x += 1.0f;
+    saveLevel(content, *level);
+    report = content.cook();
+    CHECK(report.filesWritten == 2); // the level and the list: the images are the same
+    CHECK((lightmaps() == first));
+    const u32 changed = baked.places.front().place.node;
+    const kay::Guid mesh = level->nodes[*kay::scene::findNode(*level, changed)].mesh;
+    usize others = 0;
+    for (const kay::import::BakedPlace& place : baked.places)
+    {
+        kay::scene::LevelNode& node = level->nodes[*kay::scene::findNode(*level, place.place.node)];
+        node.lightmapDensity = node.mesh == mesh ? 3.0f : 1.0f;
+        others += node.mesh == mesh ? 0u : 1u;
+    }
+    saveLevel(content, *level);
+    CHECK(content.cook().failed == 0);
+    REQUIRE(others > 0);
+    CHECK(lightmaps().places.size() == others);
+    CHECK(lightmaps().find(changed) == nullptr);
+
+    // A file that is damaged is a mistake, and what there was stays; without one, there are none.
+    content.write("levels/scene.lightmaps", "not the light of anything");
+    CHECK(content.cook().failed == 1);
+    CHECK(lightmaps().places.size() == others);
+    content.remove("levels/scene.lightmaps");
+    CHECK(content.cook().failed == 0);
+    CHECK(lightmaps().isEmpty());
+    CHECK(content.index().find(kLevelPath)->files.size() == 1);
 }

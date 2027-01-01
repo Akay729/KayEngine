@@ -29,7 +29,7 @@
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
-# kay-bc7enc only by kay-import (and the tests, for the decoders), kay-xatlas only by kay-import, kay-oidn only by kay-bake, Jolt only by kay-physics, kay-miniaudio only by
+# kay-bc7enc only by kay-import (and the tests, for the decoders), kay-xatlas only by kay-import, kay-oidn only by kay-bake-library, Jolt only by kay-physics, kay-miniaudio only by
 # kay-audio, kay-imguizmo only by kay-editor (and the tests). Each library built into the programs copies its license
 # texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)

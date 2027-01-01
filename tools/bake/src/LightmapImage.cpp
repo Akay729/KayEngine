@@ -64,6 +64,15 @@ public:
         }
     }
 
+    // The texels of that state that no light has reached give their black to those around them.
+    void leaveBlack(TexelState state)
+    {
+        for (usize i = 0; i < m_known.size(); ++i)
+        {
+            m_known[i] = m_known[i] || m_image.states[i] == state;
+        }
+    }
+
 private:
     struct Filled
     {
@@ -134,6 +143,44 @@ f32 luminance(const Vec3& color)
     return glm::dot(color, Vec3(0.2126f, 0.7152f, 0.0722f));
 }
 
+LightmapCharts findCharts(const LightmapImage& image)
+{
+    LightmapCharts charts;
+    charts.texels.assign(image.states.size(), LightmapCharts::kNone);
+    std::vector<usize> open;
+    for (usize i = 0; i < charts.texels.size(); ++i)
+    {
+        if (image.states[i] == TexelState::Free || charts.texels[i] != LightmapCharts::kNone)
+        {
+            continue;
+        }
+        charts.texels[i] = charts.count;
+        open.push_back(i);
+        while (!open.empty())
+        {
+            const usize texel = open.back();
+            open.pop_back();
+            const auto x = static_cast<u32>(texel % image.width);
+            const auto y = static_cast<u32>(texel / image.width);
+            for (u32 row = y > 0 ? y - 1 : 0; row <= y + 1 && row < image.height; ++row)
+            {
+                for (u32 column = x > 0 ? x - 1 : 0; column <= x + 1 && column < image.width; ++column)
+                {
+                    const usize next = usize{row} * image.width + column;
+                    if (image.states[next] != TexelState::Free &&
+                        charts.texels[next] == LightmapCharts::kNone)
+                    {
+                        charts.texels[next] = charts.count;
+                        open.push_back(next);
+                    }
+                }
+            }
+        }
+        ++charts.count;
+    }
+    return charts;
+}
+
 LightmapImage buildLightmapImage(const LightmapSize& size, std::span<const LightmapTexel> texels,
                                  std::span<const TexelLight> light)
 {
@@ -152,6 +199,11 @@ LightmapImage buildLightmapImage(const LightmapSize& size, std::span<const Light
         if (light[i].insideFraction > kHiddenFraction)
         {
             image.states[index] = TexelState::Hidden;
+            continue;
+        }
+        if (light[i].direct == Vec3(0.0f) && light[i].indirect == Vec3(0.0f))
+        {
+            image.states[index] = TexelState::Dark; // not even one path has found a light
             continue;
         }
         image.states[index] = TexelState::Lit;
@@ -197,6 +249,9 @@ void fillLightmap(LightmapImage& image)
     Spreader spreader(image);
     // The charts have free texels all around, so the light goes from one texel with a surface to the next
     // without leaving its chart, and the sum of the sides is more than the longest way.
+    spreader.spread(TexelState::Dark, kLightmapFillReach);
+    // The others are as black as they look, and the light of the chart beside them must not show on them.
+    spreader.leaveBlack(TexelState::Dark);
     spreader.spread(TexelState::Hidden, image.width * image.height);
     spreader.spread(TexelState::Free, kLightmapFillReach);
 }

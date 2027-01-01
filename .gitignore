@@ -28,6 +28,9 @@ imgui.ini
 !/content/scenes/*.lights.gltf
 !/content/scenes/*.meta
 
+# Le lightmap dei livelli: le calcola kay-bake, e con più campioni o più stanze sono decine di megabyte
+/content/levels/*.lightmaps
+
 # Catture e profiling
 *.rdc
 *.tracy

@@ -20,6 +20,7 @@ namespace
 
 using assets::CookedCollisionSection;
 using assets::CookedLevelSection;
+using assets::CookedLightmapsSection;
 using assets::CookedMeshSection;
 using assets::CookedSceneSection;
 using assets::CookedText;
@@ -168,6 +169,24 @@ std::vector<std::byte> writeCookedLevel(const scene::Level& level, const Hash128
     CookedWriter writer;
     writer.add<std::byte>(id(CookedLevelSection::Level), block);
     return writer.finish(assets::CookedKind::Level, key);
+}
+
+std::vector<std::byte> writeCookedLightmaps(const assets::Lightmaps& lightmaps, const Hash128& key)
+{
+    std::vector<assets::CookedLightmapPage> pages;
+    for (const assets::LightmapPage& page : lightmaps.pages)
+    {
+        pages.push_back({page.light, page.direction, page.width, page.height, {}});
+    }
+    std::vector<assets::CookedLightmapPlace> places;
+    for (const assets::LightmapPlace& place : lightmaps.places)
+    {
+        places.push_back({place.node, place.page, place.x, place.y, place.width, place.height});
+    }
+    CookedWriter writer;
+    writer.add<assets::CookedLightmapPage>(id(CookedLightmapsSection::Pages), pages);
+    writer.add<assets::CookedLightmapPlace>(id(CookedLightmapsSection::Places), places);
+    return writer.finish(assets::CookedKind::Lightmaps, key);
 }
 
 std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::span<const Guid> meshes,

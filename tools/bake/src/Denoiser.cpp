@@ -20,59 +20,35 @@ using math::Vec3;
 
 static_assert(sizeof(Vec3) == 3 * sizeof(f32), "the images are given as they are");
 
-// The average light of each chart, which is made of texels with a surface that touch.
+// The average light of each chart.
 class ChartLight
 {
 public:
-    explicit ChartLight(const LightmapImage& image) : m_charts(image.states.size(), kNone)
+    explicit ChartLight(const LightmapImage& image) : m_charts(findCharts(image))
     {
-        std::vector<usize> open;
-        for (usize i = 0; i < m_charts.size(); ++i)
+        std::vector<f64> sums(m_charts.count, 0.0);
+        std::vector<u32> counts(m_charts.count, 0);
+        for (usize i = 0; i < image.states.size(); ++i)
         {
-            if (image.states[i] == TexelState::Free || m_charts[i] != kNone)
+            if (image.states[i] == TexelState::Lit)
             {
-                continue;
+                const u32 chart = m_charts.texels[i];
+                sums[chart] += f64{luminance(image.light[i])};
+                ++counts[chart];
             }
-            const auto chart = static_cast<u32>(m_averages.size());
-            f64 sum = 0.0;
-            usize count = 0;
-            m_charts[i] = chart;
-            open.push_back(i);
-            while (!open.empty())
-            {
-                const usize texel = open.back();
-                open.pop_back();
-                if (image.states[texel] == TexelState::Lit)
-                {
-                    sum += f64{luminance(image.light[texel])};
-                    ++count;
-                }
-                const auto x = static_cast<u32>(texel % image.width);
-                const auto y = static_cast<u32>(texel / image.width);
-                for (u32 row = y > 0 ? y - 1 : 0; row <= y + 1 && row < image.height; ++row)
-                {
-                    for (u32 column = x > 0 ? x - 1 : 0; column <= x + 1 && column < image.width; ++column)
-                    {
-                        const usize next = usize{row} * image.width + column;
-                        if (image.states[next] != TexelState::Free && m_charts[next] == kNone)
-                        {
-                            m_charts[next] = chart;
-                            open.push_back(next);
-                        }
-                    }
-                }
-            }
-            m_averages.push_back(count > 0 ? static_cast<f32>(sum / static_cast<f64>(count)) : 0.0f);
+        }
+        m_averages.reserve(m_charts.count);
+        for (u32 chart = 0; chart < m_charts.count; ++chart)
+        {
+            m_averages.push_back(counts[chart] > 0 ? static_cast<f32>(sums[chart] / counts[chart]) : 0.0f);
         }
     }
 
     // Of the chart of a texel that is not Free.
-    [[nodiscard]] f32 averageAt(usize texel) const { return m_averages[m_charts[texel]]; }
+    [[nodiscard]] f32 averageAt(usize texel) const { return m_averages[m_charts.texels[texel]]; }
 
 private:
-    static constexpr u32 kNone = ~0u;
-
-    std::vector<u32> m_charts; // one for each texel: into m_averages
+    LightmapCharts m_charts;
     std::vector<f32> m_averages;
 };
 

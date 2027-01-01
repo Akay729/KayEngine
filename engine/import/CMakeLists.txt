@@ -18,6 +18,7 @@ target_sources(kay-import
         src/ImageFile.cpp
         src/Ktx2Writer.cpp
         src/LevelImport.cpp
+        src/LightmapFile.cpp
         src/LightmapUnwrap.cpp
         src/LightsFile.cpp
         src/MeshOptimizer.cpp
@@ -39,6 +40,7 @@ target_sources(kay-import
             include/kay/import/ImageFile.h
             include/kay/import/Ktx2Writer.h
             include/kay/import/LevelImport.h
+            include/kay/import/LightmapFile.h
             include/kay/import/LightmapUnwrap.h
             include/kay/import/LightsFile.h
             include/kay/import/MeshOptimizer.h

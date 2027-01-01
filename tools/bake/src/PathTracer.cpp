@@ -93,7 +93,7 @@ struct GpuPathTracerConstants
     f32 emissiveScale = 1.0f;
     f32 lightClearance = 0.0f;
     u32 sureBounces = 0;
-    u32 unused = 0; // the padding, written so that no byte pushed is left undefined
+    f32 gap = 0.0f;
 };
 static_assert(sizeof(GpuPathTracerConstants) == 104 && offsetof(GpuPathTracerConstants, lightCount) == 48 &&
                   offsetof(GpuPathTracerConstants, sky) == 76,
@@ -435,6 +435,7 @@ void PathTracer::Impl::dispatch(rhi::CommandList& commands, rhi::PipelineHandle 
     constants.sampleCount = sampleCount;
     constants.bounces = settings.bounces;
     constants.sureBounces = settings.sureBounces;
+    constants.gap = settings.gap;
     constants.seed = settings.seed;
     constants.sky = settings.sky;
     constants.emissiveScale = settings.emissiveScale;
@@ -487,6 +488,11 @@ bool PathTracer::isDone(u32 samples) const
 {
     const Impl& impl = *m_impl;
     return impl.texelCount == 0 || (impl.directDone == impl.texelCount && impl.samplesDone >= samples);
+}
+
+u32 PathTracer::samplesDone() const
+{
+    return m_impl->samplesDone;
 }
 
 std::optional<std::vector<TexelLight>> PathTracer::readLight()

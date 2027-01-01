@@ -26,6 +26,7 @@
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Ktx2.h"
+#include "kay/assets/Lightmaps.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/Time.h"
@@ -103,6 +104,8 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
             return kay::assets::readCookedCollision(bytes, path).has_value();
         case CookedKind::Level:
             return checkLevel(bytes, path);
+        case CookedKind::Lightmaps:
+            return kay::assets::readCookedLightmaps(bytes, path).has_value();
     }
     return false;
 }

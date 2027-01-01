@@ -16,6 +16,8 @@ list(FILTER kay_content_files EXCLUDE REGEX "(^|/)\\.")
 # Beside each source: its Guid and how to cook it.
 file(GLOB_RECURSE kay_content_metas CONFIGURE_DEPENDS
     RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/*.meta")
+# The lightmaps that kay-bake has written beside the levels: the programs read only what kay-cook makes of them.
+file(GLOB_RECURSE kay_content_lightmaps CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.lightmaps")
 
 set(kay_content_outputs)
 foreach(file IN LISTS kay_content_files)
@@ -48,7 +50,7 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E create_symlink "${kay_cooked_dir}" "${CMAKE_BINARY_DIR}/bin/content/.cooked"
     COMMAND "${CMAKE_COMMAND}" -E create_symlink "${kay_package}" "${CMAKE_BINARY_DIR}/bin/content.kpak"
     COMMAND "${CMAKE_COMMAND}" -E touch "${kay_cook_stamp}"
-    DEPENDS kay-cook ${kay_cook_sources} ${kay_content_metas}
+    DEPENDS kay-cook ${kay_cook_sources} ${kay_content_metas} ${kay_content_lightmaps}
     COMMENT "Cooking the content"
     VERBATIM)
 

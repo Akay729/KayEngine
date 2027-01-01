@@ -76,6 +76,36 @@ enum class CookedLevelSection : u32
     Level = 1, // bytes, as io::toBinary writes a scene::Level
 };
 
+// CookedKind::Lightmaps.
+enum class CookedLightmapsSection : u32
+{
+    Pages = 1,
+    Places = 2,
+};
+
+// LightmapPage.
+struct CookedLightmapPage
+{
+    Guid light;
+    Guid direction;
+    u32 width = 0;
+    u32 height = 0;
+    std::array<u32, 2> reserved{};
+};
+static_assert(sizeof(CookedLightmapPage) == 48);
+
+// LightmapPlace.
+struct CookedLightmapPlace
+{
+    u32 node = 0;
+    u32 page = 0;
+    u32 x = 0;
+    u32 y = 0;
+    u32 width = 0;
+    u32 height = 0;
+};
+static_assert(sizeof(CookedLightmapPlace) == 24);
+
 // CookedKind::Scene.
 enum class CookedSceneSection : u32
 {

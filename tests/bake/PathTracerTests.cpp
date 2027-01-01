@@ -464,6 +464,43 @@ TEST_CASE(
     checkNoMessages(*device);
 }
 
+TEST_CASE("bake::PathTracer: the shade around a lamp does not give its light a second time")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    std::vector<f64> averages;
+    for (const bool hasShade : {false, true})
+    {
+        Model room({colored(Vec3(0.5f)), colored(Vec3(1.0f))});
+        addRoom(room.mesh(), Vec3(2.0f, 1.5f, 2.0f), 0);
+        if (hasShade)
+        {
+            // White, 3 cm above the lamp and looking at it: it would take a seventh of all the light.
+            addQuad(room.mesh(), {-0.025f, 0.53f, -0.025f}, {0.05f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.05f}, 1);
+        }
+        Work work;
+        RenderLight& lamp = work.lights.emplace_back();
+        lamp.position = Vec3(0.0f, 0.5f, 0.0f);
+        lamp.intensity = 100.0f;
+        work.texels = texelsAt({0.5f, -1.5f, 0.2f}, {0.0f, 1.0f, 0.0f}, 48);
+        work.samples = 64;
+        f64 sum = 0.0;
+        for (const TexelLight& light : lightOf(*device, room.asset, work))
+        {
+            sum += f64{light.indirect.x};
+        }
+        averages.push_back(sum / static_cast<f64>(work.texels.size()));
+    }
+    CAPTURE(averages[0]);
+    CAPTURE(averages[1]);
+    CHECK(averages[0] > 10.0);
+    CHECK(averages[1] == doctest::Approx(averages[0]).epsilon(0.01));
+    checkNoMessages(*device);
+}
+
 TEST_CASE("bake::PathTracer: the holes of a mask and glass let the light through")
 {
     std::optional<kay::rhi::Device> device = createRayDevice();
@@ -516,6 +553,7 @@ TEST_CASE("bake::PathTracer: a texel inside something is told from one that some
                    texelAt({0.0f, 0.0f, 0.99f}, {0.0f, 0.0f, -1.0f})};
     work.samples = 64;
     work.settings.bounces = 1;
+    work.settings.gap = 0.0f; // the first is a centimeter away from the wall
     for (const f32 mirror : {1.0f, -1.0f})
     {
         CAPTURE(mirror);
@@ -536,6 +574,33 @@ TEST_CASE("bake::PathTracer: a texel inside something is told from one that some
         part.closed = true;
     }
     CHECK(lightOf(*device, room.asset, work)[0].insideFraction == 1.0f);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("bake::PathTracer: nobody can look at a texel in a gap")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    // A floor, and a board a meter wide over it, which looks at it and shines.
+    Model board({colored(Vec3(0.5f), Vec3(1.0f))});
+    addQuad(board.mesh(), {-0.5f, 0.0f, -0.5f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 0);
+    Work work;
+    work.samples = 256;
+    work.settings.bounces = 1;
+    work.texels = {texelAt({0.0f, -0.005f, 0.0f}, {0.0f, 1.0f, 0.0f}),    // half a centimeter under it
+                   texelAt({0.0f, -0.05f, 0.0f}, {0.0f, 1.0f, 0.0f}),     // five
+                   texelAt({0.505f, -0.005f, 0.0f}, {0.0f, 1.0f, 0.0f})}; // just out of its edge
+    const std::vector<TexelLight> lights = lightOf(*device, board.asset, work);
+    // All the directions but those that go more than 2 cm to the side: cos² of the angle where 5 mm up are
+    // 20 along the way.
+    CHECK(lights[0].insideFraction == doctest::Approx(1.0 - 1.0 / 16.0).epsilon(0.05));
+    CHECK(lights[1].insideFraction == 0.0f);
+    CHECK(lights[2].insideFraction < 0.5f);
+    // It is only said: the light is there.
+    CHECK(lights[0].indirect.x == doctest::Approx(kPi).epsilon(0.01));
     checkNoMessages(*device);
 }
 

@@ -24,6 +24,16 @@ Se la scena di un livello non c'è, `kay-cook` lascia fuori il livello con un av
 - **`git diff` mostra solo ciò che è cambiato**: salvare senza cambiare niente dà gli stessi byte.
 - Il file `.meta` accanto contiene il GUID del livello: va nel repository insieme a lui, e non si copia.
 
+## Calcolare la luce di un livello
+
+[`kay-bake`](../../Docs/Moduli/bake.md#calcolare-un-livello) calcola la luce che rimbalza tra gli oggetti fermi e la scrive qui accanto, in `room.lightmaps`; la build la mette tra i contenuti cotti. Il gioco la userà da M14.4.
+
+```sh
+./build/release/bin/kay-bake content levels/room.level.json
+```
+
+I file `.lightmaps` non stanno nel repository: si rifanno con quel comando, e non si cancellano per caso, perché il calcolo dura minuti o ore.
+
 ## Rifare un livello dalla sua scena
 
 I due livelli sono nati così, e con `--force` si rifanno. **Ciò che qualcuno ha cambiato nel livello si perde.**

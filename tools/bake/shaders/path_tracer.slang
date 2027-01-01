@@ -33,7 +33,7 @@ struct TexelSums
     float3 directDirection;   // unit vectors toward the light, times its luminance
     float3 indirect;          // of the samples, lux
     float3 indirectDirection; // as directDirection
-    uint insideCount;         // paths whose first surface shows its back
+    uint insideCount;         // paths whose first surface shows its back, or is nearer than PushConstants::gap
 };
 
 // A part of a mesh: a geometry of its acceleration structure. Mirrored by GpuRayPart.
@@ -85,9 +85,9 @@ struct PushConstants
     uint seed;                 // 72
     float3 sky;                // 76: cd/m²
     float emissiveScale;       // 88
-    float lightClearance;      // 92: meters: what is nearer to a lamp does not hide it
+    float lightClearance;      // 92: meters: what is nearer to a lamp neither hides nor reflects it
     uint sureBounces;          // 96: after so many surfaces a path can end at random
-    uint unused;               // 100
+    float gap;                 // 100: meters: in front of a texel, too little room to look at it
 };
 
 [[vk::push_constant]]
@@ -321,8 +321,11 @@ float luminanceOf(float3 color)
     return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
-// The light of all the lamps on a surface, in lux, estimated with one ray: toward a lamp chosen at random, the
-// more often the more light it would give.
+// The light of all the lamps on a surface that reflects it, in lux, estimated with one ray: toward a lamp chosen
+// at random, the more often the more light it would give.
+//
+// What is so near to a lamp that it does not hide it, its bulb or its shade, lets all of its light through: none
+// is left to reflect. Otherwise the light would be there twice, and a bulb receives nearly all that a lamp gives.
 float3 sampleLamps(float3 position, float3 normal, float3 geometricNormal, float random)
 {
     var left = random; // a random number in [0, 1) again after each lamp
@@ -335,7 +338,7 @@ float3 sampleLamps(float3 position, float3 normal, float3 geometricNormal, float
     for (uint i = 0; i < gPush.lightCount; ++i)
     {
         let light = lamplightAt(gPush.lights[i], position, normal, geometricNormal);
-        let weight = luminanceOf(light.illuminance);
+        let weight = light.distance > 0.0 ? luminanceOf(light.illuminance) : 0.0;
         if (weight <= 0.0)
         {
             continue;
@@ -427,9 +430,13 @@ void csIndirect(uint3 id : SV_DispatchThreadID)
                 radiance += remaining * gPush.sky;
                 break;
             }
+            let way = surface.position - position;
+            if (bounce == 0 && (surface.isInside || dot(way, way) < gPush.gap * gPush.gap))
+            {
+                sums.insideCount += 1;
+            }
             if (surface.isInside)
             {
-                sums.insideCount += bounce == 0 ? 1 : 0;
                 break;
             }
             radiance += remaining * surface.emitted;

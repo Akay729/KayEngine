@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; M14.3, cioè denoiser, cuciture e compressione, è in corso, con Open Image Denoise approvata. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; anche M14.3 è fatta: denoiser, cuciture, compressione, e il programma `kay-bake` che salva le lightmap di un livello. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -101,7 +101,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M13.4 Gioca nell'editor | fatta il 1º gennaio 2027 |
 | M14 | M14.1 UV delle lightmap e atlante | fatta il 1º gennaio 2027 |
 | | M14.2 Strutture di accelerazione e path tracer | fatto, tranne la prova sulla RTX 4060 |
-| | M14.3 Denoiser, cuciture e compressione | da fare |
+| | M14.3 Denoiser, cuciture e compressione | fatto, tranne la prova sulla RTX 4060 |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | da fare |
 | M15 | M15.1 Sonde di irradianza | da fare |
 | | M15.2 Sonde di riflessione | da fare |
@@ -5776,7 +5776,7 @@ Criterio della tappa: la stanza di prova è illuminata da lightmap calcolate dal
 
 Prima di cominciare servono le decisioni su rappresentazione delle lightmap, modi delle luci, denoiser e codificatore BC6H, e l'approvazione di xatlas e Open Image Denoise. Tutte servono solo agli strumenti: il gioco non le contiene.
 
-Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall'editor e da un programma a riga di comando per i calcoli in serie.
+Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dall'editor e da un programma a riga di comando, `kay-bake`, per i calcoli in serie.
 
 ### M14.1 · UV delle lightmap e atlante
 
@@ -5873,13 +5873,13 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
   - Il verso dei triangoli va riprovato sulla RTX 4060: RADV e llvmpipe concordano, ma sono tutti e due di Mesa. Lo controlla `RayQueryTests.cpp`.
 - Path tracer, 1º gennaio 2027: `bake::PathTracer` ([scheda](Docs/Moduli/bake.md#calcolare-la-luce)). Le raccomandazioni qui sopra sono state seguite, con queste aggiunte:
   - la luce diretta si calcola una volta per tutte le lampade, senza rumore; ai rimbalzi si sceglie una lampada a caso, più spesso quella che darebbe più luce;
-  - i cammini finiscono a caso dopo tre superfici (*roulette russa*): con 6 rimbalzi fissi mancava il 19% della luce indiretta;
+  - i cammini finiscono a caso dopo tre superfici (*roulette russa*): con 6 rimbalzi fissi manca il 6% della luce indiretta;
   - i materiali della stanza sono tutti a due lati, e il retro delle facce da solo non riconosceva nessun texel dentro un solido. Ora contano anche le parti che `kay-cook` ha trovato chiuse (`MeshPart::closed`): sono 5.853 texel nella stanza e 598.000 nella prima pagina del livello di prova.
 - Il programma che ha misurato la stanza non è nel repository: il calcolo in serie avrà il suo, con la scrittura delle lightmap (M14.3).
 
 ### M14.3 · Denoiser, cuciture e compressione
 
-**Stato:** in corso dal 1º gennaio 2027
+**Stato:** fatta il 1º gennaio 2027; da provare sulla RTX 4060, non prima del 6 gennaio
 
 **Obiettivo.** Dal risultato rumoroso alla texture finale: senza rumore, senza cuciture visibili tra le isole, compressa in BC6H, salvata come asset cotto.
 
@@ -5900,7 +5900,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 - [x] Denoiser, riempimento, cuciture.
 - [x] Codificatore BC6H e scrittura in KTX2.
-- [ ] Salvataggio come asset del livello.
+- [x] Salvataggio come asset del livello, con il programma `kay-bake`.
 
 **Test**
 
@@ -5934,6 +5934,22 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 - BC6H arriva a 65.504 lx: nella stanza lo superano 99 texel, dentro i paralumi.
 - Le direzioni usano il codificatore BC7 che c'è già, senza mipmap (`TextureOptions::mipmaps`).
 
+*1º gennaio 2027, terza parte: il salvataggio.*
+
+- **Il risultato è un sorgente accanto al livello**, `room.lightmaps`, non un file di `.cooked`: quella cartella si può cancellare quando si vuole, e la build la rifà su macchine senza ray query, mentre un calcolo può durare ore. `kay-cook` ne fa un elenco e due immagini per pagina, tra i file cotti del livello.
+- **I GUID derivano da quello del livello**, come quelli delle forme di collisione da quello della mesh: il file non ha un `.meta` suo, e chi ha il livello trova le sue lightmap.
+- **Ogni oggetto porta l'hash del layout che aveva la sua mesh.** Se è cambiato, `kay-cook` lascia fuori quell'oggetto con un avviso e tiene gli altri. L'hash non dipende dall'ordine dei vertici, così una nuova versione di `kay-cook` non butta via un calcolo.
+- **Il file contiene solo la luce indiretta.** Quella diretta entra con i modi delle luci (M14.4); il path tracer le tiene già separate.
+- **Non va nel repository**: 2,4 MB per la stanza. Una scelta che si può rivedere quando ci sarà un gioco.
+- **Un errore di M14.2, trovato guardando la stanza:** ciò che sta a meno di 5 cm da una lampada non la copre, ma ne rifletteva la luce, che così contava due volte. La luce dei rimbalzi era 7,1 lx in media invece di 2,9. Le misure della prima e della seconda parte, qui sopra, sono state prese con quella luce: quelle giuste sono nella [scheda](Docs/Moduli/bake.md#quanto-costa). Un test confronta la stanza con e senza paralume.
+- **Il filtro** (`LightmapFilter`): la rete da sola lasciava macchie su porte, stipiti e cornici, fatti di tanti pezzi larghi due o tre texel. Il filtro confronta i texel vicini nel livello, non sulla pagina. Provati e scartati:
+  - guidarlo con una versione sfocata dell'immagine: vicino alle lampade cancella i passaggi netti (errore dal 13% al 53% sui pezzi più piccoli);
+  - far partire una parte dei cammini dalle lampade: stessa luce in media, ma più rumore a parità di tempo.
+- **Le fessure:** una superficie con qualcosa a meno di 2 cm davanti vale come nascosta. Prima il nero delle fessure usciva sui bordi di porte e mobili, come una fila di trattini. Resta qualche punto scuro nelle fessure vere della porta.
+- **Quanti campioni:** con 256 resta qualche alone appena visibile su stipiti e porte, con 1.024 ne resta uno, sotto un mobile. Il default resta 256, per le prove; `kay-bake --help` lo dice.
+- Nella stanza l'esterno dei muri e il sopra del soffitto prendono un terzo della pagina e dal dentro non si vedono: si possono escludere nel livello ([ottimizzazioni](Docs/ottimizzazioni.md#i-texel-delle-lightmap-che-nessuno-vede)).
+- `CMakeLists.txt` diceva versione 0.1.3: l'aveva riportata indietro, per errore, il commit di M13.1. È di nuovo 0.2.0.
+
 ### M14.4 · Lightmap a runtime e calcolo dall'editor (chiude M14)
 
 **Stato:** da fare
@@ -5963,7 +5979,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 - [ ] `render`: lightmap nel pass "GBuffer", modi delle luci nel pass "Lighting", vista di debug "Lightmap".
 - [ ] Editor: pannello "Bake".
-- [ ] `kay-bake` a riga di comando.
+- [x] `kay-bake` a riga di comando (fatto in M14.3). Resta da seguire i modi delle luci.
 - [ ] Misure del calcolo nella stanza, sulla RTX 4060 e, se le ray query ci sono, sulla 610M.
 
 **Test**

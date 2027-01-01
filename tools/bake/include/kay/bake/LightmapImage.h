@@ -23,7 +23,8 @@ namespace kay::bake
 enum class TexelState : u8
 {
     Free,   // no surface touches it
-    Hidden, // a surface does, inside something else: nobody can see it, and its light means nothing
+    Hidden, // a surface does, inside something else or in a gap: nobody can see it, its light means nothing
+    Dark,   // a surface does, and no light comes there
     Lit,
 };
 
@@ -38,6 +39,18 @@ struct LightmapImage
 
     [[nodiscard]] usize indexOf(const LightmapTexel& texel) const { return usize{texel.y} * width + texel.x; }
 };
+
+// The charts of a page: the pieces of surface made of the texels that are not Free and touch, by a side or by
+// a corner.
+struct LightmapCharts
+{
+    static constexpr u32 kNone = ~0u;
+
+    std::vector<u32>
+        texels; // for each texel of the page, row by row, its chart; kNone for those that are Free
+    u32 count = 0;
+};
+[[nodiscard]] LightmapCharts findCharts(const LightmapImage& image);
 
 // A texel with TexelLight::insideFraction over this is Hidden.
 inline constexpr f32 kHiddenFraction = 0.5f;
@@ -58,9 +71,11 @@ inline constexpr u32 kLightmapFillReach = kLightmapBlockSide;
 void addDirectLight(LightmapImage& image, std::span<const LightmapTexel> texels,
                     std::span<const TexelLight> light);
 
-// Gives a light to the texels that have none of their own, whatever they had before. Those that are Hidden
-// take it from the nearest texels of their chart that are Lit, so that a wall stays clear up to the foot of
-// what stands against it; those that are Free, from the nearest ones within kLightmapFillReach texels. The
+// Gives a light to the texels that have none of their own, whatever they had before: that of the nearest ones
+// that are Lit. Those that are Hidden take it from their chart, however far, so that a wall stays clear up to
+// the foot of what stands against it. Those that are Dark, from within kLightmapFillReach texels: the filter
+// of the GPU must not bring their black out of a gap, but the floor of a room without lamps stays black, also
+// when that of the room beside it is the same surface. Those that are Free take it last, from as far. The
 // others, and the charts where nobody is Lit, are black.
 void fillLightmap(LightmapImage& image);
 

@@ -51,6 +51,8 @@ std::string_view toString(CookedKind kind)
             return "collision";
         case CookedKind::Level:
             return "level";
+        case CookedKind::Lightmaps:
+            return "lightmaps";
     }
     return "unknown";
 }
@@ -78,6 +80,11 @@ Guid cookedCollisionGuid(const Guid& mesh)
     return derivedGuid(mesh, "collision", "");
 }
 
+Guid cookedLightmapsGuid(const Guid& level)
+{
+    return derivedGuid(level, "lightmaps", "");
+}
+
 u32 cookedVersion(CookedKind kind)
 {
     switch (kind)
@@ -89,6 +96,7 @@ u32 cookedVersion(CookedKind kind)
             return 2;
         case CookedKind::Collision:
         case CookedKind::Level:
+        case CookedKind::Lightmaps:
             return 1;
     }
     return 0;

@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 1º gennaio 2027, con M14.2 (il path tracer delle lightmap).
+Ultimo aggiornamento: 1º gennaio 2027, con M14.3 (le lightmap salvate).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -669,13 +669,24 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 
 ### Il path tracer delle lightmap
 
-- **Costo di oggi:** 700 ms per un campione di ogni texel della stanza, sulla Radeon del Ryzen 3 5300U con le ray query emulate: 256 campioni sono 3 minuti. Dopo 16 campioni un texel è ancora lontano dal valore giusto del 59% (media quadratica). Misurato il 1º gennaio 2027; la RTX 4060 è da misurare.
+- **Costo di oggi:** 764 ms per un campione di ogni texel della stanza, sulla Radeon del Ryzen 3 5300U con le ray query emulate: 256 campioni sono 3 minuti, e i 1.024 del risultato finale circa 13 minuti. Con 256 un texel tipico sbaglia ancora del 16% prima del denoiser. Misurato il 1º gennaio 2027; la RTX 4060 è da misurare.
 - **Soluzioni**, dalla più promettente:
   1. campioni distribuiti in modo più regolare (una sequenza di Sobol o R2, spostata a caso per ogni texel) almeno per il primo rimbalzo: meno rumore con lo stesso tempo;
   2. fermarsi prima nei texel che hanno già poco rumore;
   3. leggere i colori delle superfici da un livello piccolo delle texture, invece che dal più grande, tranne per i buchi delle maschere;
   4. strutture più piccole con la compattazione: oggi quelle della stanza sono 112 MiB.
-- **Quando:** dopo la misura sulla RTX 4060 e il denoiser di M14.3, che dirà quanti campioni servono.
+- **Provato e scartato:** far partire una parte dei cammini dalle lampade invece che dai texel. La luce in media è la stessa, ma a parità di tempo il rumore è più alto.
+- **Quando:** dopo la misura sulla RTX 4060. Il denoiser c'è da M14.3: con lui servono 1.024 campioni perché gli aloni spariscano, o quasi.
+
+### I texel delle lightmap che nessuno vede
+
+- **Costo di oggi:** nella stanza 378.000 texel su 790.776 non ricevono nessuna luce. Un terzo della pagina è di due oggetti che dal dentro non si vedono, l'esterno dei muri ("Walls outside") e il sopra del soffitto ("Ceiling top"). Si calcolano, si comprimono e occupano memoria come gli altri: quei due da soli circa 1,2 MB su 3,8. Misurato il 1º gennaio 2027.
+- **Soluzioni:**
+  1. escluderli a mano nel livello, che si può già fare (`lightmapDensity` a 0, anche dall'ispettore dell'editor);
+  2. dopo i primi campioni, togliere dal calcolo i texel che non hanno ricevuto nessuna luce e non hanno vicini illuminati: risparmia tempo, non memoria;
+  3. fare un secondo atlante, più piccolo, con i soli pezzi che hanno ricevuto luce.
+- **Guadagno:** fino a metà del tempo, e un terzo della memoria, in un livello come la stanza.
+- **Come controllarlo:** "million texels" nel log di `kay-bake` e la dimensione del file `.lightmaps`; le viste della stanza dall'interno restano uguali.
 
 ### Durata dei test
 

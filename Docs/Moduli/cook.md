@@ -96,6 +96,13 @@ Gli oggetti fermi di un livello prendono la luce da una [lightmap](bake.md), e p
 - **Le seconde UV del glTF** (`TEXCOORD_1`) si usano se sono buone: dentro il quadrato, senza pezzi uno sopra l'altro e con abbastanza spazio tra loro. Altrimenti il log dice perché no, e le UV le fa [xatlas](import.md#stendere-una-mesh-per-le-lightmap). Nella stanza di prova nessuna mesh le ha buone.
 - **Quanto costa:** rifare da zero tutti i contenuti dura 23 s in `release` (Ryzen 3 5300U), quasi tutti per la stanza. Poi ogni mesh si rifà solo se cambia.
 
+## Le lightmap
+
+Se accanto a un livello c'è il file `.lightmaps` che ha scritto [`kay-bake`](bake.md#calcolare-un-livello), `kay-cook` lo mette tra i file cotti del livello: un elenco (`.klightmaps`) che dice dove sta la luce di ogni oggetto, e due immagini per pagina. Senza quel file il livello si cuoce lo stesso.
+
+- **Un oggetto la cui mesh è cambiata dopo il calcolo resta senza lightmap**, e così uno nuovo: un avviso dice quanti sono.
+- Un file `.lightmaps` rovinato è un errore, e del livello resta la versione di prima.
+
 ## Mentre la sandbox gira
 
 Con `--content cooked`, il default in `debug` e `profile`, la sandbox osserva `content/`: quando si salva un sorgente lancia `kay-cook` e mostra ciò che è cambiato, senza riavviarsi ([come funziona](sandbox.md#la-ricarica-dei-contenuti)). Lancia `kay-cook` su tutta la cartella, non sul solo file salvato: ciò che non è cambiato costa 0,06 s in tutto, e un'immagine 2048×2048 della stanza 1,2 s in `release` e 1,8 in `debug` (Ryzen 3 5300U).

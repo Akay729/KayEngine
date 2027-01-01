@@ -63,6 +63,9 @@ struct PathTracerSettings
     // What is outside, where a path meets nothing: the same in every direction, a linear color in cd/m².
     math::Vec3 sky{0.0f};
     f32 emissiveScale = 1.0f; // as render::RenderSettings::emissiveScale
+    // Meters: who has something nearer than this in front has no room to be looked at
+    // (TexelLight::insideFraction). 0: only what is inside a solid counts.
+    f32 gap = 0.02f;
     // Another number gives other samples, and another noise. The same always gives the same light.
     u32 seed = 1;
 };
@@ -88,8 +91,9 @@ struct TexelLight
     math::Vec3 directDirection{0.0f};
     math::Vec3 indirectDirection{0.0f};
     // The part of its paths, from 0 to 1, that first meet the back of something: of a solid
-    // (assets::MeshPart::closed), or of a surface whose material has one side. Near 0 for a texel where
-    // somebody could be; near 1 for one inside a wall or a piece of furniture, whose light means nothing.
+    // (assets::MeshPart::closed), or of a surface whose material has one side; or something nearer than
+    // PathTracerSettings::gap. Near 0 for a texel where somebody could be; near 1 for one inside a wall, or
+    // behind a piece of furniture that stands against it, whose light means nothing.
     f32 insideFraction = 0.0f;
 };
 
@@ -127,6 +131,8 @@ public:
     void record(rhi::CommandList& commands, u32 samples, u32 maxRays);
     // True when every texel has the light of the lamps and at least `samples` samples of the rest.
     [[nodiscard]] bool isDone(u32 samples) const;
+    // How many samples every texel has by now.
+    [[nodiscard]] u32 samplesDone() const;
     // The light computed so far, one for each texel of begin. Waits for the GPU. Not while commands are
     // recorded, nor before isDone(0). nullopt, after logging why, when it cannot be read.
     [[nodiscard]] std::optional<std::vector<TexelLight>> readLight();

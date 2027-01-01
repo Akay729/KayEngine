@@ -49,7 +49,8 @@ struct CookReport
 // - every .png, .jpg and .jpeg that no scene uses is an image;
 // - every .level.json (scene::kLevelFileSuffix) is a level, whose meshes must be in its models. One whose
 //   models are not in the folder is left out with a warning, and is not a failure: the large files that are
-//   downloaded apart may not be there yet.
+//   downloaded apart may not be there yet. The lightmaps that kay-bake has written beside it
+//   (import::kLightmapFileSuffix) go with it, but for those of the objects whose mesh has changed since.
 // Every .json, and every sound (.wav, .ogg), is a data file, which the engine reads as it is: it goes into
 // the package, without a .meta file or a place in the index. One that is not valid JSON, not a sound that the
 // engine can play from its start to its end (audio::checkSound), or not a file of sound events

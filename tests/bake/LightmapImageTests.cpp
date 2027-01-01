@@ -23,7 +23,7 @@ namespace
 {
 
 // A page drawn with letters, a row for each line: '.' no surface, '#' a hidden texel, a digit a texel with as
-// many lux, from above.
+// many lux, from above: none is a dark one.
 struct Page
 {
     u32 width = 0;
@@ -143,9 +143,41 @@ TEST_CASE("bake::LightmapImage: a chart that nobody can see is black")
     CHECK(luxAt(image, 8, 0) == 7.0f);
 }
 
+TEST_CASE("bake::LightmapImage: where no light comes, only the edge takes that of the texels beside it")
+{
+    // A floor that goes on under a wall, two texels thick, into a room without lamps; and another chart.
+    const Page page({"600000000000.9", "6##000000000.9"});
+    LightmapImage image = page.image();
+    CHECK((image.states[1] == TexelState::Dark));
+    CHECK((image.states[15] == TexelState::Hidden));
+    kay::bake::fillLightmap(image);
+    for (u32 x = 0; x < 12; ++x)
+    {
+        CAPTURE(x);
+        CHECK(luxAt(image, x, 0) == (x <= kay::bake::kLightmapFillReach ? 6.0f : 0.0f));
+    }
+    CHECK(luxAt(image, 1, 1) == 6.0f);
+    // Between the black floor and the other chart there is something of both, and nothing on the floor.
+    CHECK(luxAt(image, 12, 0) == 4.5f);
+    CHECK(luxAt(image, 11, 1) == 0.0f);
+}
+
+TEST_CASE("bake::findCharts: the texels that touch, also by a corner, are one chart")
+{
+    const Page page({"12..5", "..3..", "#....", "0...7"});
+    const kay::bake::LightmapCharts charts = kay::bake::findCharts(page.image());
+    CHECK(charts.count == 4u);
+    CHECK(charts.texels[0] == charts.texels[1]);
+    CHECK(charts.texels[0] == charts.texels[7]);
+    CHECK(charts.texels[4] != charts.texels[0]);
+    CHECK(charts.texels[10] == charts.texels[15]); // hidden and dark ones count too
+    CHECK(charts.texels[10] != charts.texels[19]);
+    CHECK(charts.texels[2] == kay::bake::LightmapCharts::kNone);
+}
+
 TEST_CASE("bake::LightmapImage: to fill a page twice changes nothing")
 {
-    const Page page({"1##.5...", "##3.5#..", "......##", "9#......"});
+    const Page page({"1##.5...", "##3.5#..", "000000##", "9#......"});
     LightmapImage once = page.image();
     kay::bake::fillLightmap(once);
     LightmapImage twice = once;

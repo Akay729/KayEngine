@@ -63,7 +63,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | `nav` (M30) | navmesh e percorsi, con Recast e Detour | `core`, `math`, `assets` |
 | `ui` (M22) | interfaccia di gioco e testo, disegnati da un pass di `render` | `core`, `math`, `platform`, `assets`, `render` |
 | `game` | passo fisso e movimento interpolato, azioni del giocatore, personaggio e camere; collega scena, fisica, render e audio | tutti i precedenti |
-| `bake` (in costruzione, M14) | lightmap e sonde; strumento, fuori dal gioco | `core`, `math`, `assets`, `rhi`, `render`, `scene`, `game` |
+| `bake` (in costruzione, M14) | `kay-bake`, che calcola le lightmap e poi le sonde; strumento, fuori dal gioco | `core`, `math`, `assets`, `import`, `rhi`, `render`, `scene`, `game` |
 | `editor` | `kay-editor`, l'editor dei livelli; strumento, fuori dal gioco | tutti |
 
 Un modulo può dipendere solo da quelli che lo precedono nella tabella. Tra parentesi, la tappa in cui nasce un modulo che ancora non c'è.
@@ -193,6 +193,14 @@ Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug 
 ```
 
 [`kay-editor`](Docs/Moduli/editor.md) apre un livello di `content/levels/`, lo mostra come lo disegna il gioco e lo salva. Ci si muove nel livello con il tasto destro del mouse e W A S D, si sceglie un oggetto o una luce con un clic e lo si sposta, ruota o scala con i gizmo (W, E, R). L'ispettore ne mostra e ne cambia i campi, il menu Add aggiunge luci e mesh, Ctrl+Z annulla. Play (Ctrl+P) fa camminare nel livello senza uscire dall'editor, Esc libera il mouse e Stop torna a modificarlo.
+
+### La luce calcolata prima
+
+```sh
+./build/release/bin/kay-bake content levels/room.level.json
+```
+
+[`kay-bake`](Docs/Moduli/bake.md) calcola la luce che rimbalza tra gli oggetti fermi di un livello e la scrive accanto a lui. Serve una GPU con le ray query; su quelle AMD che non ne hanno l'hardware si prova con `RADV_EXPERIMENTAL=emulate_rt` davanti al comando. Il gioco userà il risultato da M14.4.
 
 ### Camminare
 

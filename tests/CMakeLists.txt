@@ -17,14 +17,17 @@ add_executable(kay-tests
     audio/SoundDataTests.cpp
     audio/SoundPlayerTests.cpp
     audio/SoundStreamTests.cpp
+    bake/BakeCommandTests.cpp
     bake/Bc6hEncoderTests.cpp
     bake/DenoiserTests.cpp
     bake/LevelLightmapTests.cpp
     bake/LightmapAtlasTests.cpp
+    bake/LightmapFilterTests.cpp
     bake/LightmapGBufferTests.cpp
     bake/LightmapImageTests.cpp
     bake/LightmapSeamsTests.cpp
     bake/PathTracerTests.cpp
+    cook/ContentFixture.h
     cook/CookerTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp
@@ -66,6 +69,7 @@ add_executable(kay-tests
     import/ImageFileTests.cpp
     import/LevelFile.h
     import/LevelImportTests.cpp
+    import/LightmapFileTests.cpp
     import/LightmapUnwrapTests.cpp
     import/LightsFileTests.cpp
     import/MeshOptimizerTests.cpp
@@ -206,6 +210,9 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/LevelImporter.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/SceneSettings.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src")
+# And of kay-bake (tests/bake/).
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/bake/program/BakeCommand.cpp")
+target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/bake/program")
 # And everything of kay-editor but its window and its loop (tests/editor/).
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/CommandHistory.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/Editor.cpp"
@@ -389,7 +396,7 @@ set_tests_properties(kay-tests-first-instance ${kay_environment_tests} PROPERTIE
 
 # The cases that need ray queries, once more: on the AMD GPUs without the hardware for them, RADV has them only
 # when it is asked. The other drivers do not know the variable. Without a case to run the entry fails.
-add_test(NAME kay-tests-ray-queries COMMAND kay-tests "--test-case=*ray queries*,bake::PathTracer*")
+add_test(NAME kay-tests-ray-queries COMMAND kay-tests "--test-case=*ray queries*,bake::PathTracer*,bake::bakeLevel*")
 set_property(TEST kay-tests-ray-queries PROPERTY ENVIRONMENT "RADV_EXPERIMENTAL=emulate_rt")
 set_property(TEST kay-tests-ray-queries PROPERTY FAIL_REGULAR_EXPRESSION "test cases: +0 ")
 set(kay_extra_suites kay-tests-ray-queries)

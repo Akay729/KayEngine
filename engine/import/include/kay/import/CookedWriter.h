@@ -9,6 +9,7 @@
 
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedFile.h"
+#include "kay/assets/Lightmaps.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Hash.h"
@@ -56,6 +57,9 @@ private:
                                                           const Hash128& key);
 // The one that scene::readCookedLevel reads.
 [[nodiscard]] std::vector<std::byte> writeCookedLevel(const scene::Level& level, const Hash128& key);
+// The one that assets::readCookedLightmaps reads.
+[[nodiscard]] std::vector<std::byte> writeCookedLightmaps(const assets::Lightmaps& lightmaps,
+                                                          const Hash128& key);
 // Of the meshes and of the images of `scene` only the names count: what is in them has files of its own,
 // which `meshes` and `images` name in the same order.
 [[nodiscard]] std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene,
