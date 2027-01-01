@@ -102,6 +102,7 @@ struct UploadingPiece
 struct GpuAssets::Impl
 {
     rhi::Device* device = nullptr;
+    bool rayGeometry = false; // GpuAssetsDesc::rayGeometry
     std::vector<GpuMesh> meshes;
     std::vector<GpuMaterial> materials; // the table's contents, kept to rewrite it when assets arrive
     std::vector<GpuMaterialInfo> infos; // one for each material
@@ -127,6 +128,20 @@ struct GpuAssets::Impl
     rhi::UploadTicket nextMaterialTicket;
 
     void destroyAll();
+
+    // What the buffers of a mesh are for.
+    [[nodiscard]] rhi::BufferDesc vertexDesc() const
+    {
+        rhi::BufferDesc desc;
+        desc.rayGeometry = rayGeometry;
+        return desc;
+    }
+    [[nodiscard]] rhi::BufferDesc indexDesc() const
+    {
+        rhi::BufferDesc desc = vertexDesc();
+        desc.indexData = true;
+        return desc;
+    }
 
     [[nodiscard]] AssetState& state(u32 asset);
     // Writes the materials of the asset again, with the textures that are there.
@@ -174,14 +189,13 @@ struct Created
     }
 };
 
-// A buffer of GpuOnly memory with `bytes` uploaded into it; invalid (logged) on failure, after which the
-// buffer, if any, is in `created` to be destroyed.
+// A buffer of GpuOnly memory with `bytes` uploaded into it, for what `desc` says; invalid (logged) on
+// failure, after which the buffer, if any, is in `created` to be destroyed.
 [[nodiscard]] rhi::BufferHandle createBufferWith(rhi::Device& device, std::span<const std::byte> bytes,
-                                                 bool indexData, std::string debugName, Created& created)
+                                                 rhi::BufferDesc desc, std::string debugName,
+                                                 Created& created)
 {
-    rhi::BufferDesc desc;
     desc.size = bytes.size();
-    desc.indexData = indexData;
     desc.debugName = std::move(debugName);
     const rhi::BufferHandle buffer = device.createBuffer(desc);
     if (!buffer)
@@ -483,11 +497,9 @@ bool GpuAssets::Impl::startPiece(const ArrivedPiece& piece)
 
     const assets::SceneMesh& source = *piece.mesh;
     bool sent = true; // every copy so far; upload.ticket is that of the last one
-    const auto create = [&](std::span<const std::byte> bytes, bool indexData, std::string debugName)
+    const auto create = [&](std::span<const std::byte> bytes, rhi::BufferDesc desc, std::string debugName)
     {
-        rhi::BufferDesc desc;
         desc.size = bytes.size();
-        desc.indexData = indexData;
         desc.debugName = std::move(debugName);
         const rhi::BufferHandle buffer = device->createBuffer(desc);
         upload.ticket =
@@ -497,11 +509,12 @@ bool GpuAssets::Impl::startPiece(const ArrivedPiece& piece)
     };
     const AssetState& asset = state(piece.asset);
     upload.mesh.vertices =
-        create(std::as_bytes(std::span(source.vertices)), false, source.name + " vertices");
-    upload.mesh.indices = create(std::as_bytes(std::span(source.indices)), true, source.name + " indices");
+        create(std::as_bytes(std::span(source.vertices)), vertexDesc(), source.name + " vertices");
+    upload.mesh.indices =
+        create(std::as_bytes(std::span(source.indices)), indexDesc(), source.name + " indices");
     if (!source.lightmap.isEmpty())
     {
-        upload.mesh.lightmapUvs = create(lightmapUvBytes(source), false, source.name + " lightmap uvs");
+        upload.mesh.lightmapUvs = create(lightmapUvBytes(source), {}, source.name + " lightmap uvs");
         upload.mesh.lightmapWidth = source.lightmap.width;
         upload.mesh.lightmapHeight = source.lightmap.height;
     }
@@ -636,9 +649,10 @@ void GpuAssets::Impl::startMaterials()
     materialsChanged = false;
 }
 
-GpuAssets::GpuAssets(rhi::Device& device) : m_impl(std::make_unique<Impl>())
+GpuAssets::GpuAssets(rhi::Device& device, const GpuAssetsDesc& desc) : m_impl(std::make_unique<Impl>())
 {
     m_impl->device = &device;
+    m_impl->rayGeometry = desc.rayGeometry;
     // Material 0: glTF's default material, for the parts that name none.
     m_impl->materials.emplace_back();
     m_impl->infos.emplace_back();
@@ -712,17 +726,17 @@ std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
         GpuMesh mesh;
         if (hasTriangles(source))
         {
-            mesh.vertices = createBufferWith(device, std::as_bytes(std::span(source.vertices)), false,
-                                             source.name + " vertices", created);
-            mesh.indices = createBufferWith(device, std::as_bytes(std::span(source.indices)), true,
-                                            source.name + " indices", created);
+            mesh.vertices = createBufferWith(device, std::as_bytes(std::span(source.vertices)),
+                                             impl.vertexDesc(), source.name + " vertices", created);
+            mesh.indices = createBufferWith(device, std::as_bytes(std::span(source.indices)),
+                                            impl.indexDesc(), source.name + " indices", created);
             if (!mesh.vertices || !mesh.indices)
             {
                 return fail();
             }
             if (!source.lightmap.isEmpty())
             {
-                mesh.lightmapUvs = createBufferWith(device, lightmapUvBytes(source), false,
+                mesh.lightmapUvs = createBufferWith(device, lightmapUvBytes(source), {},
                                                     source.name + " lightmap uvs", created);
                 if (!mesh.lightmapUvs)
                 {
@@ -740,7 +754,7 @@ std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
     // The material table, rewritten whole: a new buffer replaces the old one, which the frames in flight may
     // still read and which goes when they have finished.
     const rhi::BufferHandle materialBuffer =
-        createBufferWith(device, std::as_bytes(std::span(materials)), false, "Materials", created);
+        createBufferWith(device, std::as_bytes(std::span(materials)), {}, "Materials", created);
     if (!materialBuffer)
     {
         return fail();

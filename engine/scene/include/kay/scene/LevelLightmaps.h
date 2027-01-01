@@ -15,8 +15,12 @@ namespace kay::scene
 
 struct Level;
 
-// One for each node of the level: whether it has a lightmap. It does when it has a mesh, neither it nor what
-// it goes with can be moved (LevelNode::mass), and its density is not 0.
+// One for each node of the level: whether it stays where it is, because neither it nor what it goes with can
+// be moved (LevelNode::mass).
+[[nodiscard]] std::vector<bool> stillNodes(const Level& level);
+
+// One for each node of the level: whether it has a lightmap. It does when it has a mesh, it is still, and its
+// density is not 0.
 [[nodiscard]] std::vector<bool> lightmapNodes(const Level& level);
 
 // What the nodes that place a mesh ask of its layout on the lightmaps.

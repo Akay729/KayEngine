@@ -207,7 +207,7 @@ Tutti gli oggetti fermi hanno una [lightmap](bake.md): chi ha una massa, e chi g
 
 `lightmapDensity` si cambia dall'ispettore dell'[editor](editor.md); `lightmaps`, per ora, solo nel file. Chi non li tocca non li trova scritti nel livello.
 
-In `kay/scene/LevelLightmaps.h`, `lightmapNodes(level)` dice quali nodi hanno una lightmap, e `addLightmapNeeds` quanti texel servono a ogni mesh: la stessa risposta per `kay-cook` e per `bake`. Una mesh usata più volte ha un solo layout, fine quanto chiede il nodo più esigente.
+In `kay/scene/LevelLightmaps.h`, `stillNodes(level)` dice quali nodi non si muovono mai, `lightmapNodes(level)` quali di loro hanno una lightmap, e `addLightmapNeeds` quanti texel servono a ogni mesh: la stessa risposta per `kay-cook` e per `bake`. Una mesh usata più volte ha un solo layout, fine quanto chiede il nodo più esigente.
 
 ### Celle e portali
 

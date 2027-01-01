@@ -635,6 +635,7 @@ scene.addAsset(*asset, placement);
 
 `addAsset` porta sulla GPU tutto ciò che serve per disegnare una `SceneAsset`:
 
+- `GpuAssets(device, desc)` prende anche un `GpuAssetsDesc`: con `rayGeometry` i vertici e gli indici servono pure alle [ray query](rhi.md#ray-query). È per gli strumenti, come il path tracer di [bake](bake.md#calcolare-la-luce); il gioco non lo chiede.
 - **mesh:** per ognuna un buffer dei vertici (`assets::MeshVertex`, letti dagli shader tramite l'indirizzo) e uno degli indici a 32 bit, con le sue parti (`GpuMeshPart`: intervallo di indici, materiale e box). Le mesh si numerano da 0 nell'ordine in cui arrivano; `addAsset` restituisce il numero della prima, da dare alla scena come `firstMesh`. Una mesh senza triangoli non ha buffer. Quelle con il layout delle lightmap hanno un terzo buffer, con 4 byte per vertice (`GpuMesh::lightmapUvs`);
 - **immagini:** texture campionate del set bindless, con tutte le mipmap, nel formato e nello spazio colore dell'immagine: BC7, BC5 e BC4 per quelle cotte, `Rgba8Srgb` o `Rgba8Unorm` per le altre;
 - **materiali:** una tabella in un buffer della GPU (`Material` in `shaders/common/gbuffer.slang`), con i fattori e gli indici bindless delle texture. Il materiale 0 è quello di default del glTF, per le parti che non ne nominano uno. La tabella si riscrive intera a ogni `addAsset`, e la vecchia se ne va quando i frame in volo hanno finito di leggerla.

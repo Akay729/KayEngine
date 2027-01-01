@@ -1,14 +1,15 @@
 # bake
 
-> **Stato: in costruzione (M14).** Oggi decide dove va la lightmap di ogni oggetto fermo di un livello, e quale punto della superficie sta sotto ogni suo texel. La luce non la calcola ancora: arriva con il path tracer di M14.2.
+> **Stato: in costruzione (M14).** Decide dove va la lightmap di ogni oggetto fermo di un livello, trova il punto della superficie sotto ogni suo texel e, da M14.2, calcola sulla GPU la luce che vi arriva. Il risultato è ancora in numeri, con il suo rumore: diventa una texture in M14.3 e si vede nel gioco in M14.4.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::bake` |
-| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"` |
+| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"` |
+| Shader | `bin/shaders/path_tracer.spv`, da `tools/bake/shaders/` |
 | Sorgente | `tools/bake/` |
-| Dipende da | `core`, `math`, `assets`, `scene` |
-| Dove gira | Solo negli strumenti, mai nel gioco |
+| Dipende da | `core`, `math`, `assets`, `rhi`, `render`, `scene`, `game` |
+| Dove gira | Solo negli strumenti, mai nel gioco. Il path tracer vuole una GPU con le [ray query](rhi.md#ray-query) |
 
 ## A cosa serve
 
@@ -18,7 +19,7 @@ Il lavoro passa per tre posti:
 
 1. [`kay-cook`](cook.md#le-uv-delle-lightmap) stende la superficie di ogni mesh su un rettangolo di texel, il suo *layout*. Nessun pezzo sta sopra un altro.
 2. `bake` mette un rettangolo per ogni oggetto nelle pagine dell'*atlante*, e trova il punto della superficie sotto ogni texel (il *G-buffer* delle lightmap).
-3. Il path tracer parte da quei punti (M14.2).
+3. Il *path tracer* parte da quei punti: segue la luce a ritroso, di superficie in superficie, fino alle lampade.
 
 ## Come si usa
 
@@ -52,6 +53,61 @@ for (const kay::bake::LightmapTexel& texel : gbuffer.texels)
 | `page`, `x`, `y` | Dove sta nell'atlante |
 | `coverage` | Quanta parte del texel è coperta, mai 0 |
 
+## Calcolare la luce
+
+```cpp
+#include "kay/bake/PathTracer.h"
+
+kay::rhi::DeviceDesc deviceDesc;
+deviceDesc.rayQueries = true; // e poi si controlla device->rayQueriesSupported()
+
+kay::render::GpuAssetsDesc assetsDesc;
+assetsDesc.rayGeometry = true; // i raggi leggono gli stessi vertici e gli stessi materiali del gioco
+kay::render::GpuAssets gpuAssets(*device, assetsDesc);
+const std::optional<kay::u32> firstMesh = gpuAssets.addAsset(asset);
+
+const kay::bake::StillScene still = kay::bake::stillScene(level, asset, *firstMesh);
+kay::bake::PathTracerDesc desc;
+desc.shader = shader; // bin/shaders/path_tracer.spv
+auto tracer = kay::bake::PathTracer::create(*device, desc, gpuAssets, still);
+
+// Una pagina alla volta, un po' di raggi per volta: tra un invio e l'altro il programma può fare altro.
+bool ok = tracer->begin(pageTexels);
+while (ok && !tracer->isDone(256))
+{
+    ok = device->submitImmediate([&](kay::rhi::CommandList& commands)
+                                 { tracer->record(commands, 256, 1 << 20); });
+}
+const auto light = tracer->readLight(); // un TexelLight per ogni texel
+```
+
+**Cosa dà**, per ogni texel (`TexelLight`), in lux:
+
+| Campo | Contenuto |
+| --- | --- |
+| `direct` | La luce che arriva dritta dalle lampade. Si calcola una volta sola e non ha rumore |
+| `indirect` | Tutto il resto: i rimbalzi, le superfici che emettono, il cielo. È una media di campioni, con un rumore che si dimezza ogni volta che i campioni quadruplicano |
+| `directDirection`, `indirectDirection` | Da dove arriva in media ognuna delle due; il vettore è corto quando la luce viene da tutte le parti |
+| `insideFraction` | Quanti raggi vedono per primo il retro di un solido. Vicino a 1, il texel è dentro un muro o sotto un mobile e la sua luce non vale niente |
+
+**Le impostazioni** (`PathTracerSettings`):
+
+| Campo | Default | A cosa serve |
+| --- | --- | --- |
+| `bounces` | 64 | Le superfici che un cammino incontra al massimo |
+| `sureBounces` | 3 | Dopo queste, un cammino può finire a caso, e più è buio prima finisce. In media la luce è quella giusta |
+| `sky` | nero | La luce di fuori, per le finestre: un colore uniforme in cd/m² |
+| `emissiveScale` | 1 | Come `r.emissiveScale` nel gioco |
+| `seed` | 1 | Lo stesso numero dà sempre la stessa luce, anche se il lavoro si divide in un altro modo |
+
+Cosa vedono i raggi:
+
+- **Bloccano e riflettono la luce** tutti gli oggetti fermi, anche quelli senza lightmap. Ciò che si può muovere non c'è (`stillScene`).
+- **I buchi** di un materiale con la maschera lasciano passare la luce, e il vetro (`Blend`) la lascia passare tutta, senza colorarla.
+- **Le superfici** mandano la luce in tutte le direzioni allo stesso modo, con il loro colore di base; anche i metalli, come se fossero ruvidi.
+- **Le lampade** seguono le stesse formule del gioco. Ciò che sta a meno di 5 cm da una lampada non la copre, come nelle shadow map: di solito è il suo paralume.
+- **Le normal map** non contano: la luce si calcola sulla superficie liscia.
+
 ## Chi ha una lightmap
 
 Lo decide il [livello](scene.md#le-lightmap-di-un-livello): tutti gli oggetti fermi, tranne quelli esclusi. Ciò che ha una massa, e ciò che gli sta attaccato, prenderà la luce dalle sonde (M15.1).
@@ -77,8 +133,43 @@ Ryzen 3 5300U, 8 thread, `release`, 1º gennaio 2027, a 20 texel per metro:
 | Fare l'atlante | 0,1 ms | 2,9 ms |
 | Fare il G-buffer | 39 ms | 182 ms |
 
+Il path tracer, sulla Radeon dello stesso processore con le ray query emulate dal driver, per la prima pagina:
+
+| | Stanza | Livello di prova |
+| --- | --- | --- |
+| Texel | 0,79 milioni | 2,39 milioni |
+| Lampade | 7 | 48 |
+| Preparare le strutture per i raggi | 0,11 s, 112 MiB | 8 ms, 0,7 MiB |
+| Luce diretta | 59 ms | 115 ms |
+| Un campione per ogni texel | 700 ms | 473 ms |
+
+Nella stanza 256 campioni sono quindi circa 3 minuti. La RTX 4060 ha l'hardware per i raggi ed è da misurare, non prima del 6 gennaio 2027.
+
+La stanza ha le pareti chiare, e la luce vi rimbalza a lungo. Con i rimbalzi fissi bisogna scegliere tra buio e lentezza; con `sureBounces` no:
+
+| Rimbalzi | Luce oltre quella diretta | Un campione |
+| --- | --- | --- |
+| 1 | 1,96 lx | 120 ms |
+| 6 | 5,75 lx | 764 ms |
+| 16 | 6,92 lx | 2.080 ms |
+| Fino a 64, 3 sicuri | 7,08 lx | 700 ms |
+
+## Come si controlla
+
+`tests/bake/PathTracerTests.cpp` confronta il path tracer con luce che si conosce:
+
+- **la fornace:** una scatola chiusa, tutta uguale, dove una formula dice la luce dopo ogni rimbalzo;
+- una lampada puntiforme, una spot e una direzionale su un pavimento, e l'ombra di uno schermo;
+- un quadrato luminoso visto da sotto, e il rumore che si dimezza con il quadruplo dei campioni;
+- due lampade che illuminano un pavimento, visto da chi dà loro le spalle;
+- maschere, vetro, texel dentro un solido, oggetti che si muovono.
+
+Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest --preset debug -R ray-queries`.
+
 ## Regole
 
+- Le strutture per i raggi si fanno una volta: se il livello cambia, si crea un altro `PathTracer`.
+- `record` non deve tenere occupata la GPU per secondi, o il sistema la toglie al programma: un milione di raggi per volta (`1 << 20`) sono al massimo 126 ms sulla Radeon emulata.
 - Solo i triangoli pieni contano, non quelli dei livelli di dettaglio.
 - Il risultato è lo stesso con qualsiasi numero di thread.
 - Una mesh senza layout dà un avviso e resta senza lightmap: di solito il livello non è ancora passato da `kay-cook`.
@@ -87,7 +178,7 @@ Ryzen 3 5300U, 8 thread, `release`, 1º gennaio 2027, a 20 texel per metro:
 
 | Funzione | Quando |
 | --- | --- |
-| Il path tracer, con le ray query di Vulkan | M14.2 |
+| La prova sulla RTX 4060 | Non prima del 6 gennaio 2027 |
 | Togliere il rumore e le cuciture, comprimere in BC6H | M14.3 |
 | Le lightmap nel gioco, e il calcolo dall'editor | M14.4 |
 | Le sonde di irradianza e di riflessione | M15 |

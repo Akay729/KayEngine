@@ -20,6 +20,7 @@ add_executable(kay-tests
     bake/LevelLightmapTests.cpp
     bake/LightmapAtlasTests.cpp
     bake/LightmapGBufferTests.cpp
+    bake/PathTracerTests.cpp
     cook/CookerTests.cpp
     core/CVarTests.cpp
     core/CrashHandlerTests.cpp

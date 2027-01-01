@@ -79,6 +79,13 @@ struct LoadingProgress
     [[nodiscard]] bool isDone() const { return ready + failed == total; }
 };
 
+struct GpuAssetsDesc
+{
+    // The vertices and the indices of the meshes can be the rhi::RayGeometry of an acceleration structure:
+    // for the tools, on a device with rhi::Device::rayQueriesSupported.
+    bool rayGeometry = false;
+};
+
 // The meshes, materials and images of SceneAssets on the GPU, for the passes that draw them:
 // - meshes are numbered from 0 in the order they arrive. addAsset returns the number of an asset's first
 //   mesh: give it to scene::Scene::addAsset (AssetPlacement::firstMesh), and RenderInstance::mesh names the
@@ -106,7 +113,7 @@ struct LoadingProgress
 class GpuAssets
 {
 public:
-    explicit GpuAssets(rhi::Device& device);
+    explicit GpuAssets(rhi::Device& device, const GpuAssetsDesc& desc = {});
     // Destroys the buffers and textures; the device lets them go once the GPU has finished with them.
     ~GpuAssets();
     GpuAssets(GpuAssets&& other) noexcept;

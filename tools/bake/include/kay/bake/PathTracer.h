@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// The light that reaches the texels of the lightmaps, computed on the GPU by following paths of light among
+// the surfaces (tools/bake/shaders/path_tracer.slang).
+
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "kay/bake/LightmapGBuffer.h"
+#include "kay/core/Types.h"
+#include "kay/math/Math.h"
+#include "kay/render/RenderView.h"
+
+namespace kay::assets
+{
+struct SceneAsset;
+} // namespace kay::assets
+namespace kay::render
+{
+class GpuAssets;
+} // namespace kay::render
+namespace kay::rhi
+{
+class CommandList;
+class Device;
+} // namespace kay::rhi
+namespace kay::scene
+{
+struct Level;
+} // namespace kay::scene
+
+namespace kay::bake
+{
+
+// What is in a level when nobody has touched anything: what the light meets, and where it comes from.
+struct StillScene
+{
+    std::vector<render::RenderInstance> instances;
+    std::vector<render::RenderLight> lights;
+};
+
+// The meshes and the lights of a level that never move (scene::stillNodes): those without a lightmap too,
+// which hide the light and reflect it as the others. `asset` is what scene::buildLevel has made of the level,
+// and `firstMesh` the number of its first mesh in render::GpuAssets.
+[[nodiscard]] StillScene stillScene(const scene::Level& level, const assets::SceneAsset& asset,
+                                    u32 firstMesh);
+
+struct PathTracerSettings
+{
+    static constexpr u32 kMaxBounces = 64;
+
+    // The surfaces that a path meets at most, from 1 to kMaxBounces. With 1 a texel sees the surfaces that
+    // emit light, and the others as the lamps alone light them.
+    u32 bounces = kMaxBounces;
+    // After so many, a path ends at random, the more likely the less light is left, and the others count for
+    // it: the light is right on average, a little noisier, and in a white room a path meets five surfaces or
+    // six instead of all. With `bounces` or more, no path ends before.
+    u32 sureBounces = 3;
+    // What is outside, where a path meets nothing: the same in every direction, a linear color in cd/m².
+    math::Vec3 sky{0.0f};
+    f32 emissiveScale = 1.0f; // as render::RenderSettings::emissiveScale
+    // Another number gives other samples, and another noise. The same always gives the same light.
+    u32 seed = 1;
+};
+
+struct PathTracerDesc
+{
+    // SPIR-V of tools/bake/shaders/path_tracer.slang (bin/shaders/path_tracer.spv). Copied: it can be freed
+    // afterwards.
+    std::span<const std::byte> shader;
+    PathTracerSettings settings;
+};
+
+// The light that reaches a texel, on the side of its normal: linear color, in lux.
+struct TexelLight
+{
+    // Straight from the lamps (render::RenderLight). Computed once: without noise.
+    math::Vec3 direct{0.0f};
+    // All the rest: what the surfaces reflect, what the emissive ones emit, the sky. The average of the
+    // samples.
+    math::Vec3 indirect{0.0f};
+    // Where each of the two comes from: the average of the directions toward it, each as important as its
+    // luminance. Shorter than 1 the more the directions are different; 0 without light.
+    math::Vec3 directDirection{0.0f};
+    math::Vec3 indirectDirection{0.0f};
+    // The part of its paths, from 0 to 1, that first meet the back of something: of a solid
+    // (assets::MeshPart::closed), or of a surface whose material has one side. Near 0 for a texel where
+    // somebody could be; near 1 for one inside a wall or a piece of furniture, whose light means nothing.
+    f32 insideFraction = 0.0f;
+};
+
+// Computes the light a little at a time, so that a program goes on drawing meanwhile:
+//
+//     tracer.begin(gBuffer.texels)
+//     while (!tracer.isDone(256))
+//         device.submitImmediate([&](rhi::CommandList& commands) { tracer.record(commands, 256, rays); });
+//     tracer.readLight()
+//
+// The result does not depend on how the work is split. Needs a Device with ray queries
+// (rhi::Device::rayQueriesSupported). Destroyed before the GpuAssets and the Device.
+class PathTracer
+{
+public:
+    // Builds what the rays need to find the surfaces: `assets` must have been made for it
+    // (render::GpuAssetsDesc::rayGeometry), with the meshes of `scene` already on the GPU, and stay as it is.
+    // A material that blends, such as glass, lets all the light through. nullopt, after logging why, when the
+    // GPU cannot.
+    [[nodiscard]] static std::optional<PathTracer> create(rhi::Device& device, const PathTracerDesc& desc,
+                                                          const render::GpuAssets& assets,
+                                                          const StillScene& scene);
+    ~PathTracer();
+    PathTracer(PathTracer&& other) noexcept;
+    PathTracer& operator=(PathTracer&& other) noexcept;
+    PathTracer(const PathTracer&) = delete;
+    PathTracer& operator=(const PathTracer&) = delete;
+
+    // Starts again with other texels, for example those of the next page: 84 bytes of video memory each.
+    // False, after logging why, when there is no room for them.
+    [[nodiscard]] bool begin(std::span<const LightmapTexel> texels);
+    // One dispatch, of about `maxRays` rays, that goes on toward `samples` samples for each texel; nothing
+    // when they are already there. The GPU must not be kept busy for seconds, or the system takes it away
+    // from the program.
+    void record(rhi::CommandList& commands, u32 samples, u32 maxRays);
+    // True when every texel has the light of the lamps and at least `samples` samples of the rest.
+    [[nodiscard]] bool isDone(u32 samples) const;
+    // The light computed so far, one for each texel of begin. Waits for the GPU. Not while commands are
+    // recorded, nor before isDone(0). nullopt, after logging why, when it cannot be read.
+    [[nodiscard]] std::optional<std::vector<TexelLight>> readLight();
+
+private:
+    struct Impl;
+    explicit PathTracer(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace kay::bake

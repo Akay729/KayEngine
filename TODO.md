@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta; la prossima è M14.2, il path tracer. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; la prossima è M14.3, che aspetta l'approvazione di Open Image Denoise. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -100,7 +100,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M13.3 Annulla, ripeti e ispettore | fatta il 1º gennaio 2027, tranne i materiali |
 | | M13.4 Gioca nell'editor | fatta il 1º gennaio 2027 |
 | M14 | M14.1 UV delle lightmap e atlante | fatta il 1º gennaio 2027 |
-| | M14.2 Strutture di accelerazione e path tracer | in corso |
+| | M14.2 Strutture di accelerazione e path tracer | fatto, tranne la prova sulla RTX 4060 |
 | | M14.3 Denoiser, cuciture e compressione | da fare |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | da fare |
 | M15 | M15.1 Sonde di irradianza | da fare |
@@ -5826,7 +5826,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 ### M14.2 · Strutture di accelerazione e path tracer
 
-**Stato:** in corso
+**Stato:** fatto il 1º gennaio 2027, tranne la prova sulla RTX 4060, che non è disponibile prima del 6 gennaio
 
 **Obiettivo.** Il baker calcola sulla GPU la luce diretta e indiretta di ogni texel, con un path tracer in un compute shader che usa le *ray query* di Vulkan.
 
@@ -5850,7 +5850,8 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 **Lavoro**
 
 - [x] `rhi`: strutture di accelerazione e ray query facoltative.
-- [ ] `tools/bake/`: path tracer progressivo, con il risultato in float.
+- [x] `tools/bake/`: path tracer progressivo, con il risultato in float.
+- [ ] La prova e le misure sulla RTX 4060.
 
 **Test**, saltati con un messaggio dove le ray query mancano:
 
@@ -5870,6 +5871,11 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 - `rhi`, 1º gennaio 2027: `DeviceDesc::rayQueries`, `createRayMesh`, `createRayScene` ([scheda](Docs/Moduli/rhi.md#ray-query)).
   - Sulla Radeon di workstation1 le ray query ci sono solo con `RADV_EXPERIMENTAL=emulate_rt` (con `RADV_PERFTEST`, il nome vecchio, no). La voce di ctest `kay-tests-ray-queries` la imposta. Su llvmpipe ci sono sempre.
   - Il verso dei triangoli va riprovato sulla RTX 4060: RADV e llvmpipe concordano, ma sono tutti e due di Mesa. Lo controlla `RayQueryTests.cpp`.
+- Path tracer, 1º gennaio 2027: `bake::PathTracer` ([scheda](Docs/Moduli/bake.md#calcolare-la-luce)). Le raccomandazioni qui sopra sono state seguite, con queste aggiunte:
+  - la luce diretta si calcola una volta per tutte le lampade, senza rumore; ai rimbalzi si sceglie una lampada a caso, più spesso quella che darebbe più luce;
+  - i cammini finiscono a caso dopo tre superfici (*roulette russa*): con 6 rimbalzi fissi mancava il 19% della luce indiretta;
+  - i materiali della stanza sono tutti a due lati, e il retro delle facce da solo non riconosceva nessun texel dentro un solido. Ora contano anche le parti che `kay-cook` ha trovato chiuse (`MeshPart::closed`): sono 5.853 texel nella stanza e 598.000 nella prima pagina del livello di prova.
+- Il programma che ha misurato la stanza non è nel repository: il calcolo in serie avrà il suo, con la scrittura delle lightmap (M14.3).
 
 ### M14.3 · Denoiser, cuciture e compressione
 
@@ -5882,6 +5888,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 **Decisioni da prendere**, con la raccomandazione:
 
 - **Denoiser:** Open Image Denoise 2, con albedo e normale come guide. Si usa il pacchetto binario ufficiale, scaricato con URL e SHA256, che contiene anche TBB: compilarla dai sorgenti chiede altri strumenti (*da verificare*).
+  - Verificato il 1º gennaio 2027: la 2.5.1 (agosto 2026) ha un filtro fatto per le lightmap, `RTLightmap`, per la luce e per le sue direzioni. Non prende albedo e normale come guide. Il pacchetto è di 67 MB per Linux e 57 per Windows; gira sulla CPU con SSE4.1 e sulle GPU NVIDIA da Turing in poi, quindi sulla RTX 4060; la Radeon di workstation1 no.
   - Alternativa: un filtro nostro *à-trous* guidato da normale e posizione. È più leggero, ma di qualità minore.
 - **Riempimento:** i texel non validi e il margine delle isole prendono il valore dei vicini validi.
 - **Cuciture:** i texel ai due lati di un taglio tra isole si portano allo stesso valore.
@@ -5928,6 +5935,9 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
   - *Realtime:* nessun contributo alle lightmap.
 
   Le lampade della stanza in *Mixed*, così restano i riflessi.
+- **Lampade che sono anche superfici luminose:** le plafoniere del livello di prova hanno una luce (170 o 330 cd) e un pannello che emette 400 cd/m². Nel gioco il pannello non illumina niente; nel path tracer sì, e si somma alla lampada che lo rappresenta. Pesa anche molto di più: con 8 campioni, nella prima pagina i corridoi ricevono 3,0 lx dalle lampade e 13,3 dalle superfici luminose, gli armadi a muro 0,75 e 27,5. Qualunque sia la scelta, le emissioni del livello di prova vanno riviste.
+  - *Raccomandato:* un materiale o un nodo può dire che la sua emissione non entra nelle lightmap, perché la sua luce c'è già.
+  - Alternativa: togliere dal calcolo la lampada, e tenere l'emissione: le ombre sono più morbide, ma nel gioco la lampada in *Mixed* non avrebbe la sua luce indiretta.
 - **Luce speculare indiretta:** arriva con le sonde di riflessione (M15.2). Fino ad allora resta l'approssimazione di M5.2.
 - **Occlusione ambientale (M5.3):** il GTAO si calcola dopo il pass "GBuffer", quindi non può scurire la luce che quel pass scrive in `hdr`.
   - *Raccomandato:* la luce delle lightmap va in un target a parte, `indirect`, che il pass "Lighting" moltiplica per l'occlusione e somma a `hdr`. Formato HDR a 32 bit per pixel dove il device lo permette come target, altrimenti `Rgba16Float`.

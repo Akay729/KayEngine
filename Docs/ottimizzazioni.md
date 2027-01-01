@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 31 dicembre 2026, con M11.1 (l'audio).
+Ultimo aggiornamento: 1º gennaio 2027, con M14.2 (il path tracer delle lightmap).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -135,6 +135,12 @@ Le UV delle [lightmap](Moduli/bake.md) tagliano le mesh, e lungo i tagli un live
 - **Costo di oggi:** nella stanza, a 1280×720 sulla Radeon del Ryzen 3 5300U, "GBuffer" passa da 1,84 a 1,90 ms, "Shadow" da 1,74 a 1,81 e il frame da 7,50 a 7,66 (mediane di 4 prove). Il pass "GBuffer" disegna 175.636 triangoli invece di 164.134, e i buffer crescono di 5,5 MiB. Il livello di prova non cambia.
 - **Soluzioni:** chiedere a xatlas meno isole (`maxCost`, `normalDeviationWeight`), che nelle prime prove non ha cambiato molto; oppure UV fatte a mano in `TEXCOORD_1` per le mesh più pesanti.
 - **Quando:** quando una scena vera è limitata dai triangoli.
+
+### Texel delle lightmap che nessuno vede
+
+- **Costo di oggi:** nel livello di prova, 598.000 dei 2,39 milioni di texel della prima pagina (il 25%) stanno contro un altro oggetto, per esempio il retro di un pannello appoggiato al muro. Occupano posto nell'atlante e tempo nel [path tracer](Moduli/bake.md#calcolare-la-luce). Nella stanza sono pochi dentro i solidi (5.853 su 790.776), ma 260.000 sono le facce esterne di muri e soffitto, che dal gioco non si vedono. Misurato il 1º gennaio 2027.
+- **Soluzioni:** togliere nei modelli le facce che nessuno vede; oppure farle trovare al baker, che sa già riconoscere i texel dentro un solido (`insideFraction`), e dare loro un posto minimo nell'atlante.
+- **Quando:** quando la memoria o il tempo del calcolo pesano su un livello vero.
 
 ### Materiali a doppia faccia
 
@@ -660,6 +666,16 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 **Come controllarlo:** "System memory" e "Scene on the GPU ... from N MiB" nel log della sandbox.
 
 ## Sviluppo
+
+### Il path tracer delle lightmap
+
+- **Costo di oggi:** 700 ms per un campione di ogni texel della stanza, sulla Radeon del Ryzen 3 5300U con le ray query emulate: 256 campioni sono 3 minuti. Dopo 16 campioni un texel è ancora lontano dal valore giusto del 59% (media quadratica). Misurato il 1º gennaio 2027; la RTX 4060 è da misurare.
+- **Soluzioni**, dalla più promettente:
+  1. campioni distribuiti in modo più regolare (una sequenza di Sobol o R2, spostata a caso per ogni texel) almeno per il primo rimbalzo: meno rumore con lo stesso tempo;
+  2. fermarsi prima nei texel che hanno già poco rumore;
+  3. leggere i colori delle superfici da un livello piccolo delle texture, invece che dal più grande, tranne per i buchi delle maschere;
+  4. strutture più piccole con la compattazione: oggi quelle della stanza sono 112 MiB.
+- **Quando:** dopo la misura sulla RTX 4060 e il denoiser di M14.3, che dirà quanti campioni servono.
 
 ### Durata dei test
 

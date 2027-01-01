@@ -25,7 +25,7 @@ namespace
 
 } // namespace
 
-std::vector<bool> lightmapNodes(const Level& level)
+std::vector<bool> stillNodes(const Level& level)
 {
     std::vector<bool> result;
     result.reserve(level.nodes.size());
@@ -34,7 +34,18 @@ std::vector<bool> lightmapNodes(const Level& level)
     {
         const bool isMovable = node.mass > 0.0f || (node.parent != 0 && moves.at(node.parent));
         moves.emplace(node.id, isMovable);
-        result.push_back(node.mesh.isValid() && !isMovable && node.lightmapDensity > 0.0f);
+        result.push_back(!isMovable);
+    }
+    return result;
+}
+
+std::vector<bool> lightmapNodes(const Level& level)
+{
+    std::vector<bool> result = stillNodes(level);
+    for (usize i = 0; i < result.size(); ++i)
+    {
+        const LevelNode& node = level.nodes[i];
+        result[i] = result[i] && node.mesh.isValid() && node.lightmapDensity > 0.0f;
     }
     return result;
 }
