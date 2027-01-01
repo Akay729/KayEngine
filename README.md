@@ -64,7 +64,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | `ui` (M22) | interfaccia di gioco e testo, disegnati da un pass di `render` | `core`, `math`, `platform`, `assets`, `render` |
 | `game` | passo fisso e movimento interpolato, azioni del giocatore, personaggio e camere; collega scena, fisica, render e audio | tutti i precedenti |
 | `bake` (M14) | lightmap e sonde; strumento, fuori dal gioco | `render`, `scene` |
-| `editor` (M13) | editor dei livelli; strumento, fuori dal gioco | tutti |
+| `editor` | `kay-editor`, l'editor dei livelli; strumento, fuori dal gioco | tutti |
 
 Un modulo può dipendere solo da quelli che lo precedono nella tabella. Tra parentesi, la tappa in cui nasce un modulo che ancora non c'è.
 
@@ -185,6 +185,14 @@ A cuocere è [`kay-cook`](Docs/Moduli/cook.md), che rifà solo ciò che è cambi
 Le lampade della stanza sono accese da [un file di sole luci](Docs/Moduli/sandbox.md#il-file-delle-luci), che sta nel repository. `--scene` accetta anche il percorso di un altro file `.gltf` o `.glb`, e `--scene spheres` mostra la [griglia di sfere](Docs/Moduli/sandbox.md#la-griglia-di-sfere): rugosità crescente da sinistra a destra, metallo dal basso in alto. `--level room` e `--level test` aprono la stanza e il [livello di prova](Docs/Moduli/sandbox.md#il-livello-di-prova) come [livelli](Docs/Moduli/sandbox.md#i-livelli), nel formato dell'engine. `--scene physics` è la [scena della fisica](Docs/Moduli/sandbox.md#la-scena-della-fisica): il tasto sinistro del mouse lancia una palla contro le casse, R rimette tutto a posto. Il pannello di debug ("View") o `--view NAME` mostrano al posto dell'immagine un target del G-buffer o l'occlusione ambientale: `albedo`, `map-occlusion` (l'occlusione delle mappe dei materiali), `ambient-occlusion` (quella calcolata a ogni frame), `normal`, `roughness`, `metallic`, `depth`, `shadow-map`, `velocity`, `light-count` (quante luci calcola ogni pixel) o, con l'MSAA, `msaa-edges` (i pixel sui bordi, che l'MSAA calcola campione per campione). `--capture FILE` scrive l'ultimo frame in un file PPM, come lo mostra la finestra ma senza l'interfaccia, per confrontare macchine e versioni anche senza display; con `--exposure EV` l'esposizione è la stessa in ogni cattura.
 
 Sono disponibili i preset `debug`, `profile` (ottimizzato, con simboli di debug e il profiler [Tracy](tools/tracy/README.md)) e `release`. Le build finiscono in `build/<preset>/`.
+
+### L'editor
+
+```sh
+./build/release/bin/kay-editor --level room
+```
+
+[`kay-editor`](Docs/Moduli/editor.md) apre un livello di `content/levels/`, lo mostra come lo disegna il gioco e lo salva. È in lavorazione (M13): per ora ci si muove nel livello, con il tasto destro del mouse e W A S D, e si guarda l'albero dei suoi nodi.
 
 ### Camminare
 

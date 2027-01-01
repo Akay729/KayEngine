@@ -76,6 +76,7 @@ add_executable(kay-tests
     physics/CollisionShapeTests.cpp
     physics/PhysicsFixture.h
     physics/PhysicsWorldTests.cpp
+    platform/FileDialogTests.cpp
     platform/FileWatcherTests.cpp
     platform/GamepadTests.cpp
     platform/InputTests.cpp
@@ -123,6 +124,9 @@ add_executable(kay-tests
     rhi/TextureTests.cpp
     rhi/TimerTests.cpp
     rhi/UploadTests.cpp
+    editor/EditorDocumentTests.cpp
+    editor/EditorTests.cpp
+    editor/OutlinerPanelTests.cpp
     sandbox/ContentReloaderTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/GameLoopTests.cpp
@@ -182,6 +186,15 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/LevelImporter.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/SceneSettings.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src")
+# And everything of kay-editor but its window and its loop (tests/editor/).
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/Editor.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorDocument.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorPreferences.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/LevelScene.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/ModelLibrary.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/OutlinerPanel.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/ViewportPanel.cpp")
+target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src")
 # The records of a package, which the tests change to make one that is wrong.
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/engine/io/src")
 # Shaders used only by the tests, compiled like the engine's (shaders/ stays the import root).
@@ -220,9 +233,25 @@ if(CMAKE_NM AND NOT WIN32)
     if(TARGET kay-sandbox)
         string(APPEND kay_symbol_binaries ",$<TARGET_FILE:kay-sandbox>")
     endif()
+    if(TARGET kay-editor)
+        string(APPEND kay_symbol_binaries ",$<TARGET_FILE:kay-editor>")
+    endif()
     add_test(NAME kay-tracy-symbols
         COMMAND "${CMAKE_COMMAND}" "-DKAY_NM=${CMAKE_NM}" "-DKAY_TRACY=${KAY_TRACY}"
             "-DKAY_BINARIES=${kay_symbol_binaries}" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckTracySymbols.cmake")
+endif()
+
+# The editor, from a level that kay-cook makes to ten frames on a window that nobody sees.
+set(kay_editor_tests)
+if(TARGET kay-editor)
+    set(kay_editor_work "${CMAKE_CURRENT_BINARY_DIR}/editor-smoke")
+    add_test(NAME kay-editor-smoke
+        COMMAND "${CMAKE_COMMAND}" "-DKAY_COOK=$<TARGET_FILE:kay-cook>" "-DKAY_EDITOR=$<TARGET_FILE:kay-editor>"
+            "-DKAY_DATA=${CMAKE_CURRENT_SOURCE_DIR}/import/data" "-DKAY_WORK=${kay_editor_work}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/editor/EditorSmokeTest.cmake")
+    set_property(TEST kay-editor-smoke PROPERTY ENVIRONMENT
+        "SDL_VIDEO_DRIVER=offscreen" "XDG_DATA_HOME=${kay_editor_work}/user")
+    set(kay_editor_tests kay-editor-smoke)
 endif()
 
 # Loads the content of the sandbox from its package, with kay::io and kay::assets alone: that it links without
@@ -290,6 +319,14 @@ if(NOT WIN32)
         "rhi::Device: loader warnings are counted apart from validation messages"
         "VK_ADD_IMPLICIT_LAYER_PATH=${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-a:${CMAKE_CURRENT_BINARY_DIR}/duplicate-layer-b")
 
+    # The dialogs of the files: those of a program that stands for zenity (tests/platform/zenity), and none.
+    kay_add_environment_test(kay-tests-file-dialog
+        "platform::FileDialog: it gives the file that the user chooses"
+        "SDL_FILE_DIALOG_DRIVER=zenity" "PATH=${CMAKE_CURRENT_SOURCE_DIR}/platform/zenity:$ENV{PATH}")
+    kay_add_environment_test(kay-tests-no-file-dialog
+        "platform::FileDialog: without a dialog it fails"
+        "SDL_FILE_DIALOG_DRIVER=none-of-them")
+
     # No sound server, and an ALSA that knows no device.
     kay_add_environment_test(kay-tests-no-audio-device
         "audio::Output: without a device it plays to nothing"
@@ -340,7 +377,7 @@ if(KAY_SANITIZERS)
     # drivers loaded until the process exits makes the memory reachable again. Leaks that stay inside a driver
     # anyway, like NVIDIA's, are listed in lsan.supp.
     foreach(test IN ITEMS kay-tests kay-tests-first-instance LISTS kay_environment_tests kay_extra_suites
-            kay_package_tests)
+            kay_package_tests kay_editor_tests)
         set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
             "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1"
             "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp"

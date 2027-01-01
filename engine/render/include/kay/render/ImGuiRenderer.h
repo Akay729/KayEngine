@@ -48,7 +48,8 @@ struct ImGuiFrameDesc
 };
 
 // The value ImGui uses to name a texture of the device: pass it to ImGui::Image, as an ImTextureID. The
-// texture must be Sampled, and in the ShaderRead state when the ImGui pass runs.
+// texture must be Sampled, and in the ShaderRead state when the ImGui pass runs: one that the same graph has
+// drawn gets there when addPass knows about it.
 [[nodiscard]] constexpr u64 imguiTextureId(rhi::TextureHandle texture)
 {
     return texture.bits();
@@ -86,8 +87,10 @@ public:
     // Ends the ImGui frame (ImGui::Render) and adds the "ImGui" pass, which draws it over `target`: a color
     // attachment of the format given to create. It also creates and updates ImGui's textures, and writes the
     // vertices into a buffer of this frame. At most once per frame, and only after beginFrame: the buffers
-    // rotate over rhi::kFramesInFlight frames. Nothing is added when ImGui has nothing to draw.
-    void addPass(RenderGraph& graph, GraphTexture target);
+    // rotate over rhi::kFramesInFlight frames. Nothing is added when ImGui has nothing to draw. `images` are
+    // the textures of the graph that the windows show (ImGui::Image), such as the 3D view of an editor: the
+    // pass reads them, each only once in the list.
+    void addPass(RenderGraph& graph, GraphTexture target, std::span<const GraphTexture> images = {});
 
     // What ImGui wants for itself, as of the last beginFrame: the program should not react to the mouse, to
     // the keyboard, or should turn text input on (Window::setTextInput).

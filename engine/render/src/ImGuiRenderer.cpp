@@ -603,7 +603,7 @@ void ImGuiRenderer::beginFrame(const platform::Input& input, const ImGuiFrameDes
     impl.frameOpen = true;
 }
 
-void ImGuiRenderer::addPass(RenderGraph& graph, GraphTexture target)
+void ImGuiRenderer::addPass(RenderGraph& graph, GraphTexture target, std::span<const GraphTexture> images)
 {
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
@@ -636,9 +636,13 @@ void ImGuiRenderer::addPass(RenderGraph& graph, GraphTexture target)
         return;
     }
     const Impl* const state = &impl;
-    graph.addPass("ImGui")
-        .colorAttachment(target, rhi::LoadOp::Load)
-        .execute([state](rhi::CommandList& commands) { state->record(commands); });
+    PassBuilder pass = graph.addPass("ImGui");
+    pass.colorAttachment(target, rhi::LoadOp::Load);
+    for (const GraphTexture image : images)
+    {
+        pass.read(image);
+    }
+    pass.execute([state](rhi::CommandList& commands) { state->record(commands); });
 }
 
 bool ImGuiRenderer::wantsMouse() const

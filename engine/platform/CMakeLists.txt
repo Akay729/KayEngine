@@ -4,6 +4,7 @@ add_library(kay::platform ALIAS kay-platform)
 
 target_sources(kay-platform
     PRIVATE
+        src/FileDialog.cpp
         src/FileWatcher.cpp
         src/Platform.cpp
         src/Process.cpp
@@ -14,6 +15,7 @@ target_sources(kay-platform
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/platform/FileDialog.h
             include/kay/platform/FileWatcher.h
             include/kay/platform/Gamepad.h
             include/kay/platform/Input.h

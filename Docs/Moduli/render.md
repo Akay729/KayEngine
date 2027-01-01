@@ -177,7 +177,7 @@ Misurato il 31 dicembre 2026 in `release` sulla Ryzen 3 5300U (4 core, 8 thread)
 
 ## ImGui
 
-[Dear ImGui](https://github.com/ocornut/imgui) 1.93.1 serve per le interfacce di debug e, più avanti, per l'editor. Non usiamo i backend ufficiali: `ImGuiRenderer` è un renderer nostro sopra [rhi](rhi.md), e l'input arriva da `platform::Input`.
+[Dear ImGui](https://github.com/ocornut/imgui) 1.93.1 serve per le interfacce di debug e per l'[editor](editor.md). È la variante *docking*, lo stesso codice con in più le finestre che si agganciano tra loro: le ha solo chi accende `ImGuiConfigFlags_DockingEnable`, come fa `kay-editor`, e la sandbox resta com'era. Le finestre di ImGui fuori da quella del programma restano spente. Non usiamo i backend ufficiali: `ImGuiRenderer` è un renderer nostro sopra [rhi](rhi.md), e l'input arriva da `platform::Input`.
 
 ```cpp
 #include <imgui.h>
@@ -245,7 +245,7 @@ window->setTextInput(imgui->wantsTextInput());
 
 - ImGui chiede da sé di creare, aggiornare e distruggere le sue texture (`ImGuiBackendFlags_RendererHasTextures`): l'atlante dei font cresce con i glifi e le dimensioni usati, e il renderer lo segue. Le texture sono `Rgba8Srgb`, al massimo 4096×4096.
 - Un aggiornamento ricarica tutta la texture con `uploadTexture`, e il caricamento ferma la CPU finché la GPU non ha finito il frame precedente. Succede solo quando compaiono glifi nuovi, per esempio al primo uso di una dimensione di carattere.
-- `ImGui::Image(ImTextureRef(kay::render::imguiTextureId(texture)), dimensione)` mostra una texture del device. La texture deve avere l'uso `Sampled` ed essere nello stato `ShaderRead` quando il pass "ImGui" gira. Le temporanee del grafo non si possono ancora mostrare: esistono solo durante `execute`.
+- `ImGui::Image(ImTextureRef(kay::render::imguiTextureId(texture)), dimensione)` mostra una texture del device. La texture deve avere l'uso `Sampled` ed essere nello stato `ShaderRead` quando il pass "ImGui" gira. Se l'ha scritta un pass dello stesso grafo, come la vista 3D di `kay-editor`, si dà anche ad `addPass`, nel terzo argomento: così il pass dichiara che la legge, e il grafo mette la barriera. Le temporanee del grafo non si possono ancora mostrare: esistono solo durante `execute`.
 
 ### Disegno
 

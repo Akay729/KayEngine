@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <array>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
+
+#include "kay/core/Types.h"
+#include "kay/scene/Level.h"
+
+namespace kay::editor
+{
+
+// The window with the nodes of the level as a tree, and a line to look for a name in them: then the nodes
+// that have it are one under the other, out of the tree.
+class OutlinerPanel
+{
+public:
+    static constexpr const char* kWindowName = "Outliner";
+
+    // A node that is in sight: not one inside a closed parent.
+    struct Row
+    {
+        u32 index = 0; // in level.nodes
+        u32 depth = 0;
+        bool hasChildren = false;
+        bool open = false;
+    };
+
+    void draw(const scene::Level& level);
+
+    // The rows, from the top: what draw shows. `closed` has the ids of the nodes whose children are not in
+    // sight.
+    static void findRows(const scene::Level& level, std::string_view filter,
+                         const std::unordered_set<u32>& closed, std::vector<Row>& rows);
+
+private:
+    std::array<char, 128> m_filter{};
+    std::unordered_set<u32> m_closed;
+    std::vector<Row> m_rows; // working memory of draw
+};
+
+// What a node is, for people: "mesh", "light", "start" or "empty".
+[[nodiscard]] const char* kindOf(const scene::LevelNode& node);
+
+} // namespace kay::editor

@@ -204,10 +204,12 @@ target_compile_definitions(kay-glm INTERFACE GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FOR
 # render draws it through rhi with its own renderer, and the input comes from platform (ARCHITECTURE.md §8).
 # The headers are system includes, and the configuration macros sit on the target, so every file that sees
 # ImGui sees the same configuration: no obsolete functions, and ImGui never launches external programs (the
-# default "open in shell" handler would start a browser from the links of the demo window).
+# default "open in shell" handler would start a browser from the links of the demo window). It is the tag of the
+# same version with docking, which the windows of kay-editor need: who does not turn it on
+# (ImGuiConfigFlags_DockingEnable) has the ImGui without it.
 FetchContent_Declare(imgui
-    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
-    URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1-docking.tar.gz
+    URL_HASH SHA256=055a0b9023905e7ad9c0852706a7b19ca4cc8a34e56f4b25732edb9d8efda961
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(imgui)
 kay_add_license(NAME imgui VERSION 1.93.1 TERMS "MIT" SOURCE_DIR "${imgui_SOURCE_DIR}" FILES LICENSE.txt

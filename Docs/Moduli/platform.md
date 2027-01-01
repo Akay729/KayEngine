@@ -1,6 +1,6 @@
 # platform
 
-> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display; da M10.3 ci sono i gamepad, provati per ora con uno virtuale; da M3.6 `Process` lancia un programma senza fermare il ciclo dei frame, e da M8.6 `FileWatcher` dice quali file di una cartella sono cambiati, per ora solo su Linux. Mancano gli appunti del sistema; Windows non è ancora provato.
+> **Stato: pronto.** Finestra, tastiera, mouse e input di testo funzionano su Linux, con Wayland, X11 e senza display; da M10.3 ci sono i gamepad, provati per ora con uno virtuale; da M3.6 `Process` lancia un programma senza fermare il ciclo dei frame, da M8.6 `FileWatcher` dice quali file di una cartella sono cambiati, per ora solo su Linux, e da M13.1 `FileDialog` apre la finestra del sistema per scegliere un file. Mancano gli appunti del sistema; Windows non è ancora provato.
 
 | | |
 | --- | --- |
@@ -22,6 +22,7 @@ Collega l'engine al sistema operativo: apre la finestra, riceve gli eventi e tie
 | `Input` | Lo stato di tastiera e mouse in un frame: tasti tenuti, premuti e rilasciati, posizione e movimento del mouse, rotellina, testo scritto, pulsanti e assi dei gamepad |
 | `Process` | Un programma lanciato dall'engine che gira mentre i frame continuano, con l'output raccolto: per esempio la build degli shader che F5 avvia nella sandbox |
 | `FileWatcher` | Quali file di una cartella sono cambiati, per ricaricare ciò che si salva mentre il programma gira. Solo su Linux |
+| `FileDialog` | La finestra del sistema per scegliere un file da aprire o da scrivere, mentre i frame continuano |
 
 ## Come si usa
 
@@ -201,6 +202,32 @@ for (const std::filesystem::path& file : watcher->update())
 - I nomi che cominciano con un punto non contano, e nemmeno ciò che c'è dentro quelle cartelle: così `content/.cooked/`, che `kay-cook` riscrive, non fa partire un altro giro. Le cartelle che sono collegamenti non si seguono.
 - Il percorso `"."` vuol dire che è cambiato troppo tutto insieme per dire cosa: chi legge ricontrolla tutto.
 - `create` dà `nullopt`, con il motivo nel log, se la cartella non si può osservare. Su Linux usa inotify; sugli altri sistemi dà sempre `nullopt`, finché non arriva il port.
+
+### Scegliere un file
+
+```cpp
+#include "kay/platform/FileDialog.h"
+
+kay::platform::FileDialog dialog;
+kay::platform::FileDialogDesc desc;
+desc.kind = kay::platform::FileDialogKind::Open; // o Save
+desc.filterName = "Levels";
+desc.filterExtension = "level.json";
+desc.location = cartella; // o un file, da cui prende anche il nome
+dialog.show(*window, desc);
+
+// a ogni giro del ciclo, dopo Platform::pumpEvents:
+if (const std::optional<kay::platform::FileDialogResult> result = dialog.takeResult())
+{
+    // result->path: vuoto se l'utente ha rinunciato
+}
+```
+
+- Il programma continua a disegnare mentre la finestra è aperta: la risposta arriva con `takeResult`, una volta sola. Fino ad allora `isOpen` è vero e non se ne apre un'altra.
+- Con `failed` la finestra non si è potuta mostrare: il motivo è nel log. Su Linux serve il portale del desktop (`xdg-desktop-portal`, che GNOME e KDE hanno) oppure il programma `zenity`.
+- Il filtro è un aiuto: l'utente può scegliere un file con un altro nome, e chi lo riceve controlla.
+- Con `Save` il sistema chiede conferma se il file c'è già; non aggiunge l'estensione, che è compito di chi scrive.
+- Chi distrugge il `FileDialog` mentre la finestra è aperta perde la risposta, e nient'altro.
 
 ## Regole
 

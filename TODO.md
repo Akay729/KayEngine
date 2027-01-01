@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. La prossima è M13, l'editor, sul branch `m13`. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13, l'editor, è in corso sul branch `m13`: M13.1, il programma `kay-editor`, è chiusa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -95,7 +95,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M12 | M12.1 Reflection | fatta il 1º gennaio 2027 |
 | | M12.2 Serializzazione | fatta il 1º gennaio 2027 |
 | | M12.3 Formato dei livelli | fatta il 1º gennaio 2027 |
-| M13 | M13.1 Programma kay-editor | da fare |
+| M13 | M13.1 Programma kay-editor | fatta il 1º gennaio 2027 |
 | | M13.2 Selezione e gizmo | da fare |
 | | M13.3 Annulla, ripeti e ispettore | da fare |
 | | M13.4 Gioca nell'editor | da fare |
@@ -5581,7 +5581,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 ### M13.1 · Programma kay-editor
 
-**Stato:** da fare
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Un programma separato, in `tools/editor/`, che contiene il gioco. Ha finestre agganciabili, la vista 3D in un pannello, l'albero della scena, il log e le statistiche, e apre e salva i livelli.
 
@@ -5599,10 +5599,10 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Lavoro**
 
-- [ ] Target `kay-editor` e cartella `tools/editor/`.
-- [ ] Pannelli: Viewport, Outliner, Inspector (vuoto fino a M13.3), Log, Stats con lo storico dei frame (M7.3).
-- [ ] Menu File: New, Open, Save, Save As. Camera libera come nella sandbox.
-- [ ] `platform`: dialoghi dei file.
+- [x] Target `kay-editor` e cartella `tools/editor/`.
+- [x] Pannelli: Viewport, Outliner, Inspector (vuoto fino a M13.3), Log, Stats con lo storico dei frame (M7.3).
+- [x] Menu File: New, Open, Save, Save As. Camera libera come nella sandbox.
+- [x] `platform`: dialoghi dei file.
 
 **Test**
 
@@ -5617,7 +5617,16 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Note di lavoro**
 
-—
+- **Approvate dal progetto** il 1º gennaio 2027: programma a parte (D17) e ImGui `v1.93.1-docking` per tutto il progetto. Il resto qui sotto sono dettagli scelti durante il lavoro.
+- **Opzione CMake** `KAY_BUILD_EDITOR`, accesa: l'editor si compila dove si compila la sandbox, di cui usa i contenuti.
+- **Il log è la console** che c'era (M7.5), e le statistiche sono il pannello "KayEngine": nessuna finestra nuova da mantenere. La console prendeva la tastiera appena aperta; dopo tre frame la prende il Viewport.
+- **La vista 3D** è una texture del programma, e non del grafo: ImGui la mostra con il suo indice bindless, quindi deve esistere quando le finestre si disegnano. Il grafo la importa, e il pass "ImGui" dichiara di leggerla (`ImGuiRenderer::addPass`, terzo argomento), altrimenti mancava la barriera.
+- **Pass "Backdrop":** le finestre coprono tutta la swapchain solo dopo il primo frame; un `clear` toglie ciò che resta sotto.
+- **I modelli** si caricano interi e fermando il programma (`ModelLibrary`), a differenza della sandbox: nell'editor serve ogni mesh, anche quelle che nessun nodo usa ancora. I modelli restano sulla GPU quando si apre un livello che ne usa almeno uno.
+- **La scena segue il documento** (`LevelScene`): per pose, nomi e luci aggiorna le entità; se cambiano nodi, genitori, mesh o celle si rifà da capo. Le celle si disegnano tutte, perché la camera dell'editor passa attraverso i muri.
+- **Variabili del livello:** le stesse regole della sandbox (M12.3). `r.emissiveScale` era impostata prima di leggere il livello, che quindi non poteva cambiarla: trovato dal test, ora il default è quello dell'editor.
+- **`SDL_ShowFileDialogWithProperties`** può rispondere da un altro thread: lo stato è condiviso e con un lucchetto. Si prova con un finto `zenity` (`tests/platform/zenity/`); la finestra vera del sistema non è stata provata.
+- **Visto solo in catture** (`--capture`), con il driver `offscreen`: in una finestra vera non è ancora stato usato.
 
 ### M13.2 · Selezione e gizmo
 

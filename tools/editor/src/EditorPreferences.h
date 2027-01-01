@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <string>
+#include <string_view>
+
+#include "kay/core/Reflection.h"
+
+namespace kay::io
+{
+class FileSystem;
+} // namespace kay::io
+
+namespace kay::editor
+{
+
+// What the editor remembers of who uses it, from a run to the next. Where the windows are is in a file of
+// ImGui's.
+struct EditorPreferences
+{
+    std::string lastLevel; // its file on the disk, in UTF-8; empty: none
+};
+
+KAY_DESCRIBED(EditorPreferences);
+
+// Those in the file `path`, such as "user:/editor.json". Without a file, or with one that cannot be read,
+// which is a warning, they are the defaults.
+[[nodiscard]] EditorPreferences loadPreferences(const io::FileSystem& files, std::string_view path);
+// False, after logging why, when the file cannot be written.
+bool savePreferences(const io::FileSystem& files, std::string_view path,
+                     const EditorPreferences& preferences);
+
+} // namespace kay::editor

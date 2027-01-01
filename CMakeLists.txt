@@ -14,7 +14,7 @@ unset(_kaySourceDir)
 unset(_kayBinaryDir)
 
 project(KayEngine
-    VERSION 0.2.0
+    VERSION 0.1.3
     DESCRIPTION "Vulkan game engine for indoor games"
     LANGUAGES C CXX)
 
@@ -40,6 +40,7 @@ endif()
 
 option(KAY_BUILD_TESTS "Build the unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(KAY_BUILD_SANDBOX "Build the sandbox executable" ON)
+option(KAY_BUILD_EDITOR "Build the editor of the levels, kay-editor; it needs the sandbox's content" ON)
 option(KAY_WARNINGS_AS_ERRORS "Treat compiler and shader warnings as errors" OFF)
 # OFF, ON (AddressSanitizer + UndefinedBehaviorSanitizer) or thread (ThreadSanitizer), with GCC or Clang.
 set(KAY_SANITIZERS OFF CACHE STRING "Sanitizers: OFF, ON (address + undefined) or thread")
@@ -85,6 +86,9 @@ add_subdirectory(tools/cook)
 if(KAY_BUILD_SANDBOX)
     add_subdirectory(content)
     add_subdirectory(sandbox)
+    if(KAY_BUILD_EDITOR)
+        add_subdirectory(tools/editor)
+    endif()
 endif()
 if(KAY_BUILD_TESTS)
     enable_testing()
@@ -114,7 +118,7 @@ message(STATUS "  Build type: ${_kayBuildType}")
 message(STATUS "  slangc:     ${KAY_SLANGC} (${KAY_SLANGC_VERSION})")
 message(STATUS "  spirv-val:  ${_kaySpirvVal}")
 message(STATUS "  SDL3:       ${_kaySdl3}")
-message(STATUS "  Options:    tests=${KAY_BUILD_TESTS} sandbox=${KAY_BUILD_SANDBOX} "
+message(STATUS "  Options:    tests=${KAY_BUILD_TESTS} sandbox=${KAY_BUILD_SANDBOX} editor=${KAY_BUILD_EDITOR} "
     "warnings-as-errors=${KAY_WARNINGS_AS_ERRORS} sanitizers=${KAY_SANITIZERS} tracy=${KAY_TRACY} lto=${KAY_LTO} "
     "x86-64-v3=${KAY_X86_64_V3}")
 unset(_kayBuildType)
