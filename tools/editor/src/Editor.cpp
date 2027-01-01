@@ -79,11 +79,13 @@ bool Editor::load()
     if (m_desc.remember)
     {
         m_preferences = loadPreferences(*m_desc.files, kPreferencesPath);
+        m_savedPreferences = m_preferences;
     }
 
     render::RendererDesc rendererDesc;
     rendererDesc.shaderFolder = m_desc.shaderFolder;
     rendererDesc.outputFormat = m_desc.device->backbufferFormat();
+    rendererDesc.picking = true;
     m_renderer = render::Renderer::create(*m_desc.device, rendererDesc);
     const std::filesystem::path shaderPath = m_desc.shaderFolder / "imgui.spv";
     const std::optional<std::vector<std::byte>> shader = readBinaryFile(shaderPath);
@@ -151,10 +153,15 @@ bool Editor::saveLevelAs(const std::filesystem::path& file)
 
 void Editor::rememberLevel()
 {
-    std::string file = toUtf8String(m_document.file());
-    if (m_desc.remember && file != m_preferences.lastLevel)
+    m_preferences.lastLevel = toUtf8String(m_document.file());
+    rememberPreferences();
+}
+
+void Editor::rememberPreferences()
+{
+    if (m_desc.remember && m_preferences != m_savedPreferences)
     {
-        m_preferences.lastLevel = std::move(file);
+        m_savedPreferences = m_preferences;
         savePreferences(*m_desc.files, kPreferencesPath, m_preferences); // a failure is in the log
     }
 }
@@ -162,6 +169,7 @@ void Editor::rememberLevel()
 void Editor::showLevel()
 {
     const scene::Level& level = m_document.level();
+    m_selection.clear();
     m_library.load(level, m_settings.textureMaxSize);
     m_levelScene.update(level, m_library);
     std::vector<scene::Entity> entities;
@@ -318,6 +326,7 @@ bool Editor::addPasses(render::RenderGraph& graph, render::GraphTexture target, 
         frame.mouseAvailable = !m_mouseHeld;
         m_interfaceStopwatch.reset();
         m_imgui->beginFrame(input, frame);
+        Gizmo::beginFrame();
         drawInterface();
     }
     std::vector<render::GraphTexture> shown;
@@ -340,7 +349,13 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
 {
     const platform::Extent2D size = m_viewport.imageSize();
     const f32 aspect = static_cast<f32>(size.width) / static_cast<f32>(size.height);
-    m_levelScene.update(m_document.level(), m_library);
+    const scene::Level& level = m_document.level();
+    m_levelScene.update(level, m_library);
+    if (m_preferences.markers)
+    {
+        addMarkers(m_debugDraw, level, m_levelScene);
+    }
+    addSelection(m_debugDraw, level, m_levelScene, m_selection);
     // All the cells, also those that no portal shows: the camera goes through the walls.
     game::fillRenderView(m_levelScene.scene(), aspect, m_view);
     if (m_cameraCut)
@@ -354,7 +369,8 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
     m_view.background = kEmptySpace;
     m_view.deltaSeconds = static_cast<f32>(m_viewStopwatch.elapsedSeconds());
     m_viewStopwatch.reset();
-    return m_renderer->addFrame(graph, {image, size}, m_view, m_library.assets(), m_settings).has_value();
+    return m_renderer->addFrame(graph, {image, size}, m_view, m_library.assets(), m_settings, &m_debugDraw)
+        .has_value();
 }
 
 void Editor::endFrame(const render::RenderGraph* drawnGraph)
@@ -377,15 +393,27 @@ void Editor::drawInterface()
 {
     drawMenu();
     drawDockspace();
+    const scene::Level& level = m_document.level();
+    m_selection.keepOnly(level);
     m_viewport.begin();
+    const ViewportTools::View view{level, m_levelScene, m_viewport, *m_renderer, !m_mouseHeld};
+    const std::vector<NodePose> poses = m_tools.draw(view, m_selection, m_preferences.gizmo);
     m_viewport.end();
-    m_outliner.draw(m_document.level());
+    if (!poses.empty())
+    {
+        m_document.setPoses(poses);
+    }
+    m_outliner.draw(level, m_selection);
     drawInspector();
     drawStatistics();
     m_console.draw();
     if (m_focusView > 0 && --m_focusView == 0)
     {
         ImGui::SetWindowFocus(ViewportPanel::kWindowName);
+    }
+    if (!ImGui::IsAnyItemActive()) // not at each step of a value that is being dragged
+    {
+        rememberPreferences();
     }
 }
 
@@ -435,6 +463,8 @@ void Editor::drawMenu()
         {
             m_console.setShown(!m_console.isShown());
         }
+        ImGui::MenuItem("Markers", nullptr, &m_preferences.markers);
+        ImGui::SetItemTooltip("Show in the 3D view where the lights and the empty nodes are");
         ImGui::Separator();
         m_resetLayout |= ImGui::MenuItem("Default layout");
         ImGui::EndMenu();
@@ -471,7 +501,17 @@ void Editor::drawInspector()
 {
     if (ImGui::Begin(kInspectorName))
     {
-        ImGui::TextDisabled("Nothing is selected");
+        const std::optional<usize> active = scene::findNode(m_document.level(), m_selection.active());
+        if (active)
+        {
+            const scene::LevelNode& node = m_document.level().nodes[*active];
+            ImGui::Text("%s", node.name.c_str());
+            ImGui::TextDisabled("%s", kindOf(node));
+        }
+        else
+        {
+            ImGui::TextDisabled("Nothing is selected");
+        }
     }
     ImGui::End();
 }

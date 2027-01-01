@@ -8,17 +8,27 @@ add_executable(kay-editor
     src/EditorDocument.h
     src/EditorPreferences.cpp
     src/EditorPreferences.h
+    src/Gizmo.cpp
+    src/Gizmo.h
     src/LevelScene.cpp
     src/LevelScene.h
+    src/Markers.cpp
+    src/Markers.h
     src/ModelLibrary.cpp
     src/ModelLibrary.h
+    src/NodeMove.cpp
+    src/NodeMove.h
     src/OutlinerPanel.cpp
     src/OutlinerPanel.h
+    src/Selection.cpp
+    src/Selection.h
     src/ViewportPanel.cpp
-    src/ViewportPanel.h)
+    src/ViewportPanel.h
+    src/ViewportTools.cpp
+    src/ViewportTools.h)
 target_link_libraries(kay-editor
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
-            kay::physics kay::audio kay::game kay-engine-options)
+            kay::physics kay::audio kay::game kay-imguizmo kay-engine-options)
 # Its shaders are in bin/shaders/ and its own files, the keys, in bin/content/; the levels that it edits are the
 # sources, with what kay-cook has made of their models in content/.cooked/.
 add_dependencies(kay-editor kay-shaders kay-content)

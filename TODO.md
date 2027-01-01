@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13, l'editor, è in corso sul branch `m13`: M13.1, il programma `kay-editor`, è chiusa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13, l'editor, è in corso sul branch `m13`: M13.1, il programma `kay-editor`, e M13.2, selezione e gizmo, sono chiuse. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -96,7 +96,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M12.2 Serializzazione | fatta il 1º gennaio 2027 |
 | | M12.3 Formato dei livelli | fatta il 1º gennaio 2027 |
 | M13 | M13.1 Programma kay-editor | fatta il 1º gennaio 2027 |
-| | M13.2 Selezione e gizmo | da fare |
+| | M13.2 Selezione e gizmo | fatta il 1º gennaio 2027 |
 | | M13.3 Annulla, ripeti e ispettore | da fare |
 | | M13.4 Gioca nell'editor | da fare |
 | M14 | M14.1 UV delle lightmap e atlante | da fare |
@@ -275,7 +275,7 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M12 | Reflection | *Decisa il 1º gennaio 2027:* macro, con un formato della descrizione che la riflessione di C++26 potrà generare | D5 |
 | M12 | Formato dei livelli | *Decisa il 1º gennaio 2027:* JSON scritto dall'editor (`content/levels/<nome>.level.json`), cotto in binario (`.klevel`) nei pacchetti; il glTF resta il formato di import, e le luci di `<nome>.lights.gltf` passano nel livello | — |
 | M13 | Editor: programma separato o modalità del gioco | *Decisa il 1º gennaio 2027:* programma separato, `kay-editor` in `tools/editor/`, che contiene il gioco, con "gioca nell'editor" | D17 |
-| M13 | Selezione nell'editor | *Decisa il 1º gennaio 2027:* un ID buffer scritto dal pass "GBuffer" solo nell'editor | — |
+| M13 | Selezione nell'editor | *Decisa il 1º gennaio 2027:* un ID buffer, solo nell'editor. In M13.2 è diventato grande un pixel, con due pass suoi al posto di un target di "GBuffer" | — |
 | M14 | Rappresentazione delle lightmap | Irradianza direzionale: L0 in BC6H più la direzione della luminanza in BC7, circa 2 byte per texel | — |
 | M14 | Denoiser | Open Image Denoise 2, pacchetto binario, solo negli strumenti | — |
 | M14 | Codificatore BC6H | Un compute shader nostro; Compressonator come riferimento nei test | — |
@@ -5630,7 +5630,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 ### M13.2 · Selezione e gizmo
 
-**Stato:** da fare
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Un clic nella vista seleziona l'oggetto sotto il cursore. I gizmo lo spostano, lo ruotano e lo scalano.
 
@@ -5646,8 +5646,8 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Lavoro**
 
-- [ ] `render`: l'ID buffer facoltativo e la lettura di un pixel.
-- [ ] Editor: selezione, gizmo, icone degli oggetti senza mesh.
+- [x] `render`: l'ID buffer facoltativo e la lettura di un pixel.
+- [x] Editor: selezione, gizmo, icone degli oggetti senza mesh.
 
 **Test**
 
@@ -5662,7 +5662,16 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Note di lavoro**
 
-—
+- **Approvati dal progetto** il 1º gennaio 2027: l'ID buffer e ImGuizmo 1.10, solo in `kay-editor`. Il resto qui sotto sono dettagli scelti durante il lavoro.
+- **Diverso dal piano:** l'ID buffer non lo scrive "GBuffer". Lo scrivono due pass loro, "Picking" e "PickingRead", grandi un pixel e presenti solo nel frame del clic.
+  - "GBuffer" ha lo stesso costo di prima, perché non è cambiato: il test chiesto dal piano non serve più.
+  - Si scelgono anche i vetri, che nel G-buffer non ci sono; con l'MSAA non cambia niente; in `rhi` non serve un formato nuovo.
+- **Costo** sulla Radeon, vista a 955×635: circa 0,02 ms i due pass, 0,27 ms in più per tutto il frame del clic. La risposta arriva dopo `rhi::kFramesInFlight` frame, non uno.
+- **Il gizmo al centro della mesh** quando l'origine del nodo ne è lontana (fuori dal suo box, allargato del 10%): nella stanza 25 nodi su 72 hanno l'origine nel centro del mondo, e il gizmo sarebbe stato lontano da ciò che muove.
+- **Luci e nodi vuoti** si scelgono con un raggio contro una piccola sfera. Le celle non si scelgono: non si modificano ancora.
+- **ImGuizmo** tiene il suo stato in una variabile globale: la conosce solo `Gizmo.cpp`. La proiezione con il piano lontano all'infinito la confonde, e riceve una copia con un piano finito.
+- **Il contorno** è il box del disegno di debug, nascosto dalle superfici davanti. Una sagoma attorno all'oggetto vorrebbe un pass in più.
+- **Visto solo in catture e nei test**, con mouse e tasti simulati: in una finestra vera non è ancora stato usato.
 
 ### M13.3 · Annulla, ripeti e ispettore
 

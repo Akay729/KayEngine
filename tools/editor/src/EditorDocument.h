@@ -2,8 +2,10 @@
 #pragma once
 
 #include <filesystem>
+#include <span>
 #include <string>
 
+#include "NodeMove.h"
 #include "kay/core/Types.h"
 #include "kay/scene/Level.h"
 
@@ -23,6 +25,9 @@ public:
     // False, after logging why, when it cannot be written.
     [[nodiscard]] bool save();
     [[nodiscard]] bool saveAs(const std::filesystem::path& file);
+
+    // Puts nodes elsewhere.
+    void setPoses(std::span<const NodePose> poses);
 
     [[nodiscard]] const scene::Level& level() const { return m_level; }
     [[nodiscard]] bool hasFile() const { return !m_file.empty(); }

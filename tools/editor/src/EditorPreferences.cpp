@@ -11,8 +11,19 @@
 namespace kay::editor
 {
 
+KAY_REFLECT(GizmoSettings, "editor.Gizmo", 1,
+            KAY_FIELD(local, .description = "Along the axes of the node, and not those of the world"),
+            KAY_FIELD(snap, .description = "By whole steps"),
+            KAY_FIELD(translateStep, .description = "A step of a movement", .unit = "m", .min = 0.001,
+                      .max = 100.0),
+            KAY_FIELD(rotateStep, .description = "A step of a rotation", .unit = "deg", .min = 0.1,
+                      .max = 180.0),
+            KAY_FIELD(scaleStep, .description = "A step of a scale", .min = 0.001, .max = 10.0))
+
 KAY_REFLECT(EditorPreferences, "editor.Preferences", 1,
-            KAY_FIELD(lastLevel, .description = "The level that was open last"))
+            KAY_FIELD(lastLevel, .description = "The level that was open last"),
+            KAY_FIELD(gizmo, .description = "How the gizmo moves things"),
+            KAY_FIELD(markers, .description = "Shows where the lights and the empty nodes are"))
 
 EditorPreferences loadPreferences(const io::FileSystem& files, std::string_view path)
 {

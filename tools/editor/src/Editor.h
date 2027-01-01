@@ -12,7 +12,9 @@
 #include "LevelScene.h"
 #include "ModelLibrary.h"
 #include "OutlinerPanel.h"
+#include "Selection.h"
 #include "ViewportPanel.h"
+#include "ViewportTools.h"
 #include "kay/core/CVar.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
@@ -24,6 +26,7 @@
 #include "kay/platform/Input.h"
 #include "kay/platform/Window.h"
 #include "kay/render/Console.h"
+#include "kay/render/DebugDraw.h"
 #include "kay/render/DebugPanel.h"
 #include "kay/render/ImGuiRenderer.h"
 #include "kay/render/RenderGraph.h"
@@ -114,8 +117,10 @@ public:
 
     [[nodiscard]] const EditorDocument& document() const { return m_document; }
     [[nodiscard]] LevelScene& levelScene() { return m_levelScene; }
+    [[nodiscard]] Selection& selection() { return m_selection; }
     [[nodiscard]] const ModelLibrary& library() const { return m_library; }
     [[nodiscard]] const ViewportPanel& viewport() const { return m_viewport; }
+    [[nodiscard]] const ViewportTools& tools() const { return m_tools; }
     [[nodiscard]] render::RenderSettings& settings() { return m_settings; }
     [[nodiscard]] CVarRegistry& variables() { return m_variables; }
     // Whether the user wants to leave, from the menu.
@@ -141,6 +146,8 @@ private:
     // open to the ones it names.
     void applyLevelSettings();
     void rememberLevel();
+    // Writes the preferences when they have changed since the last time.
+    void rememberPreferences();
 
     void carryOut(Request request);
     void showDialog(platform::FileDialogKind kind);
@@ -156,6 +163,7 @@ private:
 
     EditorDesc m_desc;
     EditorPreferences m_preferences;
+    EditorPreferences m_savedPreferences; // as they are in the file
     render::RenderSettings m_settings;
     CVarRegistry m_variables;
     std::vector<std::string> m_levelVariables; // those that the level has changed
@@ -163,6 +171,7 @@ private:
     EditorDocument m_document;
     ModelLibrary m_library;
     LevelScene m_levelScene;
+    Selection m_selection;
 
     game::InputSettings m_inputSettings;
     game::ActionMap m_actions;
@@ -176,6 +185,8 @@ private:
     render::DebugPanel m_statistics;
     render::Console m_console;
     ViewportPanel m_viewport;
+    ViewportTools m_tools;
+    render::DebugDraw m_debugDraw; // over the 3D view
     OutlinerPanel m_outliner;
     bool m_resetLayout = false;
     // The frames until the 3D view gets the keyboard, which at the start the line of the console takes.

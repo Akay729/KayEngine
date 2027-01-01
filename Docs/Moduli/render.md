@@ -36,6 +36,7 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Tonemapping** (`TonemapPass`): il pass "Tonemap" porta l'immagine sull'uscita: la moltiplica per l'esposizione, comprime le luci con la curva scelta (Khronos PBR Neutral, ACES o nessuna) e aggiunge un rumore invisibile contro le bande nelle sfumature scure. Dopo la TAA rende di nuovo nitida l'immagine (lo sharpening).
 - **Vista del G-buffer** (`GBufferViewPass`): il pass "GBufferView" disegna uno dei target (albedo, occlusione della mappa, normale, rugosità, metallo, profondità) o l'occlusione ambientale, la shadow map, la velocity, i bordi dell'MSAA o il numero di luci di ogni pixel in un'immagine che il programma mostra al posto di quella finale, per controllare a occhio cosa hanno scritto i pass prima di "Lighting".
 - **Disegno di debug** (`DebugDraw`, `DebugDrawPass`): linee di un pixel sopra l'immagine, nascoste da ciò che sta davanti, per vedere box, raggi, coni e frustum; le etichette di testo le disegna ImGui.
+- **Scelta con il puntatore** (`PickingPass`): dice quale istanza si vede in un punto dell'immagine. C'è solo per chi la chiede, come l'[editor](editor.md).
 - **Frame standard** (`Renderer`): possiede i pass del frame e a ogni frame li aggiunge al grafo, a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Oggi sono "GBuffer", "Shadow" quando una spot fa ombra, "AmbientOcclusion", "AmbientOcclusionFilter", "LightClusters" quando ci sono luci, "Lighting", "LightingEdges" con l'MSAA, "Transparent" quando si vede qualcosa di trasparente, "TAA" con la TAA, "Exposure" con l'esposizione automatica, "GBufferView" quando una vista è scelta, "DebugDraw" quando ci sono linee da disegnare, e "Tonemap"; il programma aggiunge i suoi, come ImGui.
 - **Costanti del frame** (`FrameConstantsBuffer`): la camera (vista, proiezione, le loro inverse, posizione e piano vicino), la dimensione dell'immagine 3D, il numero del frame, il jitter della proiezione e la camera del frame prima, scritte una volta per frame in un buffer che i pass leggono tramite il suo indirizzo.
 
@@ -577,6 +578,7 @@ Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [P
 - `exposure()` dà l'EV100 dell'ultimo frame, senza la compensazione. Con l'esposizione automatica lo decide la GPU, quindi è quello di `rhi::kFramesInFlight` frame prima, e nei primi frame è `nullopt`; lo è anche con una vista del G-buffer.
 - `cullingClipFromWorld()` dà la vista e la proiezione della camera con il cui frustum l'ultimo frame ha confrontato le parti: quella della `RenderView`, o quella fermata da `freezeCulling`. Serve a disegnarlo con `DebugDraw::frustum`.
 - `shadowClipFromWorld()` dà la vista e la proiezione della luce che ha fatto ombra nell'ultimo frame, `nullopt` se nessuna; anche questa serve a disegnarne il frustum. `shadowDrawCount()` dice quante parti di mesh ha disegnato il pass "Shadow".
+- `pick()` e `takePick()` dicono che cosa si vede in un punto dell'immagine, se il `Renderer` è stato creato con `RendererDesc::picking` ([Scegliere con il puntatore](#scegliere-con-il-puntatore)).
 - `drawCount()` dice quante parti di mesh ha disegnato il pass "GBuffer" nell'ultimo frame, una chiamata di disegno ciascuna, e `culledCount()` quante ne ha lasciate fuori perché la camera non le vede; `cullingMilliseconds()` è il tempo della CPU speso a sceglierle. `transparentDrawCount()` conta i disegni di "Transparent", due per ogni parte a doppia faccia, e `triangleCount()` i triangoli dei due pass. `skippedInstances()` conta le istanze la cui mesh non è in `GpuAssets`. `lightCount()` dice quante luci aveva la sua `RenderView` e `shadedLightCount()` quante ne ha usate "Lighting": al massimo 1024, nessuna se il pass è spento. `lightClusters()` dà i conteggi dei [cluster](#le-luci-per-cluster), `nullopt` nei primi frame e quando il pass non c'è. La sandbox le mostra nel pannello.
 - `addFrame` scrive subito i dati del frame, cioè le costanti del frame, le istanze e le luci, in buffer che ruotano sui `rhi::kFramesInFlight` frame. Va quindi chiamato una volta per frame, tra `beginFrame` e l'esecuzione del grafo. La `RenderView` e le `GpuAssets` devono vivere finché il grafo non è eseguito.
 - Se un buffer del frame non si crea, `addFrame` restituisce `nullopt` e il motivo è nel log: il grafo resta incompleto e non va eseguito.
@@ -1470,6 +1472,30 @@ Misurato il 15 dicembre 2026 sulla RTX 4060, con la sandbox `release` e la stanz
 - Senza linee non c'è nulla da pagare: né il pass, né l'immagine, né la lettura in "Tonemap".
 - Sulla Radeon 610M (16 dicembre 2026, 1280×720, dal divano): "DebugDraw" 0,058–0,068 ms, ma "Tonemap" 0,16–0,22 ms in più per l'immagine sovrapposta, e la CPU del frame 0,13–0,16 ms in più. Come ridurre la sovrapposizione è in [ottimizzazioni](../ottimizzazioni.md#la-sovrapposizione-del-disegno-di-debug).
 
+## Scegliere con il puntatore
+
+Serve a un programma in cui si clicca sugli oggetti, come l'[editor](editor.md).
+
+```cpp
+rendererDesc.picking = true; // alla creazione del Renderer
+
+// Nel frame del clic, prima di addFrame: in pixel dell'immagine d'uscita, dall'angolo in alto a sinistra.
+renderer->pick(position);
+// In ogni frame: la risposta arriva una volta sola, rhi::kFramesInFlight frame dopo.
+if (const std::optional<kay::render::PickResult> found = renderer->takePick())
+{
+    // found->id è il RenderInstance::id di ciò che si vede lì, o nullopt se non c'è niente;
+    // found->position è il punto della sua superficie, nel mondo.
+}
+```
+
+- I pass "Picking" e "PickingRead" stanno nel grafo solo nel frame del clic. Il primo disegna la scena in un'immagine di un pixel, con una proiezione stretta attorno a quel pixel, e al posto del colore scrive il numero dell'istanza; il secondo copia numero e profondità dove la CPU li legge.
+- Il pass "GBuffer" non cambia: niente target in più, e con l'MSAA funziona allo stesso modo.
+- Si scelgono anche i trasparenti, come un vetro. Non si sceglie ciò che la maschera alfa taglia via, né un trasparente del tutto invisibile.
+- `RenderInstance::id` lo decide il programma, fino a `PickingPass::kMaxId` (circa 16 milioni). `game::fillRenderView` ci mette l'indice dell'entità.
+- Due clic nello stesso frame: vale l'ultimo.
+- **Costo**, sulla Radeon del Ryzen 3 5300U, con la vista 3D dell'editor a 955×635: "Picking" 0,013 ms nella stanza e 0,001 nel livello di prova, "PickingRead" 0,005 e 0,018. Il frame del clic, tutto compreso, dura 0,27 ms in più sulla GPU; gli altri come prima. Da misurare sulla RTX 4060.
+
 ## RenderView
 
 ```cpp
@@ -1499,7 +1525,7 @@ view.cameraCut = salto; // la camera è saltata altrove: la TAA riparte da zero
 | `camera.nearPlane` | Il piano vicino della proiezione, in metri (0,1 se non lo si dà): con lui la profondità torna distanza |
 | `camera.ev100` | L'esposizione della camera, in EV100 (6 se non la si dà), per `ExposureMode::Camera` |
 | `camera.previousClipFromWorld` | `projection * view` del frame prima, per la [velocity](#il-jitter-e-la-velocity); `nullopt`, il default, vuol dire come questo frame |
-| `instances` | Le mesh da disegnare: per ciascuna `mesh`, il numero che il programma le ha dato (lo stesso dato alla scena), e `world`, la trasformazione dallo spazio della mesh al mondo. Un determinante negativo specchia la mesh e rende orarie le facce davanti. `previousWorld` è la trasformazione del frame prima, per la velocity: `nullopt`, il default, vuol dire come `world`. `shadowOnly` segna un'istanza che la camera non può vedere ma la luce con l'ombra sì: finisce solo nella shadow map. Il costruttore `RenderInstance{mesh, world}` o `{mesh, world, previousWorld}` li riempie |
+| `instances` | Le mesh da disegnare: per ciascuna `mesh`, il numero che il programma le ha dato (lo stesso dato alla scena), e `world`, la trasformazione dallo spazio della mesh al mondo. Un determinante negativo specchia la mesh e rende orarie le facce davanti. `previousWorld` è la trasformazione del frame prima, per la velocity: `nullopt`, il default, vuol dire come `world`. `id` è il numero che [`takePick`](#scegliere-con-il-puntatore) restituisce. `shadowOnly` segna un'istanza che la camera non può vedere ma la luce con l'ombra sì: finisce solo nella shadow map. Il costruttore `RenderInstance{mesh, world}` o `{mesh, world, previousWorld}` li riempie |
 | `lights` | Le luci nel mondo: `type` (`assets::LightType`), `position`, `direction` (lunga 1, verso cui la luce illumina), `color` (RGB lineare), `intensity` (candele, o lux per le direzionali), `range` (0: nessun limite), `innerConeAngle` e `outerConeAngle` per gli spot |
 | `background` | Il colore lineare dell'immagine dove non si disegna nulla, in cd/m²: il pass "GBuffer" ci pulisce `hdr`. `clear()` lo riporta a nero |
 | `deltaSeconds` | I secondi passati dal frame precedente, per l'adattamento dell'esposizione automatica. 0, il valore dopo `clear()`, la tiene ferma |

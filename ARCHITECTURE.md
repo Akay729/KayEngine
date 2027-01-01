@@ -27,6 +27,7 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, lu
 | Modelli | cgltf | 1.15 | Un solo header, nessuna dipendenza |
 | Immagini | stb_image | 2.34, commit `6b5799b` | Un solo header, compilato solo per PNG e JPEG; sta in `import`, fuori da un gioco che legge i file cotti |
 | Interfaccia di debug e dell'editor | Dear ImGui, variante *docking* (da M13.1) | 1.93.1 | Tempi dei pass e parametri a schermo; finestre agganciabili nell'editor |
+| Gizmo dell'editor | ImGuizmo (da M13.2) | 1.10 | Spostare, ruotare e scalare con il mouse, disegnato con ImGui; solo in `kay-editor`, dietro un nostro file |
 | Job system | enkiTS, dietro `kay::JobSystem` (da M7.1) | 1.12 | Un solo sorgente, work stealing, dipendenze, lavori legati a un thread, niente eccezioni |
 | Fisica | Jolt Physics, dietro `kay/physics` (da M10.4) | 5.7.0 | Licenza MIT, più thread, usata in giochi grandi; si compila senza eccezioni né RTTI, e i suoi lavori girano sul nostro job system |
 | Audio | miniaudio, dietro `kay/audio` (da M11.1) | 0.11.26 | Un solo sorgente in C, senza dipendenze: dispositivo, mixer a grafo e decodifica; dominio pubblico o MIT-0 |
@@ -49,7 +50,7 @@ Con Tracy (`KAY_TRACY=ON`, il preset `profile`) il suo client definisce `dlclose
 - yyjson è arrivata in M8.1, xxHash e meshoptimizer in M8.2, bc7enc_rdo, stb_image_resize2 e zstd in M8.3;
 - Jolt (fisica) è arrivata in M10.4;
 - miniaudio (audio) è arrivata in M11.1, stb_vorbis in M11.3;
-- la variante *docking* di Dear ImGui è arrivata in M13.1; ImGuizmo (i gizmo, solo in `kay-editor`): M13.2;
+- la variante *docking* di Dear ImGui è arrivata in M13.1, ImGuizmo (i gizmo, solo in `kay-editor`) in M13.2;
 - xatlas e Open Image Denoise (baker, solo negli strumenti): M14;
 - gli shader di SMAA (antialiasing): M16;
 - gli shader di FSR 3.1 e di SGSR 2 (upscaler): M17;
@@ -292,6 +293,7 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2027-01-01 | M13.2, ciò che sta sotto il puntatore lo dice la GPU: nel frame del clic due pass disegnano la scena in un'immagine di un pixel, con il numero dell'istanza al posto del colore. È l'ID buffer approvato, ma grande un pixel e con un pass suo, invece di un target in più del pass "GBuffer" | Chi non clicca non paga niente e "GBuffer" resta com'è; si scelgono anche i trasparenti, che nel G-buffer non ci sono, e con l'MSAA non cambia nulla. Un raggio sulla CPU conoscerebbe solo i volumi, o dovrebbe tenere i triangoli in memoria |
 | 2027-01-01 | M13.1 (D17), l'editor è un programma a parte, `kay-editor`, e non una modalità del gioco. Disegna con lo stesso `Renderer`, in un'immagine mostrata da una finestra di ImGui | Nel gioco non entra niente di ciò che serve a modificarlo, e ciò che si vede nell'editor è ciò che si vedrà giocando |
 | 2027-01-01 | M13.1, Dear ImGui passa al tag `v1.93.1-docking` per tutto il progetto. Le finestre fuori da quella del programma restano spente | È lo stesso codice della versione che c'era, più le finestre agganciabili, che ha solo chi le accende: due copie della stessa libreria sarebbero due configurazioni da tenere uguali |
 | 2027-01-01 | M13.1, l'editor scrive i sorgenti dei livelli in `content/levels/`, e legge dai file cotti solo i modelli. Una scena (`LevelScene`) segue il documento, e non il contrario | Ciò che si salva è il file che si legge in un diff; il cooker resta l'unico a fare file per il gioco |
@@ -556,6 +558,7 @@ Non rimetterle in discussione senza un motivo nuovo.
   - M12.3, fatta il 1º gennaio 2027: il formato dei livelli. `scene::Level` è il livello come documento: modelli glTF, nodi con mesh, luci e masse, celle, portali, punto di partenza, variabili dell'engine. Si scrive in JSON (`content/levels/`) e `kay-cook` lo cuoce in `.klevel`; `kay-cook import-level` lo fa da un glTF. La sandbox lo apre con `--level`, e l'immagine è quella di `--scene`: 9 coppie di catture, 5 identiche e 4 con al massimo 23 pixel diversi su 921.600, per l'arrotondamento delle direzioni delle luci in `--scene`. Il livello di prova, 939 nodi, si legge in 0,5 ms.
 - **v0.3, M13** (in corso): l'editor minimo.
   - M13.1, fatta il 1º gennaio 2027: il programma `kay-editor` (`tools/editor/`). Apre un livello, lo mostra in una finestra agganciabile con il `Renderer` del gioco, accanto all'albero dei nodi, al pannello dei tempi e alla console, e lo salva: senza modifiche, lo stesso file byte per byte. Dear ImGui è ora la variante *docking*; in `platform`, `FileDialog` apre la finestra del sistema per scegliere un file; in `render`, `ImGuiRenderer::addPass` riceve le immagini del grafo che le finestre mostrano.
+  - M13.2, fatta il 1º gennaio 2027: selezione e gizmo. Un clic sceglie l'oggetto che si vede lì (`Renderer::pick`, 0,02 ms sulla Radeon, solo nel frame del clic), la luce o il nodo vuoto; ImGuizmo li sposta, ruota e scala, anche a scatti e anche più d'uno insieme. L'Outliner mostra la stessa selezione. Da provare con un mouse vero.
 - **In corso:** M13, l'editor minimo, la seconda tappa della v0.3. M7, M8, M9 e M10 sono chiuse e unite a `main` dal 31 dicembre 2026, con i tag `v0.1.1`, `v0.1.2` e `v0.1.3`; M11, con il tag `v0.2.0`, e M12 dal 1º gennaio 2027. I conti a 16 bit in "Lighting" e "TAA", decisi come prova (M7.0b) e rimandati, sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#conti-a-16-bit-in-lighting-e-taa). Il 16 dicembre 2026 `m6` è stata unita a `main`, con il tag `v0.1.0`, e sono state prese le decisioni della v0.2 (sezione 8). Il piano è in [TODO.md](TODO.md): da M5 a M19 in sotto-tappe, fino alla v0.4 che chiude la fase 1; da M20 a M39, fino alla v1.0, come proposta. Per ogni tappa indica le decisioni da prendere prima e le dipendenze da approvare.
 - **Da decidere:** le decisioni ancora aperte della tabella "Decisioni da prendere" di [TODO.md](TODO.md), ognuna con la tappa entro cui serve.
   - Prima di M14: le dipendenze del baker e la rappresentazione delle lightmap. Reflection (D5), formato dei livelli, editor separato (D17) e dipendenze dell'editor sono decisi dal 1º gennaio 2027.

@@ -129,6 +129,34 @@ static_assert(sizeof(ShadowPushConstants) == 96, "must match PushConstants in sh
 static_assert(offsetof(ShadowPushConstants, instances) == 64 && offsetof(ShadowPushConstants, instance) == 88,
               "must match PushConstants in shaders/shadow.slang");
 
+// PushConstants in picking.slang: 104 bytes.
+struct PickingPushConstants
+{
+    math::Mat4 clipFromWorld{1.0f}; // the camera's view and projection, narrowed to a pixel
+    u64 instances = 0;              // Device::bufferAddress of this frame's GpuInstance array
+    u64 vertices = 0;               // of the mesh's vertex buffer
+    u64 materials = 0;              // of GpuAssets' GpuMaterial table
+    u32 instance = 0;
+    u32 material = 0;
+    u32 number = 0; // RenderInstance::id, plus 1
+    u32 transparent = 0;
+};
+static_assert(sizeof(PickingPushConstants) == 104, "must match PushConstants in shaders/picking.slang");
+static_assert(offsetof(PickingPushConstants, instances) == 64 &&
+                  offsetof(PickingPushConstants, instance) == 88 &&
+                  offsetof(PickingPushConstants, number) == 96,
+              "must match PushConstants in shaders/picking.slang");
+
+// ReadPushConstants in picking.slang: 16 bytes.
+struct PickingReadPushConstants
+{
+    u64 result = 0;  // Device::bufferAddress of two floats
+    u32 numbers = 0; // Device::textureIndex
+    u32 depth = 0;
+};
+static_assert(sizeof(PickingReadPushConstants) == 16,
+              "must match ReadPushConstants in shaders/picking.slang");
+
 // PushConstants in gbuffer_view.slang: 72 bytes.
 struct GBufferViewPushConstants
 {

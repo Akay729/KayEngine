@@ -56,7 +56,7 @@ HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::Ren
 
     // With where each instance was in the frame before, for the velocity.
     scene.world().each<const scene::MeshInstance, const scene::WorldTransform>(
-        [&](const scene::MeshInstance& source, const scene::WorldTransform& place)
+        [&](scene::Entity entity, const scene::MeshInstance& source, const scene::WorldTransform& place)
         {
             bool shadowOnly = false;
             if (visible != nullptr)
@@ -75,6 +75,7 @@ HiddenFromView fillRenderView(const scene::Scene& scene, f32 aspect, render::Ren
             }
             render::RenderInstance& instance =
                 view.instances.emplace_back(source.mesh(), place.matrix(), place.previous());
+            instance.id = entity.index();
             instance.shadowOnly = shadowOnly;
         });
     return hidden;

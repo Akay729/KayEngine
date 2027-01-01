@@ -12,6 +12,7 @@
 #   cgltf           glTF 2.0 parsing (header only)
 #   GLM             math (header only)
 #   Dear ImGui      the debug interface, built into kay-imgui
+#   ImGuizmo        the handles that move things in kay-editor (tools/editor); with the editor or the tests only
 #   enkiTS          the task scheduler behind kay::JobSystem (engine/core)
 #   xxHash          the hashes of kay/core/Hash.h (engine/core)
 #   yyjson          JSON reading and writing, behind kay::io::Json (engine/io)
@@ -26,8 +27,8 @@
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
 # kay-bc7enc only by kay-import (and the tests, for the decoders), Jolt only by kay-physics, kay-miniaudio only by
-# kay-audio. Each library built into the programs copies its license texts into bin/licenses/
-# (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
+# kay-audio, kay-imguizmo only by kay-editor (and the tests). Each library built into the programs copies its license
+# texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
 include(KayLicenses)
@@ -228,6 +229,22 @@ target_compile_definitions(kay-imgui
     PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
 # Built with the sanitizers too, when they are on, so they also check what the engine asks of ImGui.
 target_link_libraries(kay-imgui PRIVATE kay-sanitizers)
+
+# ImGuizmo, the handles that move, turn and scale a node in kay-editor: only tools/editor/src/Gizmo.cpp
+# includes its header. Its CMake project stays out of the build (SOURCE_SUBDIR, as for GLM): the library is one
+# file, and the other tools that come with it are left out.
+if(KAY_BUILD_EDITOR OR KAY_BUILD_TESTS)
+    FetchContent_Declare(imguizmo
+        URL https://github.com/CedricGuillemet/ImGuizmo/archive/refs/tags/1.10.tar.gz
+        URL_HASH SHA256=a467155ee60a262430478a06c6534ab56fe62b053b896308581f5aa7057f5094
+        SOURCE_SUBDIR kay-no-cmake-project
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(imguizmo)
+    kay_add_license(NAME ImGuizmo VERSION 1.10 TERMS "MIT" SOURCE_DIR "${imguizmo_SOURCE_DIR}" FILES LICENSE)
+    add_library(kay-imguizmo STATIC "${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp")
+    target_include_directories(kay-imguizmo SYSTEM PUBLIC "${imguizmo_SOURCE_DIR}/src")
+    target_link_libraries(kay-imguizmo PUBLIC kay-imgui PRIVATE kay-sanitizers)
+endif()
 
 # enkiTS, the task scheduler behind kay::JobSystem (engine/core): only engine/core/src/JobSystem.cpp includes
 # its header. Without the C interface and the examples; three task priorities, enkiTS's default.

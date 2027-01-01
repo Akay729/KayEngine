@@ -2,9 +2,13 @@
 #include "OutlinerPanel.h"
 
 #include <algorithm>
+#include <optional>
 #include <unordered_map>
+#include <utility>
 
 #include <imgui.h>
+
+#include "Selection.h"
 
 namespace kay::editor
 {
@@ -84,7 +88,50 @@ void OutlinerPanel::findRows(const scene::Level& level, std::string_view filter,
     }
 }
 
-void OutlinerPanel::draw(const scene::Level& level)
+void OutlinerPanel::openParents(const scene::Level& level, u32 node)
+{
+    std::optional<usize> index = scene::findNode(level, node);
+    while (index && level.nodes[*index].parent != 0)
+    {
+        m_closed.erase(level.nodes[*index].parent);
+        index = scene::findNode(level, level.nodes[*index].parent);
+    }
+}
+
+void OutlinerPanel::click(const scene::Level& level, usize row, Selection& selection) const
+{
+    const auto idOf = [&](usize index)
+    {
+        return level.nodes[m_rows[index].index].id;
+    };
+    const u32 clicked = idOf(row);
+    if (ImGui::GetIO().KeyCtrl)
+    {
+        selection.toggle(clicked);
+        return;
+    }
+    usize active = row;
+    if (ImGui::GetIO().KeyShift)
+    {
+        for (usize i = 0; i < m_rows.size(); ++i)
+        {
+            active = idOf(i) == selection.active() ? i : active;
+        }
+    }
+    // The active one stays so: another click with Shift starts from it again.
+    std::vector<u32> chosen;
+    for (usize i = std::min(active, row); i <= std::max(active, row); ++i)
+    {
+        if (i != active)
+        {
+            chosen.push_back(idOf(i));
+        }
+    }
+    chosen.push_back(idOf(active));
+    selection.set(std::move(chosen));
+}
+
+void OutlinerPanel::draw(const scene::Level& level, Selection& selection)
 {
     if (!ImGui::Begin(kWindowName))
     {
@@ -93,14 +140,29 @@ void OutlinerPanel::draw(const scene::Level& level)
     }
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##filter", "Search", m_filter.data(), m_filter.size());
+    const bool reveal = selection.active() != m_shownActive && selection.active() != 0;
+    if (reveal)
+    {
+        openParents(level, selection.active());
+    }
     findRows(level, m_filter.data(), m_closed, m_rows);
 
     if (ImGui::BeginChild("Nodes"))
     {
+        int revealed = -1;
+        for (usize i = 0; reveal && i < m_rows.size(); ++i)
+        {
+            revealed = level.nodes[m_rows[i].index].id == selection.active() ? static_cast<int>(i) : revealed;
+        }
+        std::optional<usize> clicked;
         const f32 indent = ImGui::GetTreeNodeToLabelSpacing();
         // Only the rows in sight are drawn: a level has hundreds of nodes.
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(m_rows.size()));
+        if (revealed >= 0)
+        {
+            clipper.IncludeItemByIndex(revealed);
+        }
         while (clipper.Step())
         {
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
@@ -120,6 +182,10 @@ void OutlinerPanel::draw(const scene::Level& level)
                 {
                     flags |= ImGuiTreeNodeFlags_Leaf;
                 }
+                if (selection.contains(node.id))
+                {
+                    flags |= ImGuiTreeNodeFlags_Selected;
+                }
                 ImGui::SetNextItemOpen(row.open);
                 const bool open = ImGui::TreeNodeEx("##node", flags, "%s",
                                                     node.name.empty() ? "(no name)" : node.name.c_str());
@@ -134,6 +200,14 @@ void OutlinerPanel::draw(const scene::Level& level)
                         m_closed.insert(node.id);
                     }
                 }
+                if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+                {
+                    clicked = static_cast<usize>(i);
+                }
+                if (i == revealed && !ImGui::IsItemVisible())
+                {
+                    ImGui::SetScrollHereY();
+                }
                 const char* const kind = kindOf(node);
                 ImGui::SameLine(right - ImGui::CalcTextSize(kind).x);
                 ImGui::TextDisabled("%s", kind);
@@ -144,8 +218,13 @@ void OutlinerPanel::draw(const scene::Level& level)
                 ImGui::PopID();
             }
         }
+        if (clicked)
+        {
+            click(level, *clicked, selection);
+        }
     }
     ImGui::EndChild();
+    m_shownActive = selection.active();
     ImGui::End();
 }
 

@@ -24,7 +24,8 @@ struct HiddenFromView
 };
 
 // Fills `view` from `scene`: the camera, for a target whose width / height is `aspect`, with its exposure
-// value; every mesh instance, with its world transform of the frame before (WorldTransform::previous);
+// value; every mesh instance, with its world transform of the frame before (WorldTransform::previous) and the
+// index of its entity (Entity::index) as its id;
 // every light, with its position and direction in world space. World transforms are those of the last
 // Scene::updateTransforms. The camera of the frame before is the program's
 // (RenderCamera::previousClipFromWorld). The view is cleared first, and its lists keep their memory from

@@ -191,3 +191,17 @@ TEST_CASE("editor::Editor: it remembers the level that was open last")
     CHECK(fixture.editor->openLastLevel());
     CHECK(fixture.editor->document().file() == fixture.levelPath());
 }
+
+TEST_CASE("editor::EditorPreferences: what is written is read again")
+{
+    const kay::tests::EditorContent content;
+    kay::editor::EditorPreferences preferences;
+    preferences.lastLevel = "/levels/room.level.json";
+    preferences.gizmo.snap = true;
+    preferences.gizmo.rotateStep = 5.0f;
+    preferences.markers = false;
+    CHECK((kay::editor::loadPreferences(content.files, "user:/editor.json") ==
+           kay::editor::EditorPreferences{}));
+    REQUIRE(kay::editor::savePreferences(content.files, "user:/editor.json", preferences));
+    CHECK((kay::editor::loadPreferences(content.files, "user:/editor.json") == preferences));
+}

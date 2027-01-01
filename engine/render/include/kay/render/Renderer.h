@@ -11,6 +11,7 @@
 #include "kay/render/ExposurePass.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/LightClustersPass.h"
+#include "kay/render/PickingPass.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/render/RenderView.h"
@@ -36,6 +37,9 @@ struct RendererDesc
     // Draws the final image a second time into FrameResult::capture, which can be read back, as the
     // backbuffer cannot: the pass "Capture", one more in the frame.
     bool capture = false;
+    // Can tell what is under a point of the image (Renderer::pick), for the programs where one chooses things
+    // with the pointer.
+    bool picking = false;
 };
 
 // The format of FrameResult::capture: the colors in sRGB, as a screen shows them.
@@ -88,6 +92,7 @@ struct FrameResult
 // "Tonemap", which lays them over the final image. "Shadow" draws the shadow map of a spot light before
 // "Lighting". The antialiasing is "TAA", between "Transparent" and "Exposure", or the MSAA: a G-buffer with
 // more samples per pixel, which "GBuffer" resolves and "Lighting" reads sample by sample on the edges.
+// Renderer::pick adds "Picking" and "PickingRead" to one frame.
 class Renderer
 {
 public:
@@ -123,6 +128,13 @@ public:
                                                       const RenderView& view, const GpuAssets& assets,
                                                       const RenderSettings& settings,
                                                       DebugDraw* debugDraw = nullptr);
+
+    // Asks what the next addFrame will show at `position`, in pixels from the top left corner of its output
+    // (the center of the first pixel is at 0.5): takePick gives the answer, once, rhi::kFramesInFlight frames
+    // later. Another question before then takes the place of the one that is waiting for a frame. It adds the
+    // passes "Picking" and "PickingRead" to that frame alone. With RendererDesc::picking only (assert).
+    void pick(const math::Vec2& position);
+    [[nodiscard]] std::optional<PickResult> takePick();
 
     // About the last addFrame: the draw calls of the pass "GBuffer", one for each part of a mesh; the parts
     // it left out because the camera does not see them (RenderSettings::frustumCulling); the instances of the

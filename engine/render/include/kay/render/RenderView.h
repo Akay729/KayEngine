@@ -46,6 +46,8 @@ struct RenderInstance
     // `world` in the frame before, for the velocity. nullopt when the instance did not exist then: as
     // `world`.
     std::optional<math::Mat4> previousWorld;
+    // The program's own number for who it is, which Renderer::takePick gives back.
+    u32 id = 0;
     // The camera cannot see it, as an object in a room behind a wall, but the light that casts the shadow
     // can: only the shadow map has it (ShadowPass).
     bool shadowOnly = false;

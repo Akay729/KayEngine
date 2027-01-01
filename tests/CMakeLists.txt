@@ -101,6 +101,7 @@ add_executable(kay-tests
     render/RenderCVarsTests.cpp
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
+    render/PickingTests.cpp
     render/RendererTests.cpp
     render/ShadowTests.cpp
     render/TaaTests.cpp
@@ -126,7 +127,10 @@ add_executable(kay-tests
     rhi/UploadTests.cpp
     editor/EditorDocumentTests.cpp
     editor/EditorTests.cpp
+    editor/NodeMoveTests.cpp
     editor/OutlinerPanelTests.cpp
+    editor/SelectionTests.cpp
+    editor/ViewportToolsTests.cpp
     sandbox/ContentReloaderTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/GameLoopTests.cpp
@@ -158,7 +162,7 @@ add_executable(kay-tests
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
             kay::physics kay::audio kay::game kay::import SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
-            kay-warnings kay-sanitizers kay-architecture)
+            kay-imguizmo kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
@@ -190,10 +194,15 @@ target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/s
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src/Editor.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorDocument.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/EditorPreferences.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/Gizmo.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/LevelScene.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/Markers.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/ModelLibrary.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/NodeMove.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/editor/src/OutlinerPanel.cpp"
-                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/ViewportPanel.cpp")
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/Selection.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/ViewportPanel.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/editor/src/ViewportTools.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/editor/src")
 # The records of a package, which the tests change to make one that is wrong.
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/engine/io/src")

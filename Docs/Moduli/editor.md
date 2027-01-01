@@ -1,6 +1,6 @@
 # editor
 
-> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Selezione e gizmo (M13.2), annulla, ripeti e ispettore (M13.3) e "gioca nell'editor" (M13.4) arrivano nelle prossime sotto-tappe di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
+> **Stato: parziale.** `kay-editor` apre un livello, lo mostra come lo disegna il gioco, ci si muove dentro e lo salva (M13.1). Oggetti e luci si scelgono con un clic e si spostano con i gizmo (M13.2). Annulla, ripeti e ispettore (M13.3) e "gioca nell'editor" (M13.4) arrivano nelle prossime sotto-tappe di M13 ([TODO.md](../../TODO.md)). L'editor completo, con prefab, celle e browser degli asset, è proposto per la v0.6 (M29).
 
 | | |
 | --- | --- |
@@ -37,8 +37,8 @@ Esce con codice 1 anche quando la validation o il loader Vulkan hanno segnalato 
 
 | Finestra | Cosa mostra |
 | --- | --- |
-| Viewport | la vista 3D, disegnata dallo stesso [`Renderer`](render.md#il-frame-standard) del gioco in un'immagine grande quanto la finestra |
-| Outliner | i nodi del livello ad albero, con il loro tipo; la riga in alto cerca un nome, e allora i nodi trovati stanno uno sotto l'altro |
+| Viewport | la vista 3D, disegnata dallo stesso [`Renderer`](render.md#il-frame-standard) del gioco in un'immagine grande quanto la finestra; in alto a sinistra gli strumenti |
+| Outliner | i nodi del livello ad albero, con il loro tipo; un clic li sceglie, e chi si sceglie nella vista si vede anche qui. La riga in alto cerca un nome, e allora i nodi trovati stanno uno sotto l'altro |
 | Inspector | il nodo scelto: per ora vuota, si riempie in M13.3 |
 | KayEngine | il [pannello di debug](render.md#il-pannello) del gioco: tempi di ogni pass, ultimi frame, memoria, impostazioni; in fondo i numeri del livello e il posto della camera |
 | Console | il log e le [variabili](render.md#la-console) |
@@ -50,10 +50,28 @@ Si spostano e si agganciano trascinando il loro titolo. I posti restano da un av
 | Comando | Cosa fa |
 | --- | --- |
 | Tasto destro tenuto nel Viewport | gira la camera; intanto W A S D la muovono, Q ed E la abbassano e la alzano, Shift va più veloce |
+| Clic nel Viewport | sceglie ciò che si vede lì; nel vuoto non sceglie niente. Con Ctrl aggiunge a ciò che è scelto, o toglie |
+| Clic nell'Outliner | sceglie il nodo; con Ctrl aggiunge o toglie, con Shift prende anche tutti quelli in mezzo |
+| W, E, R | il gizmo sposta, ruota o scala |
+| F | porta la camera davanti a ciò che è scelto |
+| Esc | non sceglie niente |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | livello nuovo, apri, salva, salva con nome |
 | Ctrl+Q | esce |
 
 I tasti della camera sono in `content/input/editor.json`, con il formato di quelli del gioco ([game](game.md)). Un gamepad muove la camera anche senza tenere premuto niente.
+
+### Spostare le cose
+
+Il gizmo sta sul nodo scelto per ultimo: si trascina una freccia per andare lungo un asse, un quadratino per muoversi su un piano, il centro per seguire il puntatore.
+
+- **Assi:** il pulsante World/Local della barra passa dagli assi del mondo a quelli del nodo. La scala va sempre lungo quelli del nodo.
+- **Passi:** con Snap acceso il movimento va a scatti, grandi quanto dice la casella accanto, una per strumento. Ctrl tenuto premuto durante il movimento fa il contrario di Snap.
+- **Più nodi insieme** si muovono come un blocco solo, attorno al gizmo. Un figlio scelto insieme al suo genitore si muove una volta sola.
+- **Dove sta il gizmo:** sull'origine del nodo. Se l'origine è lontana dalla sua mesh, il gizmo sta al centro della mesh: nella stanza di prova succede a 25 nodi su 72, che hanno tutti l'origine nel centro del mondo.
+
+Luci e nodi vuoti non hanno niente da mostrare, quindi la vista ci mette un segno: una sfera con la direzione della luce, o tre assi. Si cliccano come il resto, e `Window > Markers` li nasconde. Ciò che è scelto ha un box attorno, che le superfici davanti nascondono.
+
+Strumento, passi e segni restano da un avvio all'altro.
 
 ### Aprire e salvare
 
@@ -72,6 +90,11 @@ I tasti della camera sono in `content/input/editor.json`, con il formato di quel
 | `LevelScene` | la `scene::Scene` che lo mostra: segue il documento, aggiornando ciò che è cambiato o rifacendosi da capo quando cambiano nodi, mesh o stanze |
 | `ModelLibrary` | i modelli cotti che il livello usa, interi e sulla GPU |
 | `ViewportPanel` | l'immagine della vista 3D, che si rifà quando la finestra cambia dimensione |
+| `Selection` | i nodi scelti, e quello scelto per ultimo |
+| `NodeMove` | sposta i nodi scelti come un blocco, e ridà a ciascuno la sua posa rispetto al genitore |
+| `Gizmo` | ImGuizmo, l'unico file che la conosce |
+| `Markers` | i segni di luci e nodi vuoti, e il raggio che li trova |
+| `ViewportTools` | la barra, i tasti e i clic della vista; il `Renderer` dice [che cosa c'è sotto il puntatore](render.md#scegliere-con-il-puntatore) |
 | `OutlinerPanel` | l'albero dei nodi: disegna solo le righe in vista |
 | `EditorPreferences` | ciò che l'editor ricorda di chi lo usa |
 | `Editor` | li mette insieme: menu, finestre, camera, frame |

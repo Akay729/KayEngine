@@ -28,6 +28,7 @@
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/LightingPass.h"
+#include "kay/render/PickingPass.h"
 #include "kay/render/ShadowPass.h"
 #include "kay/render/TaaPass.h"
 #include "kay/render/TonemapPass.h"
@@ -61,6 +62,8 @@ struct Renderer::Impl
     std::optional<DebugDrawPass> debugDrawPass;
     std::optional<ShadowPass> shadowPass;
     std::optional<TaaPass> taaPass;
+    std::optional<PickingPass> pickingPass; // with RendererDesc::picking
+    std::optional<math::Vec2> pickPosition; // for the next addFrame
     u32 frameNumber = 0;
     // The sample counts every target of the G-buffer supports (msaaSampleCounts); the count of the last
     // frame; and the last MsaaSettings::samples asked for, to warn once each time an unsupported one comes.
@@ -184,11 +187,23 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     taaDesc.shaderPath = taaPath;
     taaDesc.extraUsage = desc.extraUsage;
     impl->taaPass = TaaPass::create(device, taaDesc);
+    if (desc.picking)
+    {
+        PickingPassDesc pickingDesc;
+        pickingDesc.shaderPath = desc.shaderFolder / "picking.spv";
+        const std::optional<std::vector<std::byte>> pickingShader = readBinaryFile(pickingDesc.shaderPath);
+        if (!pickingShader)
+        {
+            return std::nullopt; // readBinaryFile has logged why
+        }
+        pickingDesc.shader = *pickingShader;
+        impl->pickingPass = PickingPass::create(device, pickingDesc);
+    }
     impl->supportedSamples = msaaSampleCounts(device);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass ||
         !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
         !impl->exposurePass || !impl->tonemapPass || (desc.capture && !impl->capturePass) ||
-        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass)
+        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass || (desc.picking && !impl->pickingPass))
     {
         return std::nullopt; // the device has logged why
     }
@@ -296,6 +311,16 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     gbufferParams.velocityOfMovingPartsOnly = taa;
     impl.gbufferPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets, gbufferParams);
     impl.cullingMilliseconds = cullingStopwatch.elapsedMilliseconds();
+    if (impl.pickingPass)
+    {
+        impl.pickingPass->beginFrame();
+        if (const std::optional<math::Vec2> position = std::exchange(impl.pickPosition, std::nullopt))
+        {
+            impl.pickingPass->addPasses(graph, *impl.geometry, view, assets,
+                                        view.camera.projection * view.camera.view, *position, output.size,
+                                        gbufferParams.detail);
+        }
+    }
     // The shadow of the first spot light that casts one among those the pass "Lighting" uses: the depth seen
     // from the light, which "Lighting" compares with the points of the image and the view "Shadow map"
     // shows. Only when one of them needs it.
@@ -517,6 +542,20 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.capturePass->addPass(graph, result.image, result.capture, tonemapParams, kCapturePassName);
     }
     return result;
+}
+
+void Renderer::pick(const math::Vec2& position)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    KAY_ASSERT_MSG(m_impl->pickingPass.has_value(), "Renderer::pick without RendererDesc::picking");
+    m_impl->pickPosition = position;
+}
+
+std::optional<PickResult> Renderer::takePick()
+{
+    KAY_ASSERT(m_impl != nullptr);
+    KAY_ASSERT_MSG(m_impl->pickingPass.has_value(), "Renderer::takePick without RendererDesc::picking");
+    return m_impl->pickingPass->takeResult();
 }
 
 u32 Renderer::drawCount() const

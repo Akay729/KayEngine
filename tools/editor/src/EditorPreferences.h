@@ -4,6 +4,7 @@
 #include <string>
 #include <string_view>
 
+#include "Gizmo.h"
 #include "kay/core/Reflection.h"
 
 namespace kay::io
@@ -19,8 +20,13 @@ namespace kay::editor
 struct EditorPreferences
 {
     std::string lastLevel; // its file on the disk, in UTF-8; empty: none
+    GizmoSettings gizmo;
+    bool markers = true; // in the 3D view, where the nodes without a mesh are
+
+    [[nodiscard]] bool operator==(const EditorPreferences& other) const = default;
 };
 
+KAY_DESCRIBED(GizmoSettings);
 KAY_DESCRIBED(EditorPreferences);
 
 // Those in the file `path`, such as "user:/editor.json". Without a file, or with one that cannot be read,

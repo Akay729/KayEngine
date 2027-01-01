@@ -66,6 +66,17 @@ bool EditorDocument::saveAs(const std::filesystem::path& file)
     return true;
 }
 
+void EditorDocument::setPoses(std::span<const NodePose> poses)
+{
+    for (const NodePose& moved : poses)
+    {
+        if (const std::optional<usize> index = scene::findNode(m_level, moved.node))
+        {
+            m_level.nodes[*index].setPose(moved.pose);
+        }
+    }
+}
+
 std::string EditorDocument::name() const
 {
     if (!hasFile())

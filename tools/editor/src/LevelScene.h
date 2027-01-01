@@ -37,6 +37,8 @@ public:
 
     // The entity of a node; invalid when there is none.
     [[nodiscard]] scene::Entity entity(u32 node) const;
+    // The node of the entity with this index (render::RenderInstance::id); 0 when there is none.
+    [[nodiscard]] u32 nodeOf(u32 entityIndex) const;
     // Around all the meshes, in the world; empty without any.
     [[nodiscard]] math::Aabb bounds() const;
     // How many times the scene has been made again.
@@ -51,6 +53,7 @@ private:
     u32 m_libraryGeneration = 0;
     std::vector<scene::Entity> m_entities;    // of each node, in their order
     std::unordered_map<u32, usize> m_indices; // of the nodes, by id
+    std::unordered_map<u32, u32> m_nodes;     // their ids, by the index of the entity
     u32 m_generation = 0;
 };
 

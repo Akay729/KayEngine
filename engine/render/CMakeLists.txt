@@ -28,6 +28,7 @@ target_sources(kay-render
         src/Renderer.cpp
         src/RenderSettings.cpp
         src/SceneLights.h
+        src/PickingPass.cpp
         src/ShadowPass.cpp
         src/TaaPass.cpp
         src/TexturePool.cpp
@@ -59,6 +60,7 @@ target_sources(kay-render
             include/kay/render/Renderer.h
             include/kay/render/RenderSettings.h
             include/kay/render/RenderView.h
+            include/kay/render/PickingPass.h
             include/kay/render/ShadowPass.h
             include/kay/render/TaaPass.h
             include/kay/render/TexturePool.h

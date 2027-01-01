@@ -109,9 +109,11 @@ void LevelScene::rebuild(const scene::Level& level, const ModelLibrary& library)
     m_scene->camera() = camera;
     m_entities = addLevel(*m_scene, level, library);
     m_indices.clear();
+    m_nodes.clear();
     for (usize i = 0; i < level.nodes.size(); ++i)
     {
         m_indices.emplace(level.nodes[i].id, i);
+        m_nodes.emplace(m_entities[i].index(), level.nodes[i].id);
     }
     m_libraryGeneration = library.generation();
     m_level.nodes = level.nodes;
@@ -153,6 +155,12 @@ scene::Entity LevelScene::entity(u32 node) const
 {
     const auto found = m_indices.find(node);
     return found == m_indices.end() ? scene::Entity{} : m_entities[found->second];
+}
+
+u32 LevelScene::nodeOf(u32 entityIndex) const
+{
+    const auto found = m_nodes.find(entityIndex);
+    return found == m_nodes.end() ? 0 : found->second;
 }
 
 math::Aabb LevelScene::bounds() const
