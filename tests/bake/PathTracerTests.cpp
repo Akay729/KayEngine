@@ -15,6 +15,7 @@
 #include <doctest/doctest.h>
 
 #include "kay/assets/Image.h"
+#include "kay/assets/LightProbes.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/bake/Denoiser.h"
 #include "kay/bake/LightmapAtlas.h"
@@ -25,6 +26,7 @@
 #include "kay/core/Guid.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/math/SphericalHarmonics.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
@@ -34,6 +36,7 @@ using kay::f32;
 using kay::f64;
 using kay::u16;
 using kay::u32;
+using kay::u8;
 using kay::usize;
 using kay::assets::AlphaMode;
 using kay::assets::BakeMode;
@@ -46,6 +49,8 @@ using kay::bake::LightmapImage;
 using kay::bake::LightmapTexel;
 using kay::bake::PathTracer;
 using kay::bake::PathTracerSettings;
+using kay::bake::ProbeLight;
+using kay::bake::ProbePoint;
 using kay::bake::StillScene;
 using kay::bake::TexelLight;
 using kay::math::kPi;
@@ -167,7 +172,8 @@ struct Model
 struct Work
 {
     std::vector<RenderLight> lights;
-    std::vector<LightmapTexel> texels;
+    std::vector<LightmapTexel> texels; // for lightOf
+    std::vector<ProbePoint> probes;    // for probesOf
     PathTracerSettings settings;
     Mat4 world{1.0f}; // of the model
     bool emits = true;
@@ -175,8 +181,11 @@ struct Work
     u32 raysPerDispatch = 1u << 20;
 };
 
-[[nodiscard]] std::vector<TexelLight> lightOf(kay::rhi::Device& device, const SceneAsset& asset,
-                                              const Work& work)
+// Calls `read` with the path tracer once all the light is there: that of the texels, or that of the probes if
+// there are any.
+template <typename Read>
+[[nodiscard]] auto traced(kay::rhi::Device& device, const SceneAsset& asset, const Work& work,
+                          const Read& read)
 {
     const auto shader = kay::readBinaryFile(std::filesystem::path(KAY_SHADER_DIR) / "path_tracer.spv");
     REQUIRE(shader.has_value());
@@ -193,7 +202,7 @@ struct Work
     desc.settings = work.settings;
     std::optional<PathTracer> tracer = PathTracer::create(device, desc, assets, scene);
     REQUIRE(tracer.has_value());
-    REQUIRE(tracer->begin(work.texels));
+    REQUIRE((work.probes.empty() ? tracer->begin(work.texels) : tracer->beginProbes(work.probes)));
     while (!tracer->isDone(work.samples))
     {
         REQUIRE(device.submitImmediate(
@@ -205,11 +214,33 @@ struct Work
                 }
             }));
     }
-    std::optional<std::vector<TexelLight>> light = tracer->readLight();
+    auto light = read(*tracer);
     REQUIRE(light.has_value());
-    REQUIRE(light->size() == work.texels.size());
+    REQUIRE(light->size() == (work.probes.empty() ? work.texels.size() : work.probes.size()));
     return std::move(*light);
 }
+
+[[nodiscard]] std::vector<TexelLight> lightOf(kay::rhi::Device& device, const SceneAsset& asset,
+                                              const Work& work)
+{
+    return traced(device, asset, work, [](PathTracer& tracer) { return tracer.readLight(); });
+}
+
+[[nodiscard]] std::vector<ProbeLight> probesOf(kay::rhi::Device& device, const SceneAsset& asset,
+                                               const Work& work)
+{
+    return traced(device, asset, work, [](PathTracer& tracer) { return tracer.readProbes(); });
+}
+
+// The six sides of a box, then two that look across.
+const std::array<Vec3, 8> kSides = {Vec3(1.0f, 0.0f, 0.0f),
+                                    Vec3(-1.0f, 0.0f, 0.0f),
+                                    Vec3(0.0f, 1.0f, 0.0f),
+                                    Vec3(0.0f, -1.0f, 0.0f),
+                                    Vec3(0.0f, 0.0f, 1.0f),
+                                    Vec3(0.0f, 0.0f, -1.0f),
+                                    glm::normalize(Vec3(1.0f, 2.0f, -1.0f)),
+                                    glm::normalize(Vec3(-3.0f, 0.5f, 1.0f))};
 
 void checkNoMessages(const kay::rhi::Device& device)
 {
@@ -768,6 +799,204 @@ TEST_CASE("bake::PathTracer: with the denoiser a few samples are as good as many
     // The reference has a noise of its own: an eighth of that of 16 samples.
     CHECK(errorOf(denoised) < 0.08);
     CHECK(errorOf(denoised) < 0.2 * errorOf(noisy));
+    checkNoMessages(*device);
+}
+
+TEST_CASE("bake::PathTracer: a probe in a uniform closed box has the light of the furnace on every side")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    const Vec3 albedo(0.5f, 0.8f, 0.0f);
+    const Vec3 emitted(1.0f, 0.25f, 3.0f);
+    Model box({colored(albedo, emitted)});
+    const Vec3 half(2.0f, 1.5f, 3.0f);
+    addRoom(box.mesh(), half, 0);
+    Work work;
+    work.probes = {{{0.3f, -1.0f, 0.2f}, 2.0f}, {{-1.5f, 0.9f, 2.1f}, 10.0f}};
+    work.settings.bounces = 5;
+    work.settings.sureBounces = 5;
+    work.samples = 512;
+    const std::vector<ProbeLight> probes = probesOf(*device, box.asset, work);
+    for (usize i = 0; i < probes.size(); ++i)
+    {
+        CAPTURE(i);
+        const ProbeLight& probe = probes[i];
+        for (const Vec3& side : kSides)
+        {
+            const Vec3 illuminance = kay::math::valueAt(probe.indirect, side);
+            for (int c = 0; c < 3; ++c)
+            {
+                CAPTURE(c);
+                const f32 expected =
+                    kPi * emitted[c] * (1.0f - std::pow(albedo[c], 5.0f)) / (1.0f - albedo[c]);
+                CHECK(illuminance[c] == doctest::Approx(expected).epsilon(0.01));
+            }
+        }
+        CHECK(probe.insideFraction == 0.0f);
+        // How far the walls are, along the longest axis of each direction.
+        for (int z = -1; z <= 1; ++z)
+        {
+            for (int y = -1; y <= 1; ++y)
+            {
+                for (int x = -1; x <= 1; ++x)
+                {
+                    const Vec3 way(static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(z));
+                    f32 distance = work.probes[i].range;
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        if (way[axis] != 0.0f)
+                        {
+                            distance =
+                                std::min(distance, half[axis] - way[axis] * work.probes[i].position[axis]);
+                        }
+                    }
+                    CAPTURE(x);
+                    CAPTURE(y);
+                    CAPTURE(z);
+                    const u8 stored = probe.distances[kay::assets::probeDirection(x, y, z)];
+                    CHECK(std::abs(static_cast<f32>(stored) * work.probes[i].range / 255.0f - distance) <
+                          work.probes[i].range / 255.0f);
+                }
+            }
+        }
+    }
+    checkNoMessages(*device);
+}
+
+TEST_CASE("bake::PathTracer: a probe has the light of the lamps that are baked and not that of the others")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    // A black room, so that there is only what comes straight from the lamp, with a screen under the lamp.
+    Model room({colored(Vec3(0.0f))});
+    addRoom(room.mesh(), Vec3(3.0f), 0);
+    addQuad(room.mesh(), {1.0f, 0.0f, -0.5f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, 0);
+    room.asset.materials[0].doubleSided = true;
+    Work work;
+    RenderLight& lamp = work.lights.emplace_back();
+    lamp.position = Vec3(0.0f, 2.0f, 0.0f);
+    lamp.intensity = 100.0f;
+    lamp.bakeMode = BakeMode::Baked;
+    // Under the lamp, and behind the screen.
+    work.probes = {{{0.0f, 0.0f, 0.0f}, 1.0f}, {{2.0f, -1.0f, 0.0f}, 1.0f}};
+    work.samples = 4;
+    const std::vector<ProbeLight> baked = probesOf(*device, room.asset, work);
+    // 100 cd from 2 m are 25 lux, which the harmonics make a little more on the side of the lamp.
+    CHECK(kay::math::valueAt(baked[0].direct, {0.0f, 1.0f, 0.0f}).x ==
+          doctest::Approx(25.0f * 1.0625f).epsilon(1e-3));
+    CHECK(std::abs(kay::math::valueAt(baked[0].direct, {0.0f, -1.0f, 0.0f}).x) < 25.0f * 0.07f);
+    CHECK((baked[1].direct == kay::math::SphericalHarmonics{}));
+    lamp.bakeMode = BakeMode::Mixed;
+    const std::vector<ProbeLight> mixed = probesOf(*device, room.asset, work);
+    CHECK((mixed[0].direct == kay::math::SphericalHarmonics{}));
+    checkNoMessages(*device);
+}
+
+TEST_CASE("bake::PathTracer: the sky gives a probe in the open the same light on every side")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    Model far({colored(Vec3(0.5f))});
+    addQuad(far.mesh(), {500.0f, 0.0f, 0.0f}, {0.1f, 0.0f, 0.0f}, {0.0f, 0.1f, 0.0f}, 0);
+    Work work;
+    work.probes = {{{0.0f, 0.0f, 0.0f}, 1.0f}};
+    work.settings.sky = Vec3(10.0f, 20.0f, 40.0f);
+    work.samples = 1024;
+    const ProbeLight probe = probesOf(*device, far.asset, work)[0];
+    for (const Vec3& side : kSides)
+    {
+        const Vec3 illuminance = kay::math::valueAt(probe.indirect, side);
+        for (int c = 0; c < 3; ++c)
+        {
+            CHECK(illuminance[c] == doctest::Approx(kPi * work.settings.sky[c]).epsilon(0.005));
+        }
+    }
+    CHECK(probe.insideFraction == 0.0f);
+    CHECK(probe.distances[kay::assets::probeDirection(1, 0, 0)] == 255);
+    checkNoMessages(*device);
+}
+
+TEST_CASE("bake::PathTracer: a probe inside something knows it")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    // A room seen from the outside is a solid box: its surfaces look inward, so the box is turned inside out.
+    Model box({colored(Vec3(0.5f))});
+    addRoom(box.mesh(), Vec3(1.0f), 0);
+    for (usize i = 0; i < box.mesh().indices.size(); i += 3)
+    {
+        std::swap(box.mesh().indices[i], box.mesh().indices[i + 1]);
+    }
+    for (MeshPart& part : box.mesh().parts)
+    {
+        part.closed = true;
+    }
+    Work work;
+    work.probes = {{{0.0f, 0.0f, 0.0f}, 1.0f}, {{0.9f, -0.9f, 0.9f}, 1.0f}, {{1.1f, 0.0f, 0.0f}, 1.0f}};
+    work.settings.sky = Vec3(1.0f);
+    work.samples = 64;
+    const std::vector<ProbeLight> probes = probesOf(*device, box.asset, work);
+    CHECK(probes[0].insideFraction == 1.0f);
+    CHECK(probes[1].insideFraction == 1.0f);
+    CHECK(probes[2].insideFraction == 0.0f);
+    checkNoMessages(*device);
+}
+
+TEST_CASE(
+    "bake::PathTracer: the light of a probe does not depend on how the work is split and its noise is low")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    // A room with a lamp panel in its ceiling: what a probe sees of it, and what the walls send back.
+    Model room({colored(Vec3(0.7f)), colored(Vec3(0.0f), Vec3(100.0f))});
+    addRoom(room.mesh(), Vec3(2.0f, 1.5f, 2.0f), 0);
+    addQuad(room.mesh(), {-0.3f, 1.49f, -0.3f}, {0.6f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.6f}, 1);
+    Work work;
+    work.probes.assign(256, ProbePoint{{0.5f, 0.2f, -0.3f}, 1.0f}); // the same place, other samples
+    work.samples = 2048;                                            // those of a level with 256
+    const std::vector<ProbeLight> probes = probesOf(*device, room.asset, work);
+    work.raysPerDispatch = 100000;
+    const std::vector<ProbeLight> split = probesOf(*device, room.asset, work);
+    usize different = 0;
+    for (usize i = 0; i < probes.size(); ++i)
+    {
+        different += probes[i].indirect == split[i].indirect ? 0u : 1u;
+    }
+    CHECK(different == 0);
+    f64 brightest = 0.0;
+    f64 noisiest = 0.0;
+    for (const Vec3& side : kSides)
+    {
+        f64 sum = 0.0;
+        f64 squares = 0.0;
+        for (const ProbeLight& probe : probes)
+        {
+            const f64 light = f64{kay::math::valueAt(probe.indirect, side).x};
+            sum += light;
+            squares += light * light;
+        }
+        const auto count = static_cast<f64>(probes.size());
+        const f64 average = sum / count;
+        brightest = std::max(brightest, average);
+        noisiest = std::max(noisiest, std::sqrt(std::max(squares / count - average * average, 0.0)));
+    }
+    MESSAGE("noise of a probe: " << noisiest << " lx of " << brightest);
+    CHECK(noisiest < 0.09 * brightest);
     checkNoMessages(*device);
 }
 

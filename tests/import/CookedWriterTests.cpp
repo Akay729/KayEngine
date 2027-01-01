@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <random>
@@ -23,6 +24,7 @@
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/CookedRecords.h"
 #include "kay/assets/Ktx2.h"
+#include "kay/assets/LightProbes.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/assets/SphereGrid.h"
@@ -38,6 +40,7 @@
 #include "kay/io/FileSystem.h"
 #include "kay/io/Json.h"
 #include "kay/math/Math.h"
+#include "kay/math/SphericalHarmonics.h"
 #include "kay/scene/Level.h"
 
 using kay::f32;
@@ -235,6 +238,8 @@ void sign(CookedKind kind, Bytes& file)
             return kay::scene::readCookedLevel(file, "test").has_value();
         case CookedKind::Lightmaps:
             return kay::assets::readCookedLightmaps(file, "test").has_value();
+        case CookedKind::LightProbes:
+            return kay::assets::readCookedLightProbes(file, "test").has_value();
     }
     return false;
 }
@@ -280,6 +285,22 @@ void sign(CookedKind kind, Bytes& file)
     return lightmaps;
 }
 
+// Two grids, whose probes are all different.
+[[nodiscard]] kay::assets::LightProbes testProbes()
+{
+    kay::assets::LightProbes probes;
+    probes.grids = {{{-1.0f, 0.0f, 2.0f}, {1.0f, 3.0f, 4.0f}, {2, 3, 1}, 0, 1.5f},
+                    {{5.0f, 0.0f, 2.0f}, {6.0f, 1.0f, 3.0f}, {1, 1, 2}, 6, 0.5f}};
+    for (u32 i = 0; i < 8; ++i)
+    {
+        kay::assets::LightProbe& probe = probes.probes.emplace_back();
+        probe.light.fill(static_cast<kay::u16>(0x3C00 + i));
+        probe.distances.fill(static_cast<kay::u8>(200 + i));
+        probe.isInside = i == 3 ? 1 : 0;
+    }
+    return probes;
+}
+
 struct TestFile
 {
     CookedKind kind = CookedKind::Scene;
@@ -294,6 +315,7 @@ struct TestFile
             {CookedKind::Collision, kay::import::writeCookedCollision(testCollision(), kKey)},
             {CookedKind::Level, kay::import::writeCookedLevel(testLevel(), kKey)},
             {CookedKind::Lightmaps, kay::import::writeCookedLightmaps(testLightmaps(), kKey)},
+            {CookedKind::LightProbes, kay::import::writeCookedLightProbes(testProbes(), kKey)},
             {CookedKind::Scene, kay::import::writeCookedScene(scene, newGuids(scene.meshes.size()),
                                                               newGuids(scene.images.size()), kKey)}};
 }
@@ -412,6 +434,57 @@ TEST_CASE("assets::readCookedLightmaps: the lightmaps that were written, and non
     CHECK(isRefused([](Lightmaps& changed) { changed.places[1].y = ~0u; }));
     CHECK(isRefused([](Lightmaps& changed) { changed.places[2].width = 0; }));
     CHECK(isRefused([](Lightmaps& changed) { changed.places[2].node = 5; }));
+}
+
+TEST_CASE("assets::readCookedLightProbes: the probes that were written, and no grid without its own")
+{
+    using kay::assets::LightProbes;
+    const LightProbes probes = testProbes();
+    const std::optional<LightProbes> read =
+        kay::assets::readCookedLightProbes(kay::import::writeCookedLightProbes(probes, kKey), "test");
+    REQUIRE(read.has_value());
+    CHECK((*read == probes));
+    CHECK((read->grids[0].positionOf(1, 2, 0) == Vec3(0.5f, 2.5f, 3.0f)));
+    const auto none =
+        kay::assets::readCookedLightProbes(kay::import::writeCookedLightProbes({}, kKey), "test");
+    REQUIRE(none.has_value());
+    CHECK(none->isEmpty());
+
+    const ExpectedErrors expectedErrors;
+    const auto isRefused = [](const auto& change)
+    {
+        LightProbes changed = testProbes();
+        change(changed);
+        return !kay::assets::readCookedLightProbes(kay::import::writeCookedLightProbes(changed, kKey),
+                                                   "test");
+    };
+    CHECK_FALSE(isRefused([](LightProbes&) {}));
+    CHECK(isRefused([](LightProbes& changed) { changed.probes.pop_back(); }));
+    CHECK(isRefused([](LightProbes& changed) { changed.probes.emplace_back(); }));
+    CHECK(isRefused([](LightProbes& changed) { changed.grids.pop_back(); }));
+    CHECK(isRefused([](LightProbes& changed) { changed.grids[1].first = 5; }));
+    CHECK(isRefused([](LightProbes& changed) { changed.grids[0].counts = {~0u, ~0u, ~0u}; }));
+    CHECK(isRefused([](LightProbes& changed) { changed.grids[0].counts = {0, 3, 1}; }));
+    CHECK(isRefused([](LightProbes& changed) { changed.grids[0].max.y = 0.0f; }));
+    CHECK(isRefused([](LightProbes& changed) { changed.grids[0].range = 0.0f; }));
+    CHECK(isRefused([](LightProbes& changed)
+                    { changed.grids[0].min.x = std::numeric_limits<f32>::quiet_NaN(); }));
+}
+
+TEST_CASE("assets::LightProbe: a light that the format does not hold keeps its color")
+{
+    kay::math::SphericalHarmonics light;
+    light.coefficients[0] = Vec3(200.0f, 100.0f, 1.0f);
+    light.coefficients[4] = Vec3(-20.0f, 0.5f, 0.0f);
+    kay::assets::LightProbe probe;
+    probe.setIlluminance(light);
+    CHECK((probe.illuminance() == light));
+    light *= 1000.0f;
+    probe.setIlluminance(light);
+    const kay::math::SphericalHarmonics less = probe.illuminance();
+    CHECK(less.coefficients[0].x == 65504.0f);
+    CHECK(less.coefficients[0].y == doctest::Approx(32752.0f).epsilon(0.001));
+    CHECK(less.coefficients[4].x == doctest::Approx(-6550.4f).epsilon(0.001));
 }
 
 TEST_CASE("assets::readKtx2: the image that was written, in every format")

@@ -17,6 +17,7 @@
 #include "kay/bake/LightmapGBuffer.h"
 #include "kay/bake/LightmapImage.h"
 #include "kay/bake/LightmapSeams.h"
+#include "kay/bake/ProbeBuilder.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Hash.h"
 #include "kay/core/Log.h"
@@ -24,9 +25,12 @@
 #include "kay/core/Time.h"
 #include "kay/import/Ktx2Writer.h"
 #include "kay/import/TextureBuilder.h"
+#include "kay/math/Bounds.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Level.h"
+#include "kay/scene/LevelLightmaps.h"
+#include "kay/scene/LevelProbes.h"
 
 namespace kay::bake
 {
@@ -128,6 +132,23 @@ bakedPlaces(const scene::Level& level, const assets::SceneAsset& asset, const Li
     return places;
 }
 
+// The box around the meshes of a level that never move.
+[[nodiscard]] math::Aabb stillBounds(const scene::Level& level, const assets::SceneAsset& asset)
+{
+    const std::vector<bool> isStill = scene::stillNodes(level);
+    math::Aabb bounds;
+    for (usize i = 0; i < asset.nodes.size(); ++i)
+    {
+        const assets::Node& node = asset.nodes[i];
+        if (isStill[i] && node.mesh != assets::kNoIndex)
+        {
+            bounds.merge(math::transform(math::matrixFromColumns(node.worldTransform),
+                                         asset.meshes[node.mesh].bounds));
+        }
+    }
+    return bounds;
+}
+
 } // namespace
 
 struct LevelBaker::Impl
@@ -139,16 +160,21 @@ struct LevelBaker::Impl
     LightmapAtlas atlas;
     LightmapGBuffer gBuffer;
     std::vector<std::vector<LightmapSeam>> seams; // a list for each page
+    std::vector<ProbePoint> probes;
     PathTracer tracer;
     Denoiser denoiser;
     Bc6hEncoder encoder;
     import::BakedLightmaps result;
-    StepSize lampStep;   // of the rays toward the lamps alone
-    StepSize bounceStep; // of the others
-    bool pageBegun = false;
+    StepSize lampStep;     // of the rays toward the lamps alone
+    StepSize bounceStep;   // of the others
+    bool hasBegun = false; // the page, or the probes, that come now
+    bool probesDone = false;
     u64 texelsDone = 0; // of the pages that have finished
 
     [[nodiscard]] u32 page() const { return static_cast<u32>(result.pages.size()); }
+    [[nodiscard]] bool pagesDone() const { return page() == atlas.pages.size(); }
+    // For each texel of a page, or for each probe.
+    [[nodiscard]] u32 samplesWanted() const { return pagesDone() ? samples * kProbeSamples : samples; }
 
     [[nodiscard]] std::span<const LightmapTexel> pageTexels() const
     {
@@ -157,6 +183,7 @@ struct LevelBaker::Impl
     }
 
     [[nodiscard]] bool finishPage();
+    [[nodiscard]] bool finishProbes();
 };
 
 // From the samples of the path tracer to the two files of the page.
@@ -205,6 +232,18 @@ bool LevelBaker::Impl::finishPage()
     return true;
 }
 
+bool LevelBaker::Impl::finishProbes()
+{
+    const std::optional<std::vector<ProbeLight>> light = tracer.readProbes();
+    if (!light)
+    {
+        return false; // logged
+    }
+    result.probes = buildLightProbes(result.probes.grids, *light);
+    probesDone = true;
+    return true;
+}
+
 LevelBaker::LevelBaker(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
 LevelBaker::~LevelBaker() = default;
 LevelBaker::LevelBaker(LevelBaker&& other) noexcept = default;
@@ -227,6 +266,16 @@ std::optional<LevelBaker> LevelBaker::create(rhi::Device& device, const render::
         logError("There is nothing to light: no object of the level has a lightmap");
         return std::nullopt;
     }
+    import::BakedLightmaps result;
+    result.places = bakedPlaces(level, asset, *atlas);
+    std::optional<std::vector<assets::LightProbeGrid>> grids =
+        scene::probeGrids(level, stillBounds(level, asset));
+    if (!grids)
+    {
+        return std::nullopt; // logged
+    }
+    std::vector<ProbePoint> probes = probePoints(*grids);
+    result.probes.grids = std::move(*grids);
     PathTracerDesc tracerDesc;
     tracerDesc.shader = desc.pathTracer;
     tracerDesc.settings = desc.light;
@@ -240,17 +289,15 @@ std::optional<LevelBaker> LevelBaker::create(rhi::Device& device, const render::
     }
     LightmapGBuffer gBuffer = buildLightmapGBuffer(*atlas, asset, &jobs);
     std::vector<std::vector<LightmapSeam>> seams = findLightmapSeams(*atlas, asset);
-    import::BakedLightmaps result;
-    result.places = bakedPlaces(level, asset, *atlas);
     return LevelBaker(std::unique_ptr<Impl>(new Impl{
         device, jobs, desc.samples, 1.0f / level.lightmaps.texelsPerMeter, std::move(*atlas),
-        std::move(gBuffer), std::move(seams), std::move(*tracer), std::move(*denoiser), std::move(*encoder),
-        std::move(result), StepSize(desc.stepSeconds), StepSize(desc.stepSeconds)}));
+        std::move(gBuffer), std::move(seams), std::move(probes), std::move(*tracer), std::move(*denoiser),
+        std::move(*encoder), std::move(result), StepSize(desc.stepSeconds), StepSize(desc.stepSeconds)}));
 }
 
 bool LevelBaker::isDone() const
 {
-    return m_impl->page() == m_impl->atlas.pages.size();
+    return m_impl->probesDone;
 }
 
 bool LevelBaker::step()
@@ -260,26 +307,28 @@ bool LevelBaker::step()
     {
         return true;
     }
-    if (!std::exchange(impl.pageBegun, true) && !impl.tracer.begin(impl.pageTexels()))
+    if (!std::exchange(impl.hasBegun, true) &&
+        !(impl.pagesDone() ? impl.tracer.beginProbes(impl.probes) : impl.tracer.begin(impl.pageTexels())))
     {
         return false; // logged
     }
-    if (!impl.tracer.isDone(impl.samples))
+    const u32 samples = impl.samplesWanted();
+    if (!impl.tracer.isDone(samples))
     {
         // Those toward the lamps, which come first, take another time.
         StepSize& size = impl.tracer.isDone(0) ? impl.bounceStep : impl.lampStep;
         u32 rays = 0;
         const Stopwatch stopwatch;
         if (!impl.device.submitImmediate([&](rhi::CommandList& commands)
-                                         { rays = impl.tracer.record(commands, impl.samples, size.rays()); }))
+                                         { rays = impl.tracer.record(commands, samples, size.rays()); }))
         {
             return false; // logged
         }
         size.onDone(rays, stopwatch.elapsedSeconds());
         return true;
     }
-    impl.pageBegun = false;
-    return impl.finishPage();
+    impl.hasBegun = false;
+    return impl.pagesDone() ? impl.finishProbes() : impl.finishPage();
 }
 
 LevelBakerProgress LevelBaker::progress() const
@@ -290,18 +339,23 @@ LevelBakerProgress LevelBaker::progress() const
     progress.pageCount = static_cast<u32>(impl.atlas.pages.size());
     progress.objects = static_cast<u32>(impl.result.places.size());
     progress.texels = static_cast<u32>(impl.gBuffer.texels.size());
-    f64 texels = static_cast<f64>(impl.texelsDone);
-    if (impl.pageBegun)
+    progress.probes = static_cast<u32>(impl.probes.size());
+    // In samples of a texel.
+    const auto probes = static_cast<f64>(impl.probes.size()) * kProbeSamples;
+    f64 done = static_cast<f64>(impl.texelsDone) + (impl.probesDone ? probes : 0.0);
+    if (impl.hasBegun)
     {
-        texels += static_cast<f64>(impl.pageTexels().size()) * impl.tracer.samplesDone() / impl.samples;
+        const f64 now = impl.pagesDone() ? probes : static_cast<f64>(impl.pageTexels().size());
+        // The probes get a few samples more than wanted (PathTracer::samplesDone).
+        done += now * std::min(impl.tracer.samplesDone(), impl.samplesWanted()) / impl.samplesWanted();
     }
-    progress.done = static_cast<f32>(texels / std::max<f64>(progress.texels, 1.0));
+    progress.done = static_cast<f32>(done / (static_cast<f64>(progress.texels) + probes));
     return progress;
 }
 
 import::BakedLightmaps LevelBaker::takeResult()
 {
-    KAY_ASSERT_MSG(isDone(), "LevelBaker::takeResult: there are still pages to compute");
+    KAY_ASSERT_MSG(isDone(), "LevelBaker::takeResult: there is still light to compute");
     return std::move(m_impl->result);
 }
 

@@ -61,6 +61,11 @@ namespace
         {16, 128, testImage(PixelFormat::Bc6h, 16, 128, 9), testImage(PixelFormat::Bc7, 16, 128, 10)});
     lightmaps.places.push_back({{3, 0, 4, 8, 60, 24}, {5, 6}});
     lightmaps.places.push_back({{12, 1, 0, 0, 13, 127}, {7, 8}});
+    lightmaps.probes.grids.push_back({{-1.0f, 0.0f, 2.0f}, {1.0f, 3.0f, 4.0f}, {2, 3, 1}, 0, 1.5f});
+    for (u32 i = 0; i < 6; ++i)
+    {
+        lightmaps.probes.probes.emplace_back().light.fill(static_cast<u16>(0x3C00 + i));
+    }
     return lightmaps;
 }
 
@@ -114,6 +119,7 @@ TEST_CASE("import::writeLightmapFile: what is read back is what was written")
         CHECK((read->places[i].place == lightmaps.places[i].place));
         CHECK((read->places[i].layout == lightmaps.places[i].layout));
     }
+    CHECK((read->probes == lightmaps.probes));
 }
 
 TEST_CASE("import::readLightmapFile: a file that is damaged or that makes no sense is refused")
@@ -148,6 +154,7 @@ TEST_CASE("import::readLightmapFile: a file that is damaged or that makes no sen
     CHECK(isRefused([](BakedLightmaps& changed) { changed.places[0].place.page = 2; }));
     CHECK(isRefused([](BakedLightmaps& changed) { changed.places[0].place.x = 5; }));
     CHECK(isRefused([](BakedLightmaps& changed) { changed.places[1].place.node = 3; }));
+    CHECK(isRefused([](BakedLightmaps& changed) { changed.probes.probes.pop_back(); }));
 
     // Cut short.
     REQUIRE_FALSE(isRefused([](BakedLightmaps&) {}));

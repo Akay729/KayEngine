@@ -28,6 +28,7 @@ add_executable(kay-tests
     bake/LightmapImageTests.cpp
     bake/LightmapSeamsTests.cpp
     bake/PathTracerTests.cpp
+    bake/ProbeBuilderTests.cpp
     cook/ContentFixture.h
     cook/TestLightmaps.h
     cook/CookerTests.cpp
@@ -86,6 +87,7 @@ add_executable(kay-tests
     math/BoundsTests.cpp
     math/MathTests.cpp
     math/PoseTests.cpp
+    math/SphericalHarmonicsTests.cpp
     physics/CharacterTests.cpp
     physics/CollisionLayerTests.cpp
     physics/CollisionShapeTests.cpp
@@ -172,6 +174,7 @@ add_executable(kay-tests
     scene/CellGraphTests.cpp
     scene/CommandBufferTests.cpp
     scene/LevelLightmapsTests.cpp
+    scene/LevelProbesTests.cpp
     scene/LevelTests.cpp
     scene/SceneTests.cpp
     scene/TestLevelTests.cpp

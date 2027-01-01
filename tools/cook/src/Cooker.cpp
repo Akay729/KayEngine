@@ -369,7 +369,8 @@ void addNeed(Hasher& hasher, const scene::LightmapNeed& need)
     return hasher.finish();
 }
 
-// Of a level: its text, the models whose meshes it names, and the file of its lightmaps, which can be empty.
+// Of a level: its text, the models whose meshes it names, and the file of its lightmaps and of its light
+// probes, which can be empty.
 [[nodiscard]] Hash128 levelKey(std::string_view text, const AssetMeta& meta,
                                std::span<const CookedSource* const> models,
                                std::span<const std::byte> lightmaps)
@@ -378,6 +379,7 @@ void addNeed(Hasher& hasher, const scene::LightmapNeed& need)
     hasher.add("level");
     hasher.add(assets::cookedVersion(CookedKind::Level));
     hasher.add(assets::cookedVersion(CookedKind::Lightmaps));
+    hasher.add(assets::cookedVersion(CookedKind::LightProbes));
     hasher.addBytes(lightmaps);
     hasher.add(io::descriptionHash(typeOf<scene::Level>()));
     addTo(hasher, meta);
@@ -563,7 +565,10 @@ public:
         if (hasLightmaps)
         {
             cooked.dependencies.push_back(lightmapPath);
-            if (!cookLightmaps(*level, cooked))
+            const std::optional<std::filesystem::path> path = m_files.nativePath(contentPath(lightmapPath));
+            const std::optional<import::BakedLightmaps> baked =
+                path ? import::readLightmapFile(*path) : std::nullopt;
+            if (!baked || !cookLightmaps(*level, *baked, cooked) || !cookLightProbes(baked->probes, cooked))
             {
                 return false; // logged
             }
@@ -652,24 +657,49 @@ private:
         return layouts;
     }
 
-    // Adds to `cooked`, a level, the lightmaps that kay-bake has written beside it: of the objects that are
+    // Adds to `cooked`, a level, its light probes, if there are any.
+    [[nodiscard]] bool cookLightProbes(const assets::LightProbes& probes, CookedSource& cooked)
+    {
+        if (probes.isEmpty())
+        {
+            return true;
+        }
+        // The key of what is in it, and not that of the level: when this changes, they can be the same.
+        Hasher hasher;
+        hasher.add("light probes");
+        hasher.addBytes(std::as_bytes(std::span(probes.grids)));
+        hasher.addBytes(std::as_bytes(std::span(probes.probes)));
+        const Hash128 key = hasher.finish();
+        const Guid guid = assets::cookedLightProbesGuid(cooked.guid);
+        std::optional<CookedFileEntry> file = reuse(guid, CookedKind::LightProbes, key);
+        if (!file)
+        {
+            file = write(guid, CookedKind::LightProbes, import::writeCookedLightProbes(probes, key));
+        }
+        if (!file)
+        {
+            return false; // logged
+        }
+        cooked.files.push_back(*file);
+        logInfo("{}: {} light probes, {:.1f} KiB", cooked.path, probes.probes.size(),
+                static_cast<f64>(file->bytes) / 1024.0);
+        return true;
+    }
+
+    // Adds to `cooked`, a level, the lightmaps that kay-bake has computed for it: of the objects that are
     // still there, with the same mesh. The others go without, until kay-bake runs again.
-    [[nodiscard]] bool cookLightmaps(const scene::Level& level, CookedSource& cooked)
+    [[nodiscard]] bool cookLightmaps(const scene::Level& level, const import::BakedLightmaps& baked,
+                                     CookedSource& cooked)
     {
         KAY_PROFILE_ZONE("Cook lightmaps");
-        const std::string& source = cooked.dependencies.back();
-        const std::optional<std::filesystem::path> path = m_files.nativePath(contentPath(source));
-        const std::optional<import::BakedLightmaps> baked =
-            path ? import::readLightmapFile(*path) : std::nullopt;
-        const std::optional<std::map<Guid, Hash128>> layouts =
-            baked ? layoutsOf(level, baked->places) : std::nullopt;
+        const std::optional<std::map<Guid, Hash128>> layouts = layoutsOf(level, baked.places);
         if (!layouts)
         {
             return false; // logged
         }
         const std::vector<bool> lit = scene::lightmapNodes(level);
         assets::Lightmaps lightmaps;
-        for (const import::BakedPlace& place : baked->places)
+        for (const import::BakedPlace& place : baked.places)
         {
             const std::optional<usize> node = scene::findNode(level, place.place.node);
             if (!node || !lit[*node])
@@ -693,9 +723,9 @@ private:
             return true;
         }
         std::vector<CookedFileEntry> images;
-        for (usize i = 0; i < baked->pages.size(); ++i)
+        for (usize i = 0; i < baked.pages.size(); ++i)
         {
-            const import::BakedPage& page = baked->pages[i];
+            const import::BakedPage& page = baked.pages[i];
             const std::string number = std::to_string(i);
             assets::LightmapPage& record = lightmaps.pages.emplace_back();
             record = {page.width, page.height, derivedGuid(cooked.guid, "lightmap light", number),

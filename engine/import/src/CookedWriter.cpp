@@ -21,6 +21,7 @@ namespace
 using assets::CookedCollisionSection;
 using assets::CookedLevelSection;
 using assets::CookedLightmapsSection;
+using assets::CookedLightProbesSection;
 using assets::CookedMeshSection;
 using assets::CookedSceneSection;
 using assets::CookedText;
@@ -187,6 +188,24 @@ std::vector<std::byte> writeCookedLightmaps(const assets::Lightmaps& lightmaps, 
     writer.add<assets::CookedLightmapPage>(id(CookedLightmapsSection::Pages), pages);
     writer.add<assets::CookedLightmapPlace>(id(CookedLightmapsSection::Places), places);
     return writer.finish(assets::CookedKind::Lightmaps, key);
+}
+
+std::vector<std::byte> writeCookedLightProbes(const assets::LightProbes& probes, const Hash128& key)
+{
+    std::vector<assets::CookedLightProbeGrid> grids;
+    for (const assets::LightProbeGrid& grid : probes.grids)
+    {
+        grids.push_back({{grid.min.x, grid.min.y, grid.min.z},
+                         {grid.max.x, grid.max.y, grid.max.z},
+                         grid.counts,
+                         grid.first,
+                         grid.range,
+                         0});
+    }
+    CookedWriter writer;
+    writer.add<assets::CookedLightProbeGrid>(id(CookedLightProbesSection::Grids), grids);
+    writer.add<assets::LightProbe>(id(CookedLightProbesSection::Probes), probes.probes);
+    return writer.finish(assets::CookedKind::LightProbes, key);
 }
 
 std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::span<const Guid> meshes,

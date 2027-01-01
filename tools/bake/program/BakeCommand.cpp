@@ -28,7 +28,7 @@ namespace
 {
 
 // Goes up when the same level gives another light: then the lightmaps are not up to date any more.
-constexpr u32 kBakeVersion = 2;
+constexpr u32 kBakeVersion = 3;
 constexpr f64 kSecondsBetweenReports = 10.0;
 constexpr f64 kSecondsBetweenCalls = 0.25; // of BakeOptions::onProgress
 constexpr f64 kBackgroundStep = 0.025;     // LevelBakerDesc::stepSeconds with BakeOptions::background
@@ -146,8 +146,11 @@ struct CookedLevel
         if (seconds >= nextReport && !baker.isDone())
         {
             nextReport = seconds + kSecondsBetweenReports;
-            logInfo("Page {} of {}, {:.0f}%: about {:.0f} s to go", progress.page + 1, progress.pageCount,
-                    100.0f * progress.done, secondsLeft);
+            const std::string where =
+                progress.page < progress.pageCount
+                    ? std::format("Page {} of {}", progress.page + 1, progress.pageCount)
+                    : std::string("The light probes");
+            logInfo("{}, {:.0f}%: about {:.0f} s to go", where, 100.0f * progress.done, secondsLeft);
         }
     }
     return true;
@@ -225,9 +228,9 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
         return std::nullopt; // logged
     }
     const LevelBakerProgress whole = baker->progress();
-    logInfo("{} on {}: {} objects, {} pages, {:.2f} million texels, {} samples each", options.level,
-            device->gpuInfo().name, whole.objects, whole.pageCount, static_cast<f64>(whole.texels) / 1e6,
-            options.samples);
+    logInfo("{} on {}: {} objects, {} pages, {:.2f} million texels, {} samples each, {} light probes",
+            options.level, device->gpuInfo().name, whole.objects, whole.pageCount,
+            static_cast<f64>(whole.texels) / 1e6, options.samples, whole.probes);
     if (!run(*baker, options.onProgress))
     {
         return std::nullopt; // logged
@@ -241,6 +244,7 @@ std::optional<BakeReport> bakeLevel(const BakeOptions& options, JobSystem& jobs)
     report.objects = whole.objects;
     report.pages = whole.pageCount;
     report.texels = whole.texels;
+    report.probes = whole.probes;
     return report;
 }
 

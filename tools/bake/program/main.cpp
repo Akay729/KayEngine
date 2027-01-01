@@ -35,8 +35,9 @@ constexpr u32 kMaxSamples = 65536;
 constexpr std::string_view kUsage =
     "Usage: kay-bake CONTENT LEVEL [options]\n"
     "Computes the light that bounces between the still objects of a level, and writes it beside the level:\n"
-    "levels/room.lightmaps for levels/room.level.json. LEVEL is a path inside the folder CONTENT, which\n"
-    "kay-cook has cooked; run kay-cook again afterwards, to put the lightmaps in the game.\n"
+    "levels/room.lightmaps for levels/room.level.json. What moves gets the same light, from probes in the\n"
+    "space of the level. LEVEL is a path inside the folder CONTENT, which kay-cook has cooked; run\n"
+    "kay-cook again afterwards, to put the light in the game.\n"
     "It needs a GPU with ray queries, and takes from minutes to hours.\n"
     "\n"
     "  --samples N    the samples of each texel, from 1 to 65536 (default: 256, which leave a few faint\n"
@@ -242,9 +243,10 @@ int main(int argc, char** argv)
     }
     else
     {
-        kay::logInfo("The lightmaps of {}: {} objects in {} pages, in {:.0f} s. Run kay-cook to put them in "
-                     "the game",
-                     options->bake.level, report->objects, report->pages, stopwatch.elapsedSeconds());
+        kay::logInfo("The lightmaps of {}: {} objects in {} pages and {} light probes, in {:.0f} s. Run "
+                     "kay-cook to put them in the game",
+                     options->bake.level, report->objects, report->pages, report->probes,
+                     stopwatch.elapsedSeconds());
     }
     return 0;
 }

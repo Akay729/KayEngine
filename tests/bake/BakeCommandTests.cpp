@@ -18,6 +18,7 @@
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Image.h"
+#include "kay/assets/LightProbes.h"
 #include "kay/assets/Lightmaps.h"
 #include "kay/core/File.h"
 #include "kay/core/JobSystem.h"
@@ -82,6 +83,7 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
     CHECK(report->objects == lit);
     CHECK(report->pages == 1);
     CHECK(report->texels > 0);
+    CHECK(report->probes > 0);
 
     // Once there, it is not computed again, but with other settings.
     report = kay::bake::bakeLevel(options, *jobs);
@@ -108,6 +110,12 @@ TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to t
                                                             content.index().find(kLevelPath)->guid);
     REQUIRE(lightmaps.has_value());
     CHECK(lightmaps->places.size() == lit);
+    const auto probes = kay::assets::openCookedLightProbes(content.files(), "content:/.cooked",
+                                                           content.index().find(kLevelPath)->guid);
+    REQUIRE(probes.has_value());
+    CHECK(probes->probes.size() == report->probes);
+    CHECK(std::ranges::any_of(probes->probes, [](const kay::assets::LightProbe& probe)
+                              { return probe.illuminance().coefficients[0].z > 0.0f; }));
     REQUIRE(lightmaps->pages.size() == 1);
     const auto light =
         kay::assets::loadCookedImage(content.files(), "content:/.cooked", lightmaps->pages[0].light);

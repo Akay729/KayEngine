@@ -42,6 +42,16 @@ struct GpuTexelSums
 };
 static_assert(sizeof(GpuTexelSums) == 56, "must match TexelSums in path_tracer.slang");
 
+struct GpuProbeSums
+{
+    std::array<math::Vec3, math::kHarmonicCount> direct;
+    std::array<math::Vec3, math::kHarmonicCount> indirect;
+    std::array<u8, 28> distances; // the last one is not used
+    u32 insideCount;
+};
+static_assert(sizeof(GpuProbeSums) == 248 && offsetof(GpuProbeSums, distances) == 216,
+              "must match ProbeSums in path_tracer.slang");
+
 struct GpuRayPart
 {
     u32 firstIndex = 0;
@@ -79,7 +89,7 @@ static_assert(sizeof(GpuBakeLight) == 56, "must match BakeLight in path_tracer.s
 struct GpuPathTracerConstants
 {
     u64 scene = 0;
-    u64 texels = 0;
+    u64 texels = 0; // or probes
     u64 sums = 0;
     u64 instances = 0;
     u64 materials = 0;
@@ -96,14 +106,21 @@ struct GpuPathTracerConstants
     f32 lightClearance = 0.0f;
     u32 sureBounces = 0;
     f32 gap = 0.0f;
+    u32 copies = 1;
 };
-static_assert(sizeof(GpuPathTracerConstants) == 104 && offsetof(GpuPathTracerConstants, lightCount) == 48 &&
+static_assert(sizeof(GpuPathTracerConstants) == 112 && offsetof(GpuPathTracerConstants, copies) == 104 &&
+                  offsetof(GpuPathTracerConstants, lightCount) == 48 &&
                   offsetof(GpuPathTracerConstants, sky) == 76,
               "must match PushConstants in path_tracer.slang");
 
 // numthreads in the shader, and the groups that every GPU takes in a dispatch.
 constexpr u32 kGroupSize = 64;
 constexpr u32 kMaxGroups = 65535;
+
+// Enough sums in a dispatch to keep a GPU busy: one that is as large as a desktop has works on fewer. Probes
+// that are not as many get more copies (ProbeSums in path_tracer.slang), up to kMaxCopies.
+constexpr usize kBusySums = 65536;
+constexpr usize kMaxCopies = 16;
 
 // How many surfaces a path meets on average once it can end at random (PathTracerSettings::sureBounces): in a
 // room with white walls, which reflect three quarters of the light, three more.
@@ -182,12 +199,25 @@ StillScene stillScene(const scene::Level& level, const assets::SceneAsset& asset
     return result;
 }
 
+// What the path tracer computes the light of.
+enum class Receiver : u8
+{
+    Texels,
+    Probes,
+};
+
+// The two entry points of each.
+struct Pipelines
+{
+    rhi::PipelineHandle direct;
+    rhi::PipelineHandle indirect;
+};
+
 struct PathTracer::Impl
 {
     rhi::Device* device = nullptr;
     PathTracerSettings settings;
-    rhi::PipelineHandle direct;
-    rhi::PipelineHandle indirect;
+    std::array<Pipelines, 2> pipelines; // by Receiver
     // What the rays meet.
     std::vector<rhi::AccelerationStructureHandle> meshes;
     rhi::AccelerationStructureHandle scene;
@@ -196,13 +226,15 @@ struct PathTracer::Impl
     rhi::BufferHandle lights;
     rhi::BufferHandle materials; // of the GpuAssets
     u32 lightCount = 0;
-    // The texels of begin, and how far they are.
-    rhi::BufferHandle texels;
+    // The texels of begin, or the probes of beginProbes, and how far they are.
+    Receiver receiver = Receiver::Texels;
+    rhi::BufferHandle points;
     rhi::BufferHandle sums;
-    u32 texelCount = 0;
-    u32 directDone = 0; // texels that have the light of the lamps
+    u32 copies = 1;     // of the sums of each, which share its samples
+    u32 pointCount = 0; // with their copies: as many as the sums
+    u32 directDone = 0; // those that have the light of the lamps
     u32 samplesDone = 0;
-    u32 nextTexel = 0; // those before it have a sample more
+    u32 nextPoint = 0; // those before it have a sample more
 
     void destroy();
     // `values` in a buffer for the shaders; room for one when there are none. Invalid, after logging why, on
@@ -210,20 +242,32 @@ struct PathTracer::Impl
     template <typename T>
     [[nodiscard]] rhi::BufferHandle upload(const std::vector<T>& values, const char* debugName);
     [[nodiscard]] bool build(const render::GpuAssets& assets, const StillScene& still);
-    void dispatch(rhi::CommandList& commands, rhi::PipelineHandle pipeline, u32 firstTexel, u32 count,
+    // `values` has `count` of them, and each needs `copiesOfEach` sums of `sumSize` bytes.
+    [[nodiscard]] bool begin(Receiver which, std::span<const std::byte> values, usize count, usize sumSize,
+                             usize copiesOfEach);
+    void dispatch(rhi::CommandList& commands, rhi::PipelineHandle pipeline, u32 firstPoint, u32 count,
                   u32 sampleCount) const;
+    // The sums of each, and how many samples are in those of the one at `index`.
+    template <typename Sums>
+    [[nodiscard]] std::optional<std::vector<Sums>> readSums();
+    [[nodiscard]] u32 samplesOf(usize index) const { return samplesDone + (index < nextPoint ? 1 : 0); }
+    // How many samples each copy takes, for `samples` in all.
+    [[nodiscard]] u32 samplesOfCopy(u32 samples) const { return (samples + copies - 1) / copies; }
 };
 
 void PathTracer::Impl::destroy()
 {
-    device->destroyPipeline(direct);
-    device->destroyPipeline(indirect);
+    for (const Pipelines& pair : pipelines)
+    {
+        device->destroyPipeline(pair.direct);
+        device->destroyPipeline(pair.indirect);
+    }
     device->destroyAccelerationStructure(scene);
     for (const rhi::AccelerationStructureHandle mesh : meshes)
     {
         device->destroyAccelerationStructure(mesh);
     }
-    for (const rhi::BufferHandle buffer : {instances, parts, lights, texels, sums})
+    for (const rhi::BufferHandle buffer : {instances, parts, lights, points, sums})
     {
         device->destroyBuffer(buffer);
     }
@@ -352,15 +396,21 @@ std::optional<PathTracer> PathTracer::create(rhi::Device& device, const PathTrac
     // From here on the destructor cleans up.
     PathTracer tracer(std::move(impl));
     Impl& state = *tracer.m_impl;
-    rhi::ComputePipelineDesc pipeline;
-    pipeline.shader = desc.shader;
-    pipeline.entryPoint = "csDirect";
-    pipeline.debugName = "PathTracer direct";
-    state.direct = device.createComputePipeline(pipeline);
-    pipeline.entryPoint = "csIndirect";
-    pipeline.debugName = "PathTracer indirect";
-    state.indirect = device.createComputePipeline(pipeline);
-    if (!state.direct || !state.indirect || !state.build(assets, scene))
+    const auto createPipeline = [&](const char* entryPoint, const char* debugName)
+    {
+        rhi::ComputePipelineDesc pipeline;
+        pipeline.shader = desc.shader;
+        pipeline.entryPoint = entryPoint;
+        pipeline.debugName = debugName;
+        return device.createComputePipeline(pipeline);
+    };
+    state.pipelines = {Pipelines{createPipeline("csDirect", "PathTracer direct"),
+                                 createPipeline("csIndirect", "PathTracer indirect")},
+                       Pipelines{createPipeline("csProbeDirect", "PathTracer probe direct"),
+                                 createPipeline("csProbeIndirect", "PathTracer probe indirect")}};
+    if (!std::ranges::all_of(state.pipelines, [](const Pipelines& pair)
+                             { return bool(pair.direct) && bool(pair.indirect); }) ||
+        !state.build(assets, scene))
     {
         return std::nullopt; // the device has logged why
     }
@@ -392,54 +442,69 @@ PathTracer& PathTracer::operator=(PathTracer&& other) noexcept
     return *this;
 }
 
-bool PathTracer::begin(std::span<const LightmapTexel> texels)
+bool PathTracer::Impl::begin(Receiver which, std::span<const std::byte> values, usize count, usize sumSize,
+                             usize copiesOfEach)
 {
-    Impl& impl = *m_impl;
-    impl.device->destroyBuffer(impl.texels);
-    impl.device->destroyBuffer(impl.sums);
-    impl.texels = {};
-    impl.sums = {};
-    impl.texelCount = 0;
-    impl.directDone = 0;
-    impl.samplesDone = 0;
-    impl.nextTexel = 0;
-    if (texels.empty())
+    device->destroyBuffer(points);
+    device->destroyBuffer(sums);
+    points = {};
+    sums = {};
+    receiver = which;
+    copies = static_cast<u32>(copiesOfEach);
+    pointCount = 0;
+    directDone = 0;
+    samplesDone = 0;
+    nextPoint = 0;
+    if (count == 0)
     {
         return true;
     }
     rhi::BufferDesc desc;
-    desc.size = texels.size_bytes();
-    desc.debugName = "PathTracer texels";
-    impl.texels = impl.device->createBuffer(desc);
-    desc.size = texels.size() * sizeof(GpuTexelSums);
+    desc.size = values.size();
+    desc.debugName = "PathTracer points";
+    points = device->createBuffer(desc);
+    desc.size = count * copiesOfEach * sumSize;
     desc.debugName = "PathTracer sums";
-    impl.sums = impl.device->createBuffer(desc);
-    if (!impl.texels || !impl.sums || !impl.device->uploadBuffer(impl.texels, 0, std::as_bytes(texels)))
+    sums = device->createBuffer(desc);
+    if (!points || !sums || !device->uploadBuffer(points, 0, values))
     {
         return false; // the device has logged why
     }
-    impl.texelCount = static_cast<u32>(texels.size());
+    pointCount = static_cast<u32>(count * copiesOfEach);
     return true;
 }
 
-void PathTracer::Impl::dispatch(rhi::CommandList& commands, rhi::PipelineHandle pipeline, u32 firstTexel,
+bool PathTracer::begin(std::span<const LightmapTexel> texels)
+{
+    return m_impl->begin(Receiver::Texels, std::as_bytes(texels), texels.size(), sizeof(GpuTexelSums), 1);
+}
+
+bool PathTracer::beginProbes(std::span<const ProbePoint> probes)
+{
+    const usize copies = std::clamp<usize>(kBusySums / std::max<usize>(probes.size(), 1), 1, kMaxCopies);
+    return m_impl->begin(Receiver::Probes, std::as_bytes(probes), probes.size(), sizeof(GpuProbeSums),
+                         copies);
+}
+
+void PathTracer::Impl::dispatch(rhi::CommandList& commands, rhi::PipelineHandle pipeline, u32 firstPoint,
                                 u32 count, u32 sampleCount) const
 {
     GpuPathTracerConstants constants;
     constants.scene = device->accelerationStructureAddress(scene);
-    constants.texels = device->bufferAddress(texels);
+    constants.texels = device->bufferAddress(points);
     constants.sums = device->bufferAddress(sums);
     constants.instances = device->bufferAddress(instances);
     constants.materials = device->bufferAddress(materials);
     constants.lights = device->bufferAddress(lights);
     constants.lightCount = lightCount;
-    constants.firstTexel = firstTexel;
+    constants.firstTexel = firstPoint;
     constants.texelCount = count;
     constants.firstSample = samplesDone;
     constants.sampleCount = sampleCount;
     constants.bounces = settings.bounces;
     constants.sureBounces = settings.sureBounces;
     constants.gap = settings.gap;
+    constants.copies = copies;
     constants.seed = settings.seed;
     constants.sky = settings.sky;
     constants.emissiveScale = settings.emissiveScale;
@@ -458,32 +523,36 @@ u32 PathTracer::record(rhi::CommandList& commands, u32 samples, u32 maxRays)
     {
         return 0;
     }
-    if (impl.directDone < impl.texelCount)
+    samples = impl.samplesOfCopy(samples);
+    const Pipelines& pipelines = impl.pipelines[static_cast<usize>(impl.receiver)];
+    if (impl.directDone < impl.pointCount)
     {
-        const u32 lamps = std::max(impl.lightCount, 1u);
-        const u32 count = std::min(wholeGroups(maxRays / lamps), impl.texelCount - impl.directDone);
-        impl.dispatch(commands, impl.direct, impl.directDone, count, 0);
+        // A ray toward each lamp, and those with which a probe finds the surfaces around it.
+        const u32 around = impl.receiver == Receiver::Probes ? u32{assets::kProbeDirectionCount} : 0;
+        const u32 rays = std::max(impl.lightCount + around, 1u);
+        const u32 count = std::min(wholeGroups(maxRays / rays), impl.pointCount - impl.directDone);
+        impl.dispatch(commands, pipelines.direct, impl.directDone, count, 0);
         impl.directDone += count;
-        return count * lamps;
+        return count * rays;
     }
     // At each bounce, a ray that looks for a surface and one toward a lamp. The bounces are not known before:
     // the paths that can end at random go on for a few more.
     const u32 bounces = std::min(impl.settings.bounces, impl.settings.sureBounces + kFewBounces);
     const u32 paths = maxRays / (2 * bounces);
     const u32 chunk = wholeGroups(paths);
-    if (impl.nextTexel == 0 && chunk >= impl.texelCount)
+    if (impl.nextPoint == 0 && chunk >= impl.pointCount)
     {
-        const u32 count = std::clamp(paths / impl.texelCount, 1u, samples - impl.samplesDone);
-        impl.dispatch(commands, impl.indirect, 0, impl.texelCount, count);
+        const u32 count = std::clamp(paths / impl.pointCount, 1u, samples - impl.samplesDone);
+        impl.dispatch(commands, pipelines.indirect, 0, impl.pointCount, count);
         impl.samplesDone += count;
-        return impl.texelCount * count * 2 * bounces;
+        return impl.pointCount * count * 2 * bounces;
     }
-    const u32 count = std::min(chunk, impl.texelCount - impl.nextTexel);
-    impl.dispatch(commands, impl.indirect, impl.nextTexel, count, 1);
-    impl.nextTexel += count;
-    if (impl.nextTexel == impl.texelCount)
+    const u32 count = std::min(chunk, impl.pointCount - impl.nextPoint);
+    impl.dispatch(commands, pipelines.indirect, impl.nextPoint, count, 1);
+    impl.nextPoint += count;
+    if (impl.nextPoint == impl.pointCount)
     {
-        impl.nextTexel = 0;
+        impl.nextPoint = 0;
         ++impl.samplesDone;
     }
     return count * 2 * bounces;
@@ -492,31 +561,44 @@ u32 PathTracer::record(rhi::CommandList& commands, u32 samples, u32 maxRays)
 bool PathTracer::isDone(u32 samples) const
 {
     const Impl& impl = *m_impl;
-    return impl.texelCount == 0 || (impl.directDone == impl.texelCount && impl.samplesDone >= samples);
+    return impl.pointCount == 0 ||
+           (impl.directDone == impl.pointCount && impl.samplesDone >= impl.samplesOfCopy(samples));
 }
 
 u32 PathTracer::samplesDone() const
 {
-    return m_impl->samplesDone;
+    return m_impl->samplesDone * m_impl->copies;
+}
+
+template <typename Sums>
+std::optional<std::vector<Sums>> PathTracer::Impl::readSums()
+{
+    std::vector<Sums> values(pointCount);
+    if (!values.empty() && !device->readBuffer(sums, 0, std::as_writable_bytes(std::span(values))))
+    {
+        return std::nullopt; // readBuffer has logged why
+    }
+    return values;
 }
 
 std::optional<std::vector<TexelLight>> PathTracer::readLight()
 {
     Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(impl.receiver == Receiver::Texels, "PathTracer::readLight: it has probes, not texels");
     KAY_ASSERT_MSG(isDone(0), "PathTracer::readLight: the light of the lamps is not there yet");
-    std::vector<GpuTexelSums> sums(impl.texelCount);
-    if (!sums.empty() && !impl.device->readBuffer(impl.sums, 0, std::as_writable_bytes(std::span(sums))))
+    const std::optional<std::vector<GpuTexelSums>> sums = impl.readSums<GpuTexelSums>();
+    if (!sums)
     {
-        return std::nullopt; // readBuffer has logged why
+        return std::nullopt; // logged
     }
-    std::vector<TexelLight> lights(sums.size());
-    for (usize i = 0; i < sums.size(); ++i)
+    std::vector<TexelLight> lights(sums->size());
+    for (usize i = 0; i < sums->size(); ++i)
     {
-        const GpuTexelSums& sum = sums[i];
+        const GpuTexelSums& sum = (*sums)[i];
         TexelLight& light = lights[i];
         light.direct = sum.direct;
         light.directDirection = averageDirection(sum.directDirection, sum.direct);
-        const u32 samples = impl.samplesDone + (i < impl.nextTexel ? 1 : 0);
+        const u32 samples = impl.samplesOf(i);
         if (samples > 0)
         {
             const f32 scale = 1.0f / static_cast<f32>(samples);
@@ -527,6 +609,40 @@ std::optional<std::vector<TexelLight>> PathTracer::readLight()
         }
     }
     return lights;
+}
+
+std::optional<std::vector<ProbeLight>> PathTracer::readProbes()
+{
+    Impl& impl = *m_impl;
+    KAY_ASSERT_MSG(impl.receiver == Receiver::Probes, "PathTracer::readProbes: it has texels, not probes");
+    KAY_ASSERT_MSG(isDone(0), "PathTracer::readProbes: the light of the lamps is not there yet");
+    const std::optional<std::vector<GpuProbeSums>> sums = impl.readSums<GpuProbeSums>();
+    if (!sums)
+    {
+        return std::nullopt; // logged
+    }
+    std::vector<ProbeLight> probes(sums->size() / impl.copies);
+    for (usize i = 0; i < probes.size(); ++i)
+    {
+        ProbeLight& probe = probes[i];
+        const usize first = i * impl.copies;
+        probe.direct = math::illuminanceFrom(math::SphericalHarmonics{(*sums)[first].direct});
+        std::copy_n((*sums)[first].distances.begin(), probe.distances.size(), probe.distances.begin());
+        math::SphericalHarmonics light;
+        u32 samples = 0;
+        u32 insideCount = 0;
+        for (usize copy = first; copy < first + impl.copies; ++copy)
+        {
+            light += math::SphericalHarmonics{(*sums)[copy].indirect};
+            samples += impl.samplesOf(copy);
+            insideCount += (*sums)[copy].insideCount;
+        }
+        const f32 scale = 1.0f / static_cast<f32>(std::max(samples, 1u));
+        probe.indirect = math::illuminanceFrom(light);
+        probe.indirect *= 4.0f * math::kPi * scale; // each sample stands for its part of the sphere
+        probe.insideFraction = static_cast<f32>(insideCount) * scale;
+    }
+    return probes;
 }
 
 } // namespace kay::bake

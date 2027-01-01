@@ -10,6 +10,8 @@
 //   no noise.
 // - csIndirect adds samples of all the rest. Each follows a path that bounces among the surfaces, and at each of
 //   them takes the light that it emits and the light that a lamp, chosen at random, sends to it.
+// - csProbeDirect and csProbeIndirect do the same for the light probes, which have the light that comes from every
+//   direction in spherical harmonics, and no surface.
 import common.bindless;
 import common.brdf;
 import common.gbuffer;
@@ -70,7 +72,7 @@ struct BakeLight
     uint isBaked; // assets::BakeMode::Baked: what comes straight from it is in the lightmaps too
 };
 
-// 104 bytes: mirrored by GpuPathTracerConstants.
+// 108 bytes: mirrored by GpuPathTracerConstants.
 struct PushConstants
 {
     uint64_t scene;            // 0: the acceleration structure
@@ -91,6 +93,7 @@ struct PushConstants
     float lightClearance;      // 92: meters: what is nearer to a lamp neither hides nor reflects it
     uint sureBounces;          // 96: after so many surfaces a path can end at random
     float gap;                 // 100: meters: in front of a texel, too little room to look at it
+    uint copies;               // 104: of the sums of each probe
 };
 
 [[vk::push_constant]]
@@ -116,14 +119,11 @@ uint4 hash(uint4 value)
     return v;
 }
 
-// In [0, 1). They depend on where the texel is, on the sample and on the bounce, and not on how the work is split
-// or on what other texels there are: the same seed gives the same light.
-float4 randomAt(Texel texel, uint sample, uint bounce)
+// In [0, 1). They depend on `key`, which is where the texel is (x | y << 16, page), on the sample and on the
+// bounce, and not on how the work is split or on what other texels there are: the same seed gives the same light.
+float4 randomAt(uint2 key, uint sample, uint bounce)
 {
-    let page = texel.pageAndX & 0xffffu;
-    let x = texel.pageAndX >> 16;
-    let y = texel.yAndCoverage & 0xffffu;
-    return float4(hash(uint4(x | (y << 16), page | (bounce << 16), sample, gPush.seed)) >> 8) * 0x1.0p-24;
+    return float4(hash(uint4(key.x, key.y | (bounce << 16), sample, gPush.seed)) >> 8) * 0x1.0p-24;
 }
 
 // A direction on the side of `normal`, the more likely the nearer to it, as its cosine.
@@ -398,6 +398,68 @@ void csDirect(uint3 id : SV_DispatchThreadID)
     gPush.sums[index] = sums;
 }
 
+// What comes along a path to the point where it starts.
+struct PathLight
+{
+    float3 radiance; // cd/m²
+    bool hasSurface; // false: it goes straight to the sky
+    bool isInside;   // of its first surface: Surface::isInside
+    float3 first;    // where that is, when it is not the back of something
+};
+
+// Follows a path from `start` toward `toward`, and on from one surface to the next. `firstRandom`
+// is randomAt(key, sample, 0), whose z and w are still free.
+PathLight followPath(uint2 key, uint sample, float3 start, float3 toward, float4 firstRandom)
+{
+    var path = PathLight();
+    var origin = start;
+    var direction = toward;
+    var random = firstRandom;
+    var remaining = float3(1.0); // of the light of the next surface, after those already met
+    for (uint bounce = 0; bounce < gPush.bounces; ++bounce)
+    {
+        Surface surface;
+        if (!findSurface(origin, direction, surface))
+        {
+            path.radiance += remaining * gPush.sky;
+            break;
+        }
+        if (bounce == 0)
+        {
+            path.hasSurface = true;
+            path.isInside = surface.isInside;
+            path.first = surface.position;
+        }
+        if (surface.isInside)
+        {
+            break;
+        }
+        path.radiance += remaining * surface.emitted;
+        remaining *= surface.albedo;
+        path.radiance += remaining * (1.0 / kPi) *
+                         sampleLamps(surface.position, surface.normal, surface.geometricNormal, random.z);
+        if (bounce + 1 >= gPush.sureBounces)
+        {
+            // The darker what is left, the sooner the path ends, and the more each of those that go on counts:
+            // on average nothing changes ("Russian roulette").
+            let chance = min(max(remaining.r, max(remaining.g, remaining.b)), 1.0);
+            if (random.w >= chance)
+            {
+                break;
+            }
+            remaining /= chance;
+        }
+        random = randomAt(key, sample, bounce + 1);
+        direction = cosineDirection(surface.normal, random.xy);
+        if (dot(direction, surface.geometricNormal) <= 0.0)
+        {
+            break; // the interpolated normal leans: this direction goes into the surface
+        }
+        origin = leave(surface.position, surface.geometricNormal);
+    }
+    return path;
+}
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void csIndirect(uint3 id : SV_DispatchThreadID)
@@ -408,68 +470,182 @@ void csIndirect(uint3 id : SV_DispatchThreadID)
     }
     let index = gPush.firstTexel + id.x;
     let texel = gPush.texels[index];
-    let texelNormal = unpackNormal(texel.normal);
-    let texelGeometricNormal = unpackNormal(texel.geometricNormal);
+    let normal = unpackNormal(texel.normal);
+    let geometricNormal = unpackNormal(texel.geometricNormal);
+    let key = uint2((texel.pageAndX >> 16) | (texel.yAndCoverage << 16), texel.pageAndX & 0xffffu);
     var sums = gPush.sums[index];
     for (uint sample = gPush.firstSample; sample < gPush.firstSample + gPush.sampleCount; ++sample)
     {
-        var position = texel.position;
-        var normal = texelNormal;
-        var geometricNormal = texelGeometricNormal;
-        var firstDirection = float3(0.0);
-        var radiance = float3(0.0);  // that comes to the texel along the path, cd/m²
-        var remaining = float3(1.0); // of the light of the next surface, after those already met
-        for (uint bounce = 0; bounce < gPush.bounces; ++bounce)
+        let random = randomAt(key, sample, 0);
+        let direction = cosineDirection(normal, random.xy);
+        if (dot(direction, geometricNormal) <= 0.0)
         {
-            let random = randomAt(texel, sample, bounce);
-            let direction = cosineDirection(normal, random.xy);
-            if (bounce == 0)
-            {
-                firstDirection = direction;
-            }
-            if (dot(direction, geometricNormal) <= 0.0)
-            {
-                break; // the interpolated normal leans: this direction goes into the surface
-            }
-            Surface surface;
-            if (!findSurface(leave(position, geometricNormal), direction, surface))
-            {
-                radiance += remaining * gPush.sky;
-                break;
-            }
-            let way = surface.position - position;
-            if (bounce == 0 && (surface.isInside || dot(way, way) < gPush.gap * gPush.gap))
-            {
-                sums.insideCount += 1;
-            }
-            if (surface.isInside)
-            {
-                break;
-            }
-            radiance += remaining * surface.emitted;
-            remaining *= surface.albedo;
-            radiance += remaining * (1.0 / kPi) *
-                        sampleLamps(surface.position, surface.normal, surface.geometricNormal, random.z);
-            if (bounce + 1 >= gPush.sureBounces)
-            {
-                // The darker what is left, the sooner the path ends, and the more each of those that go on
-                // counts: on average nothing changes ("Russian roulette").
-                let chance = min(max(remaining.r, max(remaining.g, remaining.b)), 1.0);
-                if (random.w >= chance)
-                {
-                    break;
-                }
-                remaining /= chance;
-            }
-            position = surface.position;
-            normal = surface.normal;
-            geometricNormal = surface.geometricNormal;
+            continue; // the interpolated normal leans: this direction goes into the surface
+        }
+        let path = followPath(key, sample, leave(texel.position, geometricNormal), direction, random);
+        let way = path.first - texel.position;
+        if (path.isInside || (path.hasSurface && dot(way, way) < gPush.gap * gPush.gap))
+        {
+            sums.insideCount += 1;
         }
         // The directions follow the cosine: each stands for π of the integral.
-        let illuminance = radiance * kPi;
+        let illuminance = path.radiance * kPi;
         sums.indirect += illuminance;
-        sums.indirectDirection += firstDirection * luminanceOf(illuminance);
+        sums.indirectDirection += direction * luminanceOf(illuminance);
         sums.litCount += any(illuminance > 0.0) ? 1 : 0;
     }
     gPush.sums[index] = sums;
+}
+
+// --- Probes ---------------------------------------------------------------------------------------------------
+
+static const uint kHarmonicCount = 9;
+
+// bake::ProbePoint: 16 bytes.
+struct ProbePoint
+{
+    float3 position; // world space
+    float range;     // meters: how far its distances go
+};
+
+// The sums of a probe. Each has PushConstants::copies of them, one after the other, and each copy takes its part of
+// the samples: a few thousand probes alone would leave most of the GPU without work. Scalar layout, 248 bytes: mirrored by GpuProbeSums in tools/bake/src/PathTracer.cpp.
+struct ProbeSums
+{
+    float3 direct[kHarmonicCount];   // lux, from each direction
+    float3 indirect[kHarmonicCount]; // of the samples, cd/m²
+    uint distances[7];               // a byte for each direction: assets::LightProbe::distances
+    uint insideCount;                // paths whose first surface shows its back
+};
+
+// As math::harmonicsAt.
+void harmonicsAt(float3 direction, out float functions[kHarmonicCount])
+{
+    functions[0] = 0.282095;
+    functions[1] = 0.488603 * direction.y;
+    functions[2] = 0.488603 * direction.z;
+    functions[3] = 0.488603 * direction.x;
+    functions[4] = 1.092548 * direction.x * direction.y;
+    functions[5] = 1.092548 * direction.y * direction.z;
+    functions[6] = 0.315392 * (3.0 * direction.z * direction.z - 1.0);
+    functions[7] = 1.092548 * direction.z * direction.x;
+    functions[8] = 0.546274 * (direction.x * direction.x - direction.y * direction.y);
+}
+
+// How far the first surface is, `farthest` at most.
+float distanceTo(float3 origin, float3 direction, float farthest)
+{
+    RayDesc ray;
+    ray.Origin = origin;
+    ray.Direction = direction;
+    ray.TMin = 0.0;
+    ray.TMax = farthest;
+    RayQuery<RAY_FLAG_NONE> query;
+    query.TraceRayInline(RaytracingAccelerationStructure(gPush.scene), RAY_FLAG_NONE, 0xff, ray);
+    follow(query);
+    return query.CommittedStatus() == COMMITTED_NOTHING ? farthest : query.CommittedRayT();
+}
+
+// A direction of the sphere, any as likely as the others. Those of the samples of a probe are spread evenly, and
+// not only at random, which leaves half of the noise or less: they follow the sequence R2 of Martin Roberts, "The
+// Unreasonable Effectiveness of Quasirandom Sequences", 2018, from a place of its own for each probe.
+float3 evenDirection(uint2 key, uint sample)
+{
+    let start = hash(uint4(key, ~0u, gPush.seed)).xy;
+    let place = float2((start + sample * uint2(3242174889u, 2447445414u)) >> 8) * 0x1.0p-24;
+    let z = 1.0 - 2.0 * place.x;
+    let radius = sqrt(max(1.0 - z * z, 0.0));
+    let angle = 2.0 * kPi * place.y;
+    return float3(radius * cos(angle), radius * sin(angle), z);
+}
+
+// What takes no samples, in the first copy: the light straight from the lamps, as csDirect, and how far the
+// surfaces are. Here and below PushConstants::texels and sums are those of the probes, and firstTexel and
+// texelCount count the copies.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void csProbeDirect(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= gPush.texelCount)
+    {
+        return;
+    }
+    let index = gPush.firstTexel + id.x;
+    let probe = ((ProbePoint*)gPush.texels)[index / gPush.copies];
+    var sums = ProbeSums();
+    if (index % gPush.copies != 0)
+    {
+        ((ProbeSums*)gPush.sums)[index] = sums;
+        return;
+    }
+    for (uint i = 0; i < gPush.lightCount; ++i)
+    {
+        let lamp = gPush.lights[i];
+        if (lamp.isBaked == 0)
+        {
+            continue;
+        }
+        // On a surface that faces it.
+        let offset = lamp.isDirectional != 0 ? -lamp.direction : lamp.position - probe.position;
+        let facing = dot(offset, offset) > 0.0 ? normalize(offset) : float3(0.0, 1.0, 0.0);
+        let light = lamplightAt(lamp, probe.position, facing, facing);
+        if (luminanceOf(light.illuminance) > 0.0 &&
+            !(light.distance > 0.0 && isBlocked(probe.position, light.toLamp, light.distance)))
+        {
+            float functions[kHarmonicCount];
+            harmonicsAt(light.toLamp, functions);
+            for (uint k = 0; k < kHarmonicCount; ++k)
+            {
+                sums.direct[k] += light.illuminance * functions[k];
+            }
+        }
+    }
+    for (uint number = 0; number < 27; ++number)
+    {
+        let way = float3(int3(number % 3, (number / 3) % 3, number / 9) - 1);
+        var part = 255u;
+        if (number != 13) // the middle, which is no direction
+        {
+            // Along its longest axis, where the way is 1.
+            let reach = length(way);
+            part = uint(round(255.0 * distanceTo(probe.position, way / reach, probe.range * reach) /
+                              (probe.range * reach)));
+        }
+        sums.distances[number / 4] |= min(part, 255u) << (8 * (number % 4));
+    }
+    ((ProbeSums*)gPush.sums)[index] = sums;
+}
+
+// Samples of all the rest, from every direction.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void csProbeIndirect(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= gPush.texelCount)
+    {
+        return;
+    }
+    let index = gPush.firstTexel + id.x;
+    let number = index / gPush.copies;
+    let probe = ((ProbePoint*)gPush.texels)[number];
+    let key = uint2(number, 0xffffu); // no page of texels is so far
+    // Straight to the memory at every sample: 27 numbers in the registers of each invocation while the rays go
+    // on leave the GPU room for fewer of them.
+    let sums = (ProbeSums*)gPush.sums + index;
+    for (uint i = gPush.firstSample; i < gPush.firstSample + gPush.sampleCount; ++i)
+    {
+        let sample = i * gPush.copies + index % gPush.copies;
+        let direction = evenDirection(key, sample);
+        let path = followPath(key, sample, probe.position, direction, randomAt(key, sample, 0));
+        if (path.isInside)
+        {
+            sums->insideCount += 1;
+        }
+        float functions[kHarmonicCount];
+        harmonicsAt(direction, functions);
+        for (uint k = 0; k < kHarmonicCount; ++k)
+        {
+            sums->indirect[k] += path.radiance * functions[k];
+        }
+    }
 }

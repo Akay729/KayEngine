@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa sul branch `m14`, da unire a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: `kay-bake` calcola anche le sonde di irradianza, e il gioco ancora non le usa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -103,7 +103,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M14.2 Strutture di accelerazione e path tracer | fatto, tranne la prova sulla RTX 4060 |
 | | M14.3 Denoiser, cuciture e compressione | fatto, tranne la prova sulla RTX 4060 |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | fatto, tranne la prova sulla RTX 4060 |
-| M15 | M15.1 Sonde di irradianza | da fare |
+| M15 | M15.1 Sonde di irradianza | in corso |
 | | M15.2 Sonde di riflessione | da fare |
 | | M15.3 Streaming delle texture per mip | da fare |
 | M16 | M16.1 FXAA | da fare |
@@ -283,6 +283,7 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M14 | Modi delle luci e pannelli luminosi | *Decisi il 1º gennaio 2027:* ogni lampada è *Mixed* (il default), *Baked* o *Realtime*; un oggetto può dire che la luce delle sue superfici non entra nelle lightmap | — |
 | M14 | Dove si leggono le lightmap | *Decisa il 1º gennaio 2027:* nel pass "GBuffer", che scrive la loro luce in un target a parte, `indirect`; "Lighting" la moltiplica per l'occlusione ambientale | — |
 | M14 | Codificatore BC6H | *Decisa il 1º gennaio 2027:* un compute shader nostro, senza altre dipendenze; i test misurano la qualità contro i valori non compressi | — |
+| M15 | Sonde di irradianza | *Decise il 1º gennaio 2027:* una griglia per cella, o una sola su tutto il livello se non ha celle, con una sonda ogni 0,5 m di partenza; ogni oggetto mobile prende una luce sola, mescolata dalla CPU; ogni sonda sa quanto sono lontane le superfici attorno, e chi sta dietro un muro non la usa; niente sonde messe a mano | — |
 | M15 | Streaming delle mipmap | Immagine ricreata quando cambiano i mip residenti, senza sparse residency | — |
 | M17 | Upscaler e latenza | TAA nostra, FSR 3.1 e SGSR 2, con gli shader compilati da Slang come pass del grafo; DLSS, Reflex e Anti-Lag facoltativi | D23 |
 | M18 | Port Windows | Sì, se D1 comprende Windows; serve una macchina con Windows | D1 |
@@ -6046,24 +6047,26 @@ Chiude la **v0.3**.
 
 ### M15.1 · Sonde di irradianza
 
-**Stato:** da fare
+**Stato:** in corso dal 1º gennaio 2027
 
 **Obiettivo.** Una griglia di sonde per cella. Ogni sonda conserva l'irradianza in armoniche sferiche di ordine 2, calcolate dal path tracer di M14. Gli oggetti mobili, e più avanti i personaggi, interpolano le sonde vicine.
 
 **Leggi prima:** M14.2; le celle (M9.1); il pass "Lighting".
 
-**Decisioni da prendere**, con la raccomandazione:
+**Decisioni**, prese il 1º gennaio 2027:
 
-- **Posizione:** una griglia per cella, con un passo di circa 1 m, più sonde messe a mano nell'editor.
+- **Posizione:** una griglia per cella; un livello senza celle, come la stanza, ne ha una sola su tutto. Una sonda ogni 0,5 m di partenza: il livello può cambiare il passo, e una cella può averne uno suo. Il progetto ha scelto 0,5 m invece di 1 perché le sonde si calcolano prima, non mentre si gioca. Niente sonde messe a mano: non si mescolano con una griglia regolare.
 - **Formato:** armoniche sferiche L2, cioè 9 coefficienti per colore, in float16.
 - **Validità:** le sonde dentro i muri, riconosciute come i texel di M14.2, si escludono dall'interpolazione.
-- **Uso:** interpolazione trilineare tra le sonde valide della cella che contiene il punto. Le istanze con le lightmap non le usano.
+- **Muri:** ogni sonda conserva la distanza delle superfici attorno a lei in 26 direzioni, e un oggetto ignora quelle da cui lo separa un muro. Funziona anche dove non ci sono celle.
+- **Uso:** una luce per oggetto. La CPU mescola le otto sonde attorno al suo centro, e la GPU ne ricava la luce di ogni lato. Le istanze con le lightmap non le usano.
 - **Livello di luce sul giocatore:** lo stesso dato, letto dalla CPU, servirà alla percezione dell'IA (M31).
 
 **Lavoro**
 
-- [ ] Baker: calcolo delle sonde.
-- [ ] `render`: le istanze senza lightmap leggono le sonde.
+- [x] Baker: calcolo delle sonde, filtro del loro rumore, file e cottura.
+- [x] `scene`: le griglie di un livello e la luce in un punto (`probeGrids`, `probeLight`).
+- [ ] `game` e `render`: caricamento delle sonde; le istanze senza lightmap le leggono, anche quelle trasparenti; una variabile per spegnerle.
 - [ ] Disegno di debug delle sonde (sfere con la loro irradianza).
 
 **Test**
@@ -6080,7 +6083,15 @@ Chiude la **v0.3**.
 
 **Note di lavoro**
 
-—
+**1º gennaio 2027, parte 1: dal baker ai contenuti cotti**
+
+- **Cosa c'è.** `math::SphericalHarmonics`; `assets::LightProbes`, le griglie e le sonde di un livello, 82 byte l'una; `scene::probeGrids` e `scene::probeLight`; `csProbeDirect` e `csProbeIndirect` nel path tracer; `bake::buildLightProbes`. Le sonde stanno nel file `.lightmaps`, con le lightmap, e `kay-cook` ne fa un file `.klightprobes`. `kBakeVersion` è 3: i file di prima si leggono ancora, ma `kay-bake` li rifà.
+- **Le sonde stanno in mezzo alla loro parte di cella**, mai su un pavimento o su un muro.
+- **I muri.** Una sonda sa quanto è lontana la superficie più vicina in 26 direzioni, in un byte ciascuna. Per le altre direzioni si mescola l'inverso della distanza, che su una faccia del cubo è lineare per una superficie piana: un muro dritto torna esatto. Un oggetto in un posto che nessuna sonda vede prende la luce di quelle vicine, invece di restare al buio.
+- **Da una cella all'altra** le due griglie si fondono nello spazio di un passo, a cavallo della porta: la luce non salta.
+- **Le lightmap non sono cambiate:** quelle della stanza (8 campioni) e del Cornell box (64) sono identiche al bit a quelle del baker di M14.4, anche se il percorso della luce nello shader è ora una funzione sola per texel e sonde.
+- **Il rumore.** La stanza è illuminata da pannelli piccoli e luminosi, che pochi raggi trovano: con 512 campioni per sonda la luce media sbagliava del 16% (mediana). Le prime direzioni seguono una sequenza regolare invece del caso, e `buildLightProbes` mescola ogni sonda con quelle accanto che vede, sempre a coppie opposte, così una luce che cresce in modo uniforme non si sposta. Con il filtro, la mediana scende dal 16,4% al 6,5% con 512 campioni, e al 2,3% con 4.096.
+- **I campioni** sono otto volte quelli di un texel. Un percorso di una sonda costa il doppio di quello di un texel: 0,6 milioni al secondo contro 1,15 sulla Radeon, che emula i raggi. Nella stanza sono 7.500 sonde.
 
 ### M15.2 · Sonde di riflessione
 

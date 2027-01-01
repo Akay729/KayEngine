@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// The light that reaches the texels of the lightmaps, computed on the GPU by following paths of light among
-// the surfaces (tools/bake/shaders/path_tracer.slang).
+// The light that reaches the texels of the lightmaps, and the light probes, computed on the GPU by following
+// paths of light among the surfaces (tools/bake/shaders/path_tracer.slang).
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
+#include "kay/assets/LightProbes.h"
 #include "kay/bake/LightmapGBuffer.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
+#include "kay/math/SphericalHarmonics.h"
 #include "kay/render/RenderView.h"
 
 namespace kay::assets
@@ -110,6 +113,23 @@ struct TexelLight
     u32 litPaths = 0;
 };
 
+// A point of the space for which to compute the light that comes from every direction.
+struct ProbePoint
+{
+    math::Vec3 position{0.0f};
+    f32 range = 1.0f; // meters, above 0: of ProbeLight::distances
+};
+static_assert(sizeof(ProbePoint) == 16, "must match ProbePoint in path_tracer.slang");
+
+struct ProbeLight
+{
+    // Of a surface that faces each direction, in lux: the two lights that TexelLight has.
+    math::SphericalHarmonics direct;
+    math::SphericalHarmonics indirect;
+    std::array<u8, assets::kProbeDirectionCount> distances{}; // assets::LightProbe::distances
+    f32 insideFraction = 0.0f; // the part of its paths that first meet the back of something
+};
+
 // Computes the light a little at a time, so that a program goes on drawing meanwhile:
 //
 //     tracer.begin(gBuffer.texels)
@@ -138,18 +158,23 @@ public:
     // Starts again with other texels, for example those of the next page: 88 bytes of video memory each.
     // False, after logging why, when there is no room for them.
     [[nodiscard]] bool begin(std::span<const LightmapTexel> texels);
-    // One dispatch, of about `maxRays` rays, that goes on toward `samples` samples for each texel; nothing
+    // The same with probes, which readProbes reads: 264 bytes each, or 4 KiB when they are few. A sample of
+    // theirs costs as one of a texel, but they look everywhere around them: they need more.
+    [[nodiscard]] bool beginProbes(std::span<const ProbePoint> probes);
+    // One dispatch, of about `maxRays` rays, that goes on toward `samples` samples for each of them; nothing
     // when they are already there. Returns about how many rays they are. The GPU must not be kept busy for
     // seconds, or the system takes it away from the program. The light is the same, to the last bit, whatever
     // the rays of each dispatch.
     u32 record(rhi::CommandList& commands, u32 samples, u32 maxRays);
-    // True when every texel has the light of the lamps and at least `samples` samples of the rest.
+    // True when each of them has the light of the lamps and at least `samples` samples of the rest.
     [[nodiscard]] bool isDone(u32 samples) const;
-    // How many samples every texel has by now.
+    // How many samples each of them has by now: for a probe, they go up a few at a time.
     [[nodiscard]] u32 samplesDone() const;
     // The light computed so far, one for each texel of begin. Waits for the GPU. Not while commands are
     // recorded, nor before isDone(0). nullopt, after logging why, when it cannot be read.
     [[nodiscard]] std::optional<std::vector<TexelLight>> readLight();
+    // The same for those of beginProbes.
+    [[nodiscard]] std::optional<std::vector<ProbeLight>> readProbes();
 
 private:
     struct Impl;

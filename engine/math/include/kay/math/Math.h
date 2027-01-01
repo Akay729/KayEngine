@@ -72,6 +72,8 @@ inline constexpr f32 kPi = 3.14159265358979323846f;
 // The value of an IEEE 754 half-precision float, as RGBA16_SFLOAT textures store it: exact, infinities and
 // NaN included.
 [[nodiscard]] f32 halfToFloat(u16 half);
+// The half-precision float nearest to `value`: infinity from 65520 on.
+[[nodiscard]] u16 floatToHalf(f32 value);
 
 // The `index`-th number of the Halton sequence in `base` (2, 3, 5, ...), in [0, 1): `index` written in `base`
 // with its digits mirrored after the point. halton(1, 2) is 1/2, halton(2, 2) 1/4, halton(3, 2) 3/4. Points

@@ -55,6 +55,11 @@ f32 halfToFloat(u16 half)
     return glm::unpackHalf1x16(half);
 }
 
+u16 floatToHalf(f32 value)
+{
+    return glm::packHalf1x16(value);
+}
+
 f32 halton(u32 index, u32 base)
 {
     KAY_ASSERT(base >= 2);

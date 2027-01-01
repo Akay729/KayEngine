@@ -31,6 +31,7 @@
 #include "kay/assets/CookedFile.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/assets/Image.h"
+#include "kay/assets/LightProbes.h"
 #include "kay/assets/Lightmaps.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/File.h"
@@ -1016,7 +1017,9 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
 
     // As kay-bake would write them: a page, where every object that gets a lightmap has a place.
     const std::filesystem::path path = content.folder() / kay::import::lightmapFilePath(kLevelPath);
-    const kay::import::BakedLightmaps baked = kay::tests::testLightmaps(content.files(), *level);
+    kay::import::BakedLightmaps baked = kay::tests::testLightmaps(content.files(), *level);
+    baked.probes.grids.push_back({{-1.0f, 0.0f, 2.0f}, {1.0f, 3.0f, 4.0f}, {2, 3, 1}, 0, 1.5f});
+    baked.probes.probes.resize(6);
     REQUIRE(baked.places.size() > 1);
     std::optional<kay::JobSystem> jobs = kay::JobSystem::create({});
     REQUIRE(jobs.has_value());
@@ -1029,9 +1032,16 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
     const CookedIndex index = content.index();
     const CookedSource* const cooked = index.find(kLevelPath);
     CHECK(cooked->dependencies == Paths{"levels/scene.lightmaps"});
-    REQUIRE(cooked->files.size() == 4);
+    REQUIRE(cooked->files.size() == 5);
     CHECK((cooked->files[0].kind == CookedKind::Level));
     CHECK((cooked->files[1].kind == CookedKind::Lightmaps));
+    CHECK((cooked->files[4].kind == CookedKind::LightProbes));
+    const auto probes = [&content]
+    {
+        return kay::assets::openCookedLightProbes(content.files(), "content:/.cooked",
+                                                  content.index().find(kLevelPath)->guid);
+    };
+    CHECK((probes() == baked.probes));
     const auto placesOf = [](const kay::import::BakedLightmaps& from)
     {
         std::vector<kay::assets::LightmapPlace> places;
@@ -1064,7 +1074,7 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
     level->nodes[0].position.x += 1.0f;
     saveLevel(content, *level);
     report = content.cook();
-    CHECK(report.filesWritten == 2); // the level and the list: the images are the same
+    CHECK(report.filesWritten == 2); // the level and the list: the images and the probes are the same
     CHECK((lightmaps() == first));
     const u32 changed = baked.places.front().place.node;
     const kay::Guid mesh = level->nodes[*kay::scene::findNode(*level, changed)].mesh;
@@ -1088,5 +1098,6 @@ TEST_CASE("cook::cookContent: the lightmaps beside a level go with it, but for t
     content.remove("levels/scene.lightmaps");
     CHECK(content.cook().failed == 0);
     CHECK(lightmaps().isEmpty());
+    CHECK((probes() == kay::assets::LightProbes{}));
     CHECK(content.index().find(kLevelPath)->files.size() == 1);
 }

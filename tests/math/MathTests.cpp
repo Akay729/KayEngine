@@ -159,6 +159,24 @@ TEST_CASE("math::halfToFloat: normal, subnormal and special values")
     CHECK(std::isnan(halfToFloat(0x7E00)));
 }
 
+TEST_CASE("math::floatToHalf: every half comes back, and what is between two goes to one of them")
+{
+    using kay::math::floatToHalf;
+    using kay::math::halfToFloat;
+    for (u32 half = 0; half < 0x7C00; ++half)
+    {
+        const auto value = static_cast<kay::u16>(half);
+        if (floatToHalf(halfToFloat(value)) != value || floatToHalf(-halfToFloat(value)) != (value | 0x8000))
+        {
+            FAIL("the half " << half << " does not come back");
+        }
+    }
+    CHECK(floatToHalf(1.0f + 0.4f / 1024.0f) == 0x3C00);
+    CHECK(floatToHalf(1.0f + 0.6f / 1024.0f) == 0x3C01);
+    CHECK(floatToHalf(1e6f) == 0x7C00); // too large: infinity
+    CHECK(floatToHalf(1e-9f) == 0);
+}
+
 TEST_CASE("math::halton: the radical inverse of the index in the base")
 {
     using kay::math::halton;

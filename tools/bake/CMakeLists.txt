@@ -15,6 +15,7 @@ target_sources(kay-bake-library
         src/LightmapImage.cpp
         src/LightmapSeams.cpp
         src/PathTracer.cpp
+        src/ProbeBuilder.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -27,7 +28,8 @@ target_sources(kay-bake-library
             include/kay/bake/LightmapGBuffer.h
             include/kay/bake/LightmapImage.h
             include/kay/bake/LightmapSeams.h
-            include/kay/bake/PathTracer.h)
+            include/kay/bake/PathTracer.h
+            include/kay/bake/ProbeBuilder.h)
 
 target_link_libraries(kay-bake-library
     PUBLIC kay::core kay::math kay::assets kay::import kay::render

@@ -58,6 +58,9 @@ KAY_REFLECT(LevelCell, "scene.LevelCell", 1, KAY_FIELD(name, .description = "Wit
             KAY_FIELD(min, .description = "The lowest corner of its box", .unit = "m"),
             KAY_FIELD(max, .description = "The highest corner of its box", .unit = "m"),
             KAY_FIELD(planes, .description = "Its sides, when it is not the box itself",
+                      .flags = FieldFlags::OmitDefault),
+            KAY_FIELD(probeSpacing, .description = "Between its light probes: 0 for that of the level",
+                      .unit = "m", .min = 0.0f, .max = LevelProbes::kMaxSpacing,
                       .flags = FieldFlags::OmitDefault))
 
 KAY_REFLECT(LevelPortal, "scene.LevelPortal", 1, KAY_FIELD(name, .description = "For logs and tools"),
@@ -74,8 +77,14 @@ KAY_REFLECT(LevelLightmaps, "scene.LevelLightmaps", 1,
             KAY_FIELD(pageSide, .description = "Side of their textures, at most", .unit = "texel",
                       .choices = Self::kPageSides))
 
+KAY_REFLECT(LevelProbes, "scene.LevelProbes", 1,
+            KAY_FIELD(spacing, .description = "From one light probe to the next", .unit = "m",
+                      .min = Self::kMinSpacing, .max = Self::kMaxSpacing))
+
 KAY_REFLECT(Level, "scene.Level", 1,
             KAY_FIELD(lightmaps, .description = "The textures with the light computed ahead",
+                      .flags = FieldFlags::OmitDefault),
+            KAY_FIELD(probes, .description = "The same light in its space, for what moves",
                       .flags = FieldFlags::OmitDefault),
             KAY_FIELD(models, .description = "The glTF files that its meshes come from"),
             KAY_FIELD(settings, .description = "The variables of the engine that it changes"),
@@ -138,6 +147,10 @@ constexpr usize kMaxCellPlanes = 64;
     if (!(cell.min.x < cell.max.x && cell.min.y < cell.max.y && cell.min.z < cell.max.z))
     {
         return "its box is empty";
+    }
+    if (cell.probeSpacing > 0.0f && cell.probeSpacing < LevelProbes::kMinSpacing)
+    {
+        return std::format("its light probes cannot be less than {} m apart", LevelProbes::kMinSpacing);
     }
     if (cell.planes.size() > kMaxCellPlanes || (!cell.planes.empty() && cell.planes.size() < 4))
     {

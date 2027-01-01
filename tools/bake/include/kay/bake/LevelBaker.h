@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// Computes the lightmaps of a whole level, from its meshes to the compressed pages: all the pieces of this
-// library, one after the other.
+// Computes the lightmaps of a whole level, from its meshes to the compressed pages, and its light probes: all
+// the pieces of this library, one after the other.
 
 #include <cstddef>
 #include <memory>
@@ -45,6 +45,7 @@ struct LevelBakerDesc
     std::span<const std::byte> encoder;
     // For each texel, at least 1. Four times as many halve the noise that the denoiser has to remove: 256
     // leave a few faint spots on narrow surfaces, as door frames, 1024 hardly any.
+    // A light probe has kProbeSamples times as many.
     u32 samples = 256;
     PathTracerSettings light;
     // About how long the GPU works at each step. Shorter, it is free more often for the other programs, and
@@ -52,12 +53,17 @@ struct LevelBakerDesc
     f64 stepSeconds = 0.1;
 };
 
+// A probe has no denoiser, only the probes beside it (buildLightProbes). They are a hundred times fewer than
+// the texels: with so many samples they take a tenth of the time.
+inline constexpr u32 kProbeSamples = 8;
+
 struct LevelBakerProgress
 {
-    u32 page = 0; // the one it is working on: pageCount when it has finished
+    u32 page = 0; // the one it is working on: pageCount when it is at the probes, or has finished
     u32 pageCount = 0;
     u32 objects = 0; // that get a lightmap
     u32 texels = 0;  // of all the pages, those with a surface
+    u32 probes = 0;  // those inside something too
     f32 done = 0.0f; // from 0 to 1: how much of the path tracing, which is nearly all of the time
 };
 
@@ -76,7 +82,7 @@ public:
     // the number of its first mesh in `assets`, which has been made for it (render::GpuAssetsDesc::
     // rayGeometry). All of them, and `jobs`, must live as long as the baker, without changes. The device must
     // have ray queries (rhi::Device::rayQueriesSupported). nullopt, after logging why, when the GPU cannot,
-    // or when the level has nothing to light.
+    // when the level has nothing to light, or asks for too many probes (scene::probeGrids).
     [[nodiscard]] static std::optional<LevelBaker>
     create(rhi::Device& device, const render::GpuAssets& assets, u32 firstMesh, const scene::Level& level,
            const assets::SceneAsset& asset, const LevelBakerDesc& desc, JobSystem& jobs);
@@ -93,8 +99,8 @@ public:
     [[nodiscard]] bool step();
     [[nodiscard]] LevelBakerProgress progress() const;
 
-    // The pages and the places of the objects, once it is done: BakedLightmaps::key is up to who knows where
-    // the level comes from.
+    // The pages, the places of the objects and the probes, once it is done: BakedLightmaps::key is up to who
+    // knows where the level comes from.
     [[nodiscard]] import::BakedLightmaps takeResult();
 
 private:

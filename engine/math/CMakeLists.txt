@@ -8,6 +8,7 @@ target_sources(kay-math
         src/Math.cpp
         src/Pose.cpp
         src/Reflection.cpp
+        src/SphericalHarmonics.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -15,7 +16,8 @@ target_sources(kay-math
             include/kay/math/Bounds.h
             include/kay/math/Math.h
             include/kay/math/Pose.h
-            include/kay/math/Reflection.h)
+            include/kay/math/Reflection.h
+            include/kay/math/SphericalHarmonics.h)
 
 # GLM is PUBLIC: the types of kay::math are GLM's, and its configuration macros (on kay-glm) must reach every
 # file that includes it.

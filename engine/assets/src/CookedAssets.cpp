@@ -553,6 +553,21 @@ void streamCookedImage(io::AsyncReader& reader, std::string_view folder, const G
         { return readSceneImage(bytes, path, name, maxImageSize); }, std::move(receive));
 }
 
+bool streamCookedLightProbes(io::AsyncReader& reader, const io::FileSystem& files, std::string_view folder,
+                             const Guid& level,
+                             std::function<void(std::shared_ptr<const LightProbes>)> receive)
+{
+    const std::string path = cookedPath(folder, cookedLightProbesGuid(level), CookedKind::LightProbes);
+    if (!files.info(path))
+    {
+        return false; // nobody has run kay-bake for it
+    }
+    streamFile<LightProbes>(
+        reader, path, io::ReadPriority::High, [path](std::span<const std::byte> bytes)
+        { return readCookedLightProbes(bytes, path); }, std::move(receive));
+    return true;
+}
+
 std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::string_view folder,
                                           const Guid& guid, JobSystem* jobs, u32 maxImageSize)
 {

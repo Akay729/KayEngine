@@ -106,6 +106,25 @@ struct CookedLightmapPlace
 };
 static_assert(sizeof(CookedLightmapPlace) == 24);
 
+// CookedKind::LightProbes.
+enum class CookedLightProbesSection : u32
+{
+    Grids = 1,
+    Probes = 2, // LightProbe, as it is in memory
+};
+
+// LightProbeGrid.
+struct CookedLightProbeGrid
+{
+    std::array<f32, 3> min{};
+    std::array<f32, 3> max{};
+    std::array<u32, 3> counts{};
+    u32 first = 0;
+    f32 range = 0.0f;
+    u32 reserved = 0;
+};
+static_assert(sizeof(CookedLightProbeGrid) == 48);
+
 // CookedKind::Scene.
 enum class CookedSceneSection : u32
 {

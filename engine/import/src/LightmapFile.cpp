@@ -15,6 +15,7 @@
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Reflection.h"
+#include "kay/import/CookedWriter.h"
 #include "kay/io/Json.h"
 #include "kay/io/Package.h"
 #include "kay/io/PackageWriter.h"
@@ -70,6 +71,7 @@ namespace
 {
 
 constexpr std::string_view kTableName = "table.json";
+constexpr std::string_view kProbesName = "probes.klightprobes";
 
 [[nodiscard]] std::string lightName(usize page)
 {
@@ -196,7 +198,8 @@ bool writeLightmapFile(const std::filesystem::path& path, const BakedLightmaps& 
             return false; // logged
         }
     }
-    return package->finish();
+    return package->add(kProbesName, writeCookedLightProbes(lightmaps.probes, lightmaps.key)) &&
+           package->finish();
 }
 
 std::optional<BakedLightmaps> readLightmapFile(const std::filesystem::path& path)
@@ -249,6 +252,17 @@ std::optional<BakedLightmaps> readLightmapFile(const std::filesystem::path& path
     if (const std::string problem = assets::findProblem(check); !problem.empty())
     {
         return damaged(path, problem);
+    }
+    if (package->find(kProbesName) != nullptr)
+    {
+        const std::optional<std::vector<std::byte>> bytes = readWhole(*package, kProbesName);
+        std::optional<assets::LightProbes> probes =
+            bytes ? assets::readCookedLightProbes(*bytes, kProbesName) : std::nullopt;
+        if (!probes)
+        {
+            return damaged(path, "its light probes cannot be read");
+        }
+        lightmaps.probes = std::move(*probes);
     }
     return lightmaps;
 }

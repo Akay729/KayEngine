@@ -82,6 +82,9 @@ struct LevelCell
     // Only for a cell that is not the box itself: the planes around it, the normal, which points inside, then
     // the offset.
     std::vector<math::Vec4> planes;
+    // Meters from one light probe to the next, where the light changes more than elsewhere; 0: as in the rest
+    // of the level (LevelProbes::spacing).
+    f32 probeSpacing = 0.0f;
 
     [[nodiscard]] bool operator==(const LevelCell& other) const = default;
 };
@@ -120,9 +123,21 @@ struct LevelLightmaps
     [[nodiscard]] bool operator==(const LevelLightmaps& other) const = default;
 };
 
+// The light probes of the level: the same light in many points of its space, for what moves (probeGrids).
+struct LevelProbes
+{
+    static constexpr f32 kMinSpacing = 0.1f;
+    static constexpr f32 kMaxSpacing = 10.0f;
+
+    f32 spacing = 0.5f; // meters from one to the next
+
+    [[nodiscard]] bool operator==(const LevelProbes& other) const = default;
+};
+
 struct Level
 {
     LevelLightmaps lightmaps;
+    LevelProbes probes;
     std::vector<LevelModel> models;
     std::vector<LevelNode> nodes; // the parents before their children
     std::vector<LevelCell> cells;
@@ -138,6 +153,7 @@ KAY_DESCRIBED(LevelCell);
 KAY_DESCRIBED(LevelPortal);
 KAY_DESCRIBED(LevelSetting);
 KAY_DESCRIBED(LevelLightmaps);
+KAY_DESCRIBED(LevelProbes);
 KAY_DESCRIBED(Level);
 
 // Why `level` cannot be used: an id that is there twice, a parent that comes after its child, a portal to a

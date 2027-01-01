@@ -12,6 +12,7 @@
 
 #include "kay/assets/Image.h"
 #include "kay/assets/Ktx2.h"
+#include "kay/assets/LightProbes.h"
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Types.h"
@@ -90,6 +91,13 @@ struct CookedSceneReceiver
 // loadCookedScene. They arrive as loadCookedScene would give them.
 void streamCookedScene(io::AsyncReader& reader, std::string_view folder, const CookedScene& scene,
                        CookedSceneReceiver receiver, u32 maxImageSize = kAnyImageSize);
+
+// Asks `reader` for the light probes of the level whose Guid is `level`, in `folder`, and returns at once.
+// `receive` gets them on the main thread, by AsyncReader::update or waitForAll: nullptr when they cannot be
+// read, and the log has why. Nothing is called, and false comes back, for a level that has none.
+bool streamCookedLightProbes(io::AsyncReader& reader, const io::FileSystem& files, std::string_view folder,
+                             const Guid& level,
+                             std::function<void(std::shared_ptr<const LightProbes>)> receive);
 
 // Asks `reader` for one image, called `name` in its scene, and returns at once. `receive` gets it as
 // CookedSceneReceiver::image does.
