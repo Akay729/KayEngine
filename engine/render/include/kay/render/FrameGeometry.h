@@ -45,6 +45,7 @@ struct FramePart
     // its own velocity, for the others the camera's movement is enough.
     bool moving = false;
     bool shadowOnly = false; // RenderInstance::shadowOnly
+    bool castsShadow = true; // RenderInstance::castsShadow
     u32 lightmap = 0;        // where its lightmap is (GpuLightmaps::find); 0 without one
     u32 ambientLight = 0;    // RenderInstance::ambientLight, in the frames that use it; 0 without one
     // The material is transparent (assets::AlphaMode::Blend): the pass "Transparent" draws it. Its variant is
@@ -76,7 +77,8 @@ enum class PartGroup : u8
 {
     Opaque,      // what the camera sees, with the alpha masks and without the transparent parts
     Transparent, // the transparent parts that the camera sees
-    Shadow,      // what the light that casts the shadow sees: everything, RenderInstance::shadowOnly too
+    Shadow,      // what the light that casts the shadow sees: RenderInstance::shadowOnly too, and everything
+                 // but what has no RenderInstance::castsShadow
 };
 
 // A part that a pass draws, with the indices of the level of detail chosen for it.

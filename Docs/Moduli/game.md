@@ -386,6 +386,22 @@ renderer->addFrame(graph, uscita, view, gpuAssets, settings, &debugDraw, &luce.l
 - Un livello mai passato da `kay-bake` non ha niente, e non è un errore. Se un file è rovinato, `load` e `stream` lo dicono nel log e restituiscono `false`.
 - Un livello nuovo prende il posto di quello di prima quando è pronto. `clear` toglie tutto.
 
+**Per vedere le sonde**, `kay/game/ProbeSpheres.h` le aggiunge all'immagine come sfere bianche, ognuna illuminata dalla sua:
+
+```cpp
+#include "kay/game/ProbeSpheres.h"
+
+const std::optional<u32> sfera = gpuAssets.addAsset(kay::game::makeProbeSphere()); // una volta sola
+...
+luce.lightInstances(view, gpuAssets);
+kay::game::addProbeSpheres(view, debugDraw, luce.probes(), *sfera); // dopo lightInstances
+```
+
+- Una sfera mostra come apparirebbe lì un oggetto piccolo e bianco: la luce della sonda, più quella delle lampade del frame. Con la vista [`lightmap`](render.md#le-lightmap) resta solo la prima.
+- Si vedono quelle entro dodici passi dalla camera, sei metri con le sonde ogni mezzo metro. Non fanno ombra.
+- Una croce rossa è una sonda dentro un solido, che nessuno usa.
+- Sono nella [sandbox](sandbox.md#il-disegno-di-debug) (`--debug-draw probes`) e nell'[editor](editor.md) (`Window > Light probes`).
+
 ## Regole
 
 - `registerComponents` si chiama una volta, prima di aggiungere un `Motion`.

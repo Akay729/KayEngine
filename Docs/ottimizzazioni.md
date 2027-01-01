@@ -565,6 +565,18 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 1. **Rotazioni vicine, conto semplice:** tra due passi un oggetto gira quasi sempre di pochi gradi, e lì la media normalizzata dei due quaternioni è indistinguibile da quella sferica. Quella sferica resta per gli angoli grandi.
 2. **Su più thread:** `World::parallelEach`, perché ogni oggetto è indipendente.
 
+### La luce delle sonde per chi sta fermo
+
+**Oggi.** `game::LevelLight::lightInstances` chiede a `scene::probeLight` la luce di ogni oggetto senza lightmap, a ogni frame, anche se l'oggetto non si è mosso. Costa 1,0 µs per oggetto (misurato, Ryzen 3 5300U, `release`, 1º gennaio 2027). Nella stanza sono una ventina, quasi tutti vetri fermi: niente. Con 1.000 sarebbe 1 ms per frame.
+
+**Soluzioni.**
+
+1. **Ricordare la luce di ogni oggetto**, insieme al punto in cui l'ha presa, e chiederla di nuovo solo quando si sposta di qualche centimetro.
+2. **Su più thread:** ogni oggetto è indipendente dagli altri.
+3. **Solo per gli oggetti visibili:** oggi la si calcola prima del culling.
+
+**Quando:** quando un livello vero ne ha qualche centinaio.
+
 ### L'altezza delle voci
 
 **Oggi.** Una voce con l'altezza diversa da 1 si ricampiona a ogni blocco e costa 3,3 µs invece di 0,4: 64 voci così usano il 2% di un core del thread dell'audio (misurato, Ryzen 3 5300U, `release`, 31 dicembre 2026).
@@ -675,7 +687,7 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
   2. fermarsi prima nei texel che hanno già poco rumore;
   3. leggere i colori delle superfici da un livello piccolo delle texture, invece che dal più grande, tranne per i buchi delle maschere;
   4. strutture più piccole con la compattazione: oggi quelle della stanza sono 112 MiB.
-  5. raggi che puntano alle superfici luminose, come oggi alle lampade: oggi un cammino le trova per caso. Nella scatola di Cornell, illuminata da un pannello di 50×40 cm, con 256 campioni l'immagine è ancora a 3,2 livelli su 255 da quella con 4.096, e con 1.024 a 1,6 (misurato il 1º gennaio 2027). Serve un elenco dei triangoli che emettono, scelti in base a quanta luce danno, e la stessa luce non va contata due volte quando un cammino li trova anche da sé.
+  5. raggi che puntano alle superfici luminose, come oggi alle lampade: oggi un cammino le trova per caso. Nella scatola di Cornell, illuminata da un pannello di 50×40 cm, con 256 campioni l'immagine è ancora a 3,2 livelli su 255 da quella con 4.096, e con 1.024 a 1,6 (misurato il 1º gennaio 2027). Serve un elenco dei triangoli che emettono, scelti in base a quanta luce danno, e la stessa luce non va contata due volte quando un cammino li trova anche da sé. Gioverebbe anche alle sonde, che non hanno un denoiser: nella stanza, con 512 campioni, quella tipica sbaglia del 6,5% e una su cento del 18%, quasi sempre vicino a un pannello piccolo.
 - **Provato e scartato:** far partire una parte dei cammini dalle lampade invece che dai texel. La luce in media è la stessa, ma a parità di tempo il rumore è più alto.
 - **Quando:** dopo la misura sulla RTX 4060. Il denoiser c'è da M14.3: con lui servono 1.024 campioni perché gli aloni spariscano, o quasi.
 

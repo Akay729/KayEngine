@@ -8,6 +8,7 @@
 #include "kay/assets/CookedIndex.h"
 #include "kay/core/Log.h"
 #include "kay/core/Time.h"
+#include "kay/game/ProbeSpheres.h"
 #include "kay/rhi/Device.h"
 
 namespace kay::editor
@@ -27,6 +28,7 @@ void ModelLibrary::clear()
     m_models.clear();
     m_meshes.clear();
     m_givesLuminances = false;
+    m_probeSphere.reset();
     ++m_generation;
 }
 
@@ -105,6 +107,15 @@ void ModelLibrary::loadModel(const scene::LevelModel& source, const Hash128& key
                                                  { return material.emissiveStrength != 1.0f; });
     logInfo("Model '{}' loaded in {:.0f} ms: {} meshes, {} images", source.path,
             stopwatch.elapsedMilliseconds(), asset->meshes.size(), asset->images.size());
+}
+
+std::optional<u32> ModelLibrary::probeSphere()
+{
+    if (!m_probeSphere)
+    {
+        m_probeSphere = m_assets->addAsset(game::makeProbeSphere());
+    }
+    return m_probeSphere;
 }
 
 const LibraryMesh* ModelLibrary::find(const Guid& mesh) const

@@ -67,6 +67,9 @@ public:
     [[nodiscard]] const LibraryMesh* find(const Guid& mesh) const;
     [[nodiscard]] const std::vector<Model>& models() const { return m_models; }
     [[nodiscard]] const render::GpuAssets& assets() const { return *m_assets; }
+    // The mesh of game::addProbeSpheres among the assets, which the first call adds to them. nullopt, after
+    // logging why, when it cannot.
+    [[nodiscard]] std::optional<u32> probeSphere();
     // Another number each time that the meshes change.
     [[nodiscard]] u32 generation() const { return m_generation; }
     // Whether the light that the materials emit is that of real lamps, in cd/m²
@@ -86,6 +89,7 @@ private:
     std::map<Guid, LibraryMesh> m_meshes;
     u32 m_generation = 0;
     bool m_givesLuminances = false;
+    std::optional<u32> m_probeSphere;
 };
 
 } // namespace kay::editor

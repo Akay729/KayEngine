@@ -77,9 +77,13 @@ std::optional<DebugShapes> parseDebugShapes(std::string_view list)
         {
             shapes.collision = true;
         }
+        else if (name == "probes")
+        {
+            shapes.probes = true;
+        }
         else if (name == "all")
         {
-            shapes = DebugShapes{true, true, true, true, true};
+            shapes = DebugShapes{true, true, true, true, true, true};
         }
         else
         {
@@ -294,6 +298,10 @@ void drawDebugShapesSection(DebugShapes& shapes)
     ImGui::Checkbox("Collision shapes", &shapes.collision);
     ImGui::SetItemTooltip("Around the camera. Blue: they never move. Yellow: the game moves them. Green: the "
                           "physics does. Cyan: they sleep until something touches them.");
+    ImGui::Checkbox("Light probes", &shapes.probes);
+    ImGui::SetItemTooltip(
+        "Of a level that kay-bake has lit, around the camera: a white sphere with the light of "
+        "each. A red cross: inside something, not used.");
 }
 
 } // namespace kay::sandbox

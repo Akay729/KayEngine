@@ -75,7 +75,7 @@ Il gizmo sta sul nodo scelto per ultimo: si trascina una freccia per andare lung
 - **Più nodi insieme** si muovono come un blocco solo, attorno al gizmo. Un figlio scelto insieme al suo genitore si muove una volta sola.
 - **Dove sta il gizmo:** sull'origine del nodo. Se l'origine è lontana dalla sua mesh, il gizmo sta al centro della mesh: nella stanza di prova succede a 25 nodi su 72, che hanno tutti l'origine nel centro del mondo.
 
-Luci e nodi vuoti non hanno niente da mostrare, quindi la vista ci mette un segno: una sfera con la direzione della luce, o tre assi. Si cliccano come il resto, e `Window > Markers` li nasconde. Ciò che è scelto ha un box attorno, che le superfici davanti nascondono.
+Luci e nodi vuoti non hanno niente da mostrare, quindi la vista ci mette un segno: una sfera con la direzione della luce, o tre assi. Si cliccano come il resto, e `Window > Markers` li nasconde. Ciò che è scelto ha un box attorno, che le superfici davanti nascondono. `Window > Light probes` mostra invece le [sonde di luce](game.md#la-luce-di-un-livello) dell'ultimo calcolo, come sfere bianche.
 
 Assi, passi e segni restano da un avvio all'altro.
 

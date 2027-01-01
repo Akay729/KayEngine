@@ -27,9 +27,11 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/import/LightmapFile.h"
+#include "kay/math/Math.h"
 #include "kay/scene/Components.h"
 #include "kay/scene/Level.h"
 #include "kay/scene/World.h"
+#include "scene/TestProbes.h"
 
 namespace
 {
@@ -39,6 +41,7 @@ using kay::usize;
 using kay::editor::BakeProgress;
 using kay::editor::lastBakeProgress;
 using kay::editor::LevelBake;
+using kay::math::Vec3;
 using kay::scene::Level;
 using kay::scene::LevelNode;
 using kay::tests::EditorContent;
@@ -115,8 +118,10 @@ struct BakeFixture : EditorFixture
     // Puts black lightmaps beside the level, as kay-bake would, and in the cooked files.
     void addLightmaps()
     {
-        const auto baked = kay::tests::testLightmaps(files, editor->document().level());
+        auto baked = kay::tests::testLightmaps(files, editor->document().level());
         REQUIRE_FALSE(baked.places.empty());
+        baked.probes = kay::tests::openProbes({Vec3(-1.0f), Vec3(1.0f)}, {2, 2, 2},
+                                              [](const Vec3&) { return Vec3(1.0f); });
         REQUIRE(kay::import::writeLightmapFile(scratch.path() / kay::import::lightmapFilePath(kLevel), baked,
                                                *jobs));
         cookAll();
@@ -256,6 +261,13 @@ TEST_CASE("editor::LightmapLibrary: the objects of a level have the lightmaps of
     {
         CHECK(fixture.lightmapOf(place.node) == place.node);
     }
+
+    // The probes are there to be seen, each as a sphere.
+    CHECK(fixture.editor->lightmaps().light().probes().probes.size() == 8);
+    const u32 meshes = fixture.editor->library().assets().meshCount();
+    fixture.editor->preferences().probes = true;
+    fixture.frames(2);
+    CHECK(fixture.editor->library().assets().meshCount() == meshes + 1);
 
     // With the mesh of another it goes without, until it has its own again.
     const Level original = fixture.editor->document().level();

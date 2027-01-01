@@ -79,6 +79,7 @@
 #include "kay/game/FlyCamera.h"
 #include "kay/game/GameCVars.h"
 #include "kay/game/LevelLight.h"
+#include "kay/game/ProbeSpheres.h"
 #include "kay/game/SceneBodies.h"
 #include "kay/game/SceneView.h"
 #include "kay/import/LightsFile.h"
@@ -311,8 +312,9 @@ constexpr const char* kUsage =
     "                  the culling, while it is frozen), lights, cells (the rooms of a level and the\n"
     "                  portals between them, the one of the camera in white), collision (the shapes of\n"
     "                  the physics around the camera: blue what never moves, yellow what the game moves,\n"
-    "                  green what the physics moves, cyan what sleeps), or all; the debug panel changes\n"
-    "                  them too\n"
+    "                  green what the physics moves, cyan what sleeps), probes (the light probes around\n"
+    "                  the camera, in a level that kay-bake has lit: white spheres with the light of\n"
+    "                  each), or all; the debug panel changes them too\n"
     "  --shadow NAME   the spot light named NAME casts the shadow, in place of the one the file of the\n"
     "                  lights names; the window \"Scene\" chooses it too. Exit code 1 if there is none\n"
     "  --shadow-map SIZE\n"
@@ -619,7 +621,7 @@ template <usize Size>
             if (!shapes)
             {
                 std::fputs("kay-sandbox: --debug-draw needs a list of boxes, culling, lights, cells, "
-                           "collision or all, separated by commas\n",
+                           "collision, probes or all, separated by commas\n",
                            stderr);
                 return std::nullopt;
             }
@@ -1860,6 +1862,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     // The shapes drawn over the image, chosen in the section "Debug" of the panel.
     kay::render::DebugDraw debugDraw;
     kay::sandbox::DebugShapes debugShapes = options.debugShapes;
+    std::optional<u32> probeSphere; // the mesh of game::addProbeSpheres, once someone has asked for them
     kay::game::FlyCamera flyCamera; // with a clock of its own: it flies around a paused game too
     bool mouseHeld = false;         // by the view, which it turns: the pointer is hidden, and does not leave
 
@@ -2141,6 +2144,19 @@ void applyOptions(const Options& options, RenderSettings& settings)
             debugFrame.visibleClipFromWorld = visibleClipFromWorld;
             debugFrame.physics = &physicsWorld;
             kay::sandbox::addDebugShapes(debugDraw, debugShapes, debugFrame);
+            // After the boxes of the parts: these are not of the scene.
+            if (debugShapes.probes && !levelLight.probes().isEmpty())
+            {
+                if (!probeSphere)
+                {
+                    probeSphere = gpuAssets.addAsset(kay::game::makeProbeSphere());
+                }
+                if (!probeSphere)
+                {
+                    return 1; // the GpuAssets have already logged why
+                }
+                kay::game::addProbeSpheres(renderView, debugDraw, levelLight.probes(), *probeSphere);
+            }
             if (player.reached())
             {
                 kay::sandbox::addHighlight(debugDraw, scene.world(), player.reached()->entity);

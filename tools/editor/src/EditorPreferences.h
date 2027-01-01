@@ -32,6 +32,7 @@ struct EditorPreferences
     std::string lastLevel; // its file on the disk, in UTF-8; empty: none
     GizmoSettings gizmo;
     bool markers = true; // in the 3D view, where the nodes without a mesh are
+    bool probes = false; // there too, the light probes that kay-bake has computed
     // Who plays starts where the camera of the editor is, and not where the level says.
     bool playFromCamera = false;
     BakeQuality bakeQuality = BakeQuality::Medium;

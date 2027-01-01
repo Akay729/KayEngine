@@ -52,6 +52,8 @@ struct RenderInstance
     // The camera cannot see it, as an object in a room behind a wall, but the light that casts the shadow
     // can: only the shadow map has it (ShadowPass).
     bool shadowOnly = false;
+    // The light that casts the shadow goes through it, as with a mark that the program adds to the scene.
+    bool castsShadow = true;
     // Who it is in the lightmaps (GpuLightmaps), assets::LightmapPlace::node; 0: it has none.
     u32 lightmap = 0;
     // The light around it, for what has no lightmap: its number in RenderView::ambientLights plus 1. 0: the

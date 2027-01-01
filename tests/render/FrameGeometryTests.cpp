@@ -293,6 +293,17 @@ TEST_CASE("render::FrameGeometry: only the light that casts the shadow sees the 
                                   std::nullopt, visible, PartGroup::Shadow);
     CHECK(visible.parts.empty());
     CHECK(visible.culledCount == 4);
+
+    // And what casts no shadow is for the camera alone.
+    view.instances[1].shadowOnly = false;
+    view.instances[1].castsShadow = false;
+    REQUIRE(fixture.geometry->update(view, *fixture.assets));
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible);
+    CHECK(visible.parts.size() == 4);
+    fixture.geometry->partsInside(*fixture.assets, std::nullopt, std::nullopt, visible, PartGroup::Shadow);
+    REQUIRE(visible.parts.size() == 1);
+    CHECK(fixture.geometry->parts()[visible.parts[0].part].instance == 0);
+    CHECK(visible.culledCount == 3);
     checkNoMessages(*fixture.device);
 }
 

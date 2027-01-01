@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: ciò che si muove prende la luce dalle sonde che `kay-bake` calcola. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: con M15.1, che è fatta, ciò che si muove prende la luce dalle sonde che `kay-bake` calcola; tocca a M15.2, i riflessi. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -103,7 +103,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M14.2 Strutture di accelerazione e path tracer | fatto, tranne la prova sulla RTX 4060 |
 | | M14.3 Denoiser, cuciture e compressione | fatto, tranne la prova sulla RTX 4060 |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | fatto, tranne la prova sulla RTX 4060 |
-| M15 | M15.1 Sonde di irradianza | in corso |
+| M15 | M15.1 Sonde di irradianza | fatta il 1º gennaio 2027 |
 | | M15.2 Sonde di riflessione | da fare |
 | | M15.3 Streaming delle texture per mip | da fare |
 | M16 | M16.1 FXAA | da fare |
@@ -6054,7 +6054,7 @@ Chiude la **v0.3**.
 
 ### M15.1 · Sonde di irradianza
 
-**Stato:** in corso dal 1º gennaio 2027
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Una griglia di sonde per cella. Ogni sonda conserva l'irradianza in armoniche sferiche di ordine 2, calcolate dal path tracer di M14. Gli oggetti mobili, e più avanti i personaggi, interpolano le sonde vicine.
 
@@ -6074,7 +6074,7 @@ Chiude la **v0.3**.
 - [x] Baker: calcolo delle sonde, filtro del loro rumore, file e cottura.
 - [x] `scene`: le griglie di un livello e la luce in un punto (`probeGrids`, `probeLight`).
 - [x] `game` e `render`: caricamento delle sonde; le istanze senza lightmap le leggono, anche quelle trasparenti; una variabile per spegnerle (`r.lightProbes`).
-- [ ] Disegno di debug delle sonde (sfere con la loro irradianza).
+- [x] Disegno di debug delle sonde (sfere con la loro irradianza), nella sandbox e nell'editor.
 
 **Test**
 
@@ -6107,6 +6107,13 @@ Chiude la **v0.3**.
 - **I trasparenti fermi** la prendono anche loro: "Transparent" non legge le lightmap, e un bicchiere restava con la luce uniforme accanto a un tavolo con quella giusta.
 - **La scelta di chi ne ha bisogno** sta in `LevelLight::lightInstances` e non in `fillRenderView`, perché dipende dalle mesh sulla GPU: se hanno un layout, e se una parte è trasparente.
 - **Le luci stanno in fondo al buffer delle istanze**, 108 byte l'una. I push constant di "GBuffer" salgono da 72 a 88 byte, quelli di "Transparent" da 104 a 120: il minimo garantito da Vulkan è 128.
+
+**1º gennaio 2027, parte 3: vederle e misurarle**
+
+- **Cosa c'è.** `kay/game/ProbeSpheres.h` aggiunge all'immagine una sfera bianca per sonda, entro dodici passi dalla camera, illuminata dalla sua sonda; una croce rossa se sta dentro un solido. Nella sandbox `--debug-draw probes` e il pannello, nell'editor "Light probes" nel menu Window.
+- **Sfere vere, non linee.** Il disegno di debug fa solo linee, che non direbbero di che colore è la luce. Le sfere sono istanze come le altre, e passano per lo stesso codice di ciò che si muove: se la luce fosse sbagliata, si vedrebbe. Per questo `RenderInstance::castsShadow`, nuovo, le toglie dalle ombre.
+- **Il criterio di "fatto"** si vede con chi cammina: nella stanza la capsula è marrone scuro nella parte senza lampade e arancione chiaro davanti alla libreria, con il lato verso la lampada più chiaro (`--level room --player third --camera-move 0,0,-0.1`).
+- **Il costo.** Sulla GPU niente che si distingua dal rumore: nella stanza "GBuffer" 2,48 ms con e senza, "Transparent" 0,24 (Radeon del Ryzen 3 5300U, 1280×720, `release`). Sulla CPU 1,0 µs per ogni oggetto senza lightmap. Il calcolo della stanza con 1.024 campioni passa a 864 secondi: le sonde ne prendono una settantina.
 
 ### M15.2 · Sonde di riflessione
 

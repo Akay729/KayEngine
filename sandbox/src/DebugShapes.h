@@ -36,6 +36,9 @@ struct DebugShapes
     // The collision shapes around the camera (kCollisionShapesDistance): blue what never moves, yellow what
     // the game moves, green what the physics moves, and cyan when it sleeps.
     bool collision = false;
+    // The light probes around the camera (game::addProbeSpheres), for a level that kay-bake has lit: the only
+    // shapes that are objects of the frame, which main.cpp adds to it.
+    bool probes = false;
 
     friend bool operator==(const DebugShapes&, const DebugShapes&) = default;
 };
@@ -63,9 +66,8 @@ inline constexpr f32 kCollisionShapesPull = 0.02f;
 // A body around the eye by at least this much is the one of who looks, and is not drawn.
 inline constexpr f32 kEyeRadius = 0.01f; // meters
 
-// The value of --debug-draw: names separated by commas, among boxes, culling, lights, cells and collision, or
-// all.
-// nullopt for anything else.
+// The value of --debug-draw: names separated by commas, among boxes, culling, lights, cells, collision and
+// probes, or all. nullopt for anything else.
 [[nodiscard]] std::optional<DebugShapes> parseDebugShapes(std::string_view list);
 
 // The shapes of one frame. `cullingClipFromWorld` is the view and projection of the camera whose frustum the

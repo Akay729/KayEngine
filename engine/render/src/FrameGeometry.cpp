@@ -184,6 +184,7 @@ bool FrameGeometry::update(const RenderView& view, const GpuAssets& assets, cons
         part.mirrored = glm::determinant(math::Mat3(instance.world)) < 0.0f;
         part.moving = instance.previousWorld.has_value() && *instance.previousWorld != instance.world;
         part.shadowOnly = instance.shadowOnly;
+        part.castsShadow = instance.castsShadow;
         part.lightmap = lightmaps != nullptr && mesh.lightmapUvs ? lightmaps->find(instance.lightmap) : 0;
         KAY_ASSERT_MSG(instance.ambientLight <= view.ambientLights.size(),
                        "RenderInstance::ambientLight: there is no light {} in the view",
@@ -268,7 +269,8 @@ void FrameGeometry::partsInside(const GpuAssets& assets, const std::optional<mat
     {
         const FramePart& part = m_impl->parts[i];
         const bool outside = frustum && !part.bounds.isEmpty() && !frustum->intersects(part.bounds);
-        if (outside || (part.shadowOnly && group != PartGroup::Shadow))
+        const bool left = group == PartGroup::Shadow ? !part.castsShadow : part.shadowOnly;
+        if (outside || left)
         {
             ++visible.culledCount;
             continue;

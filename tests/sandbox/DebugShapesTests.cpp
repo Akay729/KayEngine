@@ -59,7 +59,8 @@ TEST_CASE("sandbox::parseDebugShapes reads the list of --debug-draw")
     CHECK(kay::sandbox::parseDebugShapes("boxes,lights,boxes") == DebugShapes{true, false, true});
     CHECK(kay::sandbox::parseDebugShapes("cells") == DebugShapes{false, false, false, true});
     CHECK(kay::sandbox::parseDebugShapes("collision") == DebugShapes{false, false, false, false, true});
-    CHECK(kay::sandbox::parseDebugShapes("all") == DebugShapes{true, true, true, true, true});
+    CHECK(kay::sandbox::parseDebugShapes("probes") == DebugShapes{false, false, false, false, false, true});
+    CHECK(kay::sandbox::parseDebugShapes("all") == DebugShapes{true, true, true, true, true, true});
     for (const char* wrong : {"", "box", "boxes,", ",lights", "boxes,,lights", "Lights", "boxes lights"})
     {
         CAPTURE(wrong);
@@ -326,6 +327,9 @@ TEST_CASE("sandbox::drawDebugShapesSection: its boxes turn each shape on and off
     press("Collision shapes");
     CHECK((shapes == DebugShapes{false, false, false, false, true}));
     press("Collision shapes");
+    press("Light probes");
+    CHECK((shapes == DebugShapes{false, false, false, false, false, true}));
+    press("Light probes");
     CHECK((shapes == DebugShapes{}));
     ImGui::DestroyContext();
 }

@@ -271,6 +271,8 @@ Il calcolo:
 
 Nella stanza, a mezzo metro l'una dall'altra, sono 7.500: 600 KiB. L'errore della luce media di una sonda tipica (la mediana) è del 6,5% con 512 campioni, del 2,3% con 4.096. Una su cento sbaglia ancora del 18%: di solito è vicina a un pannello piccolo e molto chiaro, che pochi raggi trovano.
 
+Si [guardano nel gioco](game.md#la-luce-di-un-livello) come sfere bianche: `--debug-draw probes` nella sandbox, "Light probes" nel menu Window dell'editor.
+
 ## Vederle nel gioco
 
 ```sh
@@ -312,7 +314,7 @@ Il path tracer, sulla Radeon dello stesso processore con le ray query emulate da
 | Luce diretta | 59 ms | 115 ms |
 | Un campione per ogni texel | 764 ms | 599 ms |
 
-Nella stanza `kay-bake` finisce in 194 secondi con 256 campioni, circa 13 minuti con 1.024. Per il livello di prova, tutte e tre le pagine, con 256 bastano 7 minuti (425 secondi), e il file è di 19 MB. La RTX 4060 ha l'hardware per i raggi ed è da misurare, non prima del 6 gennaio 2027.
+Nella stanza `kay-bake` finisce in 194 secondi con 256 campioni, circa 13 minuti con 1.024. Per il livello di prova, tutte e tre le pagine, con 256 bastano 7 minuti (425 secondi), e il file è di 19 MB. Le [sonde](#le-sonde) vanno aggiunte: nella stanza, con 1.024 campioni, allungano il calcolo di poco più di un minuto, a 864 secondi in tutto. La RTX 4060 ha l'hardware per i raggi ed è da misurare, non prima del 6 gennaio 2027.
 
 La stanza ha le pareti chiare, e la luce vi rimbalza a lungo. Con i rimbalzi fissi bisogna scegliere tra buio e lentezza; con `sureBounces` no:
 

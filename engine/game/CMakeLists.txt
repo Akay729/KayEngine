@@ -17,6 +17,7 @@ target_sources(kay-game
         src/InputSettings.cpp
         src/LevelLight.cpp
         src/Motion.cpp
+        src/ProbeSpheres.cpp
         src/SceneBodies.cpp
         src/SceneView.cpp
         src/SoundEmitter.cpp
@@ -38,6 +39,7 @@ target_sources(kay-game
             include/kay/game/InputSettings.h
             include/kay/game/LevelLight.h
             include/kay/game/Motion.h
+            include/kay/game/ProbeSpheres.h
             include/kay/game/SceneBodies.h
             include/kay/game/SceneView.h
             include/kay/game/SoundEmitter.h)

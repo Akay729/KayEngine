@@ -28,12 +28,14 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/game/LevelLight.h"
+#include "kay/game/ProbeSpheres.h"
 #include "kay/import/CookedWriter.h"
 #include "kay/import/Ktx2Writer.h"
 #include "kay/io/AsyncReader.h"
 #include "kay/io/FileSystem.h"
 #include "kay/math/Math.h"
 #include "kay/math/SphericalHarmonics.h"
+#include "kay/render/DebugDraw.h"
 #include "kay/render/GpuAssets.h"
 #include "kay/render/RenderView.h"
 #include "kay/rhi/Device.h"
@@ -337,4 +339,50 @@ TEST_CASE("game::LevelLight: what the lightmaps do not light has the light of th
     INFO(counter.report());
     CHECK(counter.count() == 0);
     CHECK(fixture.device->validationMessageCount() == 0);
+}
+
+TEST_CASE("game::addProbeSpheres: a sphere with the light of each probe around the camera")
+{
+    LightProbes probes = rampProbes();
+    // The probe at x = 0.22 in the middle of the other axes is inside something.
+    probes.probes[9 + 27].isInside = 1;
+    RenderView view;
+    view.ambientLights.push_back(kay::tests::uniformLight(Vec3(100.0f))); // of something else
+    kay::render::DebugDraw draw;
+    constexpr u32 kSphere = 3;
+
+    // The distance between two probes is 4/9 m along X and 2/3 m along the others: 12 times the first reach
+    // all of them from the middle.
+    view.camera.position = Vec3(2.0f, 0.0f, 0.0f);
+    REQUIRE(kay::game::addProbeSpheres(view, draw, probes, kSphere) == probes.probes.size() - 1);
+    REQUIRE(view.instances.size() == probes.probes.size() - 1);
+    CHECK(view.ambientLights.size() == probes.probes.size());
+    for (const RenderInstance& instance : view.instances)
+    {
+        CHECK(instance.mesh == kSphere);
+        CHECK_FALSE(instance.castsShadow);
+        CHECK(glm::length(Vec3(instance.world[0])) == doctest::Approx(0.1f * 4.0f / 9.0f));
+        REQUIRE(instance.ambientLight > 1);
+        REQUIRE(instance.ambientLight <= view.ambientLights.size());
+        const Vec3 light =
+            kay::math::valueAt(view.ambientLights[instance.ambientLight - 1], Vec3(0.0f, 1.0f, 0.0f));
+        CHECK(light.x == doctest::Approx(instance.world[3].x).epsilon(0.01));
+    }
+    // The cross of the one inside.
+    draw.beginFrame(0.0f);
+    REQUIRE(draw.lines().size() == 3);
+    CHECK((draw.lines()[0].color == kay::render::kDebugRed));
+
+    // From farther away only some are near enough, and from very far none.
+    view.instances.clear();
+    view.camera.position = Vec3(-3.0f, 0.0f, 0.0f);
+    const u32 some = kay::game::addProbeSpheres(view, draw, probes, kSphere);
+    CHECK(some > 0);
+    CHECK(some < probes.probes.size() - 1);
+    for (const RenderInstance& instance : view.instances)
+    {
+        CHECK(glm::distance(Vec3(instance.world[3]), view.camera.position) <= 12.0f * 4.0f / 9.0f);
+    }
+    view.camera.position = Vec3(100.0f, 0.0f, 0.0f);
+    CHECK(kay::game::addProbeSpheres(view, draw, probes, kSphere) == 0);
 }

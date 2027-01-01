@@ -19,6 +19,7 @@
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
 #include "kay/game/GameCVars.h"
+#include "kay/game/ProbeSpheres.h"
 #include "kay/game/SceneView.h"
 #include "kay/io/FileSystem.h"
 #include "kay/render/RenderCVars.h"
@@ -687,6 +688,15 @@ bool Editor::addView(render::RenderGraph& graph, render::GraphTexture image)
     {
         m_lightmaps.light().lightInstances(m_view, m_library.assets());
     }
+    if (m_preferences.probes && !m_lightmaps.light().probes().isEmpty())
+    {
+        const std::optional<u32> sphere = m_library.probeSphere();
+        if (!sphere)
+        {
+            return false; // already logged why
+        }
+        game::addProbeSpheres(m_view, m_debugDraw, m_lightmaps.light().probes(), *sphere);
+    }
     if (m_cameraCut)
     {
         m_previousClipFromWorld.reset();
@@ -892,6 +902,8 @@ void Editor::drawMenu()
             m_console.setShown(!m_console.isShown());
         }
         ImGui::MenuItem("Markers", nullptr, &m_preferences.markers);
+        ImGui::MenuItem("Light probes", nullptr, &m_preferences.probes);
+        ImGui::SetItemTooltip("White spheres with the light that the last computation left at each place.");
         ImGui::SetItemTooltip("Show in the 3D view where the lights and the empty nodes are");
         ImGui::Separator();
         m_resetLayout |= ImGui::MenuItem("Default layout");
