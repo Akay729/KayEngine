@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. La prossima è M12.1, la reflection. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è in corso sul branch `m12`: M12.1, la reflection, è fatta. La prossima è M12.2, la serializzazione. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -92,7 +92,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M11 | M11.1 Modulo audio, dispositivo e mixer | fatta |
 | | M11.2 Eventi, bus e voci | fatta |
 | | M11.3 Suono 3D, streaming e collegamento al gioco | fatta |
-| M12 | M12.1 Reflection | da fare |
+| M12 | M12.1 Reflection | fatta il 1º gennaio 2027 |
 | | M12.2 Serializzazione | da fare |
 | | M12.3 Formato dei livelli | da fare |
 | M13 | M13.1 Programma kay-editor | da fare |
@@ -5413,7 +5413,7 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 ### M12.1 · Reflection
 
-**Stato:** da fare
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Un tipo dichiara una volta i suoi campi, con nome, tipo e metadati: intervallo, unità, descrizione. Da quella descrizione i campi si leggono e si scrivono per nome. La useranno la serializzazione (M12.2), l'ispettore dell'editor (M13.3), le impostazioni e, se arriverà, lo scripting.
 
@@ -5434,9 +5434,9 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 **Lavoro**
 
-- [ ] `kay/core/Reflection.h`: `TypeInfo`, `FieldInfo`, le macro, lettura e scrittura per nome con il controllo del tipo, enum per nome.
-- [ ] `TypeRegistry`, posseduto dall'applicazione.
-- [ ] Descrizioni di `RenderLight`, `RenderSettings`, dei parametri della camera e dei tipi della scena.
+- [x] `kay/core/Reflection.h`: `TypeInfo`, `FieldInfo`, le macro, lettura e scrittura per nome con il controllo del tipo, enum per nome.
+- [x] `TypeRegistry`, posseduto dall'applicazione.
+- [x] Descrizioni di `RenderLight`, `RenderSettings`, dei parametri della camera e dei tipi della scena.
 
 **Test:** `tests/core/ReflectionTests.cpp`:
 
@@ -5452,9 +5452,14 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 **Commit:** `M12.1: reflection`
 
-**Note di lavoro**
+**Note di lavoro** (1º gennaio 2027)
 
-—
+- **Dove sta la descrizione:** fuori dal tipo. L'header del modulo dichiara (`KAY_DESCRIBED`), un `.cpp` descrive (`KAY_REFLECT`, `KAY_FIELD`): chi non chiede una descrizione non include nulla e non paga nulla. Ogni modulo ha il suo `Reflection.h`.
+- **Errori che non compilano:** nomi doppi, intervalli al contrario, versione zero, scelte su un campo che non è un intero senza segno. Li controlla una funzione `consteval`.
+- **Le variabili `r.*` nascono dalla descrizione** (`addVariables`, scelta presa da solo): prima ogni impostazione del renderer stava in due posti, la struct e `RenderCVars.cpp`. Le 51 variabili sono le stesse di prima, confrontate una per una: nome, tipo, intervallo, default, testo e permessi.
+- **Tipi descritti:** vettori, quaternioni e `Pose` di `math`; `Light` di `assets`; `Camera` e `Name` di `scene`; `RenderLight` e tutte le impostazioni di `render`, tranne l'elenco dei pass, che lo fa il `Renderer`.
+- **Tempo di compilazione** della build `debug` da zero (Ryzen 3 5300U): da 134 a 138 s, e da 862 a 882 s di CPU, compresi i test nuovi.
+- **Controlli:** 785 test su 785 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche.
 
 ### M12.2 · Serializzazione
 

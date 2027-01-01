@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::assets` (porta con sé `kay::core`, `kay::math` e `kay::io`) |
-| Header | `kay/assets/SceneAsset.h` per le scene; `kay/assets/Image.h` per le immagini; `kay/assets/Mesh.h` per le mesh; `kay/assets/CookedAssets.h` e `kay/assets/CookedIndex.h` per i file cotti; `kay/assets/SphereGrid.h` per la griglia di sfere |
+| Header | `kay/assets/SceneAsset.h` per le scene; `kay/assets/Image.h` per le immagini; `kay/assets/Mesh.h` per le mesh; `kay/assets/CookedAssets.h` e `kay/assets/CookedIndex.h` per i file cotti; `kay/assets/SphereGrid.h` per la griglia di sfere; `kay/assets/Reflection.h` per le [descrizioni](core.md#descrivere-un-tipo) |
 | Namespace | `kay::assets` |
 | Dipende da | `core`, `math`, `io` |
 | Librerie | meshoptimizer 1.0, solo per decodificare vertici e indici |

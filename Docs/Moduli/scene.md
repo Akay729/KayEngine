@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::scene` (porta con sé `kay::assets`, `kay::math` e `kay::core`) |
-| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `CommandBuffer.h` e `VisibleCells.h` |
+| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `CommandBuffer.h`, `VisibleCells.h` e `Reflection.h`, con le [descrizioni](core.md#descrivere-un-tipo) |
 | Namespace | `kay::scene` |
 | Dipende da | `core`, `math`, `assets` |
 

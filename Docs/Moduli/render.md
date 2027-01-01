@@ -413,7 +413,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 | `r.ambientLuminance`, `r.emissiveScale` | nessuno: dipendono dalla scena |
 | `r.frustumCulling`, `r.freezeCulling`, `r.gbufferView`, `r.depthViewRange`, `r.jitter`, `r.msaa.everySample`, `r.shadow.depthBias`, `.slopeBias`, `.normalOffset`, `r.recording.parallel`, `.minDraws`, `r.uploadMiBPerFrame`; `r.pass.GBuffer`, `r.pass.Lighting`, `r.pass.DebugDraw` | `Development` |
 
-- Un campo nuovo di `RenderSettings` va aggiunto anche in `RenderCVars.cpp`, con la sua riga nel test.
+- Un campo nuovo di `RenderSettings` va [descritto](core.md#descrivere-un-tipo) in `engine/render/src/Reflection.cpp`, con nome, intervallo e una frase: la variabile nasce da lì.
 - `r.anisotropy`, `r.textureMaxSize`, `r.msaa.samples` e `r.shadow.resolution` accettano solo i numeri della loro lista (`help NOME` la mostra).
 
 ### La console

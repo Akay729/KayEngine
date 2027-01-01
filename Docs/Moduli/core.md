@@ -1,6 +1,6 @@
 # core
 
-> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione, da M7.1 il job system, da M7.4 l'arena lineare, da M7.5 il registro delle variabili e da M7.6 lo stack di assert e crash funzionano e sono coperti da test.
+> **Stato: pronto.** Tipi, log (anche su file), assert, handle, file, tempo, variabili d'ambiente, versione, da M7.1 il job system, da M7.4 l'arena lineare, da M7.5 il registro delle variabili, da M7.6 lo stack di assert e crash e da M12.1 la descrizione dei tipi (reflection) funzionano e sono coperti da test.
 
 | | |
 | --- | --- |
@@ -23,6 +23,8 @@ Raccoglie i servizi di base che usano tutti gli altri moduli e il tuo programma.
 | `LogFile.h` | Copia del log in un file, che tiene quello precedente come `.old` |
 | `LogHistory.h` | Le ultime righe del log, per chi le mostra, come una console (M7.5) |
 | `CVar.h` | Le impostazioni del programma come variabili con un nome, e i comandi (M7.5) |
+| `Reflection.h` | I tipi descritti una volta: campi con nome, tipo, intervallo e unità, letti e scritti per nome (M12.1) |
+| `ReflectionCVars.h` | Le variabili fatte dai campi di una struct descritta (M12.1) |
 | `Assert.h` | `KAY_ASSERT`, `KAY_ASSERT_MSG`, `KAY_VERIFY`, `KAY_UNREACHABLE`, `kay::panic` |
 | `StackTrace.h` | Le chiamate di un thread, con i nomi delle funzioni (M7.6, solo su Linux) |
 | `CrashHandler.h` | Un crash del programma lascia il suo stack nel log (M7.6, solo su Linux) |
@@ -162,6 +164,43 @@ Il registro dà un nome alle impostazioni di un programma, per leggerle e cambia
 - Un thread solo: quello che usa i valori.
 
 Le impostazioni di `render` si registrano con [`registerCVars`](render.md#le-variabili).
+
+### Descrivere un tipo
+
+```cpp
+// Reflection.h del tuo modulo
+#include "kay/core/Reflection.h"
+KAY_DESCRIBED(LampShape);
+KAY_DESCRIBED(Lamp);
+
+// Reflection.cpp, nel namespace del tipo
+KAY_REFLECT_ENUM(LampShape, "game.LampShape", KAY_ENUM_VALUE(Round, "round"), KAY_ENUM_VALUE(Flat, "flat"))
+KAY_REFLECT(Lamp, "game.Lamp", 1,
+            KAY_FIELD(shape, .description = "What it looks like"),
+            KAY_FIELD(intensity, .description = "How bright it is", .unit = "cd", .min = 0.0, .max = 500.0))
+
+// Chi lo usa
+Lamp lamp;
+kay::writeField(lamp, "intensity", 12.0f);                      // true
+kay::writeField(lamp, "intensity", -1.0f);                      // false, con il motivo nel log
+std::optional<kay::f32> now = kay::readField<kay::f32>(lamp, "intensity"); // 12
+kay::enumToText(LampShape::Flat);                               // "flat"
+```
+
+Una descrizione dice una volta i campi di un tipo, e serve a tutti: ai file, alle variabili della console, all'ispettore dell'editor (M13).
+
+- **Sta fuori dal tipo**, in un `.cpp`: chi usa la struct e non la descrizione non include nulla in più, e il programma non fa nulla all'avvio.
+- **Il nome** (`"game.Lamp"`) è quello che i file tengono: puoi cambiare il nome in C++, non quello. Il numero è la versione del tipo, che sale quando i file di prima si leggerebbero male.
+- **Tipi dei campi:** `bool`, interi, `f32` e `f64`, enum e struct descritti, `std::string`, `Guid`, `std::array` di 2, 3 o 4 `f32`, i vettori, il quaternione e la posa di [math](math.md) (con `kay/math/Reflection.h`), e `std::vector` di questi. Una struct può contenere una lista di sé stessa.
+- **Di ogni campo** puoi dire, tutto facoltativo: `.description`, `.unit`, `.min` e `.max`, `.choices` (i soli valori possibili di un `u32`), `.hint` (`Color`, `Angle`), `.flags`. L'intervallo vale per ogni componente di un vettore e per ogni elemento di una lista di numeri.
+- **Un campo si trova per nome**, anche dentro un'altra struct: `"exposure.mode"`. Con il tipo sbagliato, o fuori dall'intervallo, la scrittura fallisce e il campo resta com'era; un numero infinito o NaN non passa mai. Chi riceve un valore dall'utente lo porta prima dentro l'intervallo.
+- **`findInvalid`** controlla un oggetto intero e dice dove sbaglia: `spares[2].power is 101: it must be from 0 to 100`.
+- **Un errore nella descrizione non compila:** due campi con lo stesso nome, un intervallo rovesciato, un enum con due valori uguali.
+- **`TypeRegistry`** trova i tipi per nome o per identificatore. Lo crea il programma, che ci aggiunge i suoi: non c'è un elenco globale.
+
+Sono già descritti: `math::Pose`; `assets::Light`; `scene::Camera` e `scene::Name`; `render::RenderLight` e `render::RenderSettings`. Gli header sono `kay/<modulo>/Reflection.h`.
+
+**Le variabili da una struct.** `addVariables(registry, "r", settings)` fa una [variabile](#variabili-e-comandi) per ogni campo, con il nome, la descrizione e l'intervallo della descrizione: `r.exposure.mode`. Così sono fatte tutte quelle di [render](render.md). `FieldFlags::Saved` e `Development` diventano i `CVarFlags`, e `.variable` dà un altro nome.
 
 ### Assert ed errori
 

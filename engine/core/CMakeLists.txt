@@ -18,6 +18,8 @@ target_sources(kay-core
         src/LinearArena.cpp
         src/Memory.cpp
         src/ReadOnlyFile.cpp
+        src/Reflection.cpp
+        src/ReflectionCVars.cpp
         src/StackTrace.cpp
         src/Thread.cpp
         src/Time.cpp
@@ -42,6 +44,8 @@ target_sources(kay-core
             include/kay/core/Memory.h
             include/kay/core/Profile.h
             include/kay/core/ReadOnlyFile.h
+            include/kay/core/Reflection.h
+            include/kay/core/ReflectionCVars.h
             include/kay/core/StackTrace.h
             include/kay/core/Thread.h
             include/kay/core/Time.h

@@ -7,6 +7,7 @@ target_sources(kay-scene
         src/Camera.cpp
         src/CellGraph.cpp
         src/CommandBuffer.cpp
+        src/Reflection.cpp
         src/Scene.cpp
         src/VisibleCells.cpp
         src/World.cpp
@@ -20,6 +21,7 @@ target_sources(kay-scene
             include/kay/scene/ComponentStore.h
             include/kay/scene/Components.h
             include/kay/scene/Entity.h
+            include/kay/scene/Reflection.h
             include/kay/scene/Scene.h
             include/kay/scene/VisibleCells.h
             include/kay/scene/World.h)

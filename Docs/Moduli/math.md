@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Target CMake | `kay::math` (porta con sé `kay::core` e GLM) |
-| Header | `#include "kay/math/Math.h"`; `kay/math/Bounds.h` per i volumi; `kay/math/Pose.h` per le pose |
+| Header | `#include "kay/math/Math.h"`; `kay/math/Bounds.h` per i volumi; `kay/math/Pose.h` per le pose; `kay/math/Reflection.h` per [descrivere](core.md#descrivere-un-tipo) i tipi che li contengono |
 | Namespace | `kay::math` |
 | Dipende da | `core` |
 | Librerie | GLM 1.0.3, solo header |

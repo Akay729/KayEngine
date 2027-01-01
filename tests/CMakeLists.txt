@@ -31,6 +31,7 @@ add_executable(kay-tests
     core/MemoryTests.cpp
     core/ProfileTests.cpp
     core/ReadOnlyFileTests.cpp
+    core/ReflectionTests.cpp
     core/StackTraceTests.cpp
     core/FileTests.cpp
     core/TimeTests.cpp
