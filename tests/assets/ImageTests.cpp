@@ -132,7 +132,8 @@ TEST_CASE("assets: an image larger than 1024 pixels keeps only the levels that f
 
 TEST_CASE("assets::limitSize: the levels that are too large go, whatever the format")
 {
-    for (const PixelFormat format : {PixelFormat::Rgba8, PixelFormat::Bc4, PixelFormat::Bc7})
+    for (const PixelFormat format :
+         {PixelFormat::Rgba8, PixelFormat::Bc4, PixelFormat::Bc6h, PixelFormat::Bc7})
     {
         CAPTURE(kay::assets::toString(format));
         Image image;

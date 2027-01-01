@@ -106,6 +106,8 @@ std::string_view toString(PixelFormat format)
             return "BC4";
         case PixelFormat::Bc5:
             return "BC5";
+        case PixelFormat::Bc6h:
+            return "BC6H";
         case PixelFormat::Bc7:
             return "BC7";
     }

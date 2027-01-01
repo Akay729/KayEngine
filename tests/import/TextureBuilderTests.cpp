@@ -131,6 +131,7 @@ private:
     switch (image.format)
     {
         case PixelFormat::Rgba8:
+        case PixelFormat::Bc6h: // never made here
             break;
         case PixelFormat::Bc4:
             return kay::tests::decodeBlocks(BlockFormat::Bc4, size.width, size.height, pixels);
@@ -372,6 +373,20 @@ TEST_CASE("import::buildTexture: an image that is too large is halved until it f
     CHECK(plain.height == 1);
     CHECK(plain.levels.size() == 11);
     CHECK(pixelAt(plain.levelPixels(0), 512)[0] == doctest::Approx(128).epsilon(0.02));
+}
+
+TEST_CASE("import::buildTexture: without mipmaps there is the first level alone")
+{
+    const Image source = softImage(64, 32);
+    TextureOptions options;
+    options.use = TextureUse::Data;
+    const Image all = build(source, options);
+    options.mipmaps = false;
+    const Image one = build(source, options);
+    REQUIRE(one.levels.size() == 1u);
+    CHECK(one.width == 64u);
+    CHECK(one.pixels.size() == one.levels[0].size);
+    CHECK(std::ranges::equal(one.levelPixels(0), all.levelPixels(0)));
 }
 
 TEST_CASE("import::buildTexture: the same texture with and without the threads")

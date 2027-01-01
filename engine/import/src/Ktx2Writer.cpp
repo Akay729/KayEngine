@@ -37,6 +37,8 @@ struct Sample
     constexpr u32 kAllBits = 0xFFFF'FFFFu;
     constexpr u32 kLinearAlpha = 0x10; // the qualifier of a channel that stays linear in an sRGB format
     constexpr u32 kAlphaChannel = 15;
+    constexpr u32 kFloatChannel = 0x80; // the qualifier of a channel that holds floating-point numbers
+    constexpr u32 kFloatOne = 0x3F80'0000;
     const bool srgb = colorSpace == ColorSpace::Srgb;
     u32 colorModel = 0;
     u32 blockSize = 4;
@@ -58,6 +60,10 @@ struct Sample
         case PixelFormat::Bc5:
             colorModel = 132; // KHR_DF_MODEL_BC5
             samples = {{0, 64, 0, kAllBits}, {64, 64, 1, kAllBits}};
+            break;
+        case PixelFormat::Bc6h:
+            colorModel = 133; // KHR_DF_MODEL_BC6H
+            samples = {{0, 128, kFloatChannel, kFloatOne}};
             break;
         case PixelFormat::Bc7:
             colorModel = 134; // KHR_DF_MODEL_BC7

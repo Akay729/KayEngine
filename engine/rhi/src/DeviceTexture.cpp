@@ -50,6 +50,7 @@ FormatBlock formatBlock(Format format)
         case Format::Bc4Unorm:
             return {4, 8};
         case Format::Bc5Unorm:
+        case Format::Bc6hUfloat:
         case Format::Bc7Unorm:
         case Format::Bc7Srgb:
             return {4, 16};
@@ -104,6 +105,8 @@ VkFormat toVkFormat(Format format)
             return VK_FORMAT_BC4_UNORM_BLOCK;
         case Format::Bc5Unorm:
             return VK_FORMAT_BC5_UNORM_BLOCK;
+        case Format::Bc6hUfloat:
+            return VK_FORMAT_BC6H_UFLOAT_BLOCK;
         case Format::Bc7Unorm:
             return VK_FORMAT_BC7_UNORM_BLOCK;
         case Format::Bc7Srgb:

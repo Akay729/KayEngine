@@ -246,6 +246,8 @@ struct Created
             return rhi::Format::Bc4Unorm;
         case assets::PixelFormat::Bc5:
             return rhi::Format::Bc5Unorm;
+        case assets::PixelFormat::Bc6h:
+            return rhi::Format::Bc6hUfloat;
         case assets::PixelFormat::Bc7:
             return srgb ? rhi::Format::Bc7Srgb : rhi::Format::Bc7Unorm;
     }

@@ -43,6 +43,9 @@ struct TextureOptions
     // level keeps as much of the surface as the first, while a plain average makes leaves and fences vanish
     // in the distance. 0: the alpha is averaged and nothing else.
     f32 alphaCutoff = 0.0f;
+    // Off: the first level alone, for what nobody sees from far away in one piece, such as a lightmap, where
+    // the pixels beside each other can belong to things that are not.
+    bool mipmaps = true;
     // Off: RGBA8, four times the memory (eight for a Mask), to compare the two.
     bool compress = true;
     // Rate-distortion optimization: above 0, blocks that look alike become the same, and zstd makes smaller

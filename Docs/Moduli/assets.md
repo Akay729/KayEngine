@@ -47,7 +47,7 @@ std::optional<kay::assets::SceneAsset> scene =
 | Campo di `Image` | Contenuto |
 | --- | --- |
 | `width`, `height` | Dimensioni del livello 0 |
-| `format` | Come sono scritti i pixel (`PixelFormat`): `Rgba8`, o uno dei formati compressi a blocchi di 4 × 4 pixel che solo la GPU legge, `Bc4`, `Bc5` e `Bc7` ([quale per cosa](import.md#preparare-una-texture)) |
+| `format` | Come sono scritti i pixel (`PixelFormat`): `Rgba8`, o uno dei formati compressi a blocchi di 4 × 4 pixel che solo la GPU legge: `Bc4`, `Bc5` e `Bc7` ([quale per cosa](import.md#preparare-una-texture)), e `Bc6h` per la luce delle [lightmap](bake.md#comprimere-la-luce) |
 | `colorSpace` | `Srgb` per i colori, `Linear` per i dati |
 | `levels` | Un `ImageLevel` per livello, dal più grande: larghezza, altezza, posizione (`offset`) e dimensione (`size`) in byte dentro `pixels` |
 | `pixels` | Tutti i livelli uno dopo l'altro, senza spazi: righe di pixel dall'alto, o righe di blocchi nei formati compressi |

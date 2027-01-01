@@ -23,13 +23,14 @@ inline constexpr u32 kImageBytesPerPixel = 4;
 enum class PixelFormat : u8
 {
     Rgba8, // kImageBytesPerPixel bytes for each pixel
-    // Blocks of 4 x 4 pixels, which only the cooker makes (kay::import::buildTexture) and only the GPU reads:
-    Bc4, // 8 bytes a block: one value, in red
-    Bc5, // 16 bytes: two values, in red and green, such as the x and y of a normal map
-    Bc7, // 16 bytes: red, green, blue and alpha
+    // Blocks of 4 x 4 pixels, which only the tools make (kay::import::buildTexture) and only the GPU reads:
+    Bc4,  // 8 bytes a block: one value, in red
+    Bc5,  // 16 bytes: two values, in red and green, such as the x and y of a normal map
+    Bc6h, // 16 bytes: a linear color from 0 to 65504, such as a light; the lightmaps (kay::bake)
+    Bc7,  // 16 bytes: red, green, blue and alpha
 };
 
-// "RGBA8", "BC4", "BC5", "BC7".
+// "RGBA8", "BC4", "BC5", "BC6H", "BC7".
 [[nodiscard]] std::string_view toString(PixelFormat format);
 // The bytes of `width` x `height` pixels: whole blocks, also where the image ends in the middle of one.
 [[nodiscard]] u64 pixelBytes(PixelFormat format, u32 width, u32 height);

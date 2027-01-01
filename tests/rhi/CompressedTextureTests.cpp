@@ -164,6 +164,7 @@ TEST_CASE("rhi::formatImageBytes: the compressed formats count whole blocks")
     CHECK(formatImageBytes(Format::Rgba16Float, 3, 1) == 24u);
     CHECK(formatImageBytes(Format::Bc7Srgb, 13, 7) == 4u * 2u * 16u);
     CHECK(formatImageBytes(Format::Bc5Unorm, 4, 4) == 16u);
+    CHECK(formatImageBytes(Format::Bc6hUfloat, 5, 5) == 64u);
     CHECK(formatImageBytes(Format::Bc4Unorm, 5, 4) == 16u);
     CHECK(formatImageBytes(Format::Bc4Unorm, 1, 1) == 8u);
     CHECK(formatImageBytes(Format::Undefined, 16, 16) == 0u);

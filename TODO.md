@@ -5899,7 +5899,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 **Lavoro**
 
 - [x] Denoiser, riempimento, cuciture.
-- [ ] Codificatore BC6H e scrittura in KTX2.
+- [x] Codificatore BC6H e scrittura in KTX2.
 - [ ] Salvataggio come asset del livello.
 
 **Test**
@@ -5925,6 +5925,14 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
   - le direzioni pesate con la loro luce, o espresse rispetto alla normale: un po' peggio di come sono.
 - **Le cuciture:** nella stanza sono 71.883, quasi tutte tra pezzi minuscoli. Anche nel riferimento i due lati differiscono dell'11%, perché un texel copre mezza superficie. Chiuderle del tutto sposta i texel che hanno già la luce giusta; il costo scelto (0,2) lascia l'1% di differenza.
 - ThreadSanitizer segnala i passaggi interni di TBB, che non è compilata con lui: un'eccezione in `tests/tsan.supp`.
+
+*1º gennaio 2027, seconda parte: la compressione.*
+
+- **Il codificatore BC6H** prova tutti i 14 modi del formato. Ogni modo è controllato contro il decodificatore della GPU, sulla Radeon e su llvmpipe: i texel letti sono uguali a quelli previsti. Con i soli modi a una sfumatura costerebbe 0,26 s invece di 1,55 per la pagina della stanza, ma il texel peggiore su 20 sbaglierebbe dell'8,2% invece che del 5,9%.
+- La conversione tra float e mezzo float è scritta con operazioni sui bit: le funzioni di Slang per i vettori chiedono una capability della GPU che l'engine non accende.
+- Una pagina si comprime a 8.192 blocchi per invio, così nessun invio occupa la GPU per secondi.
+- BC6H arriva a 65.504 lx: nella stanza lo superano 99 texel, dentro i paralumi.
+- Le direzioni usano il codificatore BC7 che c'è già, senza mipmap (`TextureOptions::mipmaps`).
 
 ### M14.4 · Lightmap a runtime e calcolo dall'editor (chiude M14)
 

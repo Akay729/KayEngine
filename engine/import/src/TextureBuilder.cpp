@@ -214,7 +214,8 @@ std::optional<Image> buildTexture(Image source, const TextureOptions& options, s
     texture.width = std::max(1u, source.width >> skipped);
     texture.height = std::max(1u, source.height >> skipped);
     texture.colorSpace = colorSpaceOf(options.use);
-    texture.levels = assets::imageLevels(texture.format, texture.width, texture.height, allLevels - skipped);
+    texture.levels = assets::imageLevels(texture.format, texture.width, texture.height,
+                                         options.mipmaps ? allLevels - skipped : 1);
     texture.pixels.resize(static_cast<usize>(texture.levels.back().offset + texture.levels.back().size));
     if (skipped > 0)
     {

@@ -379,7 +379,8 @@ TEST_CASE("assets::readKtx2: the image that was written, in every format")
     for (const Format& format :
          {Format{PixelFormat::Rgba8, ColorSpace::Srgb}, Format{PixelFormat::Rgba8, ColorSpace::Linear},
           Format{PixelFormat::Bc4, ColorSpace::Linear}, Format{PixelFormat::Bc5, ColorSpace::Linear},
-          Format{PixelFormat::Bc7, ColorSpace::Linear}, Format{PixelFormat::Bc7, ColorSpace::Srgb}})
+          Format{PixelFormat::Bc6h, ColorSpace::Linear}, Format{PixelFormat::Bc7, ColorSpace::Linear},
+          Format{PixelFormat::Bc7, ColorSpace::Srgb}})
     {
         CAPTURE(kay::assets::toString(format.format));
         CAPTURE(static_cast<u32>(format.colorSpace));

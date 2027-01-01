@@ -30,10 +30,11 @@ enum class Format : u8
     D32Float,    // D32_SFLOAT: depth, with reversed Z
     // Compressed by who made the image, in blocks of 4 x 4 pixels that the GPU decompresses as it samples
     // them. Only for textures that shaders read: nothing can be drawn into them. Every desktop GPU has them.
-    Bc4Unorm, // BC4_UNORM, 8 bytes a block: one value from 0 to 1, in red
-    Bc5Unorm, // BC5_UNORM, 16 bytes: two values, in red and green, such as the x and y of a normal map
-    Bc7Unorm, // BC7_UNORM, 16 bytes: four values, such as roughness and metallic
-    Bc7Srgb,  // BC7_SRGB, 16 bytes: colors, read already converted to linear, and alpha
+    Bc4Unorm,   // BC4_UNORM, 8 bytes a block: one value from 0 to 1, in red
+    Bc5Unorm,   // BC5_UNORM, 16 bytes: two values, in red and green, such as the x and y of a normal map
+    Bc6hUfloat, // BC6H_UFLOAT, 16 bytes: linear colors without a sign, from 0 to 65504, such as a light
+    Bc7Unorm,   // BC7_UNORM, 16 bytes: four values, such as roughness and metallic
+    Bc7Srgb,    // BC7_SRGB, 16 bytes: colors, read already converted to linear, and alpha
 };
 
 // How a format stores its pixels: one by one, or in blocks of 4 x 4 for the compressed formats.

@@ -262,6 +262,7 @@ std::optional<kay::assets::Image> texture =
 | `use` | `ColorAndAlpha` | La tabella qui sopra |
 | `alphaCutoff` | `0` | La soglia del materiale `Mask` che la usa; 0 se nessuno la ritaglia |
 | `compress` | `true` | Spenta, dà RGBA8: serve a confrontare |
+| `mipmaps` | `true` | Spenta, resta il solo livello 0: serve alle [lightmap](bake.md#comprimere-la-luce), dove texel vicini possono essere di superfici diverse e una media li mescolerebbe |
 | `reduction` | `0` | Rende uguali i blocchi che si somigliano, e zstd fa file più piccoli. La memoria video non cambia, la qualità scende: vedi le misure |
 
 **Quanto si perde.** Misurato il 31 dicembre 2026 su 11 texture della stanza, 17,9 milioni di pixel, con 8 thread (Ryzen 3 5300U):

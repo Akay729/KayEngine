@@ -1,12 +1,12 @@
 # bake
 
-> **Stato: in costruzione (M14).** Decide dove va la lightmap di ogni oggetto fermo di un livello, trova il punto della superficie sotto ogni suo texel calcola sulla GPU la luce che vi arriva e, da M14.3, ne toglie il rumore e le cuciture. La compressione e il salvataggio arrivano con il resto di M14.3; nel gioco le lightmap si vedono da M14.4.
+> **Stato: in costruzione (M14).** Decide dove va la lightmap di ogni oggetto fermo di un livello, trova il punto della superficie sotto ogni suo texel, calcola sulla GPU la luce che vi arriva, ne toglie il rumore e le cuciture e la comprime. Il salvataggio arriva con il resto di M14.3; nel gioco le lightmap si vedono da M14.4.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::bake` |
-| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"`, `#include "kay/bake/LightmapImage.h"`, `#include "kay/bake/Denoiser.h"`, `#include "kay/bake/LightmapSeams.h"` |
-| Shader | `bin/shaders/path_tracer.spv`, da `tools/bake/shaders/` |
+| Header | `#include "kay/bake/LightmapAtlas.h"`, `#include "kay/bake/LightmapGBuffer.h"`, `#include "kay/bake/PathTracer.h"`, `#include "kay/bake/LightmapImage.h"`, `#include "kay/bake/Denoiser.h"`, `#include "kay/bake/LightmapSeams.h"`, `#include "kay/bake/Bc6hEncoder.h"` |
+| Shader | `bin/shaders/path_tracer.spv` e `bc6h_encoder.spv`, da `tools/bake/shaders/` |
 | Sorgente | `tools/bake/` |
 | Dipende da | `core`, `math`, `assets`, `rhi`, `render`, `scene`, `game`; Open Image Denoise |
 | Dove gira | Solo negli strumenti, mai nel gioco. Il path tracer vuole una GPU con le [ray query](rhi.md#ray-query) |
@@ -15,12 +15,13 @@
 
 Calcola prima, con calma, la luce che nel gioco costerebbe troppo: la luce che rimbalza tra le pareti diventa una texture, la *lightmap*, e il gioco la legge soltanto.
 
-Il lavoro passa per quattro posti:
+Il lavoro passa per cinque posti:
 
 1. [`kay-cook`](cook.md#le-uv-delle-lightmap) stende la superficie di ogni mesh su un rettangolo di texel, il suo *layout*. Nessun pezzo sta sopra un altro.
 2. `bake` mette un rettangolo per ogni oggetto nelle pagine dell'*atlante*, e trova il punto della superficie sotto ogni texel (il *G-buffer* delle lightmap).
 3. Il *path tracer* parte da quei punti: segue la luce a ritroso, di superficie in superficie, fino alle lampade.
 4. Il risultato diventa un'immagine: il *denoiser* toglie il rumore, e le *cuciture* tra i pezzi di una stessa superficie si chiudono.
+5. Il *codificatore* la comprime in BC6H, un byte per texel invece di dodici.
 
 ## Come si usa
 
@@ -142,6 +143,25 @@ if (denoiser->denoise(image)) // la sola luce indiretta: quella delle lampade no
 
 **Le cuciture** sono i bordi che il layout ha tagliato: la superficie è intera, ma i due lati stanno in due posti della pagina, con due luci un po' diverse. `closeLightmapSeams` cambia i texel lungo il taglio quel tanto che basta perché il filtro legga la stessa luce sui due lati. Uno spigolo vero, come quello di una scatola, non è una cucitura: lì la luce cambia davvero.
 
+## Comprimere la luce
+
+```cpp
+#include "kay/bake/Bc6hEncoder.h"
+
+auto encoder = kay::bake::Bc6hEncoder::create(*device, shader); // bin/shaders/bc6h_encoder.spv
+const std::optional<kay::bake::Bc6hImage> page = encoder->encode(image.light, image.width, image.height);
+// page->blocks va in una texture Format::Bc6hUfloat; page->decoded è ciò che la GPU ne leggerà
+```
+
+BC6H è il formato compresso per la luce: numeri con la virgola, da 0 a 65.504, in blocchi di 4 × 4 texel da 16 byte. Il codificatore è un nostro compute shader, e prova tutti e 14 i modi del formato: un blocco ha una o due sfumature, con più o meno precisione.
+
+- I lati dell'immagine sono multipli di 4, come quelli delle pagine dell'atlante.
+- Ciò che supera 65.504 lx diventa 65.504. Nella stanza sono 99 texel, dentro i paralumi, attaccati alla lampadina.
+- Ogni texel conta in proporzione alla sua luce: un errore di 1 lx si vede nel buio, non sotto una lampada.
+- `decoded` serve a misurare cosa si è perso senza rileggere la texture.
+
+La **direzione** della luce va in BC7, con il codificatore delle altre texture ([import](import.md#preparare-una-texture)): `TextureUse::Data`, senza mipmap.
+
 ## Chi ha una lightmap
 
 Lo decide il [livello](scene.md#le-lightmap-di-un-livello): tutti gli oggetti fermi, tranne quelli esclusi. Ciò che ha una massa, e ciò che gli sta attaccato, prenderà la luce dalle sonde (M15.1).
@@ -201,6 +221,18 @@ Il denoiser e le cuciture, sulla pagina della stanza, contro un riferimento di 1
 - Anche nel riferimento i due lati delle cuciture differiscono dell'11%. Sono quasi tutti pezzi minuscoli, dove un texel copre mezza superficie.
 - Tempi: 3 s il denoiser, 1,7 s chiudere le 71.883 cuciture, 0,3 s cercarle. Il riempimento è sotto il decimo di secondo.
 
+La compressione della stessa pagina, con 256 campioni:
+
+| | Luce in BC6H | Direzione in BC7 |
+| --- | --- | --- |
+| Byte | 1,9 MB | 1,9 MB |
+| Tempo | 1,55 s sulla GPU | 0,2 s, con 8 thread |
+| Errore mediano | 0,14% | 0,009 (la lunghezza del vettore è al massimo 1) |
+| Errore del texel peggiore su 20 | 5,9% | |
+| Errore del texel peggiore su 100 | 16,3% | 0,23 |
+
+Con i soli modi a una sfumatura il tempo scende a 0,26 s, ma il texel peggiore su 20 sbaglia dell'8,2%. Dopo la compressione i due lati delle cuciture differiscono dell'1,8%.
+
 ## Come si controlla
 
 `tests/bake/PathTracerTests.cpp` confronta il path tracer con luce che si conosce:
@@ -212,6 +244,8 @@ Il denoiser e le cuciture, sulla pagina della stanza, contro un riferimento di 1
 - maschere, vetro, texel dentro un solido, oggetti che si muovono.
 
 `tests/bake/LightmapImageTests.cpp`, `DenoiserTests.cpp` e `LightmapSeamsTests.cpp` controllano il resto su pagine piccole: un rumore noto, un pezzo cento volte più chiaro di quello accanto, una cucitura tra due quadrati. La luce del path tracer con 16 campioni, dopo il denoiser, sta entro l'8% da quella con 1.024.
+
+`tests/bake/Bc6hEncoderTests.cpp` confronta i texel che la GPU legge dalla texture con quelli che il codificatore ha previsto, modo per modo, e misura l'errore su un'immagine con una lampada, un'ombra e un bordo netto: in media sotto lo 0,6%.
 
 Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest --preset debug -R ray-queries`.
 
@@ -228,6 +262,6 @@ Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest
 | Funzione | Quando |
 | --- | --- |
 | La prova sulla RTX 4060 | Non prima del 6 gennaio 2027 |
-| Comprimere in BC6H e BC7, e salvare come asset | Il resto di M14.3 |
+| Salvare le lightmap come asset del livello | Il resto di M14.3 |
 | Le lightmap nel gioco, e il calcolo dall'editor | M14.4 |
 | Le sonde di irradianza e di riflessione | M15 |

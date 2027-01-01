@@ -29,6 +29,7 @@ constexpr std::array kFormats = {
     NamedFormat{43, PixelFormat::Rgba8, ColorSpace::Srgb},   // VK_FORMAT_R8G8B8A8_SRGB
     NamedFormat{139, PixelFormat::Bc4, ColorSpace::Linear},  // VK_FORMAT_BC4_UNORM_BLOCK
     NamedFormat{141, PixelFormat::Bc5, ColorSpace::Linear},  // VK_FORMAT_BC5_UNORM_BLOCK
+    NamedFormat{143, PixelFormat::Bc6h, ColorSpace::Linear}, // VK_FORMAT_BC6H_UFLOAT_BLOCK
     NamedFormat{145, PixelFormat::Bc7, ColorSpace::Linear},  // VK_FORMAT_BC7_UNORM_BLOCK
     NamedFormat{146, PixelFormat::Bc7, ColorSpace::Srgb},    // VK_FORMAT_BC7_SRGB_BLOCK
 };

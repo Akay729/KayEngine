@@ -224,6 +224,7 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [import](import.md#car
 | `Bc7Srgb`, `Bc7Unorm` | Colori, o fino a quattro numeri, compressi (M8.3): solo da leggere negli shader | 1 |
 | `Bc5Unorm` | Due numeri compressi, in rosso e verde: x e y di una normal map (M8.3) | 1 |
 | `Bc4Unorm` | Un numero compresso, nel rosso: una maschera (M8.3) | 0,5 |
+| `Bc6hUfloat` | Luce compressa: tre numeri con la virgola, da 0 a 65.504 (M14.3). Serve alle lightmap | 1 |
 
 | `TextureUsage` | Permette di |
 | --- | --- |

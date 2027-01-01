@@ -5,6 +5,7 @@ add_library(kay::bake ALIAS kay-bake)
 
 target_sources(kay-bake
     PRIVATE
+        src/Bc6hEncoder.cpp
         src/Denoiser.cpp
         src/LightmapAtlas.cpp
         src/LightmapGBuffer.cpp
@@ -15,6 +16,7 @@ target_sources(kay-bake
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
+            include/kay/bake/Bc6hEncoder.h
             include/kay/bake/Denoiser.h
             include/kay/bake/LightmapAtlas.h
             include/kay/bake/LightmapGBuffer.h
@@ -29,5 +31,5 @@ target_link_libraries(kay-bake
 # Its own shaders, beside those of the engine: no game loads them.
 kay_add_shaders(kay-bake-shaders
     OUTPUT_DIR "${KAY_SHADER_OUTPUT_DIR}"
-    SOURCES shaders/path_tracer.slang)
+    SOURCES shaders/bc6h_encoder.slang shaders/path_tracer.slang)
 add_dependencies(kay-bake kay-bake-shaders)
