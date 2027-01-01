@@ -6,7 +6,8 @@
 // too. What hides the light is what the camera sees, from either side: the opaque surfaces, and the masked ones
 // where they are not discarded.
 //
-// - csDirect adds the light that comes straight from each lamp, once: it has no noise.
+// - csDirect adds the light that comes straight from each lamp whose light is all in the lightmaps, once: it has
+//   no noise.
 // - csIndirect adds samples of all the rest. Each follows a path that bounces among the surfaces, and at each of
 //   them takes the light that it emits and the light that a lamp, chosen at random, sends to it.
 import common.bindless;
@@ -49,13 +50,13 @@ struct TracedInstance
 {
     float4x4 worldFromObject;
     float3x3 normalFromObject;
-    uint unused;
+    uint emits; // 0: the light of its emissive surfaces does not count
     Vertex* vertices;
     uint* indices;
     RayPart* parts;
 };
 
-// As Light in shaders/common/lights.slang, 52 bytes: mirrored by GpuBakeLight.
+// As Light in shaders/common/lights.slang, 56 bytes: mirrored by GpuBakeLight.
 struct BakeLight
 {
     float3 position;
@@ -65,6 +66,7 @@ struct BakeLight
     float3 intensity; // linear color × intensity: candela, lux for a directional light
     float spotOffset;
     uint isDirectional;
+    uint isBaked; // assets::BakeMode::Baked: what comes straight from it is in the lightmaps too
 };
 
 // 104 bytes: mirrored by GpuPathTracerConstants.
@@ -266,8 +268,8 @@ bool findSurface(float3 origin, float3 direction, out Surface surface)
     {
         surface.albedo *= readTexture(material.baseColorTexture, uv).rgb;
     }
-    surface.emitted = material.emissive * gPush.emissiveScale;
-    if (material.emissiveTexture != kNoTexture)
+    surface.emitted = instance.emits != 0 ? material.emissive * gPush.emissiveScale : float3(0.0);
+    if (instance.emits != 0 && material.emissiveTexture != kNoTexture)
     {
         surface.emitted *= readTexture(material.emissiveTexture, uv).rgb;
     }
@@ -380,6 +382,10 @@ void csDirect(uint3 id : SV_DispatchThreadID)
     TexelSums sums = TexelSums();
     for (uint i = 0; i < gPush.lightCount; ++i)
     {
+        if (gPush.lights[i].isBaked == 0)
+        {
+            continue;
+        }
         let light = lamplightAt(gPush.lights[i], texel.position, normal, geometricNormal);
         let luminance = luminanceOf(light.illuminance);
         if (luminance > 0.0 && !isLampHidden(light, texel.position, geometricNormal))

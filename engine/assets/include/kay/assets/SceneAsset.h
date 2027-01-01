@@ -150,6 +150,20 @@ enum class LightType : u8
     Spot,
 };
 
+// How much of a light is computed ahead, in the lightmaps of a level, and how much in each frame.
+enum class BakeMode : u8
+{
+    // What the surfaces reflect of it is in the lightmaps; what comes straight from it is computed in each
+    // frame, with its highlights and its shadow.
+    Mixed,
+    // All of it is in the lightmaps: it costs nothing in a frame, but it has no highlights, and what has no
+    // lightmap, as all that moves, does not receive it.
+    Baked,
+    // None of it is in the lightmaps: it can move, change and go out, and the surfaces do not reflect it on
+    // the others.
+    Realtime,
+};
+
 // A light of the glTF extension KHR_lights_punctual. It shines along the -Z axis of the node that places it.
 struct Light
 {
@@ -168,6 +182,8 @@ struct Light
     // Casts a shadow: KayEngine's own flag, which glTF does not have. It is kept in the light's extras, the
     // place glTF leaves to programs, as {"castsShadow": true} (saveLights writes it).
     bool castsShadow = false;
+    // For the lights of a level alone: neither glTF nor the cooked scenes, which have no lightmaps, keep it.
+    BakeMode bakeMode = BakeMode::Mixed;
 
     [[nodiscard]] bool operator==(const Light& other) const = default;
 };

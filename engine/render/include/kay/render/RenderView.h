@@ -67,6 +67,8 @@ struct RenderLight
     // Casts a shadow, through a shadow map (ShadowPass). Only a spot light can, and only one per frame: the
     // first such spot among the lights LightingPass uses. Off by default: the program chooses the light.
     bool castsShadow = false;
+    // What the lightmaps have of it.
+    assets::BakeMode bakeMode = assets::BakeMode::Mixed;
 };
 
 // Everything render draws in a frame, copied out of the program's scene: render does not know scene

@@ -67,7 +67,7 @@ inline constexpr u32 kLightmapFillReach = kLightmapBlockSide;
                                                std::span<const TexelLight> light);
 
 // Adds the light straight from the lamps (TexelLight::direct) to the texels that are Lit, which then have a
-// single direction for both. Kept for last: it has no noise, and a denoiser would only blur its shadows.
+// single direction for both. After the denoiser: it has no noise, and its shadows would only be blurred.
 void addDirectLight(LightmapImage& image, std::span<const LightmapTexel> texels,
                     std::span<const TexelLight> light);
 

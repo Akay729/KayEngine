@@ -10,6 +10,7 @@ namespace kay::assets
 {
 
 KAY_DESCRIBED(LightType);
+KAY_DESCRIBED(BakeMode);
 KAY_DESCRIBED(Light);
 KAY_DESCRIBED(AlphaMode);
 

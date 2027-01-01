@@ -36,6 +36,7 @@ using kay::u16;
 using kay::u32;
 using kay::usize;
 using kay::assets::AlphaMode;
+using kay::assets::BakeMode;
 using kay::assets::Material;
 using kay::assets::MeshPart;
 using kay::assets::MeshVertex;
@@ -169,6 +170,7 @@ struct Work
     std::vector<LightmapTexel> texels;
     PathTracerSettings settings;
     Mat4 world{1.0f}; // of the model
+    bool emits = true;
     u32 samples = 1;
     u32 raysPerDispatch = 1u << 20;
 };
@@ -184,7 +186,7 @@ struct Work
     const std::optional<u32> firstMesh = assets.addAsset(asset);
     REQUIRE(firstMesh.has_value());
     StillScene scene;
-    scene.instances.emplace_back(*firstMesh, work.world);
+    scene.instances.push_back({*firstMesh, work.world, work.emits});
     scene.lights = work.lights;
     kay::bake::PathTracerDesc desc;
     desc.shader = *shader;
@@ -319,6 +321,7 @@ TEST_CASE("bake::PathTracer: the light of a lamp is its intensity times the cosi
     lamp.position = Vec3(0.0f, 2.0f, 0.0f);
     lamp.color = Vec3(1.0f, 0.5f, 0.25f);
     lamp.intensity = 100.0f;
+    lamp.bakeMode = BakeMode::Baked;
     work.texels = {texelAt(Vec3(0.0f), {0.0f, 1.0f, 0.0f}), texelAt({1.5f, 0.0f, -2.0f}, {0.0f, 1.0f, 0.0f}),
                    texelAt({-3.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}),
                    // Turned away from the lamp, and nothing in front of it: outside is dark.
@@ -353,6 +356,7 @@ TEST_CASE("bake::PathTracer: the light of a lamp is its intensity times the cosi
     sun.type = kay::assets::LightType::Directional;
     sun.direction = glm::normalize(Vec3(-1.0f, -1.0f, 0.0f));
     sun.intensity = 7.0f;
+    sun.bakeMode = BakeMode::Baked;
     work.lights.push_back(sun);
     {
         const std::vector<TexelLight> lights = lightOf(*device, floor.asset, work);
@@ -501,6 +505,63 @@ TEST_CASE("bake::PathTracer: the shade around a lamp does not give its light a s
     checkNoMessages(*device);
 }
 
+TEST_CASE("bake::PathTracer: the mode of a lamp says whether what comes straight from it counts")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    Model room({colored(Vec3(0.5f))});
+    addRoom(room.mesh(), Vec3(2.0f, 1.5f, 2.0f), 0);
+    Work work;
+    RenderLight& lamp = work.lights.emplace_back();
+    lamp.position = Vec3(0.0f, 0.5f, 0.0f);
+    lamp.intensity = 100.0f;
+    work.texels = texelsAt({0.0f, -1.5f, 0.0f}, {0.0f, 1.0f, 0.0f}, 4);
+    work.samples = 8;
+    const std::vector<TexelLight> mixed = lightOf(*device, room.asset, work);
+    lamp.bakeMode = BakeMode::Baked;
+    const std::vector<TexelLight> baked = lightOf(*device, room.asset, work);
+    for (usize i = 0; i < mixed.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK((mixed[i].direct == Vec3(0.0f)));
+        CHECK(baked[i].direct.x == doctest::Approx(25.0f)); // 100 cd from 2 m
+        CHECK(mixed[i].indirect.x > 0.0f);                  // the walls reflect it all the same
+        CHECK((mixed[i].indirect == baked[i].indirect));
+    }
+    checkNoMessages(*device);
+}
+
+TEST_CASE("bake::PathTracer: what an object emits counts unless a lamp stands for it")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    Model room({colored(Vec3(0.5f), Vec3(3.0f))});
+    addRoom(room.mesh(), Vec3(2.0f, 1.5f, 2.0f), 0);
+    // And with a texture, white: it multiplies what is not there.
+    std::vector<std::byte> pixels(4 * 4 * kay::assets::kImageBytesPerPixel, std::byte{255});
+    kay::assets::SceneImage& image = room.asset.images.emplace_back();
+    image.name = "test: white";
+    image.image = kay::assets::imageFromPixels(4, 4, std::move(pixels), image.name);
+    Work work;
+    work.texels = {texelAt({0.0f, -1.5f, 0.0f}, {0.0f, 1.0f, 0.0f})};
+    for (const u32 texture : {kay::assets::kNoIndex, 0u})
+    {
+        CAPTURE(texture);
+        room.asset.materials[0].emissiveTexture = texture;
+        work.emits = true;
+        CHECK(lightOf(*device, room.asset, work)[0].indirect.x > 3.0f * kPi * 0.99f);
+        work.emits = false;
+        CHECK((lightOf(*device, room.asset, work)[0].indirect == Vec3(0.0f)));
+    }
+    checkNoMessages(*device);
+}
+
 TEST_CASE("bake::PathTracer: the holes of a mask and glass let the light through")
 {
     std::optional<kay::rhi::Device> device = createRayDevice();
@@ -529,6 +590,7 @@ TEST_CASE("bake::PathTracer: the holes of a mask and glass let the light through
     sun.type = kay::assets::LightType::Directional;
     sun.direction = Vec3(0.0f, -1.0f, 0.0f);
     sun.intensity = 11.0f;
+    sun.bakeMode = BakeMode::Baked;
     work.texels = {texelAt({-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}),
                    texelAt({1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f})};
     const std::vector<TexelLight> lights = lightOf(*device, model.asset, work);
@@ -690,12 +752,22 @@ TEST_CASE("bake: the light meets what never moves, also where there is no lightm
     add(2, 0.0f, 1.0f, true, true);  // 3: a lamp on the chair
     add(0, 0.0f, 0.0f, true, false); // 4: without a lightmap
     add(0, 0.0f, 1.0f, false, true); // 5: a lamp
+    add(0, 0.0f, 1.0f, false, true); // 6: another, all in the lightmaps
+    add(0, 0.0f, 1.0f, false, true); // 7: a torch, of which they have nothing
+    level.nodes[3].bakeEmission = false;
+    asset.lights[asset.nodes[5].light].bakeMode = BakeMode::Baked;
+    asset.lights[asset.nodes[6].light].bakeMode = BakeMode::Realtime;
     const StillScene scene = kay::bake::stillScene(level, asset, 10);
     REQUIRE(scene.instances.size() == 2);
     CHECK(scene.instances[0].mesh == 10);
     CHECK(scene.instances[0].world[3].x == 1.0f);
+    CHECK(scene.instances[0].emits);
     CHECK(scene.instances[1].world[3].x == 4.0f);
-    REQUIRE(scene.lights.size() == 1);
+    CHECK_FALSE(scene.instances[1].emits);
+    REQUIRE(scene.lights.size() == 2);
     CHECK(scene.lights[0].position.x == 5.0f);
     CHECK(scene.lights[0].intensity == 5.0f);
+    CHECK((scene.lights[0].bakeMode == BakeMode::Mixed));
+    CHECK(scene.lights[1].intensity == 6.0f);
+    CHECK((scene.lights[1].bakeMode == BakeMode::Baked));
 }

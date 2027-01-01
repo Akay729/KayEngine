@@ -178,6 +178,7 @@ KAY_REFLECT(RenderLight, "render.Light", 1,
                       .unit = "rad", .min = 0.0, .max = math::kPi / 2.0f, .hint = FieldHint::Angle),
             KAY_FIELD(outerConeAngle, .description = "Where a spot ends, from its axis", .unit = "rad",
                       .min = 0.0, .max = math::kPi / 2.0f, .hint = FieldHint::Angle),
-            KAY_FIELD(castsShadow, .description = "Casts a shadow: at most one light does"))
+            KAY_FIELD(castsShadow, .description = "Casts a shadow: at most one light does"),
+            KAY_FIELD(bakeMode, .description = "What the lightmaps have of it"))
 
 } // namespace kay::render

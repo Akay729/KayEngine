@@ -53,7 +53,7 @@ struct GpuRayInstance
 {
     math::Mat4 worldFromObject{1.0f};
     math::Mat3 normalFromObject{1.0f};
-    u32 unused = 0;
+    u32 emits = 1;
     u64 vertices = 0; // Device::bufferAddress of the mesh's vertices
     u64 indices = 0;
     u64 parts = 0; // of its first GpuRayPart
@@ -71,8 +71,9 @@ struct GpuBakeLight
     math::Vec3 intensity{0.0f};
     f32 spotOffset = 1.0f;
     u32 isDirectional = 0;
+    u32 isBaked = 0;
 };
-static_assert(sizeof(GpuBakeLight) == 52, "must match BakeLight in path_tracer.slang");
+static_assert(sizeof(GpuBakeLight) == 56, "must match BakeLight in path_tracer.slang");
 
 struct GpuPathTracerConstants
 {
@@ -117,6 +118,7 @@ constexpr u32 kFewBounces = 3;
     out.direction = light.direction;
     out.intensity = light.color * light.intensity;
     out.isDirectional = light.type == assets::LightType::Directional ? 1 : 0;
+    out.isBaked = light.bakeMode == assets::BakeMode::Baked ? 1 : 0;
     if (light.type == assets::LightType::Spot)
     {
         const f32 cosOuter = std::cos(light.outerConeAngle);
@@ -169,9 +171,9 @@ StillScene stillScene(const scene::Level& level, const assets::SceneAsset& asset
         const math::Mat4 world = math::matrixFromColumns(node.worldTransform);
         if (node.mesh != assets::kNoIndex)
         {
-            result.instances.emplace_back(firstMesh + node.mesh, world);
+            result.instances.push_back({firstMesh + node.mesh, world, level.nodes[i].bakeEmission});
         }
-        if (node.light != assets::kNoIndex)
+        if (node.light != assets::kNoIndex && asset.lights[node.light].bakeMode != assets::BakeMode::Realtime)
         {
             result.lights.push_back(game::renderLight(asset.lights[node.light], world));
         }
@@ -247,7 +249,7 @@ bool PathTracer::Impl::build(const render::GpuAssets& assets, const StillScene& 
     std::vector<GpuRayInstance> instanceTable;
     std::vector<rhi::RayInstance> placed;
     std::map<u32, RayMesh> byNumber; // the meshes that `still` has, by their number
-    for (const render::RenderInstance& instance : still.instances)
+    for (const StillInstance& instance : still.instances)
     {
         const render::GpuMesh& mesh = assets.mesh(instance.mesh);
         const auto [found, isNew] = byNumber.try_emplace(instance.mesh);
@@ -304,6 +306,7 @@ bool PathTracer::Impl::build(const render::GpuAssets& assets, const StillScene& 
         GpuRayInstance& traced = instanceTable.emplace_back();
         traced.worldFromObject = instance.world;
         traced.normalFromObject = math::normalMatrix(instance.world);
+        traced.emits = instance.emits ? 1 : 0;
         traced.vertices = device->bufferAddress(mesh.vertices);
         traced.indices = device->bufferAddress(mesh.indices);
         traced.parts = rayMesh.firstPart; // an address below, when the table has one

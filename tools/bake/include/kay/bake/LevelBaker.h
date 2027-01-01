@@ -64,8 +64,8 @@ struct LevelBakerProgress
 //         if (!baker->step()) return false;
 //     import::BakedLightmaps lightmaps = baker->takeResult();
 //
-// The light that it keeps is TexelLight::indirect: that straight from the lamps is up to the game. Destroyed
-// before the GpuAssets and the Device.
+// The light straight from a lamp is there only when the lamp is assets::BakeMode::Baked: that of the others
+// is up to the game. Destroyed before the GpuAssets and the Device.
 class LevelBaker
 {
 public:

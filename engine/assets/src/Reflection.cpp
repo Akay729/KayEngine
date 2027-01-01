@@ -14,6 +14,9 @@ constexpr f64 kLargestConeAngle = 1.5707963267948966;
 KAY_REFLECT_ENUM(LightType, "assets.LightType", KAY_ENUM_VALUE(Directional, "directional"),
                  KAY_ENUM_VALUE(Point, "point"), KAY_ENUM_VALUE(Spot, "spot"))
 
+KAY_REFLECT_ENUM(BakeMode, "assets.BakeMode", KAY_ENUM_VALUE(Mixed, "mixed"), KAY_ENUM_VALUE(Baked, "baked"),
+                 KAY_ENUM_VALUE(Realtime, "realtime"))
+
 KAY_REFLECT(
     Light, "assets.Light", 1,
     KAY_FIELD(name, .description = "For logs and tools", .flags = FieldFlags::OmitDefault),
@@ -29,6 +32,10 @@ KAY_REFLECT(
     KAY_FIELD(outerConeAngle, .description = "Where a spot ends, from its axis", .unit = "rad", .min = 0.0,
               .max = kLargestConeAngle, .hint = FieldHint::Angle, .flags = FieldFlags::OmitDefault),
     KAY_FIELD(castsShadow, .description = "Casts a shadow: at most one light does",
+              .flags = FieldFlags::OmitDefault),
+    KAY_FIELD(bakeMode,
+              .description = "What the lightmaps have of it: its bounces (mixed), all (baked) or nothing "
+                             "(realtime)",
               .flags = FieldFlags::OmitDefault))
 
 KAY_REFLECT_ENUM(AlphaMode, "assets.AlphaMode", KAY_ENUM_VALUE(Opaque, "opaque"),

@@ -25,6 +25,7 @@ namespace kay::bake
 //     filter.spreadFireflies(image);
 //     denoiser.denoise(image);
 //     filter.smooth(image);
+//     addDirectLight(image, texels, light);
 //     filter.lightDarkCharts(image);
 //     fillLightmap(image);
 //

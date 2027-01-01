@@ -62,6 +62,9 @@ struct LevelNode
     // The texels of its lightmap, compared with those of the level (LevelLightmaps::texelsPerMeter): 0.5 for
     // half as many per meter, 0 for no lightmap. What moves has none (lightmapNodes).
     f32 lightmapDensity = 1.0f;
+    // Whether the light that its surfaces emit goes into the lightmaps. Not for the panel of a lamp, whose
+    // light is already that of the lamp: it would be there twice.
+    bool bakeEmission = true;
     // Who plays starts here, standing on this point, and looks along -Z. The first one counts.
     bool start = false;
 

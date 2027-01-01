@@ -36,15 +36,24 @@ struct Level;
 namespace kay::bake
 {
 
+// A mesh that the light meets.
+struct StillInstance
+{
+    u32 mesh = 0; // its number in render::GpuAssets
+    math::Mat4 world{1.0f};
+    bool emits = true; // the light of its emissive surfaces counts
+};
+
 // What is in a level when nobody has touched anything: what the light meets, and where it comes from.
 struct StillScene
 {
-    std::vector<render::RenderInstance> instances;
-    std::vector<render::RenderLight> lights;
+    std::vector<StillInstance> instances;
+    std::vector<render::RenderLight> lights; // of every mode (assets::BakeMode) but Realtime
 };
 
-// The meshes and the lights of a level that never move (scene::stillNodes): those without a lightmap too,
-// which hide the light and reflect it as the others. `asset` is what scene::buildLevel has made of the level,
+// The meshes and the lights of a level that never move (scene::stillNodes): the meshes without a lightmap
+// too, which hide the light and reflect it as the others, but not the lights that the lightmaps must not have
+// (assets::BakeMode::Realtime). `asset` is what scene::buildLevel has made of the level,
 // and `firstMesh` the number of its first mesh in render::GpuAssets.
 [[nodiscard]] StillScene stillScene(const scene::Level& level, const assets::SceneAsset& asset,
                                     u32 firstMesh);
@@ -81,9 +90,10 @@ struct PathTracerDesc
 // The light that reaches a texel, on the side of its normal: linear color, in lux.
 struct TexelLight
 {
-    // Straight from the lamps (render::RenderLight). Computed once: without noise.
+    // Straight from the lamps whose light is all in the lightmaps (assets::BakeMode::Baked): that of the
+    // others is up to the game. Computed once: without noise.
     math::Vec3 direct{0.0f};
-    // All the rest: what the surfaces reflect, what the emissive ones emit, the sky. The average of the
+    // What the surfaces reflect, of all the lamps, what the emissive ones emit, the sky. The average of the
     // samples.
     math::Vec3 indirect{0.0f};
     // Where each of the two comes from: the average of the directions toward it, each as important as its

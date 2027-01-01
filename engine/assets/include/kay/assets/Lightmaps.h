@@ -27,8 +27,8 @@ struct LightmapPage
 {
     u32 width = 0; // in texels: multiples of 4, at most kMaxLightmapSide
     u32 height = 0;
-    // PixelFormat::Bc6h: the light that reaches the surface from everywhere but straight from a lamp, a
-    // linear color in lux.
+    // PixelFormat::Bc6h: the light that reaches the surface from everywhere, but straight from a lamp only if
+    // the lamp is BakeMode::Baked; a linear color in lux.
     Guid light;
     // PixelFormat::Bc7: where that light comes from, a vector of the world whose axes go from -1, written 0,
     // to 1. The more the directions are different, the shorter it is.

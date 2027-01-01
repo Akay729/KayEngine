@@ -102,7 +102,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M14 | M14.1 UV delle lightmap e atlante | fatta il 1º gennaio 2027 |
 | | M14.2 Strutture di accelerazione e path tracer | fatto, tranne la prova sulla RTX 4060 |
 | | M14.3 Denoiser, cuciture e compressione | fatto, tranne la prova sulla RTX 4060 |
-| | M14.4 Lightmap a runtime e calcolo dall'editor | da fare |
+| | M14.4 Lightmap a runtime e calcolo dall'editor | in corso |
 | M15 | M15.1 Sonde di irradianza | da fare |
 | | M15.2 Sonde di riflessione | da fare |
 | | M15.3 Streaming delle texture per mip | da fare |
@@ -280,6 +280,8 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M14 | Rappresentazione delle lightmap | *Decisa il 1º gennaio 2027:* irradianza direzionale, cioè il colore in BC6H più la direzione della luce in BC7, circa 2 byte per texel. Le normal map continuano a cambiare la luce indiretta | — |
 | M14 | UV, densità e pagine delle lightmap | *Decise il 1º gennaio 2027:* seconde UV in un buffer a parte; 20 texel per metro di partenza, modificabili per livello e per oggetto; tutti gli oggetti fermi, con esclusioni; pagine da 2048 al massimo, o da 1024 | — |
 | M14 | Denoiser | *Decisa il 1º gennaio 2027:* Open Image Denoise 2.5.1, pacchetto binario ufficiale, solo negli strumenti | — |
+| M14 | Modi delle luci e pannelli luminosi | *Decisi il 1º gennaio 2027:* ogni lampada è *Mixed* (il default), *Baked* o *Realtime*; un oggetto può dire che la luce delle sue superfici non entra nelle lightmap | — |
+| M14 | Dove si leggono le lightmap | *Decisa il 1º gennaio 2027:* nel pass "GBuffer", che scrive la loro luce in un target a parte, `indirect`; "Lighting" la moltiplica per l'occlusione ambientale | — |
 | M14 | Codificatore BC6H | *Decisa il 1º gennaio 2027:* un compute shader nostro, senza altre dipendenze; i test misurano la qualità contro i valori non compressi | — |
 | M15 | Streaming delle mipmap | Immagine ricreata quando cambiano i mip residenti, senza sparse residency | — |
 | M17 | Upscaler e latenza | TAA nostra, FSR 3.1 e SGSR 2, con gli shader compilati da Slang come pass del grafo; DLSS, Reflex e Anti-Lag facoltativi | D23 |
@@ -5952,7 +5954,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 
 ### M14.4 · Lightmap a runtime e calcolo dall'editor (chiude M14)
 
-**Stato:** da fare
+**Stato:** in corso dal 1º gennaio 2027
 
 **Obiettivo.** Il pass "GBuffer" legge le lightmap e ne scrive la luce indiretta, al posto della luce ambiente uniforme di M5.2. L'editor ha un pannello "Bake" con avanzamento, anteprima e annullamento.
 
@@ -5961,18 +5963,18 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 **Decisioni da prendere**, con la raccomandazione:
 
 - **Rappresentazione:** *decisa il 1º gennaio 2027* (M14.3): il colore in BC6H più la direzione della luce in BC7.
-- **Modi delle luci** (`RenderLight::bakeMode`):
+- **Modi delle luci** (`RenderLight::bakeMode`). *Decisi il 1º gennaio 2027:* questi tre, *Mixed* di default:
   - *Baked:* diretta e indiretta nelle lightmap, nessun costo a runtime, nessun riflesso speculare diretto;
   - *Mixed:* indiretta nelle lightmap, diretta calcolata a runtime con l'ombra;
   - *Realtime:* nessun contributo alle lightmap.
 
   Le lampade della stanza in *Mixed*, così restano i riflessi.
-- **Lampade che sono anche superfici luminose:** le plafoniere del livello di prova hanno una luce (170 o 330 cd) e un pannello che emette 400 cd/m². Nel gioco il pannello non illumina niente; nel path tracer sì, e si somma alla lampada che lo rappresenta. Pesa anche molto di più: con 8 campioni, nella prima pagina i corridoi ricevono 3,0 lx dalle lampade e 13,3 dalle superfici luminose, gli armadi a muro 0,75 e 27,5. Qualunque sia la scelta, le emissioni del livello di prova vanno riviste.
-  - *Raccomandato:* un materiale o un nodo può dire che la sua emissione non entra nelle lightmap, perché la sua luce c'è già.
+- **Lampade che sono anche superfici luminose.** *Deciso il 1º gennaio 2027:* un'opzione sull'oggetto, `bakeEmission`. Le plafoniere del livello di prova hanno una luce (170 o 330 cd) e un pannello che emette 400 cd/m². Nel gioco il pannello non illumina niente; nel path tracer sì, e si somma alla lampada che lo rappresenta. Pesa anche molto di più: con 8 campioni, nella prima pagina i corridoi ricevono 3,0 lx dalle lampade e 13,3 dalle superfici luminose, gli armadi a muro 0,75 e 27,5. Qualunque sia la scelta, le emissioni del livello di prova vanno riviste.
+  - *Scelto:* un nodo può dire che la sua emissione non entra nelle lightmap, perché la sua luce c'è già.
   - Alternativa: togliere dal calcolo la lampada, e tenere l'emissione: le ombre sono più morbide, ma nel gioco la lampada in *Mixed* non avrebbe la sua luce indiretta.
 - **Luce speculare indiretta:** arriva con le sonde di riflessione (M15.2). Fino ad allora resta l'approssimazione di M5.2.
 - **Occlusione ambientale (M5.3):** il GTAO si calcola dopo il pass "GBuffer", quindi non può scurire la luce che quel pass scrive in `hdr`.
-  - *Raccomandato:* la luce delle lightmap va in un target a parte, `indirect`, che il pass "Lighting" moltiplica per l'occlusione e somma a `hdr`. Formato HDR a 32 bit per pixel dove il device lo permette come target, altrimenti `Rgba16Float`.
+  - *Deciso il 1º gennaio 2027:* la luce delle lightmap va in un target a parte, `indirect`, che il pass "Lighting" moltiplica per l'occlusione e somma a `hdr`. Formato HDR a 32 bit per pixel dove il device lo permette come target, altrimenti `Rgba16Float`.
   - Alternativa: il pass "Lighting" legge le lightmap, con le loro uv nel G-buffer: stessa memoria, ma le letture delle lightmap si spostano in "Lighting".
 
 **Lavoro**
@@ -5996,7 +5998,11 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 
 **Note di lavoro**
 
-—
+*1º gennaio 2027, prima parte: i modi delle luci.*
+
+- `assets::Light::bakeMode` e `scene::LevelNode::bakeEmission`, tutti e due nel livello e nell'ispettore dell'editor. Le luci dei file glTF non hanno un modo, perché le lightmap sono solo dei livelli.
+- Nel livello di prova le 31 plafoniere stanno esattamente su una lampada, e i 24 pezzi di corridoio attorno alle loro 17: la loro luce non entra più nel calcolo. Le altre superfici luminose sì.
+- Una lampada *Baked* illumina anche nel gioco finché il livello non ha le lightmap, o sono spente: altrimenti la stanza sarebbe buia (seconda parte).
 
 ---
 

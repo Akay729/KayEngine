@@ -204,8 +204,18 @@ Tutti gli oggetti fermi hanno una [lightmap](bake.md): chi ha una massa, e chi g
 | `lightmaps.texelsPerMeter` | 20 | Quanto sono fini, da 1 a 200 |
 | `lightmaps.pageSide` | 2048 | Il lato massimo delle loro texture: 2048 o 1024 |
 | `lightmapDensity` di un nodo | 1 | Quante volte la densità del livello, da 0 a 8; 0 lo esclude |
+| `bakeEmission` di un nodo | sì | La luce che le sue superfici emettono entra nelle lightmap. No per il pannello di una lampada: la sua luce la dà già la lampada, e conterebbe due volte |
+| `light.bakeMode` di un nodo | `mixed` | Quanta della sua luce sta nelle lightmap |
 
-`lightmapDensity` si cambia dall'ispettore dell'[editor](editor.md); `lightmaps`, per ora, solo nel file. Chi non li tocca non li trova scritti nel livello.
+Le lampade hanno tre modi (`assets::BakeMode`):
+
+| Modo | Nelle lightmap | Nel gioco, a ogni frame | Per cosa |
+| --- | --- | --- | --- |
+| `mixed` | i rimbalzi | la luce diretta, con i riflessi e l'ombra | quasi tutte |
+| `baked` | tutto | niente: non costa, ma non fa riflessi e non arriva a ciò che si muove | tante luci di contorno |
+| `realtime` | niente | la luce diretta | ciò che si accende, si spegne o si sposta |
+
+I campi di un nodo si cambiano dall'ispettore dell'[editor](editor.md); `lightmaps`, per ora, solo nel file. Chi non li tocca non li trova scritti nel livello.
 
 In `kay/scene/LevelLightmaps.h`, `stillNodes(level)` dice quali nodi non si muovono mai, `lightmapNodes(level)` quali di loro hanno una lightmap, e `addLightmapNeeds` quanti texel servono a ogni mesh: la stessa risposta per `kay-cook` e per `bake`. Una mesh usata più volte ha un solo layout, fine quanto chiede il nodo più esigente.
 

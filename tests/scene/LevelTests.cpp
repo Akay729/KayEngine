@@ -104,6 +104,7 @@ const Guid kLampModel = kay::derivedGuid({}, "test", "lamp");
     lamp.position = {0.0f, 0.75f, 0.0f};
     lamp.mesh = testModel(kLampModel, "lamp").meshes[0];
     lamp.lightmapDensity = 0.5f;
+    lamp.bakeEmission = false;
     lamp.light.emplace();
     lamp.light->type = LightType::Spot;
     lamp.light->color = {0.2f, 0.4f, 1.0f};
@@ -112,6 +113,7 @@ const Guid kLampModel = kay::derivedGuid({}, "test", "lamp");
     lamp.light->innerConeAngle = 0.3f;
     lamp.light->outerConeAngle = 0.6f;
     lamp.light->castsShadow = true;
+    lamp.light->bakeMode = kay::assets::BakeMode::Baked;
     LevelNode start;
     start.id = 3;
     start.name = "Start";
@@ -171,7 +173,7 @@ TEST_CASE("scene::levelToText: what a node does not have is not in the file")
     CHECK(text.find("\"$type\": \"scene.Level\"") != std::string::npos);
     CHECK(text.find("\"Empty\"") != std::string::npos);
     for (const std::string_view field : {"parent", "position", "rotation", "scale", "mesh", "light", "mass",
-                                         "start", "lightmapDensity", "lightmaps"})
+                                         "start", "lightmapDensity", "bakeEmission", "lightmaps"})
     {
         CAPTURE(field);
         CHECK(text.find('"' + std::string(field) + '"') == std::string::npos);
@@ -374,6 +376,7 @@ TEST_CASE("scene::buildLevel: the models one after the other, and a node for eac
     CHECK(built->asset.lights[0].name == lamp.name);
     CHECK(built->asset.lights[0].intensity == 120.0f);
     CHECK(built->asset.lights[0].castsShadow);
+    CHECK((built->asset.lights[0].bakeMode == kay::assets::BakeMode::Baked));
     // On the table, which is twice as high: 0.1 + 2 x 0.75.
     CHECK(lamp.worldTransform[12] == doctest::Approx(1.0f));
     CHECK(lamp.worldTransform[13] == doctest::Approx(1.6f));

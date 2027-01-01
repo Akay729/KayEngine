@@ -42,7 +42,8 @@ Esce con 0 se le lightmap ci sono, 1 se non si possono calcolare, 2 se è chiama
 - **Parte da ciò che `kay-cook` ha preparato.** Se il livello è cambiato dopo l'ultima cottura, si ferma e lo dice.
 - **Se non è cambiato niente, non ricalcola:** né il livello, né i suoi modelli, né le impostazioni.
 - **Il file si scrive solo alla fine, tutto insieme.** Se il calcolo si interrompe, resta quello di prima.
-- **C'è solo la luce che rimbalza**, più quella delle superfici luminose e del cielo. Quella che arriva dritta dalle lampade la calcola il gioco, con le ombre: quali lampade lasciare alle lightmap si decide con M14.4.
+- **C'è la luce che rimbalza**, più quella delle superfici luminose e del cielo. Quella che arriva dritta da una lampada c'è solo se il suo [modo](scene.md#le-lightmap-di-un-livello) è `baked`; delle altre la calcola il gioco. Le ombre di una lampada `baked` sono fini quanto i texel: 5 cm, di solito.
+- **Un pannello luminoso con la sua lampada** conterebbe due volte: `bakeEmission` a `false` sul suo nodo lo toglie dal calcolo. Così sono le plafoniere e i corridoi del livello di prova.
 
 ### Il file `.lightmaps`
 
@@ -150,8 +151,8 @@ const auto light = tracer->readLight(); // un TexelLight per ogni texel
 
 | Campo | Contenuto |
 | --- | --- |
-| `direct` | La luce che arriva dritta dalle lampade. Si calcola una volta sola e non ha rumore |
-| `indirect` | Tutto il resto: i rimbalzi, le superfici che emettono, il cielo. È una media di campioni, con un rumore che si dimezza ogni volta che i campioni quadruplicano |
+| `direct` | La luce che arriva dritta dalle lampade `baked`. Si calcola una volta sola e non ha rumore |
+| `indirect` | I rimbalzi della luce di tutte le lampade, le superfici che emettono, il cielo. È una media di campioni, con un rumore che si dimezza ogni volta che i campioni quadruplicano |
 | `directDirection`, `indirectDirection` | Da dove arriva in media ognuna delle due; il vettore è corto quando la luce viene da tutte le parti |
 | `insideFraction` | Quanti raggi vedono per primo il retro di un solido, o qualcosa a meno di `gap`. Vicino a 1, il texel è dentro un muro, sotto un mobile o in una fessura: nessuno lo può vedere, e la sua luce non vale niente |
 
@@ -168,7 +169,7 @@ const auto light = tracer->readLight(); // un TexelLight per ogni texel
 
 Cosa vedono i raggi:
 
-- **Bloccano e riflettono la luce** tutti gli oggetti fermi, anche quelli senza lightmap. Ciò che si può muovere non c'è (`stillScene`).
+- **Bloccano e riflettono la luce** tutti gli oggetti fermi, anche quelli senza lightmap. Ciò che si può muovere non c'è, e nemmeno le lampade `realtime` (`stillScene`).
 - **I buchi** di un materiale con la maschera lasciano passare la luce, e il vetro (`Blend`) la lascia passare tutta, senza colorarla.
 - **Le superfici** mandano la luce in tutte le direzioni allo stesso modo, con il loro colore di base; anche i metalli, come se fossero ruvidi.
 - **Le lampade** seguono le stesse formule del gioco. Ciò che sta a meno di 5 cm da una lampada non la copre, come nelle shadow map: di solito è il suo paralume. Per questo non ne riflette nemmeno la luce: la lampada la dà già tutta.
@@ -191,8 +192,8 @@ filter.spreadFireflies(image);
 if (denoiser->denoise(image)) // la sola luce indiretta: quella delle lampade non ha rumore
 {
     filter.smooth(image);
+    kay::bake::addDirectLight(image, pageTexels, *light);
     filter.lightDarkCharts(image);
-    kay::bake::addDirectLight(image, pageTexels, *light); // se la si vuole nella lightmap
     kay::bake::fillLightmap(image);
     kay::bake::closeLightmapSeams(image, seams[page]);
 }
@@ -336,6 +337,7 @@ Con i soli modi a una sfumatura il tempo scende a 0,25 s, ma il texel peggiore s
 - un quadrato luminoso visto da sotto, e il rumore che si dimezza con il quadruplo dei campioni;
 - due lampade che illuminano un pavimento, visto da chi dà loro le spalle;
 - una lampada con e senza paralume: la luce della stanza deve essere la stessa;
+- i modi delle lampade, e un oggetto luminoso che non conta;
 - maschere, vetro, texel dentro un solido o in una fessura, oggetti che si muovono.
 
 `tests/bake/LightmapImageTests.cpp`, `DenoiserTests.cpp` e `LightmapSeamsTests.cpp` controllano il resto su pagine piccole: un rumore noto, un pezzo cento volte più chiaro di quello accanto, una cucitura tra due quadrati. La luce del path tracer con 16 campioni, dopo il denoiser, sta entro l'8% da quella con 1.024.

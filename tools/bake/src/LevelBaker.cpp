@@ -148,6 +148,7 @@ bool LevelBaker::Impl::finishPage()
         return false; // logged
     }
     filter.smooth(image);
+    addDirectLight(image, texels, *light);
     filter.lightDarkCharts(image);
     fillLightmap(image);
     closeLightmapSeams(image, seams[page()]);

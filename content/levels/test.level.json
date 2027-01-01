@@ -227,7 +227,8 @@
             "id": 34,
             "name": "ceiling_light",
             "position": [10.5, 3.6, 4.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 35,
@@ -251,7 +252,8 @@
             "id": 38,
             "name": "ceiling_light",
             "position": [10.5, 3.6, 10.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 39,
@@ -696,7 +698,8 @@
             "id": 106,
             "name": "ceiling_light",
             "position": [25.5, 5.4, 4.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 107,
@@ -720,7 +723,8 @@
             "id": 110,
             "name": "ceiling_light",
             "position": [25.5, 5.4, 10.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 111,
@@ -792,7 +796,8 @@
             "id": 122,
             "name": "ceiling_light",
             "position": [31.5, 5.4, 4.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 123,
@@ -816,7 +821,8 @@
             "id": 126,
             "name": "ceiling_light",
             "position": [31.5, 5.4, 10.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 127,
@@ -1100,7 +1106,8 @@
             "id": 169,
             "name": "ceiling_light",
             "position": [40.5, 3.6, 4.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 170,
@@ -1124,7 +1131,8 @@
             "id": 173,
             "name": "ceiling_light",
             "position": [40.5, 3.6, 10.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 174,
@@ -1196,7 +1204,8 @@
             "id": 185,
             "name": "ceiling_light",
             "position": [46.5, 3.6, 4.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 186,
@@ -1220,7 +1229,8 @@
             "id": 189,
             "name": "ceiling_light",
             "position": [46.5, 3.6, 10.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 190,
@@ -1617,7 +1627,8 @@
             "id": 250,
             "name": "ceiling_light",
             "position": [58.5, 5.4, 10.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 251,
@@ -1689,7 +1700,8 @@
             "id": 262,
             "name": "ceiling_light",
             "position": [64.5, 5.4, 10.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 263,
@@ -2091,7 +2103,8 @@
             "id": 323,
             "name": "ceiling_light",
             "position": [10.5, 5.4, 22.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 324,
@@ -2115,7 +2128,8 @@
             "id": 327,
             "name": "ceiling_light",
             "position": [10.5, 5.4, 28.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 328,
@@ -2358,7 +2372,8 @@
             "id": 365,
             "name": "ceiling_light",
             "position": [22.5, 3.6, 25.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 366,
@@ -2430,7 +2445,8 @@
             "id": 377,
             "name": "ceiling_light",
             "position": [28.5, 3.6, 25.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 378,
@@ -2712,7 +2728,8 @@
             "id": 420,
             "name": "ceiling_light",
             "position": [40.5, 5.4, 25.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 421,
@@ -3113,7 +3130,8 @@
             "id": 481,
             "name": "ceiling_light",
             "position": [61.5, 5.4, 22.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 482,
@@ -3137,7 +3155,8 @@
             "id": 485,
             "name": "ceiling_light",
             "position": [61.5, 5.4, 28.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 486,
@@ -3505,7 +3524,8 @@
             "id": 542,
             "name": "ceiling_light",
             "position": [4.5, 3.6, 40.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 543,
@@ -3529,7 +3549,8 @@
             "id": 546,
             "name": "ceiling_light",
             "position": [4.5, 3.6, 46.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 547,
@@ -3625,7 +3646,8 @@
             "id": 562,
             "name": "ceiling_light",
             "position": [10.5, 3.6, 40.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 563,
@@ -3649,7 +3671,8 @@
             "id": 566,
             "name": "ceiling_light",
             "position": [10.5, 3.6, 46.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 567,
@@ -4074,7 +4097,8 @@
             "id": 631,
             "name": "ceiling_light",
             "position": [22.5, 3.6, 40.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 632,
@@ -4098,7 +4122,8 @@
             "id": 635,
             "name": "ceiling_light",
             "position": [22.5, 3.6, 46.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 636,
@@ -4194,7 +4219,8 @@
             "id": 651,
             "name": "ceiling_light",
             "position": [28.5, 3.6, 40.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 652,
@@ -4218,7 +4244,8 @@
             "id": 655,
             "name": "ceiling_light",
             "position": [28.5, 3.6, 46.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 656,
@@ -4630,7 +4657,8 @@
             "id": 716,
             "name": "ceiling_light",
             "position": [46.5, 3.6, 43.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 717,
@@ -4654,7 +4682,8 @@
             "id": 720,
             "name": "ceiling_light",
             "position": [46.5, 3.6, 49.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 721,
@@ -4959,7 +4988,8 @@
             "id": 766,
             "name": "ceiling_light",
             "position": [58.5, 3.6, 46.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 767,
@@ -5031,7 +5061,8 @@
             "id": 778,
             "name": "ceiling_light",
             "position": [64.5, 3.6, 46.5],
-            "mesh": "2d9e7c0d398487a5a8ed2c5035216549"
+            "mesh": "2d9e7c0d398487a5a8ed2c5035216549",
+            "bakeEmission": false
         },
         {
             "id": 779,
@@ -5118,14 +5149,16 @@
             "name": "corridor_segment",
             "position": [16.5, 0.0, 1.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 791,
             "name": "corridor_segment",
             "position": [19.5, 0.0, 1.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 792,
@@ -5174,7 +5207,8 @@
             "name": "corridor_segment",
             "position": [34.5, 0.0, 7.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 799,
@@ -5223,7 +5257,8 @@
             "name": "corridor_segment",
             "position": [52.5, 0.0, 10.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 806,
@@ -5271,19 +5306,22 @@
             "id": 812,
             "name": "corridor_segment",
             "position": [43.5, 0.0, 13.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 813,
             "name": "corridor_segment",
             "position": [43.5, 0.0, 16.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 814,
             "name": "corridor_segment",
             "position": [43.5, 0.0, 19.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 815,
@@ -5328,7 +5366,8 @@
             "id": 821,
             "name": "corridor_segment",
             "position": [61.5, 0.0, 16.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 822,
@@ -5374,14 +5413,16 @@
             "name": "corridor_segment",
             "position": [31.5, 0.0, 28.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 829,
             "name": "corridor_segment",
             "position": [34.5, 0.0, 28.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 830,
@@ -5429,13 +5470,15 @@
             "id": 836,
             "name": "corridor_segment",
             "position": [19.5, 0.0, 31.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 837,
             "name": "corridor_segment",
             "position": [19.5, 0.0, 34.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 838,
@@ -5481,7 +5524,8 @@
             "name": "corridor_segment",
             "position": [16.5, 0.0, 43.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 845,
@@ -5529,19 +5573,22 @@
             "id": 851,
             "name": "corridor_segment",
             "position": [64.5, 0.0, 34.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 852,
             "name": "corridor_segment",
             "position": [64.5, 0.0, 37.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 853,
             "name": "corridor_segment",
             "position": [64.5, 0.0, 40.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 854,
@@ -5586,19 +5633,22 @@
             "id": 860,
             "name": "corridor_segment",
             "position": [43.5, 0.0, 31.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 861,
             "name": "corridor_segment",
             "position": [43.5, 0.0, 34.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 862,
             "name": "corridor_segment",
             "position": [43.5, 0.0, 37.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 863,
@@ -5644,7 +5694,8 @@
             "name": "corridor_segment",
             "position": [16.5, 0.0, 25.5],
             "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 870,
@@ -5692,7 +5743,8 @@
             "id": 876,
             "name": "corridor_segment",
             "position": [7.5, 0.0, 16.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 877,
@@ -5737,19 +5789,22 @@
             "id": 883,
             "name": "corridor_segment",
             "position": [25.5, 0.0, 13.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 884,
             "name": "corridor_segment",
             "position": [25.5, 0.0, 16.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 885,
             "name": "corridor_segment",
             "position": [25.5, 0.0, 19.5],
-            "mesh": "3029227d5c328edd9a85ad9abca90da1"
+            "mesh": "3029227d5c328edd9a85ad9abca90da1",
+            "bakeEmission": false
         },
         {
             "id": 886,

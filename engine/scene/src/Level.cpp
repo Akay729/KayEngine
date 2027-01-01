@@ -49,6 +49,9 @@ KAY_REFLECT(LevelNode, "scene.LevelNode", 1,
             KAY_FIELD(lightmapDensity,
                       .description = "Texels of its lightmap, next to those of the level: 0 for no lightmap",
                       .min = 0.0, .max = 8.0, .flags = FieldFlags::OmitDefault),
+            KAY_FIELD(bakeEmission,
+                      .description = "The light that it emits is in the lightmaps: not when a lamp gives it",
+                      .flags = FieldFlags::OmitDefault),
             KAY_FIELD(start, .description = "Who plays starts here", .flags = FieldFlags::OmitDefault))
 
 KAY_REFLECT(LevelCell, "scene.LevelCell", 1, KAY_FIELD(name, .description = "Without dots"),
