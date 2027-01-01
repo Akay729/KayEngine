@@ -128,6 +128,14 @@ Un triangolo più piccolo di un pixel costa quanto uno grande nella parte di geo
 
 **Quando.** M8.2, dove arriva meshoptimizer, che è una dipendenza da approvare. Deciso il 31 dicembre 2026: i livelli si fanno in M8.2.
 
+### I tagli delle lightmap nei livelli di dettaglio
+
+Le UV delle [lightmap](Moduli/bake.md) tagliano le mesh, e lungo i tagli un livello di dettaglio non può togliere niente.
+
+- **Costo di oggi:** nella stanza, a 1280×720 sulla Radeon del Ryzen 3 5300U, "GBuffer" passa da 1,84 a 1,90 ms, "Shadow" da 1,74 a 1,81 e il frame da 7,50 a 7,66 (mediane di 4 prove). Il pass "GBuffer" disegna 175.636 triangoli invece di 164.134, e i buffer crescono di 5,5 MiB. Il livello di prova non cambia.
+- **Soluzioni:** chiedere a xatlas meno isole (`maxCost`, `normalDeviationWeight`), che nelle prime prove non ha cambiato molto; oppure UV fatte a mano in `TEXCOORD_1` per le mesh più pesanti.
+- **Quando:** quando una scena vera è limitata dai triangoli.
+
 ### Materiali a doppia faccia
 
 **Fatto in M8.2** (31 dicembre 2026) con la soluzione 1, per le parti e non per le mesh intere. Nella stanza sono chiuse solo 18 parti su 138, il 13% dei triangoli: le altre hanno bordi aperti o pezzi rovesciati. Bastano a togliere 0,35 ms al frame sulla "Lucienne", tra "GBuffer" e "Shadow". Il resto si guadagna correggendo i modelli (soluzione 2).

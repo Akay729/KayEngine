@@ -50,6 +50,12 @@ constexpr f64 kMaxSharedFraction = 0.01;
 // How far past the unit square, as a fraction of it.
 constexpr f32 kUnitTolerance = 0.001f;
 
+// The texels for a length of 1 in the space where xatlas works. Its limits are absolute numbers: here it
+// leaves out of the charts the triangles smaller than about a hundredth of a texel across, whatever the unit
+// of the mesh. With more of them in the charts, a mesh of 200,000 triangles takes ten times as long, and
+// nine times the texels, for 0.2% of its surface.
+constexpr f32 kTexelsPerLibraryUnit = 20.0f;
+
 // The times that a layout is made smaller, until it fits.
 constexpr u32 kMaxFittingSteps = 16;
 
@@ -265,9 +271,8 @@ struct AtlasDeleter
 };
 using AtlasPointer = std::unique_ptr<xatlas::Atlas, AtlasDeleter>;
 
-// Cuts the surface into charts and places them. The positions are in texels, which keeps the numbers of a
-// mesh in centimeters as far from the limits of the library as those of one in meters. nullptr when the
-// library refuses the mesh. `scale` is how much smaller than asked the charts are, to fit.
+// Cuts the surface into charts and places them. nullptr when the library refuses the mesh. `scale` is how
+// much smaller than asked the charts are, to fit.
 [[nodiscard]] AtlasPointer placeCharts(const SceneMesh& mesh, std::span<const u32> indices,
                                        const LightmapUnwrapOptions& options, f32& scale)
 {
@@ -275,7 +280,7 @@ using AtlasPointer = std::unique_ptr<xatlas::Atlas, AtlasDeleter>;
     positions.reserve(mesh.vertices.size());
     for (const MeshVertex& vertex : mesh.vertices)
     {
-        positions.push_back(positionOf(vertex) * options.texelsPerUnit);
+        positions.push_back(positionOf(vertex) * (options.texelsPerUnit / kTexelsPerLibraryUnit));
     }
     xatlas::MeshDecl source;
     source.vertexPositionData = positions.data();
@@ -298,7 +303,7 @@ using AtlasPointer = std::unique_ptr<xatlas::Atlas, AtlasDeleter>;
     const u32 largest = options.maxSide - 2 * kBorder;
     for (u32 step = 0; step < kMaxFittingSteps; ++step)
     {
-        pack.texelsPerUnit = scale;
+        pack.texelsPerUnit = scale * kTexelsPerLibraryUnit;
         xatlas::PackCharts(atlas.get(), pack);
         const u32 side = std::max(atlas->width, atlas->height);
         if (atlas->meshCount != 1 || side == 0)
@@ -314,9 +319,9 @@ using AtlasPointer = std::unique_ptr<xatlas::Atlas, AtlasDeleter>;
     return nullptr;
 }
 
-// The triangles without an area are in no chart. Each of them goes into a single point of the layout, where a
-// chart has one of its corners: with its corners in different charts it would lie over everything between
-// them. False when there are no charts.
+// The triangles without an area, or nearly, are in no chart. Each of them goes into a single point of the
+// layout, where a chart has one of its corners: with its corners in different charts it would lie over
+// everything between them. False when there are no charts.
 [[nodiscard]] bool placeFlatTriangles(const xatlas::Mesh& laid, std::span<const MeshVertex> vertices,
                                       std::span<std::array<u16, 2>> uvs)
 {

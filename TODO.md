@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. La prossima è M14, che aspetta le sue decisioni. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta; la prossima è M14.2, il path tracer. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -99,7 +99,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M13.2 Selezione e gizmo | fatta il 1º gennaio 2027 |
 | | M13.3 Annulla, ripeti e ispettore | fatta il 1º gennaio 2027, tranne i materiali |
 | | M13.4 Gioca nell'editor | fatta il 1º gennaio 2027 |
-| M14 | M14.1 UV delle lightmap e atlante | in corso dal 1º gennaio 2027 |
+| M14 | M14.1 UV delle lightmap e atlante | fatta il 1º gennaio 2027 |
 | | M14.2 Strutture di accelerazione e path tracer | da fare |
 | | M14.3 Denoiser, cuciture e compressione | da fare |
 | | M14.4 Lightmap a runtime e calcolo dall'editor | da fare |
@@ -276,7 +276,9 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M12 | Formato dei livelli | *Decisa il 1º gennaio 2027:* JSON scritto dall'editor (`content/levels/<nome>.level.json`), cotto in binario (`.klevel`) nei pacchetti; il glTF resta il formato di import, e le luci di `<nome>.lights.gltf` passano nel livello | — |
 | M13 | Editor: programma separato o modalità del gioco | *Decisa il 1º gennaio 2027:* programma separato, `kay-editor` in `tools/editor/`, che contiene il gioco, con "gioca nell'editor" | D17 |
 | M13 | Selezione nell'editor | *Decisa il 1º gennaio 2027:* un ID buffer, solo nell'editor. In M13.2 è diventato grande un pixel, con due pass suoi al posto di un target di "GBuffer" | — |
+| M13 | Materiali modificati nell'editor | *Decisa il 1º gennaio 2027:* un file per materiale, con un GUID suo, come gli altri asset; il livello e le mesh lo indicano per GUID. Scartata la correzione scritta nel livello. Resta da pianificare il lavoro | — |
 | M14 | Rappresentazione delle lightmap | Irradianza direzionale: L0 in BC6H più la direzione della luminanza in BC7, circa 2 byte per texel | — |
+| M14 | UV, densità e pagine delle lightmap | *Decise il 1º gennaio 2027:* seconde UV in un buffer a parte; 20 texel per metro di partenza, modificabili per livello e per oggetto; tutti gli oggetti fermi, con esclusioni; pagine da 2048 al massimo, o da 1024 | — |
 | M14 | Denoiser | Open Image Denoise 2, pacchetto binario, solo negli strumenti | — |
 | M14 | Codificatore BC6H | Un compute shader nostro; Compressonator come riferimento nei test | — |
 | M15 | Streaming delle mipmap | Immagine ricreata quando cambiano i mip residenti, senza sparse residency | — |
@@ -5710,7 +5712,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 **Note di lavoro**
 
-- **Manca una parte del criterio:** i materiali non si modificano. Da M12.3 restano nel glTF, che l'editor non scrive. Per cambiarli serve decidere dove stanno: un file loro, con un GUID, o una correzione scritta nel livello. È una scelta sul formato dei file, e la lascio al progetto.
+- **Manca una parte del criterio:** i materiali non si modificano. Da M12.3 restano nel glTF, che l'editor non scrive. Per cambiarli serve decidere dove stanno: un file loro, con un GUID, o una correzione scritta nel livello. È una scelta sul formato dei file, e la lascio al progetto. *Deciso il 1º gennaio 2027:* un file per materiale, con il suo GUID.
 - **Un comando solo** (`EditorCommand`) invece di cinque: confronta nodi e modelli del documento prima e dopo, e tiene solo ciò che è cambiato. Annullando tutto, il JSON è identico all'originale; ripetendo tutto, a quello modificato: provato sui livelli `room` e `test`.
 - **Passi fusi:** le modifiche di fila allo stesso campo dell'ispettore sono un passo. Ogni movimento del gizmo ne è uno a sé, altrimenti due spostamenti di fila si annullerebbero insieme. Dopo un salvataggio comincia sempre un passo nuovo.
 - **Il testo si applica a ogni lettera:** cliccando altrove non si perde niente, Esc rimette quello di prima.
@@ -5770,7 +5772,7 @@ Prima di cominciare servono la decisione D17 (programma separato o modalità del
 
 ## M14 · Baker delle lightmap
 
-Criterio della tappa: la stanza di prova è illuminata da lightmap calcolate dall'editor sulla RTX 4060, con il tempo del calcolo misurato. Un test confronta il baker con un risultato noto: la prova della fornace, una scatola chiusa e uniforme.
+Criterio della tappa: la stanza di prova è illuminata da lightmap calcolate dall'editor sulla RTX 4060, con il tempo del calcolo misurato. (La RTX 4060 non è disponibile prima del 6 gennaio 2027: fino ad allora si lavora e si misura sulla Radeon di workstation1, se ha le ray query.) Un test confronta il baker con un risultato noto: la prova della fornace, una scatola chiusa e uniforme.
 
 Prima di cominciare servono le decisioni su rappresentazione delle lightmap, modi delle luci, denoiser e codificatore BC6H, e l'approvazione di xatlas e Open Image Denoise. Tutte servono solo agli strumenti: il gioco non le contiene.
 
@@ -5778,7 +5780,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 ### M14.1 · UV delle lightmap e atlante
 
-**Stato:** in corso dal 1º gennaio 2027
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Ogni istanza statica riceve una zona di un atlante di lightmap, con le sue UV. Un G-buffer delle lightmap dice, per ogni texel, posizione e normale sulla superficie.
 
@@ -5812,11 +5814,15 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay-bake`), usata dall
 
 **Note di lavoro**
 
-- **Fatto:** il livello dice la densità (`lightmaps`, e `lightmapDensity` per nodo); `kay-cook` legge prima i livelli e stende solo le mesh che qualcuno illumina; `tools/bake` ha atlante e G-buffer; la sandbox ha `--view lightmap-uv`.
-- **Nei contenuti veri** hanno le UV 49 mesh della stanza e 18 del livello di prova, 2,1 milioni di texel. Nessun pezzo è sopra un altro; 98 texel su 701.852 (0,014%) sono letti per due isole vicine, in quattro mesh: la causa non è ancora trovata.
-- **I triangoli senza area** non entrano in nessuna isola di xatlas. Ognuno va in un punto solo del layout: con gli angoli in isole diverse copriva mezza pagina.
-- **Aperto, il tempo:** rifare tutta la cottura dura 73 s (`profile`, Ryzen 3 5300U), una volta sola. 58 s sono di una mesh, `NurbsPath.001`, 215.868 triangoli e 7.111 isole. Con le posizioni in metri, e non in texel, xatlas ci mette 6 s e fa 555 isole, ma va controllato che non scarti i triangoli più piccoli.
-- **Manca:** atlante e G-buffer sulla stanza vera, il costo nel gioco prima e dopo (vertici in più, livelli di dettaglio), le 11 viste di confronto, `release`, sanitizer e llvmpipe per tutta la suite, schede dei moduli, ARCHITECTURE.md, README.md e CLAUDE.md.
+- **Come è fatta:** il livello dice la densità (`lightmaps`, e `lightmapDensity` per nodo); `kay-cook` legge prima i livelli e stende solo le mesh che qualcuno illumina; `tools/bake` ha atlante e G-buffer; la sandbox ha `--view lightmap-uv`. Le schede sono [bake](Docs/Moduli/bake.md) e [cook](Docs/Moduli/cook.md#le-uv-delle-lightmap).
+- **Nei contenuti veri:** 49 mesh della stanza e 18 del livello di prova, 2 milioni di texel, 700.000 coperti. Nessun pezzo è sopra un altro. 21 texel (0,003%) sono letti per due isole vicine, in sette mesh: la causa non è stata cercata oltre.
+- **Le `TEXCOORD_1` della stanza** sono degeneri o sovrapposte in tutte le 17 mesh che le hanno: il controllo le rifiuta, e fa xatlas.
+- **I triangoli senza area** non entrano in nessuna isola di xatlas. Ognuno va in un punto solo del layout: con gli angoli in isole diverse copriva mezza pagina. Si è visto solo sui contenuti veri, e ora c'è un test.
+- **La scala delle posizioni conta**, perché i limiti di xatlas sono numeri assoluti: con le posizioni in texel una mesh da 215.868 triangoli chiedeva 50 s e 7.111 isole, con 20 texel per unità 6 s e 555 isole, lasciando fuori lo 0,2% della superficie. Per le altre 63 mesh non cambia niente. Rifare tutti i contenuti è passato da 73 a 23 s.
+- **Costo nel gioco:** nella stanza il frame passa da 7,50 a 7,66 ms di GPU e i buffer crescono di 5,5 MiB; il livello di prova non cambia ([ottimizzazioni](Docs/ottimizzazioni.md#i-tagli-delle-lightmap-nei-livelli-di-dettaglio)).
+- **Oggetti piccoli più densi:** xatlas non fa isole più strette di un texel, quindi le cose minute ne hanno di più. In media la stanza ha 503 texel coperti per metro quadro, invece di 400.
+- **`lightmaps` del livello** (densità e pagina) si cambia solo nel file: l'editor non ha ancora una finestra per le impostazioni del livello. `lightmapDensity` invece è nell'ispettore.
+- **Da provare:** la RTX 4060, non prima del 6 gennaio 2027.
 
 ### M14.2 · Strutture di accelerazione e path tracer
 

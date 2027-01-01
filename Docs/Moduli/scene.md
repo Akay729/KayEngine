@@ -195,6 +195,20 @@ Un livello dice **che cosa sta dove**. Le mesh, i materiali e le immagini restan
 
 Un livello si fa da un glTF con [`kay-cook import-level`](cook.md#i-livelli).
 
+#### Le lightmap di un livello
+
+Tutti gli oggetti fermi hanno una [lightmap](bake.md): chi ha una massa, e chi gli sta attaccato, no.
+
+| Campo | Default | Che cosa dice |
+| --- | --- | --- |
+| `lightmaps.texelsPerMeter` | 20 | Quanto sono fini, da 1 a 200 |
+| `lightmaps.pageSide` | 2048 | Il lato massimo delle loro texture: 2048 o 1024 |
+| `lightmapDensity` di un nodo | 1 | Quante volte la densità del livello, da 0 a 8; 0 lo esclude |
+
+`lightmapDensity` si cambia dall'ispettore dell'[editor](editor.md); `lightmaps`, per ora, solo nel file. Chi non li tocca non li trova scritti nel livello.
+
+In `kay/scene/LevelLightmaps.h`, `lightmapNodes(level)` dice quali nodi hanno una lightmap, e `addLightmapNeeds` quanti texel servono a ogni mesh: la stessa risposta per `kay-cook` e per `bake`. Una mesh usata più volte ha un solo layout, fine quanto chiede il nodo più esigente.
+
 ### Celle e portali
 
 Una **cella** è lo spazio dentro una stanza o un corridoio: un volume convesso, descritto dai suoi piani. Un **portale** è l'apertura tra due celle: un poligono convesso. Vengono dai nodi `cell.<nome>` e `portal.<cella>.<cella>` del file glTF ([import](import.md#celle-e-portali)), e `addAsset` li aggiunge a quelli della scena, spostati come l'entità `placement.parent` in quel momento. Da lì non si muovono più: un livello non si sposta.

@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
@@ -74,27 +73,30 @@ namespace
            Vec2(static_cast<f32>(layout.width), static_cast<f32>(layout.height));
 }
 
-// The texels along each unit of the edges of the triangles: the least and the most.
-[[nodiscard]] std::pair<f32, f32> densities(const SceneMesh& mesh)
+// The fraction of the surface in triangles with an edge that has more than `limit` times the texels of
+// `density`, or less than that part of them.
+[[nodiscard]] f32 stretchedSurface(const SceneMesh& mesh, f32 density, f32 limit)
 {
-    f32 least = std::numeric_limits<f32>::max();
-    f32 most = 0.0f;
+    f32 surface = 0.0f;
+    f32 stretched = 0.0f;
     for (usize first = 0; first < mesh.indices.size(); first += 3)
     {
+        const Vec3 a = positionOf(mesh, first);
+        const f32 area =
+            0.5f * glm::length(glm::cross(positionOf(mesh, first + 1) - a, positionOf(mesh, first + 2) - a));
+        bool isStretched = false;
         for (usize i = 0; i < 3; ++i)
         {
-            const usize a = first + i;
-            const usize b = first + (i + 1) % 3;
-            const f32 length = glm::length(positionOf(mesh, b) - positionOf(mesh, a));
-            if (length > 0.0f)
-            {
-                const f32 density = glm::length(texelOf(mesh, b) - texelOf(mesh, a)) / length;
-                least = std::min(least, density);
-                most = std::max(most, density);
-            }
+            const usize from = first + i;
+            const usize to = first + (i + 1) % 3;
+            const f32 wanted = density * glm::length(positionOf(mesh, to) - positionOf(mesh, from));
+            const f32 texels = glm::length(texelOf(mesh, to) - texelOf(mesh, from));
+            isStretched = isStretched || texels > wanted * limit || texels * limit < wanted;
         }
+        surface += area;
+        stretched += isStretched ? area : 0.0f;
     }
-    return {least, most};
+    return stretched / surface;
 }
 
 [[nodiscard]] bool sameCorners(const SceneMesh& a, const SceneMesh& b)
@@ -181,18 +183,15 @@ TEST_CASE("import::unwrapLightmap: every texel has one piece of the surface, at 
     CHECK(report.folded == 0);
     CHECK(report.shared == 0);
 
-    const auto [least, most] = densities(mesh);
-    CAPTURE(least);
-    CAPTURE(most);
     if (isFlat)
     {
-        CHECK(least > 0.99f * density);
-        CHECK(most < 1.01f * density);
+        CHECK(stretchedSurface(mesh, density, 1.01f) == 0.0f);
     }
     else
     {
-        CHECK(least > 0.5f * density);
-        CHECK(most < 2.0f * density);
+        // A few small triangles are where the charts of a curved surface give way.
+        CHECK(stretchedSurface(mesh, density, 2.0f) < 0.01f);
+        CHECK(stretchedSurface(mesh, density, 1.25f) < 0.05f);
     }
 
     // The same triangles, in the same order, in the same parts.
@@ -243,9 +242,7 @@ TEST_CASE("import::unwrapLightmap: the second uvs of the file, when they are goo
     CHECK(mesh.vertices.size() == before.vertices.size());
     CHECK(mesh.lightmap.texelsPerUnit >= 20.0f);
     CHECK(mesh.lightmap.texelsPerUnit < 21.0f);
-    const auto [least, most] = densities(mesh);
-    CHECK(least > 0.99f * mesh.lightmap.texelsPerUnit);
-    CHECK(most < 1.01f * mesh.lightmap.texelsPerUnit);
+    CHECK(stretchedSurface(mesh, mesh.lightmap.texelsPerUnit, 1.01f) == 0.0f);
     CHECK(checkLightmapLayout(mesh).charts == 2);
     CHECK(checkLightmapLayout(mesh).shared == 0);
 

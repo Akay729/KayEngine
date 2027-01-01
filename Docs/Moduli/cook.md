@@ -87,6 +87,15 @@ Un [livello](scene.md#il-livello) dice dove stanno le mesh dei suoi glTF. La pri
 - **Se un suo modello non c'è**, per esempio perché la stanza non è stata scaricata, il livello resta fuori con un avviso, e la cottura riesce lo stesso. Se invece il modello c'è ma non ha più una delle mesh, è un errore, e il log dice quale nodo la usa.
 - Il suo `.meta` contiene solo il GUID.
 
+## Le UV delle lightmap
+
+Gli oggetti fermi di un livello prendono la luce da una [lightmap](bake.md), e per questo ogni loro mesh deve avere un posto per ogni punto della sua superficie. `kay-cook` lo prepara mentre cuoce la scena:
+
+- **Legge prima i livelli**, e prepara solo le mesh che uno di loro illumina, alla densità più fine che qualcuno chiede ([come la decide il livello](scene.md#le-lightmap-di-un-livello)).
+- **Cambiare la densità di un oggetto rifà solo la sua mesh.** Spostarlo o girarlo non rifà niente.
+- **Le seconde UV del glTF** (`TEXCOORD_1`) si usano se sono buone: dentro il quadrato, senza pezzi uno sopra l'altro e con abbastanza spazio tra loro. Altrimenti il log dice perché no, e le UV le fa [xatlas](import.md#stendere-una-mesh-per-le-lightmap). Nella stanza di prova nessuna mesh le ha buone.
+- **Quanto costa:** rifare da zero tutti i contenuti dura 23 s in `release` (Ryzen 3 5300U), quasi tutti per la stanza. Poi ogni mesh si rifà solo se cambia.
+
 ## Mentre la sandbox gira
 
 Con `--content cooked`, il default in `debug` e `profile`, la sandbox osserva `content/`: quando si salva un sorgente lancia `kay-cook` e mostra ciò che è cambiato, senza riavviarsi ([come funziona](sandbox.md#la-ricarica-dei-contenuti)). Lancia `kay-cook` su tutta la cartella, non sul solo file salvato: ciò che non è cambiato costa 0,06 s in tutto, e un'immagine 2048×2048 della stanza 1,2 s in `release` e 1,8 in `debug` (Ryzen 3 5300U).
@@ -155,6 +164,7 @@ Regole:
 ## Cosa si rifà e cosa no
 
 - Ogni sorgente ha una chiave: l'hash dei suoi byte, dei file da cui dipende, delle impostazioni e della versione del cooker. Se è la stessa, e i file cotti ci sono, il sorgente non si legge nemmeno.
+- La chiave di una scena comprende ciò che i livelli chiedono alle sue mesh per le lightmap: se un livello cambia solo in altro, la scena resta com'è.
 - Se un sorgente cambia, si rifanno solo le mesh e le immagini che sono davvero diverse: ognuna porta la propria chiave nel file, tra i primi byte.
 - I file cotti che nessun sorgente usa più si cancellano. Tutto il resto della cartella non si tocca.
 - Se un sorgente non si riesce a cuocere, gli altri proseguono, e di lui resta la versione di prima.

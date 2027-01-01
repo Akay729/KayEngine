@@ -173,6 +173,22 @@ Dà un [livello](scene.md#il-livello) con gli stessi nodi, mesh, luci, masse e c
 - Posizione, rotazione e scala sono quelle scritte nel glTF (`GltfFile::poses`), e ne viene la stessa matrice, fino all'ultimo bit.
 - I nodi `cell.*`, `portal.*` e `*.collision` hanno già dato la loro forma e non entrano nel livello.
 
+### Stendere una mesh per le lightmap
+
+```cpp
+#include "kay/import/LightmapUnwrap.h"
+
+// Prima di optimizeMesh: 20 texel per ogni unità della mesh, in un rettangolo di 2048 texel al massimo.
+kay::import::LightmapLayoutSource source = kay::import::unwrapLightmap(mesh, {20.0f, 2048});
+kay::import::LightmapLayoutReport report = kay::import::checkLightmapLayout(mesh);
+```
+
+`unwrapLightmap` riempie `SceneMesh::lightmap` con le seconde UV del file, se vanno bene, o con quelle di xatlas. I triangoli restano gli stessi, nello stesso ordine; lungo i tagli i vertici ci sono due volte.
+
+- **Chi non ci sta** nel lato massimo riceve meno texel, con un avviso.
+- **I triangoli quasi senza area** (meno di un centesimo di texel di lato) vanno in un punto solo: nella stanza sono lo 0,2% della superficie di una mesh, e quasi niente nelle altre.
+- **`checkLightmapLayout`** conta i texel con due pezzi uno sopra l'altro (`folded`) e quelli che il filtro legge per due pezzi vicini (`shared`). Nei contenuti di prova, 67 mesh e 700.000 texel coperti, i primi sono 0 e i secondi 21.
+
 ### Ottimizzare una mesh
 
 ```cpp
@@ -185,6 +201,8 @@ I triangoli e i loro vertici restano gli stessi. Cambiano l'ordine degli indici 
 
 - **fino a 4 livelli di dettaglio**, ognuno con circa il 40% dei triangoli di quello prima e con il suo errore in metri. L'errore conta anche quanto cambiano le normali, perché una luce che scorre male si vede prima di un bordo spostato. Una parte con meno di 160 triangoli non ne ha;
 - **`closed`**, se è la superficie di uno o più solidi con le facce davanti all'esterno (`isClosedPart`): ogni spigolo appartiene a due triangoli che lo percorrono in versi opposti, e ogni pezzo racchiude un volume positivo.
+
+Una mesh con il layout delle lightmap lo conserva: due vertici che solo il layout distingue restano due. I livelli di dettaglio tolgono qualche triangolo in meno, perché i tagli sono bordi da rispettare.
 
 `MeshOptimizerOptions` spegne i livelli (`levelsOfDetail`) o la ricerca dei solidi (`closedParts`).
 
@@ -269,5 +287,5 @@ Le immagini sono file **KTX2**, un formato di Khronos che altri programmi sanno 
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Camere del glTF | Se servono | Oggi si ignorano: la sandbox usa la sua camera libera |
-| Altre estensioni glTF | Quando i contenuti le chiedono | `KHR_texture_transform`, `KHR_materials_*` oltre all'emissivo, `TEXCOORD_1`, le immagini KTX2 e WebP, `EXT_mesh_gpu_instancing` |
+| Altre estensioni glTF | Quando i contenuti le chiedono | `KHR_texture_transform`, `KHR_materials_*` oltre all'emissivo, `TEXCOORD_1` per le texture (si legge solo per le lightmap), le immagini KTX2 e WebP, `EXT_mesh_gpu_instancing` |
 | Scheletri, animazioni, morph target | Dopo la v0.1 | Vedi [animazioni](animazioni.md) |

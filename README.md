@@ -63,7 +63,7 @@ L'antialiasing di default è la TAA del passo 8; MSAA, FXAA, SMAA e SSAA sono al
 | `nav` (M30) | navmesh e percorsi, con Recast e Detour | `core`, `math`, `assets` |
 | `ui` (M22) | interfaccia di gioco e testo, disegnati da un pass di `render` | `core`, `math`, `platform`, `assets`, `render` |
 | `game` | passo fisso e movimento interpolato, azioni del giocatore, personaggio e camere; collega scena, fisica, render e audio | tutti i precedenti |
-| `bake` (M14) | lightmap e sonde; strumento, fuori dal gioco | `render`, `scene` |
+| `bake` (in costruzione, M14) | lightmap e sonde; strumento, fuori dal gioco | `core`, `math`, `assets`, `scene` |
 | `editor` | `kay-editor`, l'editor dei livelli; strumento, fuori dal gioco | tutti |
 
 Un modulo può dipendere solo da quelli che lo precedono nella tabella. Tra parentesi, la tappa in cui nasce un modulo che ancora non c'è.
