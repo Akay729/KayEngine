@@ -65,6 +65,7 @@ add_executable(kay-tests
     io/FileSystemTests.cpp
     io/JsonTests.cpp
     io/PackageTests.cpp
+    io/SerializeTests.cpp
     io/SettingsFileTests.cpp
     math/BoundsTests.cpp
     math/MathTests.cpp

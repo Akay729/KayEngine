@@ -120,6 +120,68 @@ struct TextDeleter
     return nullptr;
 }
 
+// The most numbers that toText puts on a line: a matrix.
+constexpr usize kMaxShortArray = 16;
+
+// If `text` starts with an array of at most kMaxShortArray numbers and nothing else, its length; 0 otherwise.
+[[nodiscard]] usize shortArrayLength(std::string_view text)
+{
+    usize commas = 0;
+    for (usize i = 1; i < text.size(); ++i)
+    {
+        const char character = text[i];
+        if (character == ']')
+        {
+            return i + 1;
+        }
+        commas += character == ',' ? 1 : 0;
+        const bool inNumbers = (character >= '0' && character <= '9') || character == '-' ||
+                               character == '+' || character == '.' || character == 'e' || character == 'E' ||
+                               character == ',' || character == ' ' || character == '\n';
+        if (!inNumbers || commas >= kMaxShortArray)
+        {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+// yyjson gives a line to every element. A vector is easier to read, and to compare with another version of
+// the file, on one: [1.0, 0.5, 0.25].
+[[nodiscard]] std::string withShortArrays(std::string_view text)
+{
+    std::string shorter;
+    shorter.reserve(text.size());
+    bool inString = false;
+    for (usize i = 0; i < text.size(); ++i)
+    {
+        const char character = text[i];
+        if (inString && character == '\\')
+        {
+            shorter += text.substr(i, 2); // whatever is escaped does not end the string
+            ++i;
+            continue;
+        }
+        inString = inString != (character == '"');
+        const usize length = !inString && character == '[' ? shortArrayLength(text.substr(i)) : 0;
+        if (length == 0)
+        {
+            shorter += character;
+            continue;
+        }
+        for (const char inside : text.substr(i, length))
+        {
+            if (inside != ' ' && inside != '\n')
+            {
+                shorter += inside;
+                shorter += inside == ',' ? " " : "";
+            }
+        }
+        i += length - 1;
+    }
+    return shorter;
+}
+
 } // namespace
 
 std::string_view toString(JsonType type)
@@ -228,7 +290,7 @@ std::optional<std::string> Json::toText() const
         logError("Cannot write a JSON text: {}", error.msg != nullptr ? error.msg : "unknown error");
         return std::nullopt;
     }
-    return std::string(text.get(), length);
+    return withShortArrays(std::string_view(text.get(), length));
 }
 
 std::optional<bool> Json::toBool() const

@@ -65,6 +65,8 @@ struct Lamp
     Bulb bulb;
     std::vector<Bulb> spares;
     std::vector<f32> scratches;
+    std::optional<Bulb> night;   // a second light, if it has one
+    std::optional<f32> discount; // in the shop
     // A lamp with lamps on it.
     std::vector<Lamp> branches;
     int secret = 7; // not described
@@ -82,7 +84,8 @@ KAY_REFLECT(Lamp, "tests.Lamp", 2, KAY_FIELD(name), KAY_FIELD(lit), KAY_FIELD(fl
             KAY_FIELD(dimmer), KAY_FIELD(socket, .choices = Self::kSockets), KAY_FIELD(hours, .min = 0.1),
             KAY_FIELD(level), KAY_FIELD(color, .min = 0.0, .hint = FieldHint::Color), KAY_FIELD(size),
             KAY_FIELD(turn), KAY_FIELD(model), KAY_FIELD(bulb), KAY_FIELD(spares),
-            KAY_FIELD(scratches, .max = 0.1), KAY_FIELD_NAMED("arms", branches))
+            KAY_FIELD(scratches, .max = 0.1), KAY_FIELD(night), KAY_FIELD(discount, .min = 0.0, .max = 1.0),
+            KAY_FIELD_NAMED("arms", branches))
 
 static_assert(typeId("render.Light") != typeId("render.light"));
 static_assert(typeId("") == 0xcbf2'9ce4'8422'2325u);
@@ -96,9 +99,9 @@ TEST_CASE("core::Reflection: the fields come in the order of the description, wi
     CHECK(type.id == typeId("tests.Lamp"));
     CHECK(type.version == 2);
     CHECK(type.size == sizeof(Lamp));
-    const std::vector<std::string_view> expected = {"name",  "lit",   "floor",  "dimmer",    "socket",
-                                                    "hours", "level", "color",  "size",      "turn",
-                                                    "model", "bulb",  "spares", "scratches", "arms"};
+    const std::vector<std::string_view> expected = {
+        "name", "lit",   "floor", "dimmer", "socket",    "hours", "level",    "color", "size",
+        "turn", "model", "bulb",  "spares", "scratches", "night", "discount", "arms"};
     std::vector<std::string_view> names;
     for (const FieldInfo& field : type.fields)
     {
@@ -122,6 +125,49 @@ TEST_CASE("core::Reflection: the fields come in the order of the description, wi
     const TypeInfo& arms = findField(type, "arms")->type();
     CHECK((arms.kind == TypeKind::List));
     CHECK(&arms.element() == &type);
+}
+
+TEST_CASE("core::Reflection: an optional is a list of none or one")
+{
+    const TypeInfo& type = findField(typeOf<Lamp>(), "night")->type();
+    CHECK((type.kind == TypeKind::Optional));
+    CHECK(&type.element() == &typeOf<Bulb>());
+    CHECK(isSameType(type, typeOf<std::optional<Bulb>>()));
+    CHECK_FALSE(isSameType(type, typeOf<std::vector<Bulb>>()));
+    CHECK_FALSE(isSameType(type, typeOf<std::optional<f32>>()));
+
+    std::optional<Bulb> bulb;
+    CHECK(listSize(type, &bulb) == 0);
+    type.list->resize(&bulb, 1);
+    REQUIRE(bulb.has_value());
+    CHECK(bulb->power == 40.0f);
+    bulb->power = 2.0f;
+    type.list->resize(&bulb, 1); // there already
+    CHECK(bulb->power == 2.0f);
+    CHECK(listElement(type, &bulb, 0) == &*bulb);
+    type.list->resize(&bulb, 0);
+    CHECK_FALSE(bulb.has_value());
+
+    Lamp lamp;
+    CHECK(writeField(lamp, "night", std::optional<Bulb>(Bulb{3.0f, Shape::Tall})));
+    REQUIRE(lamp.night.has_value());
+    CHECK(lamp.night->power == 3.0f);
+    CHECK(writeField(lamp, "discount", std::optional<f32>(0.5f)));
+    Lamp other;
+    CHECK_FALSE(equalValues(typeOf<Lamp>(), &lamp, &other));
+    copyValue(typeOf<Lamp>(), &other, &lamp);
+    CHECK(equalValues(typeOf<Lamp>(), &lamp, &other));
+    CHECK(writeField(lamp, "night", std::optional<Bulb>()));
+    CHECK_FALSE(lamp.night.has_value());
+
+    // The range of what it holds.
+    const ExpectedErrors errors;
+    CHECK_FALSE(writeField(lamp, "discount", std::optional<f32>(1.5f)));
+    other.night->power = -1.0f;
+    CHECK(findInvalid(typeOf<Lamp>(), &other) == "night.power is -1: it must be from 0 to 100");
+    other.night.reset();
+    other.discount = 2.0f;
+    CHECK(findInvalid(typeOf<Lamp>(), &other) == "discount is 2: it must be from 0 to 1");
 }
 
 TEST_CASE("core::Reflection: a field is read and written by name")

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è in corso sul branch `m12`: M12.1, la reflection, è fatta. La prossima è M12.2, la serializzazione. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è in corso sul branch `m12`: la reflection (M12.1) e la serializzazione (M12.2) sono fatte. La prossima è M12.3, il formato dei livelli. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -93,7 +93,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M11.2 Eventi, bus e voci | fatta |
 | | M11.3 Suono 3D, streaming e collegamento al gioco | fatta |
 | M12 | M12.1 Reflection | fatta il 1º gennaio 2027 |
-| | M12.2 Serializzazione | da fare |
+| | M12.2 Serializzazione | fatta il 1º gennaio 2027 |
 | | M12.3 Formato dei livelli | da fare |
 | M13 | M13.1 Programma kay-editor | da fare |
 | | M13.2 Selezione e gizmo | da fare |
@@ -5463,7 +5463,7 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 ### M12.2 · Serializzazione
 
-**Stato:** da fare
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Ogni tipo descritto si scrive e si legge in JSON, per l'editor e le impostazioni, e in binario, per i dati cotti, senza codice scritto a mano per ogni tipo.
 
@@ -5481,9 +5481,9 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 **Lavoro**
 
-- [ ] `kay/io/Serialize.h`, in `io`, che usa la reflection di `core`: JSON e binario.
-- [ ] Migrazioni, con un esempio vero nei test.
-- [ ] `user:/settings.json` attraverso la serializzazione generica.
+- [x] `kay/io/Serialize.h`, in `io`, che usa la reflection di `core`: JSON e binario.
+- [x] Migrazioni, con un esempio vero nei test.
+- [x] `user:/settings.json` attraverso la serializzazione generica.
 
 **Test:** `tests/io/SerializeTests.cpp`:
 
@@ -5499,9 +5499,17 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 **Commit:** `M12.2: serializzazione`
 
-**Note di lavoro**
+**Note di lavoro** (1º gennaio 2027)
 
-—
+- **Scelte prese da solo**, perché la tappa le lasciava aperte:
+  - `"$version"` di una struct dentro un'altra si scrive solo dalla seconda versione in poi: i file restano corti.
+  - I campi facoltativi: `std::optional` è un tipo di campo in più della reflection, trattato come una lista di zero o un elemento. Serve alla luce di un nodo (M12.3).
+  - `FieldFlags::OmitDefault`, campo per campo: un campo al default non si scrive solo se la descrizione lo dice. Saltarli tutti nasconderebbe a chi apre il file che cosa si può cambiare.
+  - Le liste di numeri corte (fino a 16) stanno su una riga: un vettore su cinque righe rendeva illeggibile un diff.
+  - Il file delle impostazioni è una lista di nomi e valori, scritti come nella console. La v0.2 non lo legge: ne tiene una copia (`.bad`) e riparte dai default.
+- **Il blocco binario:** intestazione di 32 byte, offset di 4 byte dall'inizio, liste allineate a 16. Chi apre un blocco controlla ogni offset, dimensione, enum e intervallo; i test tagliano il blocco in centinaia di punti e lo rovinano a caso migliaia di volte.
+- **Un esempio vero di migrazione:** il file delle impostazioni, dalla versione 1 (M8.1) alla 2.
+- **Controlli:** 801 test su 801 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste di confronto sono identiche.
 
 ### M12.3 · Formato dei livelli (chiude M12)
 

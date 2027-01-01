@@ -144,6 +144,10 @@ struct FoundField
     {
         return "list of " + typeText(type.element());
     }
+    if (type.kind == TypeKind::Optional)
+    {
+        return "optional " + typeText(type.element());
+    }
     return std::string(type.name.empty() ? toString(type.kind) : type.name);
 }
 
@@ -194,6 +198,8 @@ std::string_view toString(TypeKind kind)
             return "struct";
         case TypeKind::List:
             return "list";
+        case TypeKind::Optional:
+            return "optional";
     }
     KAY_UNREACHABLE();
     return "?";
@@ -209,7 +215,7 @@ bool isSameType(const TypeInfo& a, const TypeInfo& b)
     {
         return false;
     }
-    return a.kind != TypeKind::List || isSameType(a.element(), b.element());
+    return !hasElements(a.kind) || isSameType(a.element(), b.element());
 }
 
 const FieldInfo* findField(const TypeInfo& type, std::string_view name)
@@ -220,7 +226,7 @@ const FieldInfo* findField(const TypeInfo& type, std::string_view name)
 
 usize listSize(const TypeInfo& type, const void* list)
 {
-    KAY_ASSERT(type.kind == TypeKind::List);
+    KAY_ASSERT(hasElements(type.kind));
     return type.list->size(list);
 }
 
@@ -395,6 +401,10 @@ std::string findInvalid(const TypeInfo& type, const FieldMeta& meta, const void*
                 }
             }
             return {};
+        case TypeKind::Optional:
+            return listSize(type, value) == 0
+                       ? std::string()
+                       : findInvalid(type.element(), meta, listElement(type, value, 0));
     }
     KAY_UNREACHABLE();
     return {};
@@ -439,6 +449,7 @@ bool equalValues(const TypeInfo& type, const void* a, const void* b)
                 type.fields, [a, b](const FieldInfo& field)
                 { return equalValues(field.type(), fieldAddress(field, a), fieldAddress(field, b)); });
         case TypeKind::List:
+        case TypeKind::Optional:
             if (listSize(type, a) != listSize(type, b))
             {
                 return false;
@@ -484,6 +495,7 @@ void copyValue(const TypeInfo& type, void* to, const void* from)
             }
             return;
         case TypeKind::List:
+        case TypeKind::Optional:
             type.list->resize(to, listSize(type, from));
             for (usize i = 0; i < listSize(type, from); ++i)
             {
@@ -526,7 +538,7 @@ bool detail::writeField(const TypeInfo& objectType, void* object, std::string_vi
 
 void TypeRegistry::add(const TypeInfo& type)
 {
-    if (type.kind == TypeKind::List)
+    if (hasElements(type.kind))
     {
         add(type.element());
         return;

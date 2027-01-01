@@ -22,8 +22,8 @@
 ///
 /// A field can be a bool, an integer, an f32 or an f64, an enum or a struct with a description, a string, a
 /// Guid, an array of 2, 3 or 4 f32, a vector or a quaternion of kay::math (kay/math/Reflection.h), or a
-/// std::vector of these. The descriptions are constants, made by the compiler: a program that never asks for
-/// one does nothing for it.
+/// std::vector or a std::optional of these. The descriptions are constants, made by the compiler: a program
+/// that never asks for one does nothing for it.
 #pragma once
 
 #include <array>
@@ -57,11 +57,13 @@ enum class TypeKind : u8
     Quaternion, // four f32: x, y, z, w
     String,     // std::string
     Guid,
-    Struct, // TypeInfo::fields
-    List,   // a std::vector of TypeInfo::element
+    Struct,   // TypeInfo::fields
+    List,     // a std::vector of TypeInfo::element
+    Optional, // a std::optional of it: handled as a list of none or one
 };
 
-/// "bool", "int", "uint", "real", "enum", "vector", "quaternion", "string", "guid", "struct", "list".
+/// "bool", "int", "uint", "real", "enum", "vector", "quaternion", "string", "guid", "struct", "list",
+/// "optional".
 [[nodiscard]] std::string_view toString(TypeKind kind);
 
 /// What a number or a vector stands for, for whoever shows it.
@@ -135,11 +137,11 @@ struct EnumValue
     i64 value = 0;
 };
 
-/// How to handle a std::vector without knowing what it holds.
+/// How to handle a std::vector, or a std::optional, without knowing what it holds.
 struct ListOperations
 {
     usize (*size)(const void* list) = nullptr;
-    /// The new elements have their default value.
+    /// The new elements have their default value. A std::optional has one at most.
     void (*resize)(void* list, usize size) = nullptr;
     /// The first element; the others follow, TypeInfo::size of the element apart.
     void* (*data)(void* list) = nullptr;
@@ -163,7 +165,7 @@ struct TypeInfo
     /// Of a struct: a new one, which nobody changes.
     const void* (*newObject)() = nullptr;
     std::span<const EnumValue> enumValues = {};
-    /// Of a list: its elements.
+    /// Of a list or an optional: what it holds.
     const TypeInfo& (*element)() = nullptr;
     const ListOperations* list = nullptr;
 };
@@ -220,6 +222,25 @@ inline constexpr ListOperations kListOperations = {
     .data = [](void* list) -> void* { return static_cast<std::vector<Element>*>(list)->data(); }};
 
 template <typename Element>
+inline constexpr ListOperations kOptionalOperations = {
+    .size = [](const void* list) -> usize
+    { return static_cast<const std::optional<Element>*>(list)->has_value() ? 1 : 0; },
+    .resize =
+        [](void* list, usize size)
+    {
+        auto& optional = *static_cast<std::optional<Element>*>(list);
+        if (size == 0)
+        {
+            optional.reset();
+        }
+        else if (!optional)
+        {
+            optional.emplace();
+        }
+    },
+    .data = [](void* list) -> void* { return &**static_cast<std::optional<Element>*>(list); }};
+
+template <typename Element>
 [[nodiscard]] constexpr TypeInfo listType()
 {
     static_assert(!std::is_same_v<Element, bool>, "A std::vector<bool> has no elements to point to");
@@ -230,7 +251,18 @@ template <typename Element>
 }
 
 template <typename Element>
+[[nodiscard]] constexpr TypeInfo optionalType()
+{
+    TypeInfo info = plainType<std::optional<Element>>(TypeKind::Optional);
+    info.element = &typeOf<Element>;
+    info.list = &kOptionalOperations<Element>;
+    return info;
+}
+
+template <typename Element>
 inline constexpr TypeInfo kListType = listType<Element>();
+template <typename Element>
+inline constexpr TypeInfo kOptionalType = optionalType<Element>();
 
 template <typename T>
 struct ListElement
@@ -239,6 +271,17 @@ struct ListElement
 };
 template <typename T>
 struct ListElement<std::vector<T>>
+{
+    using Type = T;
+};
+
+template <typename T>
+struct OptionalElement
+{
+    using Type = void;
+};
+template <typename T>
+struct OptionalElement<std::optional<T>>
 {
     using Type = T;
 };
@@ -388,6 +431,10 @@ const TypeInfo& typeOf()
     {
         return detail::kListType<typename detail::ListElement<T>::Type>;
     }
+    else if constexpr (!std::is_void_v<typename detail::OptionalElement<T>::Type>)
+    {
+        return detail::kOptionalType<typename detail::OptionalElement<T>::Type>;
+    }
     else
     {
         // KAY_DESCRIBED declares it. Without it: the type has no description, or its header is not included.
@@ -395,7 +442,7 @@ const TypeInfo& typeOf()
     }
 }
 
-/// The same type: that of a list goes with that of its elements.
+/// The same type: that of a list, or of an optional, goes with that of its elements.
 [[nodiscard]] bool isSameType(const TypeInfo& a, const TypeInfo& b);
 
 /// The field called `name`, or nullptr.
@@ -410,6 +457,11 @@ const TypeInfo& typeOf()
     return static_cast<const std::byte*>(object) + field.offset;
 }
 
+/// True for what the functions below handle: a list, and an optional, which has one element or none.
+[[nodiscard]] constexpr bool hasElements(TypeKind kind)
+{
+    return kind == TypeKind::List || kind == TypeKind::Optional;
+}
 /// The elements of a list, whose type is `type`.
 [[nodiscard]] usize listSize(const TypeInfo& type, const void* list);
 [[nodiscard]] void* listElement(const TypeInfo& type, void* list, usize index);

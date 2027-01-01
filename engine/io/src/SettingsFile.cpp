@@ -8,31 +8,46 @@
 #include <variant>
 
 #include "kay/core/Log.h"
+#include "kay/core/Reflection.h"
+#include "kay/io/Json.h"
+#include "kay/io/Serialize.h"
 
 namespace kay::io
 {
 namespace
 {
 
-// The value of a variable of type `type` that `json` stands for; nullopt for what no variable can hold.
-[[nodiscard]] std::optional<CVarValue> toCVarValue(const Json& json, CVarType type)
+// The whole file.
+struct SavedSettings
 {
-    // The names of an Enum can be numbers ("2", "4", "8"): whoever writes the file by hand may leave out the
-    // quotes.
-    if (type == CVarType::Enum && json.type() == JsonType::Integer)
-    {
-        return CVarValue(std::to_string(*json.toInteger()));
-    }
+    u32 program = 1; // SettingsFileDesc::version
+    std::vector<SavedVariable> variables;
+};
+
+} // namespace
+
+KAY_DESCRIBED(SavedVariable);
+KAY_REFLECT(SavedVariable, "io.SavedVariable", 1, KAY_FIELD(name), KAY_FIELD(value))
+
+namespace
+{
+
+KAY_REFLECT(SavedSettings, "io.SavedSettings", 2, KAY_FIELD(program, .min = 1.0), KAY_FIELD(variables))
+
+// The value of a variable in a file of the first version, as one types it; nullopt for what no variable can
+// be.
+[[nodiscard]] std::optional<std::string> typedValue(const Json& json)
+{
     switch (json.type())
     {
         case JsonType::Bool:
-            return CVarValue(*json.toBool());
+            return *json.toBool() ? "on" : "off";
         case JsonType::Integer:
-            return CVarValue(*json.toInteger());
+            return std::to_string(*json.toInteger());
         case JsonType::Real:
-            return CVarValue(static_cast<f32>(*json.toReal()));
+            return std::format("{}", static_cast<f32>(*json.toReal()));
         case JsonType::String:
-            return CVarValue(*json.string());
+            return *json.string();
         case JsonType::Null:
         case JsonType::Array:
         case JsonType::Object:
@@ -41,9 +56,59 @@ namespace
     return std::nullopt;
 }
 
-[[nodiscard]] Json toJson(const CVarValue& value)
+// The first version, before the files said what they are: { "version": 1, "variables": { "r.vsync": false }
+// }, "version" being that of the program.
+[[nodiscard]] bool fromFirstVersion(Json& file)
 {
-    return std::visit([](const auto& held) { return Json(held); }, value);
+    const Json* const program = file.find("version");
+    const Json* const variables = file.find("variables");
+    if (program == nullptr || variables == nullptr || !variables->isObject())
+    {
+        return false;
+    }
+    Json list = Json::array();
+    for (const JsonMember& member : variables->members())
+    {
+        const std::optional<std::string> value = typedValue(member.value);
+        if (!value)
+        {
+            logWarn("Settings: '{}' is ignored: it cannot be {}", member.name, toString(member.value.type()));
+            continue;
+        }
+        Json variable = Json::object();
+        variable.set("name", member.name);
+        variable.set("value", *value);
+        list.append(std::move(variable));
+    }
+    file.set("program", *program);
+    file.remove("version");
+    file.set("variables", std::move(list));
+    return true;
+}
+
+// The value of a variable as SavedVariable has it.
+[[nodiscard]] std::string savedText(const CVar& variable)
+{
+    const CVarValue value = variable.value();
+    const std::string* const text = std::get_if<std::string>(&value);
+    return text != nullptr ? *text : variable.textOf(value);
+}
+
+[[nodiscard]] std::optional<SavedSettings> readSettings(const std::string& text, std::string_view path)
+{
+    std::optional<Json> file = Json::parse(text, path);
+    if (!file)
+    {
+        return std::nullopt; // logged
+    }
+    if (file->isObject() && file->find("$type") == nullptr)
+    {
+        file->set("$type", typeOf<SavedSettings>().name);
+        file->set("$version", 1);
+    }
+    Migrations migrations;
+    migrations.add(typeOf<SavedSettings>(), 1, fromFirstVersion);
+    return fromJson<SavedSettings>(*file, path, {.migrations = &migrations, .failures = LogLevel::Warn});
 }
 
 } // namespace
@@ -68,54 +133,48 @@ void SettingsFile::load()
         ignoreChanges(); // readText has logged why
         return;
     }
-    std::optional<Json> file = Json::parse(*text, m_desc.path);
-    const Json* const version = file ? file->find("version") : nullptr;
-    Json* const variables = file ? file->find("variables") : nullptr;
-    const i64 number = version != nullptr ? version->toInteger().value_or(0) : 0;
-    if (number < 1 || variables == nullptr || !variables->isObject())
+    std::optional<SavedSettings> file = readSettings(*text, m_desc.path);
+    if (!file)
     {
         logWarn("Settings: {} is damaged, the defaults take its place", m_desc.path);
         ignoreChanges();
         m_unsaved = keepAsBad(*text); // save writes a good one, unless this is the only copy
         return;
     }
-    if (number > static_cast<i64>(m_desc.version))
+    if (file->program > m_desc.version)
     {
         logWarn("Settings: {} comes from a newer version of the program ({}, this one reads up to {}), the "
                 "defaults take its place",
-                m_desc.path, number, m_desc.version);
+                m_desc.path, file->program, m_desc.version);
         keepAsBad(*text);
         ignoreChanges();
         return;
     }
-    const bool older = number < static_cast<i64>(m_desc.version);
+    const bool older = file->program < m_desc.version;
     if (older && m_desc.upgrade)
     {
-        m_desc.upgrade(*variables, static_cast<u32>(number));
+        m_desc.upgrade(file->variables, file->program);
     }
 
-    m_saved = Json::object();
-    for (const JsonMember& member : variables->members())
+    m_saved.clear();
+    for (const SavedVariable& saved : file->variables)
     {
-        const CVar* const variable = m_variables.find(member.name);
+        const CVar* const variable = m_variables.find(saved.name);
         if (variable == nullptr || !hasFlag(variable->flags(), CVarFlags::Saved))
         {
-            logWarn("Settings: '{}' in {} is not a variable to remember, ignored", member.name, m_desc.path);
+            logWarn("Settings: '{}' in {} is not a variable to remember, ignored", saved.name, m_desc.path);
             continue;
         }
-        const std::optional<CVarValue> value = toCVarValue(member.value, variable->type());
-        const CVarReply reply =
-            value ? m_variables.setValue(member.name, *value)
-                  : CVarReply{false, std::format("it cannot be {}", toString(member.value.type()))};
+        const CVarReply reply = m_variables.setFromText(saved.name, saved.value);
         if (!reply.succeeded)
         {
-            logWarn("Settings: '{}' in {} is ignored: {}", member.name, m_desc.path, reply.text);
+            logWarn("Settings: '{}' in {} is ignored: {}", saved.name, m_desc.path, reply.text);
             continue;
         }
         // As the variable has it: a number out of its range has changed.
-        m_saved.set(variable->name(), toJson(variable->value()));
+        m_saved.insert_or_assign(variable->name(), savedText(*variable));
     }
-    logInfo("Settings: {} from {}", m_saved.members().size(), m_desc.path);
+    logInfo("Settings: {} from {}", m_saved.size(), m_desc.path);
     ignoreChanges();
     m_unsaved = older;
 }
@@ -150,11 +209,11 @@ bool SettingsFile::collectChanges()
         }
         if (value == variable.defaultValue())
         {
-            m_saved.remove(variable.name());
+            m_saved.erase(variable.name());
         }
         else
         {
-            m_saved.set(variable.name(), toJson(value));
+            m_saved.insert_or_assign(variable.name(), savedText(variable));
         }
         seen->second = std::move(value);
         changed = true;
@@ -192,16 +251,19 @@ bool SettingsFile::save()
 
 bool SettingsFile::write()
 {
-    Json file = Json::object();
-    file.set("version", m_desc.version);
-    file.set("variables", m_saved);
-    const std::optional<std::string> text = file.toText();
+    SavedSettings file;
+    file.program = m_desc.version;
+    for (const auto& [name, value] : m_saved)
+    {
+        file.variables.push_back({name, value});
+    }
+    const std::optional<std::string> text = toJson(file).toText();
     if (!text || !m_files.writeTextAtomic(m_desc.path, *text))
     {
         return false; // logged
     }
     m_unsaved = false;
-    logDebug("Settings: {} written to {}", m_saved.members().size(), m_desc.path);
+    logDebug("Settings: {} written to {}", m_saved.size(), m_desc.path);
     return true;
 }
 

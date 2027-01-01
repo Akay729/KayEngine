@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include <array>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <doctest/doctest.h>
 
@@ -21,6 +23,7 @@ using kay::u64;
 using kay::io::FileSystem;
 using kay::io::Json;
 using kay::io::MountAccess;
+using kay::io::SavedVariable;
 using kay::io::SettingsFile;
 using kay::io::SettingsFileDesc;
 using kay::tests::ExpectedErrors;
@@ -92,6 +95,19 @@ struct UserFolder
     FileSystem files;
 };
 
+// The value of a variable in a file, "?" when it is not there.
+[[nodiscard]] std::string savedValue(const Json& file, std::string_view name)
+{
+    for (const Json& variable : file.find("variables")->elements())
+    {
+        if (*variable.find("name")->string() == name)
+        {
+            return *variable.find("value")->string();
+        }
+    }
+    return "?";
+}
+
 } // namespace
 
 TEST_CASE("io::SettingsFile: what the user changes is there in the next run")
@@ -110,9 +126,12 @@ TEST_CASE("io::SettingsFile: what the user changes is there in the next run")
     }
     const std::optional<Json> file = Json::parse(user.read(), kPath);
     REQUIRE(file.has_value());
-    CHECK(file->find("version")->toInteger() == 1);
-    CHECK(file->find("variables")->members().size() == 5u);
-    CHECK(user.read().find("\"r.scale\": 0.7,") != std::string::npos);
+    CHECK(*file->find("$type")->string() == "io.SavedSettings");
+    CHECK(file->find("program")->toInteger() == 1);
+    CHECK(file->find("variables")->elements().size() == 5u);
+    CHECK(savedValue(*file, "r.scale") == "0.7");
+    CHECK(savedValue(*file, "r.vsync") == "off");
+    CHECK(savedValue(*file, "player.name") == "caffè \"☕\"");
 
     Program program(user.files);
     program.file.load();
@@ -222,7 +241,7 @@ TEST_CASE("io::SettingsFile: unknown variables and wrong values are ignored, the
     program.name = "somebody";
     CHECK(program.file.save());
     CHECK(user.read().find("r.gone") == std::string::npos);
-    CHECK(user.read().find("\"r.samples\": 8") != std::string::npos);
+    CHECK(savedValue(*Json::parse(user.read(), kPath), "r.samples") == "8");
 }
 
 TEST_CASE("io::SettingsFile: a damaged file gives the defaults and is kept beside the new one")
@@ -230,7 +249,11 @@ TEST_CASE("io::SettingsFile: a damaged file gives the defaults and is kept besid
     for (const std::string_view damaged :
          {"{\"version\": 1, \"variables\": {\"r.vsync\": fal", "", "[]", "{\"variables\": {}}",
           "{\"version\": \"1\", \"variables\": {}}", "{\"version\": 0, \"variables\": {}}",
-          "{\"version\": 1, \"variables\": [1]}"})
+          "{\"version\": 1, \"variables\": [1]}", "{\"version\": 1}",
+          "{\"$type\": \"io.SavedSettings\", \"program\": 1, \"variables\": []}",
+          "{\"$type\": \"io.SavedSettings\", \"$version\": 2, \"program\": 1, \"variables\": [{\"name\": "
+          "1}]}",
+          "{\"$type\": \"io.SavedSettings\", \"$version\": 3, \"program\": 1, \"variables\": []}"})
     {
         CAPTURE(damaged);
         const UserFolder user;
@@ -246,7 +269,8 @@ TEST_CASE("io::SettingsFile: a damaged file gives the defaults and is kept besid
         CHECK(program.file.save());
         const std::optional<Json> file = Json::parse(user.read(), kPath);
         REQUIRE(file.has_value());
-        CHECK(file->find("variables")->members().empty());
+        CHECK(file->find("variables")->isArray());
+        CHECK(file->find("variables")->elements().empty());
     }
 }
 
@@ -255,13 +279,16 @@ TEST_CASE("io::SettingsFile: from a version of the file to another")
     const UserFolder user;
     user.write(R"({"version": 1, "variables": {"r.waitForDisplay": false, "r.samples": 2}})");
     u32 from = 0;
-    const SettingsFileDesc second{std::string(kPath), 2, [&from](Json& variables, u32 version)
+    const SettingsFileDesc second{std::string(kPath), 2,
+                                  [&from](std::vector<SavedVariable>& variables, u32 version)
                                   {
                                       from = version;
-                                      if (const Json* const renamed = variables.find("r.waitForDisplay"))
+                                      for (SavedVariable& variable : variables)
                                       {
-                                          variables.set("r.vsync", *renamed);
-                                          variables.remove("r.waitForDisplay");
+                                          if (variable.name == "r.waitForDisplay")
+                                          {
+                                              variable.name = "r.vsync";
+                                          }
                                       }
                                   }};
     {
@@ -292,6 +319,51 @@ TEST_CASE("io::SettingsFile: from a version of the file to another")
     CHECK(program.file.save());
     CHECK(user.read() == newer);
     CHECK(user.read(kBadPath) == newer);
+}
+
+// The file that v0.2.0 wrote.
+TEST_CASE("io::SettingsFile: a file of before v0.3 is read and written in the form of today")
+{
+    const UserFolder user;
+    user.write(R"({
+    "version": 1,
+    "variables": {
+        "r.vsync": false,
+        "r.scale": 0.7,
+        "r.samples": 2,
+        "r.curve": "aces",
+        "r.msaa": "8",
+        "player.name": "caffè \"☕\""
+    }
+})");
+    Program program(user.files);
+    program.file.load();
+    CHECK_FALSE(program.vsync);
+    CHECK(program.scale == 0.7f);
+    CHECK(program.samples == 2u);
+    CHECK((program.curve == Curve::Aces));
+    CHECK(program.msaa == 2u);
+    CHECK(program.name == "caffè \"☕\"");
+    program.samples = 3;
+    CHECK(program.file.save());
+    const std::optional<Json> file = Json::parse(user.read(), kPath);
+    REQUIRE(file.has_value());
+    CHECK(file->find("$version")->toInteger() == 2);
+    CHECK(file->find("variables")->elements().size() == 6u);
+    CHECK(savedValue(*file, "r.scale") == "0.7");
+
+    Program next(user.files);
+    next.file.load();
+    CHECK_FALSE(next.vsync);
+    CHECK(next.scale == 0.7f);
+    CHECK(next.samples == 3u);
+    CHECK(next.name == "caffè \"☕\"");
+    // Whatever the number, it comes back as it was.
+    next.scale = std::nextafter(1.0f / 3.0f, 1.0f);
+    CHECK(next.file.save());
+    Program last(user.files);
+    last.file.load();
+    CHECK(last.scale == next.scale);
 }
 
 TEST_CASE("io::SettingsFile: a disk that cannot be written is tried again at the end")

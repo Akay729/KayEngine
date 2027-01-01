@@ -78,8 +78,9 @@ public:
     // Reads a whole JSON text, in UTF-8, without extensions: no comments, no commas at the end. On failure
     // logs an Error with `source`, the name of the file, the line and the column, and returns nullopt.
     [[nodiscard]] static std::optional<Json> parse(std::string_view text, std::string_view source);
-    // The value as a text for people to read, indented by 4 spaces, with a newline at the end. nullopt
-    // (logged) for what JSON cannot write: a string that is not UTF-8, an infinite number, a NaN.
+    // The value as a text for people to read, indented by 4 spaces, with a newline at the end. An array
+    // of up to 16 numbers, such as a vector, is on one line. nullopt (logged) for what JSON cannot write: a
+    // string that is not UTF-8, an infinite number, a NaN.
     [[nodiscard]] std::optional<std::string> toText() const;
 
     [[nodiscard]] JsonType type() const { return static_cast<JsonType>(m_value.index()); }

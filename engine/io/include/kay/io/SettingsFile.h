@@ -4,14 +4,22 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "kay/core/CVar.h"
 #include "kay/core/Types.h"
 #include "kay/io/FileSystem.h"
-#include "kay/io/Json.h"
 
 namespace kay::io
 {
+
+// A variable that the user has changed, with its value as one types it in the console ("on", "0.5", "msaa");
+// a text without quotes around it.
+struct SavedVariable
+{
+    std::string name;
+    std::string value;
+};
 
 struct SettingsFileDesc
 {
@@ -20,14 +28,19 @@ struct SettingsFileDesc
     // Written in the file. The program raises it when a file of before would be read wrong: a variable with
     // another name, or whose values mean something else.
     u32 version = 1;
-    // Turns the variables of an older file, an object of names and values, into those of `version`. `from` is
-    // the version of the file. Without it they are read as they are.
-    std::function<void(Json& variables, u32 from)> upgrade;
+    // Turns the variables of an older file into those of `version`. `from` is the version of the file.
+    // Without it they are read as they are.
+    std::function<void(std::vector<SavedVariable>& variables, u32 from)> upgrade;
 };
 
-// Remembers the variables with CVarFlags::Saved from a run to the next, in a JSON file:
+// Remembers the variables with CVarFlags::Saved from a run to the next, in a JSON file (Serialize.h):
 //
-//     { "version": 1, "variables": { "r.vsync": false, "r.antiAliasing": "msaa" } }
+//     { "$type": "io.SavedSettings", "$version": 2, "program": 1,
+//       "variables": [ { "name": "r.antiAliasing", "value": "msaa" }, { "name": "r.vsync", "value": "off" } ]
+//       }
+//
+// "program" is SettingsFileDesc::version. The files of before v0.3, where "variables" was an object, are read
+// too, and written again in this form.
 //
 // Only what the user has chosen is there: not the variables at their default, which follow the engine when it
 // changes them, nor what the command line sets for a single run (ignoreChanges).
@@ -79,10 +92,10 @@ private:
     const FileSystem& m_files;
     CVarRegistry& m_variables;
     SettingsFileDesc m_desc;
-    Json m_saved = Json::object();           // "variables", as the file has it or will have it
-    std::map<std::string, CVarValue> m_seen; // the values at the last look
-    bool m_unsaved = false;                  // m_saved is newer than the file
-    bool m_waiting = false;                  // update will write it, kSaveDelayNs after m_changedAt
+    std::map<std::string, std::string> m_saved; // the values of the file, as it is or will be
+    std::map<std::string, CVarValue> m_seen;    // the values at the last look
+    bool m_unsaved = false;                     // m_saved is newer than the file
+    bool m_waiting = false;                     // update will write it, kSaveDelayNs after m_changedAt
     u64 m_changedAt = 0;
     u64 m_checkedAt = 0;
 };

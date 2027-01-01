@@ -1,11 +1,11 @@
 # io
 
-> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, da M8.3 la compressione, da M8.4 i pacchetti e la lettura asincrona.
+> **Stato: parziale.** Da M8.1 (31 dicembre 2026) ha il file system virtuale, il JSON e il file che ricorda le impostazioni, da M8.3 la compressione, da M8.4 i pacchetti e la lettura asincrona, da M12.2 (1º gennaio 2027) le struct scritte e lette da sole.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::io` (porta con sé `kay::core`) |
-| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/SettingsFile.h`, `kay/io/Compression.h`, `kay/io/Package.h`, `kay/io/PackageWriter.h`, `kay/io/AsyncReader.h` |
+| Header | `kay/io/FileSystem.h`, `kay/io/Json.h`, `kay/io/Serialize.h`, `kay/io/SettingsFile.h`, `kay/io/Compression.h`, `kay/io/Package.h`, `kay/io/PackageWriter.h`, `kay/io/AsyncReader.h` |
 | Namespace | `kay::io` |
 | Dipende da | `core` |
 
@@ -15,6 +15,7 @@
 
 - **`FileSystem`:** i file hanno un percorso logico, come `content:/textures/muro.png`, e il programma decide quale cartella, o quale pacchetto, c'è dietro ogni nome. Chi legge un file non sa dov'è sul disco.
 - **`Json`:** legge e scrive JSON, per i file che anche una persona apre: le impostazioni, i file `.meta` e l'indice degli asset ([cook](cook.md)), i livelli (M12).
+- **`Serialize.h`:** ogni tipo [descritto](core.md#descrivere-un-tipo) si scrive e si legge da solo, in JSON per chi lo modifica e in binario per il gioco.
 - **`SettingsFile`:** ricorda da un avvio all'altro le [variabili](core.md#variabili-e-comandi) con il flag `Saved`.
 - **`Package` e `PackageWriter`:** molti file in uno solo (`.kpak`), compressi, da montare al posto di una cartella.
 - **`AsyncReader`:** legge i file mentre il programma fa altro.
@@ -164,7 +165,42 @@ if (letto)
 - **Tipi:** `Null`, `Bool`, `Integer` (un `i64`), `Real`, `String`, `Array`, `Object`. Chiedere un valore con il tipo sbagliato non è un errore: `toBool`, `toInteger` e `toReal` danno `nullopt`, `string` dà `nullptr`. Un intero vale anche come reale; un intero troppo grande per un `i64` diventa un reale.
 - **Ordine:** un oggetto tiene i suoi campi nell'ordine in cui sono stati aggiunti o letti, quindi un file riletto e riscritto cambia solo dove è cambiato.
 - **Lettura:** solo JSON standard, senza commenti né virgole in fondo. Un errore va nel log con file, riga e colonna: `user:/settings.json:3:14: ...`. Oltre 100 livelli di annidamento il testo viene rifiutato.
-- **Scrittura:** indentata con 4 spazi. Un `f32` si scrive con le sue cifre: `0.7`, non `0.699999988079071`. Infiniti, NaN e testi che non sono UTF-8 non si possono scrivere, e `toText` dà `nullopt`.
+- **Scrittura:** indentata con 4 spazi; una lista di numeri corta, come un vettore, sta su una riga. Un `f32` si scrive con le sue cifre: `0.7`, non `0.699999988079071`. Infiniti, NaN e testi che non sono UTF-8 non si possono scrivere, e `toText` dà `nullopt`.
+
+### Le struct scritte da sole
+
+```cpp
+#include "kay/io/Serialize.h"
+
+// Lamp è descritta con KAY_REFLECT: vedi la scheda di core
+kay::io::Json json = kay::io::toJson(lamp);
+std::optional<Lamp> letta = kay::io::fromJson<Lamp>(json, "lamp.json"); // il nome serve ai messaggi
+
+std::vector<std::byte> blocco = kay::io::toBinary(lamp);
+std::optional<Lamp> cotta = kay::io::fromBinary<Lamp>(blocco, "lamp.bin");
+```
+
+```json
+{
+    "$type": "game.Lamp",
+    "$version": 1,
+    "shape": "flat",
+    "intensity": 12.5,
+    "color": [1, 0.5, 0]
+}
+```
+
+**In JSON**, per i file che persone e strumenti modificano:
+
+- I campi vanno per nome, nell'ordine della descrizione. Un enum è il suo nome, un GUID il suo testo, un vettore o un quaternione una lista (`x, y, z, w`), un campo facoltativo senza valore `null`. Un campo con `FieldFlags::OmitDefault` non si scrive quando vale il default.
+- **In lettura** un campo che manca tiene il default, uno sconosciuto si ignora con un avviso. Un tipo sbagliato, un nome che l'enum non ha o un numero fuori dall'intervallo fermano la lettura, e il messaggio dice dove: `Cannot read hangar.level.json: nodes[3].light.type ...`. Non si inventano valori.
+- **I file vecchi** si aggiornano un passo alla volta. Il programma aggiunge a un `Migrations` una funzione per ogni salto di versione, che cambia il JSON prima della lettura, e lo passa in `JsonReadOptions`. Un file di una versione più nuova si rifiuta.
+
+**In binario**, per ciò che il cooker prepara:
+
+- Un blocco di byte con un'intestazione e offset al posto dei puntatori, senza nomi di campi. `BinaryValue::open` lo controlla tutto una volta; poi si legge dov'è, senza copie: `blocco->field("nodes").element(3).field("name").text()`. Una lista di numeri, di vettori o di struct che in memoria sono uguali al blocco si ha come `std::span`, con `elements<T>()`.
+- Vale solo per la descrizione che l'ha scritto: se un campo cambia, il blocco vecchio si rifiuta e si rifà dal sorgente. `descriptionHash(typeOf<T>())` dice quando succede: chi tiene i blocchi lo mette nella chiave.
+- Il blocco deve cominciare a un indirizzo multiplo di 8, come quelli di un `std::vector`.
 
 ### Le impostazioni salvate
 
@@ -185,18 +221,27 @@ impostazioni.save();
 
 ```json
 {
-    "version": 1,
-    "variables": {
-        "r.vsync": false,
-        "r.antiAliasing": "msaa"
-    }
+    "$type": "io.SavedSettings",
+    "$version": 2,
+    "program": 1,
+    "variables": [
+        {
+            "name": "r.antiAliasing",
+            "value": "msaa"
+        },
+        {
+            "name": "r.vsync",
+            "value": "off"
+        }
+    ]
 }
 ```
 
+- I valori sono scritti come si digitano nella console. I file della v0.2, dove `variables` era un oggetto, si leggono ancora e si riscrivono in questa forma; la v0.2 invece non legge quelli nuovi, e riparte dai default.
 - Nel file c'è **solo ciò che l'utente ha scelto**. Una variabile rimasta al default non c'è, così segue l'engine se un giorno il default cambia; una rimessa al default ne esce.
 - `update` guarda le variabili quattro volte al secondo e scrive un secondo dopo l'ultimo cambiamento: trascinare un cursore scrive il file una volta. Chi cambia la variabile, il pannello, la console o il codice, non importa.
 - **Un file rovinato** non ferma il programma: valgono i default, il log lo dice, e una copia resta accanto con `.bad` in fondo. Lo stesso per un file di una versione più nuova, che non viene toccato finché l'utente non cambia qualcosa. Le variabili sconosciute e i valori sbagliati si ignorano, con un avviso; gli altri si leggono.
-- **Le versioni:** quando una variabile cambia nome o significato, il programma alza `SettingsFileDesc::version` e dà una funzione `upgrade`, che riceve i valori del file vecchio e la sua versione, e li corregge.
+- **Le versioni:** quando una variabile cambia nome o significato, il programma alza `SettingsFileDesc::version` e dà una funzione `upgrade`, che riceve le variabili del file vecchio, nomi e valori, e la sua versione, e le corregge.
 - Due copie del programma aperte insieme scrivono lo stesso file: resta l'ultima.
 
 ### La compressione
@@ -222,5 +267,4 @@ if (!piccolo || !kay::io::decompress(*piccolo, grande))
 | --- | --- | --- |
 | Letture con io_uring | Se una misura lo chiede | Oggi una lettura alla volta con `pread` |
 | Scrittura delle impostazioni fuori dal thread principale | Quando si vuole | `AsyncReader` legge soltanto. Oggi il frame in cui si salvano dura 2–3 ms in più, su un SSD |
-| Struct C++ lette e scritte da sole | M12.2 | Oggi si va campo per campo |
 | Scrittura durevole su Windows | Con il port | Il file cambia già tutto insieme, ma senza aspettare il disco |
