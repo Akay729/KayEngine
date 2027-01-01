@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` chiede, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo, i volumi e gli eventi, ed è la sezione "Audio"; `SceneSounds.cpp` dà un suono al portatile della stanza e alle macchine del livello; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` o `--level` chiedono, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo, i volumi e gli eventi, ed è la sezione "Audio"; `SceneSounds.cpp` dà un suono al portatile della stanza e alle macchine del livello; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `physics`, `audio`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -88,6 +88,7 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--no-interface` | Parte con il pannello nascosto, come dopo F1: confrontando due prove si misura quanto costa |
 | `--resolution PERCENT` | Disegna l'immagine 3D a PERCENT di ogni lato della finestra, da 25 a 100 (di default 100): per misurare quanto costa la risoluzione. Il pannello la cambia |
 | `--scene FILE` | Disegna una scena glTF (`.gltf` o `.glb`) invece del cubo. FILE è un percorso, oppure il nome di un file in `bin/content/scenes/`, dove la build copia le scene di `content/scenes/`: `--scene shapespark-example-room.glb` (vedi [La stanza di prova](#la-stanza-di-prova)). Se accanto c'è il suo [file delle luci](#il-file-delle-luci), usa quelle |
+| `--level NAME` | Apre un [livello](scene.md#il-livello): il nome di un file di `content/levels/`, come `--level room` o `--level test`, oppure un percorso ([I livelli](#i-livelli)). Non va insieme a `--scene` e `--copies` |
 | `--content package`, `cooked` o `source` | Da dove legge le scene e le immagini di `content/`: come le ha preparate [kay-cook](cook.md), dal [pacchetto](cook.md#il-pacchetto) `bin/content.kpak` (`package`, il default in `release`) o dalla loro cartella (`cooked`, il default negli altri preset), oppure dai sorgenti, per confrontarle. Se il pacchetto non c'è, la sandbox avvisa e usa la cartella. Una scena data per percorso si legge sempre dal sorgente. Se una scena non è stata cotta la sandbox lo dice nel log e legge il sorgente. `--set r.textureMaxSize=1024` lascia su disco i livelli più grandi delle texture |
 | `--watch on` o `off` | Se osservare `content/` e [ricaricare ciò che cambia](#la-ricarica-dei-contenuti): di default sì, tranne con `--frames`. Vale solo con `--content cooked`, e solo dove la sandbox è stata compilata |
 | `--loading stream` o `wait` | Una scena cotta si carica mentre i frame vanno avanti (`stream`, il default) o tutta prima del primo frame (`wait`, il default con `--frames`, così misure e catture partono sempre dalla scena intera). Vedi [Il caricamento della scena](#il-caricamento-della-scena) |
@@ -295,11 +296,11 @@ La sezione "Debug" del pannello, o `--debug-draw`, sceglie cosa disegnare sopra 
 In alto a destra; al primo avvio è ridotta alla barra del titolo, e si apre con la freccia. Elenca le luci della scena, le cambia mentre la sandbox gira e le salva. Sta nella sandbox (`sandbox/src/SceneWindow.cpp`) e non nel pannello di `render`, che la scena non la conosce.
 
 - **L'elenco** dice nome, tipo e intensità di ogni luce. Un clic ne sceglie una, e sotto compaiono i suoi comandi.
-- **"Add light"** aggiunge una lampadina da 800 lumen, cioè una puntiforme da 64 candele, dove sta la camera, e la sceglie. **"Delete"** toglie la luce scelta.
+- **"Add light"** aggiunge una lampadina da 800 lumen, cioè una puntiforme da 64 candele, dove sta la camera, e la sceglie. **"Delete"** toglie la luce scelta; l'oggetto che la porta, come una lampada di un livello, resta.
 - **I comandi della luce:** il tipo; il colore; l'intensità, in candele, o in lux per le direzionali (sotto quella di una puntiforme c'è scritto quanti lumen sono); la portata ("Range", 0 per nessun limite); i due coni degli spot; la posizione; la direzione, con yaw e pitch come quelli della camera. Un valore si cambia trascinandolo, o scrivendolo dopo un Ctrl+clic.
 - **"Casts the shadow"**, solo per le spot: la luce scelta fa [ombra](render.md#lombra-della-spot). Una sola luce alla volta, quindi accenderla su una spot la spegne sulle altre; spenta, nessuna luce fa ombra. All'avvio nessuna luce fa ombra, a meno che il file delle luci o `--shadow` ne scelgano una.
 - **"Move to the camera"** porta la luce dove sta la camera e la gira verso ciò che la camera guarda: è il modo più rapido di mettere una spot.
-- **"Save lights"** scrive tutte le luci nel [file delle luci](#il-file-delle-luci) della scena; accanto al pulsante si legge se ci sono modifiche non salvate, o se il salvataggio è fallito. È spento per il cubo, per le sfere e con `--lights`, che non hanno un file delle luci.
+- **"Save lights"** scrive tutte le luci nel [file delle luci](#il-file-delle-luci) della scena, o nel livello aperto con `--level`; accanto al pulsante si legge se ci sono modifiche non salvate, o se il salvataggio è fallito. È spento per il cubo, per le sfere e con `--lights`, che non hanno un file delle luci.
 - **"Entities and components"**, chiusa all'avvio, dice quante entità ha la scena e quante hanno ogni [componente](scene.md#entità-componenti-e-query).
 
 Una modifica vale già nel frame che si sta disegnando. Chi chiude senza salvare la perde.
@@ -475,6 +476,21 @@ cmake --build --preset release                                     # lo cuoce
 - Le stanze sono fatte di pezzi che si ripetono: 19 mesh per 891 oggetti. Come se ne aggiunge uno è scritto in testa allo script e nel [README delle scene](../../content/scenes/README.md#livello-di-prova).
 - I vetri sono materiali `BLEND`, con alpha 0,18: li disegna il pass ["Transparent"](render.md#i-trasparenti), dopo la luce. La sua casella nella tabella dei pass li toglie.
 - Al pass "Lighting" arrivano solo le luci che raggiungono le celle visibili, qui 7 su 48 dalla prima stanza, e ogni pixel calcola quelle del suo [cluster](render.md#le-luci-per-cluster), poco più di una in media. `--view light-count` lo mostra.
+
+### I livelli
+
+`--level room` e `--level test` aprono la stanza e il livello di prova come [livelli](scene.md#il-livello), dai file di [`content/levels/`](../../content/levels/README.md):
+
+```sh
+./build/release/bin/kay-sandbox --level room
+./build/release/bin/kay-sandbox --level test --player first
+```
+
+- **L'immagine è quella di `--scene`.** Su 9 coppie di catture, da tre viste e dalle tre forme dei contenuti, 5 sono identiche e nelle altre cambiano al massimo 23 pixel su 921.600, di 3 livelli su 255. La differenza nasce in `--scene`, che trasforma la direzione delle luci in due angoli e ritorno; il livello la usa com'è.
+- **Le luci stanno sui nodi.** "Save lights" scrive nel livello le luci cambiate, spostate, aggiunte e tolte, e nient'altro: ciò che la fisica ha spostato torna al suo posto al prossimo avvio. Il file si scrive prima in `content/levels/` e poi nella copia di `bin/`.
+- **La camera** parte dal nodo con `"start": true`, se il livello ne ha uno, all'altezza degli occhi; altrimenti come con `--scene`.
+- **Le variabili del livello** (`settings`) si applicano per ultime, e solo a quelle che la riga di comando non ha cambiato.
+- **Con `--content source`** il livello e i suoi glTF si leggono dai sorgenti, senza le correzioni dei `.meta` ai materiali.
 
 ### Il caricamento della scena
 

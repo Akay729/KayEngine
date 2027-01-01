@@ -20,6 +20,7 @@
 
 #include "AssetMeta.h"
 #include "Cooker.h"
+#include "LevelImporter.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
 #include "audio/AudioFixture.h"
@@ -37,6 +38,7 @@
 #include "kay/io/FileSystem.h"
 #include "kay/physics/CollisionShape.h"
 #include "kay/physics/PhysicsLibrary.h"
+#include "kay/scene/Level.h"
 
 namespace
 {
@@ -169,6 +171,24 @@ private:
 }
 
 using Paths = std::vector<std::string>;
+
+// Makes content/levels/scene.level.json of scenes/scene.gltf.
+[[nodiscard]] bool importTestLevel(const Content& content, bool replace = false)
+{
+    const ExpectedErrors expectedErrors; // the test scene warns on purpose
+    kay::cook::LevelImportOptions options;
+    options.contentFolder = content.folder();
+    options.scene = "scenes/scene.gltf";
+    options.replace = replace;
+    return kay::cook::importLevel(options);
+}
+
+constexpr std::string_view kLevelPath = "levels/scene.level.json";
+
+[[nodiscard]] std::optional<kay::scene::Level> sourceLevel(const Content& content)
+{
+    return kay::scene::levelFromText(content.read(kLevelPath), kLevelPath);
+}
 
 } // namespace
 
@@ -827,4 +847,158 @@ TEST_CASE("cook::cookContent: the data files go into the package as they are")
     CHECK(report.failed == 1);
     CHECK(report.packageWritten);
     CHECK_FALSE(packaged("content:/other.JSON").has_value());
+}
+
+TEST_CASE("cook::importLevel: a level of what a glTF file places, and only once")
+{
+    const Content content;
+    REQUIRE(importTestLevel(content));
+    const std::optional<kay::scene::Level> level = sourceLevel(content);
+    REQUIRE(level.has_value());
+    REQUIRE(level->models.size() == 1);
+    CHECK(level->models[0].path == "scenes/scene.gltf");
+    const std::optional<kay::cook::AssetMeta> model =
+        kay::cook::loadOrCreateMeta(content.files(), "content:/scenes/scene.gltf", CookedKind::Scene);
+    REQUIRE(model.has_value());
+    CHECK((level->models[0].guid == model->guid));
+    CHECK(level->nodes.size() == 5);
+    CHECK(content.files().info("content:/levels/scene.level.json.meta").has_value());
+
+    // What somebody has changed in it is not lost by mistake.
+    const std::string meta = content.read("levels/scene.level.json.meta");
+    content.write(kLevelPath, "changed by hand");
+    CHECK_FALSE(importTestLevel(content));
+    CHECK(content.read(kLevelPath) == "changed by hand");
+    CHECK(importTestLevel(content, true));
+    CHECK((sourceLevel(content) == level));
+    CHECK(content.read("levels/scene.level.json.meta") == meta);
+
+    // The lights that the sandbox saved beside the scene are those of the level.
+    content.write("scenes/scene.lights.gltf", R"({
+        "asset": {"version": "2.0"},
+        "extensionsUsed": ["KHR_lights_punctual"],
+        "extensions": {"KHR_lights_punctual": {"lights": [{"type": "point", "intensity": 31}]}},
+        "nodes": [{"name": "Saved", "translation": [1, 2, 3],
+                   "extensions": {"KHR_lights_punctual": {"light": 0}}}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0
+    })");
+    CHECK(importTestLevel(content, true));
+    const std::optional<kay::scene::Level> lit = sourceLevel(content);
+    REQUIRE(lit.has_value());
+    CHECK(std::ranges::count_if(lit->nodes, [](const kay::scene::LevelNode& node)
+                                { return node.light.has_value(); }) == 1);
+    CHECK(lit->nodes.back().name == "Saved");
+    CHECK(lit->nodes.back().light->intensity == 31.0f);
+
+    // What cannot be: a scene that is not there, which leaves nothing behind, and a name that is not one of
+    // a level.
+    const ExpectedErrors expectedErrors;
+    kay::cook::LevelImportOptions options;
+    options.contentFolder = content.folder();
+    options.scene = "scenes/missing.glb";
+    CHECK_FALSE(kay::cook::importLevel(options));
+    CHECK_FALSE(content.files().info("content:/scenes/missing.glb.meta").has_value());
+    options.scene = "scenes/scene.gltf";
+    options.level = "levels/other.json";
+    CHECK_FALSE(kay::cook::importLevel(options));
+    options.level = "other/other.level.json";
+    CHECK(kay::cook::importLevel(options));
+    CHECK(content.files().info("content:/other/other.level.json").has_value());
+}
+
+TEST_CASE("cook::cookContent: a level, after the scene that has its meshes")
+{
+    const Content content;
+    REQUIRE(importTestLevel(content));
+    const std::optional<kay::scene::Level> level = sourceLevel(content);
+    REQUIRE(level.has_value());
+    const std::filesystem::path package = content.cookedFolder() / "content.kpak";
+    CookReport report = content.cook(false, package);
+    CHECK(report.failed == 0);
+    CHECK(report.skipped == 0);
+    CHECK(report.cooked == 3);
+    const CookedIndex index = content.index();
+    const CookedSource* const cooked = index.find(kLevelPath);
+    REQUIRE(cooked != nullptr);
+    CHECK((cooked->kind == CookedKind::Level));
+    CHECK(cooked->files.size() == 1);
+
+    // From the folder and from the package, it is the one of the source.
+    CHECK((kay::scene::openCookedLevel(content.files(), "content:/.cooked", cooked->guid) == level));
+    kay::io::FileSystem packaged;
+    REQUIRE(packaged.mountPackage("content", package));
+    CHECK((kay::scene::openCookedLevel(packaged, "content:/.cooked", cooked->guid) == level));
+
+    // And it shows what the scene does.
+    const auto parts = kay::scene::openLevelParts(content.files(), "content:/.cooked", *level, "test");
+    REQUIRE(parts.has_value());
+    const auto scene =
+        kay::assets::openCookedScene(content.files(), "content:/.cooked", level->models[0].guid);
+    REQUIRE(scene.has_value());
+    CHECK((parts->meshes == scene->meshes));
+    CHECK((parts->images == scene->images));
+    REQUIRE(parts->asset.nodes.size() == scene->asset.nodes.size());
+    for (usize i = 0; i < parts->asset.nodes.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(parts->asset.nodes[i].mesh == scene->asset.nodes[i].mesh);
+        CHECK(parts->asset.nodes[i].worldTransform == scene->asset.nodes[i].worldTransform);
+    }
+
+    report = content.cook(false, package);
+    CHECK(report.upToDate == 3);
+    CHECK_FALSE(report.packageWritten);
+    // A change to the level alone, then one to its model.
+    std::string text = content.read(kLevelPath);
+    const usize at = text.find("\"Sun\"");
+    REQUIRE(at != std::string::npos);
+    content.write(kLevelPath, text.replace(at, 5, "\"Moon\""));
+    report = content.cook();
+    CHECK(report.cooked == 1);
+    CHECK(report.upToDate == 2);
+    content.copy("orange_16x8.jpg", "scenes/rgba_2x2.png");
+    report = content.cook();
+    CHECK(report.cooked == 2);
+    CHECK(report.failed == 0);
+}
+
+TEST_CASE("cook::cookContent: a level whose models are not there is left out, one with a mistake fails")
+{
+    const Content content;
+    REQUIRE(importTestLevel(content));
+    REQUIRE(content.cook().failed == 0);
+    const std::string text = content.read(kLevelPath);
+    const auto writeChanged = [&content, &text](std::string_view from, std::string_view to)
+    {
+        std::string changed = text;
+        const usize at = changed.find(from);
+        REQUIRE(at != std::string::npos);
+        content.write(kLevelPath, changed.replace(at, from.size(), to));
+    };
+
+    // The room of the trials is downloaded apart: without it the rest of the content is good.
+    writeChanged("scenes/scene.gltf", "scenes/downloaded.glb");
+    CookReport report = content.cook();
+    CHECK(report.skipped == 1);
+    CHECK(report.failed == 0);
+    CHECK(content.index().find(kLevelPath) == nullptr);
+
+    // Mistakes: a mesh that nobody has, a file that is not a level, a model with the guid of something else.
+    const std::optional<kay::scene::Level> level = kay::scene::levelFromText(text, "test");
+    REQUIRE(level.has_value());
+    const std::string mesh =
+        kay::toString(level->nodes[1].mesh.isValid() ? level->nodes[1].mesh : level->nodes[3].mesh);
+    writeChanged(mesh, "00000000-0000-4000-8000-000000000001");
+    report = content.cook();
+    CHECK(report.failed == 1);
+    CHECK(report.skipped == 0);
+    content.write(kLevelPath, "{ not a level");
+    CHECK(content.cook().failed == 1);
+    writeChanged(kay::toString(level->models[0].guid),
+                 kay::toString(content.index().find("textures/alone.png")->guid));
+    CHECK(content.cook().failed == 1);
+    content.write(kLevelPath, text);
+    CHECK(content.cook().failed == 0);
+    CHECK(content.index().find(kLevelPath) != nullptr);
 }

@@ -10,6 +10,8 @@
 #include "kay/assets/Mesh.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Profile.h"
+#include "kay/io/Serialize.h"
+#include "kay/scene/Level.h"
 
 namespace kay::import
 {
@@ -17,6 +19,7 @@ namespace
 {
 
 using assets::CookedCollisionSection;
+using assets::CookedLevelSection;
 using assets::CookedMeshSection;
 using assets::CookedSceneSection;
 using assets::CookedText;
@@ -143,6 +146,14 @@ std::vector<std::byte> writeCookedCollision(const assets::CookedCollision& colli
     writer.add<std::byte>(id(CookedCollisionSection::Surface), collision.surface);
     writer.add<std::byte>(id(CookedCollisionSection::Solid), collision.solid);
     return writer.finish(assets::CookedKind::Collision, key);
+}
+
+std::vector<std::byte> writeCookedLevel(const scene::Level& level, const Hash128& key)
+{
+    const std::vector<std::byte> block = io::toBinary(level);
+    CookedWriter writer;
+    writer.add<std::byte>(id(CookedLevelSection::Level), block);
+    return writer.finish(assets::CookedKind::Level, key);
 }
 
 std::vector<std::byte> writeCookedScene(const assets::SceneAsset& scene, std::span<const Guid> meshes,

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Cooker.h"
+#include "LevelImporter.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
@@ -28,6 +29,7 @@ using kay::u32;
 
 constexpr std::string_view kUsage =
     "Usage: kay-cook CONTENT [COOKED] [options]\n"
+    "       kay-cook import-level CONTENT SCENE [LEVEL] [--force]\n"
     "Turns the glTF scenes and the images of the folder CONTENT into the files that the engine reads, in "
     "the\n"
     "folder COOKED (CONTENT/.cooked unless given). Only what has changed is made again.\n"
@@ -38,6 +40,10 @@ constexpr std::string_view kUsage =
     "  --threads N     the threads to use, from 1 to 256 (default: one for each hardware thread)\n"
     "  --version       print the version and exit\n"
     "  --help          print this text and exit\n"
+    "\n"
+    "import-level makes a level of what the glTF file SCENE places, with the lights of the file beside it.\n"
+    "SCENE and LEVEL are paths inside CONTENT: scenes/room.glb, and levels/room.level.json unless given. A\n"
+    "level that is there already stays as it is, unless --force is given.\n"
     "\n"
     "It exits with 0 when everything is cooked, 1 when something is not, 2 when it is not used like this.\n";
 
@@ -119,10 +125,47 @@ std::nullopt_t misused(std::string_view what, std::string_view argument)
     return options;
 }
 
+// What follows import-level.
+[[nodiscard]] std::optional<kay::cook::LevelImportOptions> parseLevelImport(int argc, char** argv)
+{
+    kay::cook::LevelImportOptions options;
+    std::vector<std::string_view> paths;
+    for (int i = 2; i < argc; ++i)
+    {
+        const std::string_view argument = argv[i];
+        if (argument == "--force")
+        {
+            options.replace = true;
+        }
+        else if (argument.starts_with("-"))
+        {
+            return misused("import-level has no option", argument);
+        }
+        else
+        {
+            paths.push_back(argument);
+        }
+    }
+    if (paths.size() < 2 || paths.size() > 3)
+    {
+        return misused("import-level wants a folder and a scene, not",
+                       paths.empty() ? "nothing" : paths.back());
+    }
+    options.contentFolder = paths[0];
+    options.scene = paths[1];
+    options.level = paths.size() > 2 ? paths[2] : "";
+    return options;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    if (argc > 1 && std::string_view(argv[1]) == "import-level")
+    {
+        const std::optional<kay::cook::LevelImportOptions> level = parseLevelImport(argc, argv);
+        return !level ? 2 : kay::cook::importLevel(*level) ? 0 : 1;
+    }
     const std::optional<Options> options = parseOptions(argc, argv);
     if (!options)
     {
@@ -152,10 +195,10 @@ int main(int argc, char** argv)
     {
         return 1; // cookContent has logged why
     }
-    kay::logInfo("{} cooked, {} up to date, {} failed in {:.2f} s; {} files written, {} reused, {} removed; "
-                 "{:.1f} MiB in all",
-                 report->cooked, report->upToDate, report->failed, stopwatch.elapsedSeconds(),
-                 report->filesWritten, report->filesReused, report->filesRemoved,
+    kay::logInfo("{} cooked, {} up to date, {} left out, {} failed in {:.2f} s; {} files written, {} reused, "
+                 "{} removed; {:.1f} MiB in all",
+                 report->cooked, report->upToDate, report->skipped, report->failed,
+                 stopwatch.elapsedSeconds(), report->filesWritten, report->filesReused, report->filesRemoved,
                  static_cast<f64>(report->totalBytes) / (1024.0 * 1024.0));
     return report->failed == 0 ? 0 : 1;
 }

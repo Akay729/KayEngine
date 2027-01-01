@@ -49,6 +49,8 @@ std::string_view toString(CookedKind kind)
             return "image";
         case CookedKind::Collision:
             return "collision";
+        case CookedKind::Level:
+            return "level";
     }
     return "unknown";
 }
@@ -87,6 +89,7 @@ u32 cookedVersion(CookedKind kind)
         case CookedKind::Image:
             return 2;
         case CookedKind::Collision:
+        case CookedKind::Level:
             return 1;
     }
     return 0;

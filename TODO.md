@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è in corso sul branch `m12`: la reflection (M12.1) e la serializzazione (M12.2) sono fatte. La prossima è M12.3, il formato dei livelli. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. La prossima è M13, l'editor, sul branch `m13`. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -94,7 +94,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M11.3 Suono 3D, streaming e collegamento al gioco | fatta |
 | M12 | M12.1 Reflection | fatta il 1º gennaio 2027 |
 | | M12.2 Serializzazione | fatta il 1º gennaio 2027 |
-| | M12.3 Formato dei livelli | da fare |
+| | M12.3 Formato dei livelli | fatta il 1º gennaio 2027 |
 | M13 | M13.1 Programma kay-editor | da fare |
 | | M13.2 Selezione e gizmo | da fare |
 | | M13.3 Annulla, ripeti e ispettore | da fare |
@@ -5513,7 +5513,7 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 ### M12.3 · Formato dei livelli (chiude M12)
 
-**Stato:** da fare
+**Stato:** fatta il 1º gennaio 2027
 
 **Obiettivo.** Il livello diventa un file nostro: nodi, istanze di mesh indicate per GUID, luci, celle e portali, impostazioni del renderer del livello. Il glTF resta il formato da cui si importano mesh e materiali.
 
@@ -5530,10 +5530,10 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 **Lavoro**
 
-- [ ] `scene`: lettura e scrittura dei livelli.
-- [ ] Cooker: import da glTF e cottura dei livelli.
-- [ ] Contenuti: il livello della stanza e quello generato di M9.1.
-- [ ] Sandbox: `--level`.
+- [x] `scene`: lettura e scrittura dei livelli.
+- [x] Cooker: import da glTF e cottura dei livelli.
+- [x] Contenuti: il livello della stanza e quello generato di M9.1.
+- [x] Sandbox: `--level`.
 
 **Test**
 
@@ -5556,9 +5556,20 @@ Prima di cominciare servono le decisioni D5 (reflection) e sul formato dei livel
 
 **Commit:** `M12.3: formato dei livelli`
 
-**Note di lavoro**
+**Note di lavoro** (1º gennaio 2027)
 
-—
+- **Il documento è `scene::Level`**, una struct descritta: la scena si costruisce da lì, mai il contrario.
+- **Scelte prese da solo**, perché la tappa le lasciava aperte:
+  - I materiali non hanno un GUID loro: restano del glTF. Ne avranno bisogno quando si modificheranno nell'editor.
+  - Le mesh hanno il GUID derivato da quello del glTF e dal loro nome, come nei file cotti di M8.2.
+  - Le impostazioni del renderer sono una lista di variabili della console. Cambiano solo ciò che la riga di comando ha lasciato al default, e mai le impostazioni dell'utente.
+  - Un livello il cui glTF non c'è resta fuori dalla cottura con un avviso.
+  - I nodi che davano la forma a celle, portali e collisioni non entrano nel livello.
+  - I due livelli si chiamano `room` e `test`.
+- **Diverso dal piano:** `make_test_level.py` fa ancora il glTF, perché le mesh stanno lì, e il suo livello lo fa `import-level`. `--scene` resta in tutte le build: le misure in `release` la usano.
+- **Le matrici sono identiche fino all'ultimo bit** a quelle del glTF: `Pose::matrix` fa i conti nello stesso ordine di cgltf. Un test lo controlla su tutti i nodi.
+- **Le catture:** tre viste, dalle tre forme dei contenuti (pacchetto, cartella, sorgenti). 5 coppie su 9 sono identiche; le altre 4 hanno da 1 a 23 pixel diversi su 921.600, di 3 livelli su 255 al massimo. La causa è in `--scene`, che passa la direzione delle luci per due angoli: facendo lo stesso giro nel livello, le 9 coppie sono identiche.
+- **Controlli:** 823 test su 823 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe; le 11 viste della sandbox sono identiche a quelle di prima.
 
 ---
 

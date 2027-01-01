@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -42,7 +43,7 @@ class WindowFixture
 {
 public:
     explicit WindowFixture(Scene& scene, std::vector<std::filesystem::path> savePaths = {})
-        : m_scene(scene), m_window(std::move(savePaths))
+        : m_scene(scene), m_window(saving(std::move(savePaths)))
     {
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
@@ -95,6 +96,17 @@ public:
     [[nodiscard]] f32 contentHeight() const { return window()->ContentSize.y; }
 
 private:
+    [[nodiscard]] static std::function<bool(const Scene&)> saving(std::vector<std::filesystem::path> paths)
+    {
+        if (paths.empty())
+        {
+            return nullptr;
+        }
+        return [paths = std::move(paths)](const Scene& saved)
+        {
+            return kay::sandbox::saveSceneLights(saved, paths);
+        };
+    }
     [[nodiscard]] static ImGuiWindow* window() { return ImGui::FindWindowByName(SceneWindow::kWindowName); }
 
     Scene& m_scene;
@@ -229,6 +241,45 @@ TEST_CASE("sandbox::SceneWindow: lights are added where the camera is, moved, de
     REQUIRE(lightCount(scene) == 2);
     lights = kay::sandbox::placedLights(scene);
     CHECK((lights[0].light.name == "Light 1" || lights[1].light.name == "Light 1"));
+}
+
+TEST_CASE("sandbox::SceneWindow: a light that is part of something moves in its place and leaves it")
+{
+    Scene scene;
+    scene.camera().position = Vec3(-3.0f, 1.0f, 0.5f);
+    scene.camera().lookAt(Vec3(-4.0f, 1.0f, 0.5f));
+    // A lamp, with a mesh and a light, on a table that is turned and twice as large.
+    kay::scene::EntityDesc desc;
+    desc.name = "Table";
+    desc.transform = glm::scale(
+        glm::rotate(glm::translate(Mat4(1.0f), Vec3(1.0f, 0.0f, 2.0f)), 0.5f, Vec3(0.0f, 1.0f, 0.0f)),
+        Vec3(2.0f));
+    const Entity table = scene.createEntity(desc);
+    desc.name = "Lamp";
+    desc.parent = table;
+    desc.transform = glm::translate(Mat4(1.0f), Vec3(0.0f, 1.0f, 0.0f));
+    const Entity lamp = scene.createEntity(desc);
+    scene.world().add<kay::scene::MeshInstance>(lamp, kay::scene::MeshInstance(0));
+    kay::assets::Light light;
+    light.name = "Lamp";
+    light.type = LightType::Point;
+    light.intensity = 64.0f;
+    scene.world().add<LightSource>(lamp, LightSource{light});
+    scene.updateTransforms();
+    WindowFixture window(scene);
+
+    window.select(lamp, "Lamp  (Point, 64 cd)");
+    window.press("Move to the camera");
+    const PlacedLight placed = kay::sandbox::placedLights(scene).at(0);
+    CHECK(placed.position[0] == doctest::Approx(-3.0f));
+    CHECK(placed.position[1] == doctest::Approx(1.0f));
+    CHECK(placed.position[2] == doctest::Approx(0.5f));
+    CHECK((scene.world().parent(lamp) == table));
+
+    window.press("Delete");
+    CHECK(lightCount(scene) == 0);
+    CHECK(scene.world().isAlive(lamp));
+    CHECK(scene.world().has<kay::scene::MeshInstance>(lamp));
 }
 
 TEST_CASE("sandbox::SceneWindow: the box of a spot light makes it cast the shadow, and only it")

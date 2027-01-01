@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// The level: what is where, in a file of our own. A glTF file is where meshes, materials and images come
+// from, its "models"; a level places them, with the lights, the rooms and the settings that go with the
+// place. People and the editor write it in JSON (content/levels/<name>.level.json), and kay-cook makes of it
+// the binary file that the game reads.
+
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kay/assets/CookedAssets.h"
+#include "kay/assets/SceneAsset.h"
+#include "kay/core/CVar.h"
+#include "kay/core/Guid.h"
+#include "kay/core/Reflection.h"
+#include "kay/core/Types.h"
+#include "kay/math/Math.h"
+#include "kay/math/Pose.h"
+
+namespace kay::io
+{
+class FileSystem;
+} // namespace kay::io
+
+namespace kay::scene
+{
+
+// How the name of the source of a level ends: kay-cook knows it by this.
+inline constexpr std::string_view kLevelFileSuffix = ".level.json";
+
+// A glTF file whose meshes the level places.
+struct LevelModel
+{
+    Guid guid;        // of its .meta: what counts
+    std::string path; // inside the content folder, "scenes/room.glb": for people, and to read the source
+
+    [[nodiscard]] bool operator==(const LevelModel& other) const = default;
+};
+
+// Something in a place: a mesh, a light, or only a place for others.
+struct LevelNode
+{
+    // From 1, and of no other node of the level: it stays the same when nodes are added, moved or removed.
+    u32 id = 0;
+    // The id of the node it goes with, which comes before it in the level; 0: none.
+    u32 parent = 0;
+    std::string name; // for people and for the game: several nodes can have the same one
+    // Relative to the parent: scaled, then turned, then moved (math::Pose).
+    math::Vec3 position{0.0f};
+    math::Quat rotation = glm::identity<math::Quat>();
+    math::Vec3 scale{1.0f};
+    Guid mesh; // of a model (assets::cookedMeshGuids); all zeros: none
+    // It shines along -Z. Its name is not used: it is that of the node.
+    std::optional<assets::Light> light;
+    // Kilograms of what the physics can move; 0 for what never moves (assets::Node::mass).
+    f32 mass = 0.0f;
+    // Who plays starts here, standing on this point, and looks along -Z. The first one counts.
+    bool start = false;
+
+    [[nodiscard]] math::Pose pose() const { return {position, rotation, scale}; }
+    void setPose(const math::Pose& pose);
+    [[nodiscard]] bool operator==(const LevelNode& other) const = default;
+};
+
+// A room or a corridor (assets::Cell).
+struct LevelCell
+{
+    std::string name; // without dots; no other cell has it
+    math::Vec3 min{0.0f};
+    math::Vec3 max{0.0f};
+    // Only for a cell that is not the box itself: the planes around it, the normal, which points inside, then
+    // the offset.
+    std::vector<math::Vec4> planes;
+
+    [[nodiscard]] bool operator==(const LevelCell& other) const = default;
+};
+
+// An opening between two cells (assets::Portal).
+struct LevelPortal
+{
+    std::string name;
+    std::string from; // the names of the cells
+    std::string to;
+    std::vector<math::Vec3> corners; // in order around it
+
+    [[nodiscard]] bool operator==(const LevelPortal& other) const = default;
+};
+
+// A variable of the engine (CVarRegistry) that this level wants to be different: "r.exposure.ev100", "4.5".
+struct LevelSetting
+{
+    std::string name;
+    std::string value; // as one types it in the console
+
+    [[nodiscard]] bool operator==(const LevelSetting& other) const = default;
+};
+
+struct Level
+{
+    std::vector<LevelModel> models;
+    std::vector<LevelNode> nodes; // the parents before their children
+    std::vector<LevelCell> cells;
+    std::vector<LevelPortal> portals;
+    std::vector<LevelSetting> settings;
+
+    [[nodiscard]] bool operator==(const Level& other) const = default;
+};
+
+KAY_DESCRIBED(LevelModel);
+KAY_DESCRIBED(LevelNode);
+KAY_DESCRIBED(LevelCell);
+KAY_DESCRIBED(LevelPortal);
+KAY_DESCRIBED(LevelSetting);
+KAY_DESCRIBED(Level);
+
+// Why `level` cannot be used: an id that is there twice, a parent that comes after its child, a portal to a
+// cell that is not there... Empty when nothing is wrong. Whether the meshes are in the models is up to
+// buildLevel. The readers below have called it.
+[[nodiscard]] std::string findProblem(const Level& level);
+
+// The source of a level: the text of a .level.json, which `name` tells in the log. nullopt, after logging
+// why, when it is not one or findProblem finds something.
+[[nodiscard]] std::optional<Level> levelFromText(std::string_view text, std::string_view name);
+// The same level always gives the same text, and the text of a level that was read is the one it was read
+// from, if this function had written it. nullopt, after logging why, for a level with a problem.
+[[nodiscard]] std::optional<std::string> levelToText(const Level& level);
+
+// What kay-cook has made of a level (CookedKind::Level): reads the file, or opens the level `guid` in
+// `folder`, such as "content:/.cooked". nullopt, after logging why, when it cannot be read.
+[[nodiscard]] std::optional<Level> readCookedLevel(std::span<const std::byte> file, std::string_view name);
+[[nodiscard]] std::optional<Level> openCookedLevel(const io::FileSystem& files, std::string_view folder,
+                                                   const Guid& guid);
+
+// The level as the engine draws it: the meshes, the materials and the images of `models`, one for each of
+// level.models and in their order, one model after the other, with a node for each of level.nodes, in their
+// order, and the cells. The nodes and the cells of the models themselves do not count. nullopt, after logging
+// why with `name`, when a node has a mesh that no model has.
+//
+// Who loads the meshes gets them with the materials of the whole (CookedScene::firstMaterials). Models that
+// have theirs already, because they come from their sources, get them here.
+[[nodiscard]] std::optional<assets::CookedScene>
+buildLevel(const Level& level, std::vector<assets::CookedScene> models, std::string_view name);
+// The same with the models that kay-cook has made, in `folder`.
+[[nodiscard]] std::optional<assets::CookedScene> openLevelParts(const io::FileSystem& files,
+                                                                std::string_view folder, const Level& level,
+                                                                std::string_view name);
+
+// Gives the variables that the level names the values that it wants, and returns how many have changed. Call it
+// after the choices of the user and those of the command line: a variable that is not at its default any more
+// keeps what it has. One that is not there, that is up to the user alone (CVarFlags::Saved) or that refuses
+// the value is a warning.
+u32 applySettings(const Level& level, CVarRegistry& variables);
+
+// The place in level.nodes of the node `id`; nullopt when there is none.
+[[nodiscard]] std::optional<usize> findNode(const Level& level, u32 id);
+// An id that no node has: one more than the largest.
+[[nodiscard]] u32 unusedId(const Level& level);
+
+} // namespace kay::scene

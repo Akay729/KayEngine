@@ -57,7 +57,16 @@ struct CookedScene
     SceneAsset asset;
     std::vector<Guid> meshes; // one for each of asset.meshes
     std::vector<Guid> images; // one for each of asset.images
+    // One for each mesh, where the meshes come from more than one file (scene::buildLevel): the place in
+    // asset.materials of the first material of its file, to add to those that its parts name. Empty: 0 for
+    // all.
+    std::vector<u32> firstMaterials;
 };
+
+// The Guids of the meshes of a scene, the source whose Guid is `scene`: they follow the names, so that a mesh
+// that is added does not change those of the others. Two with the same name have a number after it.
+[[nodiscard]] std::vector<Guid> cookedMeshGuids(const Guid& scene, std::span<const SceneMesh> meshes);
+
 [[nodiscard]] std::optional<CookedScene> readCookedScene(std::span<const std::byte> file,
                                                          std::string_view name);
 
@@ -97,6 +106,12 @@ void streamCookedImage(io::AsyncReader& reader, std::string_view folder, const G
 // cannot be read.
 [[nodiscard]] std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::string_view folder,
                                                         const Guid& guid, JobSystem* jobs = nullptr,
+                                                        u32 maxImageSize = kAnyImageSize);
+
+// The same for a scene that has been opened already, which `name` tells in the log.
+[[nodiscard]] std::optional<SceneAsset> loadCookedParts(const io::FileSystem& files, std::string_view folder,
+                                                        CookedScene scene, std::string_view name,
+                                                        JobSystem* jobs = nullptr,
                                                         u32 maxImageSize = kAnyImageSize);
 
 // Reads the image `guid` from `folder`; `maxImageSize` as for loadCookedScene.

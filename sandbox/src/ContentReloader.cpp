@@ -45,9 +45,10 @@ void ContentReloader::start(std::string_view folder, CookedContent content, u32 
     m_content = std::move(content);
     m_asset = asset;
     m_maxImageSize = maxImageSize;
-    if (m_content.scene)
+    m_scenes = cookedScenes(m_content);
+    for (const Guid& scene : m_scenes)
     {
-        m_sceneTime = fileTime(*m_content.scene, assets::CookedKind::Scene);
+        m_sceneTimes.push_back(fileTime(scene, assets::CookedKind::Scene));
     }
     for (const Guid& mesh : m_content.parts.meshes)
     {
@@ -174,14 +175,16 @@ void ContentReloader::loadChanges()
     m_loadedImages = 0;
     m_failedImages = 0;
     m_loadedMaterials = false;
-    if (m_content.scene)
+    bool sceneChanged = false;
+    for (usize i = 0; i < m_scenes.size(); ++i)
     {
-        const auto time = fileTime(*m_content.scene, assets::CookedKind::Scene);
-        if (time != m_sceneTime)
-        {
-            m_sceneTime = time;
-            loadScene();
-        }
+        const auto time = fileTime(m_scenes[i], assets::CookedKind::Scene);
+        sceneChanged = sceneChanged || time != m_sceneTimes[i];
+        m_sceneTimes[i] = time;
+    }
+    if (sceneChanged)
+    {
+        loadScene();
     }
     for (u32 i = 0; i < m_imageTimes.size(); ++i)
     {
@@ -197,7 +200,7 @@ void ContentReloader::loadChanges()
 
 void ContentReloader::loadScene()
 {
-    std::optional<assets::CookedScene> scene = assets::openCookedScene(m_files, m_folder, *m_content.scene);
+    std::optional<assets::CookedScene> scene = openCookedParts(m_files, m_folder, m_content);
     if (!scene)
     {
         say("The scene cannot be read again: see the log");

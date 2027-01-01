@@ -33,6 +33,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -107,6 +108,7 @@
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Device.h"
 #include "kay/scene/Camera.h"
+#include "kay/scene/Level.h"
 #include "kay/scene/Scene.h"
 #include "kay/scene/VisibleCells.h"
 
@@ -195,7 +197,8 @@ enum class ContentFrom : kay::u8
 constexpr ContentFrom kDefaultContent = KAY_CONTENT_IN_PACKAGE ? ContentFrom::Package : ContentFrom::Cooked;
 
 constexpr const char* kUsage =
-    "Usage: kay-sandbox [--scene FILE|spheres|physics] [--content package|cooked|source] [--loading "
+    "Usage: kay-sandbox [--level NAME | --scene FILE|spheres|physics] [--content package|cooked|source]\n"
+    "                   [--loading "
     "stream|wait]\n"
     "                   [--watch on|off] [--frames N]\n"
     "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view "
@@ -209,6 +212,9 @@ constexpr const char* kUsage =
     "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
     "                   [--capture FILE] [--wait-for-profiler] [--version] [--help]\n"
     "\n"
+    "  --level NAME    open a level instead of the cube: NAME is that of a file in content/levels/, with or\n"
+    "                  without its .level.json, or a path. Its meshes are those of the glTF files it names,\n"
+    "                  and \"Save lights\" in the window Scene writes its lights into it\n"
     "  --scene FILE    draw a glTF scene (.gltf or .glb) instead of the cube: FILE is a path, or the name\n"
     "                  of a file in content/scenes/ next to the program, where the build copies the scenes\n"
     "                  of content/scenes/ (see its README.md for the test room). The lights that the\n"
@@ -425,6 +431,7 @@ struct Options
     std::optional<bool> rememberSettings;
     bool interfaceShown = true;
     std::string scene; // --scene (sandbox::setUpScene): empty for the cube
+    std::string level; // --level (sandbox::setUpLevel): empty for none, and then --scene is
     ContentFrom content = kDefaultContent;
     // --loading: whether a cooked scene loads while the frames go on, or before the first. Without it, only
     // without --frames: a measurement or a capture is of the whole scene.
@@ -825,7 +832,7 @@ template <usize Size>
             options.windowHeight = static_cast<u32>(*height);
             continue;
         }
-        if (argument == "--scene" || argument == "--capture")
+        if (argument == "--scene" || argument == "--level" || argument == "--capture")
         {
             if (i + 1 >= argc || argv[i + 1][0] == '\0')
             {
@@ -836,6 +843,10 @@ template <usize Size>
             if (argument == "--scene")
             {
                 options.scene = argv[i];
+            }
+            else if (argument == "--level")
+            {
+                options.level = argv[i];
             }
             else
             {
@@ -1085,6 +1096,11 @@ template <usize Size>
             continue;
         }
         std::fprintf(stderr, "kay-sandbox: unknown option '%s'\n", argv[i]);
+        return std::nullopt;
+    }
+    if (!options.level.empty() && (!options.scene.empty() || options.copies > 1))
+    {
+        std::fputs("kay-sandbox: --level does not go with --scene and --copies\n", stderr);
         return std::nullopt;
     }
     return options;
@@ -1424,7 +1440,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     Renderer::declarePasses(settings);
     // The scenes that the program makes leave much of the image to the dark background, which would set the
     // automatic exposure.
-    const bool sceneFile = kay::sandbox::namesSceneFile(options.scene);
+    const bool sceneFile = !options.level.empty() || kay::sandbox::namesSceneFile(options.scene);
     settings.exposure.mode = sceneFile ? ExposureMode::Automatic : ExposureMode::Camera;
     settings.emissiveScale = sceneFile ? kSceneEmissiveScale : 1.0f;
     kay::JobSystemDesc jobSystemDesc;
@@ -1538,11 +1554,18 @@ void applyOptions(const Options& options, RenderSettings& settings)
     sceneFolders.source = KAY_CONTENT_DIR;
     sceneFolders.cooked = options.content != ContentFrom::Source ? &files : nullptr;
     sceneFolders.stream = options.streamScene.value_or(options.frameLimit == std::numeric_limits<u64>::max());
-    std::optional<SceneSetup> setup = kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs,
-                                                               options.copies, settings.textureMaxSize);
+    std::optional<SceneSetup> setup =
+        options.level.empty()
+            ? kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs, options.copies,
+                                       settings.textureMaxSize)
+            : kay::sandbox::setUpLevel(options.level, sceneFolders, &*jobs, settings.textureMaxSize);
     if (!setup)
     {
-        return 1; // setUpScene has already logged why
+        return 1; // both have already logged why
+    }
+    if (setup->level)
+    {
+        kay::scene::applySettings(*setup->level, variables);
     }
     // What Jolt keeps for the whole process, before the first shape and until after the last body.
     const kay::physics::PhysicsLibrary physicsLibrary;
@@ -1686,6 +1709,13 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::scene::Scene scene;
     kay::scene::AssetPlacement placement;
     placement.firstMesh = *firstMesh;
+    if (options.circleLights > 0)
+    {
+        for (kay::assets::Node& node : setup->asset.nodes) // those of a level are there
+        {
+            node.light = kay::assets::kNoIndex;
+        }
+    }
     const std::vector<kay::scene::Entity> nodeEntities = scene.addAsset(setup->asset, placement);
     Camera& camera = scene.camera(); // no other joins it in the world, so the reference lasts
     camera.position = setup->start.position;
@@ -1707,7 +1737,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                      "of the {} of the scene",
                      options.circleLights,
                      kay::sandbox::kLightCircleIntensity / static_cast<f32>(options.circleLights),
-                     setup->lights.size());
+                     setup->lights.size() + setup->asset.lights.size());
     }
     else
     {
@@ -1770,8 +1800,25 @@ void applyOptions(const Options& options, RenderSettings& settings)
     }
     // The window "Scene" changes the lights. The GPU and the scene have their copies of the rest: the one in
     // CPU memory is not needed any more.
-    SceneWindow sceneWindow(std::move(setup->lightsSavePaths));
-    const std::string sceneLabel = std::format("Scene: {}", setup->name);
+    std::function<bool(const kay::scene::Scene&)> saveLights;
+    if (setup->level && !setup->lightsSavePaths.empty())
+    {
+        saveLights = [lights = kay::sandbox::LevelLights(std::move(*setup->level), nodeEntities),
+                      paths = std::move(setup->lightsSavePaths)](const kay::scene::Scene& lit) mutable
+        {
+            return lights.save(lit, paths);
+        };
+    }
+    else if (!setup->lightsSavePaths.empty())
+    {
+        saveLights = [paths = std::move(setup->lightsSavePaths)](const kay::scene::Scene& lit)
+        {
+            return kay::sandbox::saveSceneLights(lit, paths);
+        };
+    }
+    SceneWindow sceneWindow(std::move(saveLights));
+    const std::string sceneLabel =
+        std::format("{}: {}", options.level.empty() ? "Scene" : "Level", setup->name);
     setup.reset();
     // What the big systems hold of the memory of the process, for the panel and the log at exit. The assets
     // hold none any more.

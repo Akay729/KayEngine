@@ -7,6 +7,7 @@ target_sources(kay-scene
         src/Camera.cpp
         src/CellGraph.cpp
         src/CommandBuffer.cpp
+        src/Level.cpp
         src/Reflection.cpp
         src/Scene.cpp
         src/VisibleCells.cpp
@@ -21,13 +22,15 @@ target_sources(kay-scene
             include/kay/scene/ComponentStore.h
             include/kay/scene/Components.h
             include/kay/scene/Entity.h
+            include/kay/scene/Level.h
             include/kay/scene/Reflection.h
             include/kay/scene/Scene.h
             include/kay/scene/VisibleCells.h
             include/kay/scene/World.h)
 
 # scene knows neither platform nor the GPU (ARCHITECTURE.md §3): game moves its entities, and copies what render
-# needs out of it every frame. It builds itself from assets' SceneAsset, and keeps assets' light description.
+# needs out of it every frame. It builds itself from assets' SceneAsset, and keeps assets' light description. io
+# reads and writes its levels.
 target_link_libraries(kay-scene
     PUBLIC kay::core kay::math kay::assets
-    PRIVATE kay-engine-options)
+    PRIVATE kay::io kay-engine-options)

@@ -37,6 +37,7 @@
 #include "kay/io/FileSystem.h"
 #include "kay/io/Json.h"
 #include "kay/math/Math.h"
+#include "kay/scene/Level.h"
 
 using kay::f32;
 using kay::Guid;
@@ -228,6 +229,8 @@ void sign(CookedKind kind, Bytes& file)
             return kay::assets::readKtx2(file, "test").has_value();
         case CookedKind::Collision:
             return kay::assets::readCookedCollision(file, "test").has_value();
+        case CookedKind::Level:
+            return kay::scene::readCookedLevel(file, "test").has_value();
     }
     return false;
 }
@@ -246,6 +249,24 @@ void sign(CookedKind kind, Bytes& file)
     return collision;
 }
 
+[[nodiscard]] kay::scene::Level testLevel()
+{
+    kay::scene::Level level;
+    level.models.push_back({newGuids(1)[0], "scenes/room.glb"});
+    for (u32 id = 1; id <= 3; ++id)
+    {
+        kay::scene::LevelNode& node = level.nodes.emplace_back();
+        node.id = id;
+        node.parent = id - 1;
+        node.name = "Node";
+        node.light.emplace();
+    }
+    level.cells = {{"a", Vec3(0.0f), Vec3(1.0f), {}}, {"b", Vec3(1.0f), Vec3(2.0f), {}}};
+    level.portals = {{"a.b", "a", "b", {Vec3(1.0f), {1.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}}}};
+    level.settings = {{"r.bloom", "off"}};
+    return level;
+}
+
 struct TestFile
 {
     CookedKind kind = CookedKind::Scene;
@@ -258,6 +279,7 @@ struct TestFile
     return {{CookedKind::Mesh, kay::import::writeCookedMesh(sphereMesh(), kKey)},
             {CookedKind::Image, ktx2Of(smallImage())},
             {CookedKind::Collision, kay::import::writeCookedCollision(testCollision(), kKey)},
+            {CookedKind::Level, kay::import::writeCookedLevel(testLevel(), kKey)},
             {CookedKind::Scene, kay::import::writeCookedScene(scene, newGuids(scene.meshes.size()),
                                                               newGuids(scene.images.size()), kKey)}};
 }

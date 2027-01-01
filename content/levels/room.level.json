@@ -1,0 +1,519 @@
+{
+    "$type": "scene.Level",
+    "$version": 1,
+    "models": [
+        {
+            "guid": "0f94beb8817c40c4a1f998db70650bf4",
+            "path": "scenes/shapespark-example-room.glb"
+        }
+    ],
+    "settings": [],
+    "nodes": [
+        {
+            "id": 1,
+            "name": "Base",
+            "position": [-2.0444787, 0.13989362, -0.8826498],
+            "mesh": "a8d310681eaa89fdb8c48bb2f82c8706"
+        },
+        {
+            "id": 2,
+            "name": "Window glass",
+            "position": [3.369221, 1.8267539, 4.8744717],
+            "rotation": [0.7071068, -0.7071068, 0.0, 1.1520234e-7],
+            "mesh": "bad95c2cef738c809572e820dfade2e9"
+        },
+        {
+            "id": 3,
+            "name": "Balustrade",
+            "position": [4.8761144, -1.3499995, 6.8386126],
+            "rotation": [0.0, -1.0, 0.0, 1.6292068e-7],
+            "mesh": "ba6b66d9a66c8dc9a41ca7e5cab8c830"
+        },
+        {
+            "id": 4,
+            "name": "Walls inside",
+            "position": [-0.80539834, 2.0782824, -1.8937213],
+            "mesh": "b654c657c6a88000b958ce78f275575f"
+        },
+        {
+            "id": 5,
+            "name": "Window_01",
+            "mesh": "4ac8d1a30ab480b7b3d9f80673a51fba"
+        },
+        {
+            "id": 6,
+            "name": "Floor",
+            "mesh": "8f06c9859a3b8ca9bf78b826fd103505"
+        },
+        {
+            "id": 7,
+            "name": "Balcony door",
+            "position": [-0.00034070015, 0.0, 9.421571],
+            "mesh": "3e6f5a3fc7a08e67a87fa1c95c004e5d"
+        },
+        {
+            "id": 8,
+            "name": "Ceiling",
+            "position": [0.0, 1.7, 0.0],
+            "scale": [1.5753186, 1.0, 1.5753186],
+            "mesh": "491f9b5b4b478f70a340aef0f598a464"
+        },
+        {
+            "id": 9,
+            "name": "Window sill",
+            "position": [0.0, 1.5, 0.0],
+            "scale": [1.5753186, 1.0, 1.5753186],
+            "mesh": "4aa29d764dca86278b8fc29056c3a7da"
+        },
+        {
+            "id": 10,
+            "name": "Door frame",
+            "position": [-1.4803123, 1.2320205, 2.1384575],
+            "rotation": [0.5, -0.5, 0.50000006, 0.5],
+            "scale": [0.01, 0.011, 0.01],
+            "mesh": "4e017ac0df998d7ca93fdd62f96486ec"
+        },
+        {
+            "id": 11,
+            "name": "Handle",
+            "position": [3.2547438, 1.139626, 4.9240313],
+            "rotation": [0.7071068, 0.0, 0.0, 0.7071067],
+            "scale": [0.01, 0.011, 0.01],
+            "mesh": "82013c50ad1c8a6d83c777aeb251728f"
+        },
+        {
+            "id": 12,
+            "name": "Window_02",
+            "position": [0.0, 0.0, 4.900855],
+            "mesh": "76fe7bc5328e821d92bad58073d8b20e"
+        },
+        {
+            "id": 13,
+            "name": "Door_02",
+            "position": [-6.0596967, 1.3703892, 0.05088526],
+            "rotation": [0.0, 0.7071067, -0.7071068, 5.3385076e-8],
+            "scale": [0.01, 0.011, 0.01],
+            "mesh": "01415e20fa848f08ba56c20fe0e76239"
+        },
+        {
+            "id": 14,
+            "name": "Door_01",
+            "position": [-3.984686, 1.3703892, 6.1361175],
+            "rotation": [0.0, 0.7071067, -0.7071068, 5.3385076e-8],
+            "scale": [0.01, 0.011, 0.01],
+            "mesh": "30fc353b580c82b8b086cb3b2d007fde"
+        },
+        {
+            "id": 15,
+            "name": "Ceiling top",
+            "position": [0.0, 1.5, 0.0],
+            "scale": [1.5753186, 1.0, 1.5753186],
+            "mesh": "272847a25e5487979e1845ef635efff5"
+        },
+        {
+            "id": 16,
+            "name": "Shelfs",
+            "mesh": "b457c23274b48a878cacce31fd71cd24"
+        },
+        {
+            "id": 17,
+            "name": "Shelf",
+            "mesh": "ab06ce8fb8fc870f9caeaeaf760f54db"
+        },
+        {
+            "id": 18,
+            "name": "Walls outside",
+            "position": [0.0, 1.5, 0.0],
+            "scale": [1.5753186, 1.0, 1.5753186],
+            "mesh": "72fb896bee1a817aa41bdb487c1451ec"
+        },
+        {
+            "id": 19,
+            "name": "Mirror",
+            "mesh": "18241f4a2b998575906f269373d00a47"
+        },
+        {
+            "id": 20,
+            "name": "__chair01__02",
+            "mesh": "187a163958068e539fb12f7a891c0046",
+            "mass": 7.0
+        },
+        {
+            "id": 21,
+            "name": "__chair__03",
+            "mesh": "4d808e0aeb7f8292be3aac04d950ab05",
+            "mass": 7.0
+        },
+        {
+            "id": 22,
+            "name": "__chair01__03",
+            "mesh": "1076e96cd3278f83ad94fd5fa2fe709d",
+            "mass": 7.0
+        },
+        {
+            "id": 23,
+            "name": "__chair__02",
+            "mesh": "978eef005de287c9b3dbd2052a7efeee",
+            "mass": 7.0
+        },
+        {
+            "id": 24,
+            "name": "__chair__01",
+            "mesh": "96b65adc4ed2884296419784f293eaf7",
+            "mass": 7.0
+        },
+        {
+            "id": 25,
+            "name": "__chair01__01",
+            "mesh": "3b3760189fe08bf7983ba7973fd6192b",
+            "mass": 7.0
+        },
+        {
+            "id": 26,
+            "name": "Cabinet",
+            "position": [-2.7589278, -0.0007993039, 6.83489],
+            "rotation": [0.0, -1.0, 0.0, 4.8876205e-7],
+            "mesh": "602bdb167e7a8d9c91c278df21cdfcd4"
+        },
+        {
+            "id": 27,
+            "name": "Table",
+            "position": [-0.93951243, 0.0, 4.8317785],
+            "rotation": [0.7071068, 0.0, 0.0, 0.7071067],
+            "scale": [0.00999999, 0.00999999, 0.00999999],
+            "mesh": "e642e55002c4891b80329f9fb0b520dc"
+        },
+        {
+            "id": 28,
+            "name": "__chair__04",
+            "position": [1.4449836, -0.0018210339, 1.2986611],
+            "rotation": [0.70671535, -0.023527782, 0.023527784, 0.70671517],
+            "scale": [0.00999999, 0.00999999, 0.00999999],
+            "mesh": "c53b2a15f398898da717e2b32a9d47e9",
+            "mass": 7.0
+        },
+        {
+            "id": 29,
+            "name": "Drawer",
+            "position": [-4.259142, 0.38698018, 1.7247221],
+            "rotation": [0.0, 0.7071068, 0.0, 0.7071067],
+            "scale": [1.3884306, 1.0, 1.3884306],
+            "mesh": "9d4c160c9c9987bc8439b0b92b39fc0e"
+        },
+        {
+            "id": 30,
+            "name": "Armchair _01",
+            "position": [-4.045686, 0.34744418, -2.5568018],
+            "rotation": [0.0, 0.005420869, 0.0, 0.9999853],
+            "mesh": "2146ece462f1871dbba5eafd8ac7f36f"
+        },
+        {
+            "id": 31,
+            "name": "Armchair _02",
+            "position": [-2.441182, 0.34744418, -2.5686574],
+            "rotation": [0.0, 0.31393722, 0.0, 0.94944376],
+            "mesh": "2146ece462f1871dbba5eafd8ac7f36f"
+        },
+        {
+            "id": 32,
+            "name": "Armchair",
+            "position": [1.7339878, 0.44311324, -5.5062017],
+            "rotation": [0.0, -0.5, 0.0, 0.8660254],
+            "mesh": "41a1cf82d52c8026abbd9bf4fcdd35f7"
+        },
+        {
+            "id": 33,
+            "name": "Coffee table",
+            "position": [-3.3947816, 0.015412404, -3.683427],
+            "mesh": "144b6531cad6818fbac916b811199605"
+        },
+        {
+            "id": 34,
+            "name": "Sofa",
+            "position": [-3.8325753, 0.37598372, -5.087889],
+            "rotation": [0.0, 0.21485361, 0.0, 0.97664624],
+            "mesh": "38c8f96796668a0b8b944f8306456e88"
+        },
+        {
+            "id": 35,
+            "name": "Desk",
+            "position": [1.3722314, 0.0, 1.8414462],
+            "mesh": "46178906379a8c819844156d3fdfe7c5"
+        },
+        {
+            "id": 36,
+            "name": "Stove",
+            "mesh": "8870b272c6bb8c069a5c1a73eaf112c9"
+        },
+        {
+            "id": 37,
+            "name": "Plant_02",
+            "mesh": "e76db43fca3e8da093442963a3b6e8d1"
+        },
+        {
+            "id": 38,
+            "name": "Pot",
+            "mesh": "68c334bf6c258b978cf76a9ef0624bfa",
+            "mass": 15.0
+        },
+        {
+            "id": 39,
+            "parent": 38,
+            "name": "Plant_01",
+            "mesh": "47736563b56c8fd3944b112aea7da02d"
+        },
+        {
+            "id": 40,
+            "name": "Frame_01",
+            "mesh": "bb662a779bf68b689bc2022a34609bd9"
+        },
+        {
+            "id": 41,
+            "name": "Frame_02",
+            "mesh": "0e292b85f2c9856b8fc73927760ec94a"
+        },
+        {
+            "id": 42,
+            "name": "Frame_03",
+            "mesh": "43d3f88fe4e38ff5bc3bcf95353c27fc"
+        },
+        {
+            "id": 43,
+            "name": "Painting_02",
+            "mesh": "96680aea9af2800ca9270555920215b0"
+        },
+        {
+            "id": 44,
+            "name": "Frame_06",
+            "position": [-3.8384857, 1.608994, 2.0832877],
+            "rotation": [-0.7071068, 0.0, 0.0, 0.7071068],
+            "scale": [0.40221086, 0.40221086, 0.40221086],
+            "mesh": "bb30df10cc848c388c0662afb1f5b53f"
+        },
+        {
+            "id": 45,
+            "name": "Frame_05",
+            "position": [-4.4708652, 1.9280207, 2.0720382],
+            "rotation": [-0.7071068, 0.0, 0.0, 0.7071068],
+            "scale": [0.7642672, 0.7642672, 0.7642672],
+            "mesh": "902dedeb3bc68d5580d1ee6cb06ef957"
+        },
+        {
+            "id": 46,
+            "name": "Frame_04",
+            "position": [-3.8179195, 2.076228, 2.0768948],
+            "rotation": [-0.50000006, 0.5, -0.5, 0.5],
+            "scale": [0.5736203, 0.5736203, 0.5736203],
+            "mesh": "3982c4718d748791bfc15709441e306a"
+        },
+        {
+            "id": 47,
+            "name": "Frame_07",
+            "position": [-3.84338, 1.2062941, 2.08399],
+            "rotation": [-0.50000006, 0.5, -0.5, 0.5],
+            "scale": [0.40221086, 0.40221086, 0.40221086],
+            "mesh": "15fbdb8ffffd80dc89eb2fea7fda32ce"
+        },
+        {
+            "id": 48,
+            "name": "Painting_03",
+            "mesh": "6a45346ef98e87d6a3a9cf4e11f02de9"
+        },
+        {
+            "id": 49,
+            "name": "Painting_01",
+            "mesh": "3b784809bdf384e2b3d3171b63f3a6a9"
+        },
+        {
+            "id": 50,
+            "name": "Lamp_01",
+            "position": [-1.0185719, 1.9582871, 4.8343287],
+            "mesh": "11671f6c5d488ac2aa49b8c3b3491236"
+        },
+        {
+            "id": 51,
+            "name": "Lamp_03",
+            "position": [0.90540147, 0.0, -6.0096464],
+            "rotation": [0.7071068, 0.0, 0.0, 0.7071067],
+            "scale": [0.00999999, 0.00999999, 0.00999999],
+            "mesh": "6518781aac478effabf7b42a88b266cd"
+        },
+        {
+            "id": 52,
+            "name": "Lamp_02",
+            "position": [-3.154423, 2.2848852, -3.9432817],
+            "rotation": [0.0, 0.30070594, 0.0, 0.95371693],
+            "scale": [0.003982264, 0.003982263, 0.003982264],
+            "mesh": "51543f6a6f5b86e3ba5de530ab284e0a"
+        },
+        {
+            "id": 53,
+            "name": "Lamp_04",
+            "position": [1.8142971, 0.7403624, 1.8537384],
+            "mesh": "8243b53d111982b28275314340675a21",
+            "mass": 2.0
+        },
+        {
+            "id": 54,
+            "name": "Lamp_05",
+            "mesh": "aa0cabf23c2881338b2c3c6748645ad7",
+            "mass": 4.0
+        },
+        {
+            "id": 55,
+            "name": "Laptop",
+            "mesh": "a91183c6cf828b1f8923321dd3249e31"
+        },
+        {
+            "id": 56,
+            "name": "Vase",
+            "position": [-1.171802, 0.8383265, -6.536676],
+            "mesh": "e36ea6601c8d838c939d93dc48fcaf67",
+            "mass": 6.0
+        },
+        {
+            "id": 57,
+            "name": "candle",
+            "position": [-4.755142, 0.7529352, 1.803679],
+            "rotation": [0.0, -1.0, 0.0, 1.6292068e-7],
+            "scale": [0.7930239, 0.7930239, 0.7930239],
+            "mesh": "a005fb70f8f2853a89590a746c7b1f14",
+            "mass": 2.0
+        },
+        {
+            "id": 58,
+            "name": "Book stand",
+            "position": [-3.658794, 0.6380335, 1.8468196],
+            "rotation": [0.0, -1.0, 0.0, 1.6292068e-7],
+            "mesh": "126c408e3fca84a5843a4a55072c36c5",
+            "mass": 4.0
+        },
+        {
+            "id": 59,
+            "parent": 58,
+            "name": "Books",
+            "position": [0.0, 0.00046998262, 0.0],
+            "mesh": "4c797d67f65d838bb78d277057348ded"
+        },
+        {
+            "id": 60,
+            "name": "Books_01",
+            "position": [0.0, -0.001835422, 0.0],
+            "mesh": "c2d06bee8aa788629c5ae9f2223ccd90"
+        },
+        {
+            "id": 61,
+            "name": "Books_02",
+            "position": [0.0, -0.0035585153, 0.0],
+            "mesh": "f31818d7ead58039ad5467eda0be72aa"
+        },
+        {
+            "id": 62,
+            "name": "Books_03",
+            "position": [0.0, -0.0009508446, 0.0],
+            "mesh": "90db94132f9c84afa89cfbfa0e885b3e"
+        },
+        {
+            "id": 63,
+            "name": "Books_04",
+            "mesh": "72125cefba6a8cf09423602327160f96"
+        },
+        {
+            "id": 64,
+            "name": "Carpet",
+            "mesh": "e9ddf5cf849b8519bb84beebfde85e69"
+        },
+        {
+            "id": 65,
+            "name": "Glass set",
+            "position": [-3.3562083, 0.41237774, -3.5784957],
+            "mesh": "335097caa59787d7b5a517bcd6b61acc"
+        },
+        {
+            "id": 66,
+            "name": "Lamp_01",
+            "position": [-0.87, 1.68, 4.84],
+            "rotation": [-0.691513, -0.0, 0.0, 0.722364],
+            "light": {
+                "type": "spot",
+                "color": [1.0, 0.77167445, 0.54999995],
+                "intensity": 189.0,
+                "range": 3.25,
+                "innerConeAngle": 0.7644542,
+                "outerConeAngle": 0.9477138
+            }
+        },
+        {
+            "id": 67,
+            "name": "Lamp_02",
+            "position": [-3.29, 2.19, -3.85],
+            "light": {
+                "type": "point",
+                "color": [1.0, 0.78, 0.55],
+                "intensity": 64.0
+            }
+        },
+        {
+            "id": 68,
+            "name": "Lamp_03",
+            "position": [0.91, 1.38, -6.01],
+            "light": {
+                "type": "point",
+                "color": [1.0, 0.78, 0.55],
+                "intensity": 64.0,
+                "range": 2.5
+            }
+        },
+        {
+            "id": 69,
+            "name": "Lamp_04",
+            "position": [1.68, 1.08, 1.84],
+            "rotation": [-0.687216, 0.090119, 0.0, 0.720842],
+            "light": {
+                "type": "spot",
+                "color": [1.0, 0.78, 0.55],
+                "intensity": 65.89,
+                "range": 1.55,
+                "innerConeAngle": 0.54454273,
+                "outerConeAngle": 0.58468497
+            }
+        },
+        {
+            "id": 70,
+            "name": "Lamp_05",
+            "position": [-5.72, 1.01, -6.56],
+            "light": {
+                "type": "point",
+                "color": [1.0, 0.78, 0.55],
+                "intensity": 64.0
+            }
+        },
+        {
+            "id": 71,
+            "name": "Ceiling spot",
+            "position": [-2.17, 3.38, -1.95],
+            "rotation": [-0.502649, 0.197048, 0.0, 0.841734],
+            "light": {
+                "type": "spot",
+                "color": [0.84081346, 0.5940974, 0.0021090682],
+                "intensity": 913.1,
+                "innerConeAngle": 0.35081118,
+                "outerConeAngle": 0.4851999,
+                "castsShadow": true
+            }
+        },
+        {
+            "id": 72,
+            "name": "Light 1",
+            "position": [1.07, 0.35, -2.33],
+            "light": {
+                "type": "point",
+                "color": [0.06239481, 0.6188911, 0.004449738],
+                "intensity": 55.75,
+                "range": 1.25
+            }
+        }
+    ],
+    "cells": [],
+    "portals": []
+}

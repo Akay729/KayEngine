@@ -8,6 +8,7 @@
 #include <cstring>
 #include <format>
 #include <limits>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -241,19 +242,37 @@ private:
     return name.empty() ? path : std::format("'{}' ({})", name, path);
 }
 
-// The mesh in the file `path`, called `name` in a scene with `materialCount` materials.
-[[nodiscard]] std::optional<SceneMesh> readSceneMesh(std::span<const std::byte> file, const std::string& path,
-                                                     const std::string& name, usize materialCount)
+// What a file needs to know of the scene to become one of its meshes.
+struct MeshPlace
 {
+    std::string path; // of the file
+    std::string name;
+    u32 firstMaterial = 0;
+    usize materialCount = 0; // from the first one on
+};
+
+[[nodiscard]] MeshPlace meshPlace(const CookedScene& scene, std::string_view folder, usize index)
+{
+    const u32 first = scene.firstMaterials.empty() ? 0 : scene.firstMaterials[index];
+    return {cookedPath(folder, scene.meshes[index], CookedKind::Mesh), scene.asset.meshes[index].name, first,
+            scene.asset.materials.size() - first};
+}
+
+[[nodiscard]] std::optional<SceneMesh> readSceneMesh(std::span<const std::byte> file, const MeshPlace& place)
+{
+    const auto& [path, name, firstMaterial, materialCount] = place;
     std::optional<SceneMesh> mesh = readCookedMesh(file, describe(name, path));
     if (!mesh)
     {
         return std::nullopt;
     }
-    if (!std::ranges::all_of(mesh->parts, [materialCount](const MeshPart& part)
-                             { return isIndexOrNone(part.material, materialCount); }))
+    for (MeshPart& part : mesh->parts)
     {
-        return damaged(describe(name, path), "it uses a material that the scene does not have");
+        if (!isIndexOrNone(part.material, materialCount))
+        {
+            return damaged(describe(name, path), "it uses a material that the scene does not have");
+        }
+        part.material += part.material != kNoIndex ? firstMaterial : 0;
     }
     mesh->name = name;
     return mesh;
@@ -451,6 +470,20 @@ std::optional<CookedScene> readCookedScene(std::span<const std::byte> file, std:
     return scene;
 }
 
+std::vector<Guid> cookedMeshGuids(const Guid& scene, std::span<const SceneMesh> meshes)
+{
+    std::vector<Guid> guids;
+    guids.reserve(meshes.size());
+    std::map<std::string_view, u32> counts;
+    for (const SceneMesh& mesh : meshes)
+    {
+        const u32 count = ++counts[mesh.name];
+        guids.push_back(
+            derivedGuid(scene, "mesh", count == 1 ? mesh.name : std::format("{}#{}", mesh.name, count)));
+    }
+    return guids;
+}
+
 std::optional<CookedScene> openCookedScene(const io::FileSystem& files, std::string_view folder,
                                            const Guid& guid)
 {
@@ -467,14 +500,14 @@ void streamCookedScene(io::AsyncReader& reader, std::string_view folder, const C
                        CookedSceneReceiver receiver, u32 maxImageSize)
 {
     const auto shared = std::make_shared<const CookedSceneReceiver>(std::move(receiver));
-    const usize materialCount = scene.asset.materials.size();
     for (u32 i = 0; i < scene.meshes.size(); ++i)
     {
-        const std::string path = cookedPath(folder, scene.meshes[i], CookedKind::Mesh);
+        MeshPlace place = meshPlace(scene, folder, i);
+        std::string path = place.path;
         streamFile<SceneMesh>(
-            reader, path, io::ReadPriority::High,
-            [path, name = scene.asset.meshes[i].name, materialCount](std::span<const std::byte> bytes)
-            { return readSceneMesh(bytes, path, name, materialCount); },
+            reader, std::move(path), io::ReadPriority::High,
+            [place = std::move(place)](std::span<const std::byte> bytes)
+            { return readSceneMesh(bytes, place); },
             [shared, i](std::shared_ptr<const SceneMesh> mesh) { shared->mesh(i, std::move(mesh)); });
     }
     for (u32 i = 0; i < scene.images.size(); ++i)
@@ -499,15 +532,22 @@ void streamCookedImage(io::AsyncReader& reader, std::string_view folder, const G
 std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::string_view folder,
                                           const Guid& guid, JobSystem* jobs, u32 maxImageSize)
 {
-    KAY_PROFILE_ZONE("Load cooked scene");
-    const Stopwatch stopwatch;
-    const std::string path = cookedPath(folder, guid, CookedKind::Scene);
     std::optional<CookedScene> scene = openCookedScene(files, folder, guid);
     if (!scene)
     {
         return std::nullopt; // logged
     }
-    SceneAsset& asset = scene->asset;
+    return loadCookedParts(files, folder, std::move(*scene), cookedPath(folder, guid, CookedKind::Scene),
+                           jobs, maxImageSize);
+}
+
+std::optional<SceneAsset> loadCookedParts(const io::FileSystem& files, std::string_view folder,
+                                          CookedScene scene, std::string_view name, JobSystem* jobs,
+                                          u32 maxImageSize)
+{
+    KAY_PROFILE_ZONE("Load cooked scene");
+    const Stopwatch stopwatch;
+    SceneAsset& asset = scene.asset;
 
     // One job for each file, meshes and images together.
     const auto meshCount = static_cast<u32>(asset.meshes.size());
@@ -519,9 +559,9 @@ std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::stri
         for (u32 i = begin; i < end; ++i)
         {
             const bool isMesh = i < meshCount;
-            const Guid& part = isMesh ? scene->meshes[i] : scene->images[i - meshCount];
             const std::string partPath =
-                cookedPath(folder, part, isMesh ? CookedKind::Mesh : CookedKind::Image);
+                isMesh ? cookedPath(folder, scene.meshes[i], CookedKind::Mesh)
+                       : cookedPath(folder, scene.images[i - meshCount], CookedKind::Image);
             const std::optional<std::vector<std::byte>> bytes = files.readFile(partPath);
             if (!bytes)
             {
@@ -531,8 +571,7 @@ std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::stri
             bytesRead += bytes->size();
             if (isMesh)
             {
-                std::optional<SceneMesh> mesh =
-                    readSceneMesh(*bytes, partPath, asset.meshes[i].name, asset.materials.size());
+                std::optional<SceneMesh> mesh = readSceneMesh(*bytes, meshPlace(scene, folder, i));
                 if (!mesh)
                 {
                     complete = false;
@@ -563,7 +602,7 @@ std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::stri
     }
     if (!complete)
     {
-        logError("Cannot load the scene {}: some of its files cannot be read", path);
+        logError("Cannot load the scene {}: some of its files cannot be read", name);
         return std::nullopt;
     }
 
@@ -578,10 +617,10 @@ std::optional<SceneAsset> loadCookedScene(const io::FileSystem& files, std::stri
     logInfo(
         "Loaded {} in {:.1f} ms, {:.1f} MiB: {} nodes, {} meshes ({} triangles), {} materials, {} images, {} "
         "lights",
-        path, stopwatch.elapsedMilliseconds(), static_cast<f64>(bytesRead.load()) / (1024.0 * 1024.0),
+        name, stopwatch.elapsedMilliseconds(), static_cast<f64>(bytesRead.load()) / (1024.0 * 1024.0),
         asset.nodes.size(), asset.meshes.size(), triangles, asset.materials.size(), asset.images.size(),
         asset.lights.size());
-    return std::move(scene->asset);
+    return std::move(scene.asset);
 }
 
 std::optional<Image> loadCookedImage(const io::FileSystem& files, std::string_view folder, const Guid& guid,

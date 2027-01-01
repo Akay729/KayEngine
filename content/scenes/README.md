@@ -15,6 +15,8 @@ Il primo mette i file in questa cartella e ne controlla lo SHA256; un file già 
 
 Accanto a ogni scena c'è il suo file `.meta`, che sta nel repository anche se la scena non ci sta: contiene il GUID dell'asset e come cuocerlo.
 
+La stanza e il livello si aprono anche come [livelli](../levels/README.md) nel formato dell'engine, con `--level room` e `--level test`.
+
 Le luci invece sono nostre e stanno nel repository. Ogni scena può avere accanto un file `<nome>.lights.gltf`, un glTF di sole luci: la sandbox lo carica con la scena, e le sue luci prendono il posto di quelle del file. Lo scrive il pulsante "Save lights" della finestra "Scene" della sandbox, in questa cartella ([scheda della sandbox](../../Docs/Moduli/sandbox.md#il-file-delle-luci)).
 
 ## Livello di prova

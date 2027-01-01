@@ -17,6 +17,7 @@ target_sources(kay-import
         src/Gltf.cpp
         src/ImageFile.cpp
         src/Ktx2Writer.cpp
+        src/LevelImport.cpp
         src/LightsFile.cpp
         src/MeshOptimizer.cpp
         src/SceneMeshes.cpp
@@ -35,6 +36,7 @@ target_sources(kay-import
             include/kay/import/Gltf.h
             include/kay/import/ImageFile.h
             include/kay/import/Ktx2Writer.h
+            include/kay/import/LevelImport.h
             include/kay/import/LightsFile.h
             include/kay/import/MeshOptimizer.h
             include/kay/import/TextureBuilder.h)
@@ -42,7 +44,7 @@ target_sources(kay-import
 # A library of its own, apart from the modules that run a game (ARCHITECTURE.md §3): a game that reads cooked
 # data only does not link it, and leaves out the parsers of the source formats. No engine module uses it.
 target_link_libraries(kay-import
-    PUBLIC kay::core kay::assets kay::physics
+    PUBLIC kay::core kay::assets kay::scene kay::physics
     PRIVATE kay::math kay-stb kay-stb-resize kay-bc7enc kay-cgltf meshoptimizer kay-engine-options)
 
 # The two single-header libraries that work on whole images, optimized in the Debug builds too, like those of

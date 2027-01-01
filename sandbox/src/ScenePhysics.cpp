@@ -24,7 +24,7 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
 std::vector<physics::MeshShapes> collisionShapes(const SceneSetup& setup, const io::FileSystem& files,
                                                  JobSystem& jobs)
 {
-    if (setup.cooked && setup.cooked->scene)
+    if (setup.cooked && (setup.cooked->scene || setup.cooked->level))
     {
         return game::loadCollision(files, kCookedPath, setup.cooked->parts);
     }

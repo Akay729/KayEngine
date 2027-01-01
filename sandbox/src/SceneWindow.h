@@ -5,9 +5,8 @@
 // saves them into the scene's lights file (SceneLights.h). It belongs to the sandbox, not to render's
 // DebugPanel, because render does not know the scene. Compiled into the tests too (tests/sandbox/).
 
-#include <filesystem>
+#include <functional>
 #include <string>
-#include <vector>
 
 #include "kay/core/Types.h"
 #include "kay/scene/Scene.h"
@@ -20,14 +19,14 @@ class SceneWindow
 public:
     static constexpr const char* kWindowName = "Scene";
 
-    // `savePaths` are the files "Save lights" writes (lightsSavePaths); empty when the lights of the scene
-    // cannot be saved, and then the button is off.
-    explicit SceneWindow(std::vector<std::filesystem::path> savePaths);
+    // `save` is what "Save lights" does: false, after logging why, when it cannot. Empty when the lights of
+    // the scene cannot be saved, and then the button is off.
+    explicit SceneWindow(std::function<bool(const scene::Scene&)> save);
 
     // Draws the window, within a frame of ImGui. Its controls change the lights of `scene` and the transforms
-    // of their entities, which must place nothing else (addLight): call it before Scene::updateTransforms, so
-    // that the changes are in the frame being drawn. A new light takes the position and the direction of the
-    // scene's camera.
+    // of their entities: call it before Scene::updateTransforms, so that the changes are in the frame being
+    // drawn. A new light takes the position and the direction of the scene's camera. "Delete" takes the
+    // entity away with the light, but for one that has a mesh too, as the lamp of a level can.
     void draw(scene::Scene& scene);
 
 private:
@@ -45,7 +44,7 @@ private:
     // How many entities there are, and how many have each component.
     void drawWorld(const scene::World& world);
 
-    std::vector<std::filesystem::path> m_savePaths;
+    std::function<bool(const scene::Scene&)> m_save;
     scene::Entity m_selected; // stale once its light is destroyed
     SaveState m_saveState = SaveState::Untouched;
     std::string m_text; // working memory for the lines of the window

@@ -10,6 +10,7 @@
 #include "kay/assets/SceneAsset.h"
 #include "kay/core/Types.h"
 #include "kay/import/TextureBuilder.h"
+#include "kay/math/Pose.h"
 
 namespace kay
 {
@@ -64,6 +65,10 @@ struct GltfFile
 {
     assets::SceneAsset asset;         // as loadGltf gives it, but its images have only their names
     std::vector<EncodedImage> images; // one for each of asset.images
+    // One for each of asset.nodes: its local transform as the file writes it, in three parts.
+    // poses[i].matrix() is the same as asset.nodes[i].localTransform to the last bit, but for a node that the
+    // file gives a matrix, whose parts are found from it.
+    std::vector<math::Pose> poses;
     // False when an image could not be read: it is logged, and the texture slots that use it are empty.
     bool complete = true;
     // The other files that the .gltf is made of, its buffers and its images, relative to its folder.

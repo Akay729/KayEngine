@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "kay/assets/Image.h"
 #include "kay/assets/Mesh.h"
 #include "kay/assets/SphereGrid.h"
+#include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
 #include "kay/core/Log.h"
@@ -28,6 +30,7 @@
 #include "kay/import/ImageFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/scene/Camera.h"
+#include "kay/scene/Level.h"
 
 namespace kay::sandbox
 {
@@ -142,6 +145,35 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
     return cooked->guid;
 }
 
+// The camera where the level says that who plays starts; otherwise in the first cell, or as the size of the
+// scene asks.
+void chooseStart(SceneSetup& setup)
+{
+    const math::Aabb bounds = sceneBounds(setup.asset);
+    const f32 verticalFov = scene::Camera{}.verticalFov;
+    setup.start =
+        setup.asset.cells.empty() ? startingView(bounds, verticalFov) : levelView(setup.asset, verticalFov);
+    if (setup.level)
+    {
+        const std::vector<scene::LevelNode>& nodes = setup.level->nodes;
+        if (const auto node = std::ranges::find(nodes, true, &scene::LevelNode::start); node != nodes.end())
+        {
+            const math::Mat4 place = math::matrixFromColumns(
+                setup.asset.nodes[static_cast<usize>(node - nodes.begin())].worldTransform);
+            setup.start.position = math::Vec3(place[3]) + math::Vec3(0.0f, kEyeHeight, 0.0f);
+            setup.start.target = setup.start.position - math::Vec3(place[2]);
+        }
+    }
+    if (!setup.asset.cells.empty())
+    {
+        logInfo("A level of {} cells and {} portals", setup.asset.cells.size(), setup.asset.portals.size());
+    }
+    logInfo("Scene bounds from ({:.2f}, {:.2f}, {:.2f}) to ({:.2f}, {:.2f}, {:.2f}) m; the camera starts at "
+            "({:.2f}, {:.2f}, {:.2f})",
+            bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z,
+            setup.start.position.x, setup.start.position.y, setup.start.position.z);
+}
+
 // setUpScene for the glTF file in `path`; `inContent` when it is the one of the content folder.
 [[nodiscard]] std::optional<SceneSetup> setUpSceneFile(const std::filesystem::path& path, bool inContent,
                                                        const SceneFolders& folders, JobSystem* jobs,
@@ -161,7 +193,7 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
         {
             return std::nullopt; // logged
         }
-        setup.cooked = CookedContent{*cooked, std::move(*parts)};
+        setup.cooked = CookedContent{*cooked, std::nullopt, std::move(*parts)};
     }
     if (cooked && folders.stream)
     {
@@ -204,25 +236,75 @@ void placeCopies(assets::SceneAsset& asset, u32 copies)
         logInfo("Scene lights: the {} of {}", setup.lights.size(), toUtf8String(lightsFile));
     }
 
-    const math::Aabb bounds = sceneBounds(setup.asset);
-    const f32 verticalFov = scene::Camera{}.verticalFov;
-    if (setup.asset.cells.empty())
-    {
-        setup.start = startingView(bounds, verticalFov);
-    }
-    else
-    {
-        setup.start = levelView(setup.asset, verticalFov);
-        logInfo("A level of {} cells and {} portals", setup.asset.cells.size(), setup.asset.portals.size());
-    }
-    logInfo("Scene bounds from ({:.2f}, {:.2f}, {:.2f}) to ({:.2f}, {:.2f}, {:.2f}) m; the camera starts at "
-            "({:.2f}, {:.2f}, {:.2f})",
-            bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z,
-            setup.start.position.x, setup.start.position.y, setup.start.position.z);
+    chooseStart(setup);
     return setup;
 }
 
+// The level in `path`; `inContent` when it is the one of the content folder.
+[[nodiscard]] std::optional<scene::Level> readLevel(const std::filesystem::path& path, bool inContent,
+                                                    const SceneFolders& folders)
+{
+    const std::optional<Guid> cooked =
+        inContent ? findCooked(folders, toUtf8String(path.lexically_relative(folders.content)),
+                               assets::CookedKind::Level)
+                  : std::nullopt;
+    if (cooked)
+    {
+        return scene::openCookedLevel(*folders.cooked, kCookedPath, *cooked);
+    }
+    const std::optional<std::string> text = readTextFile(path);
+    return text ? scene::levelFromText(*text, toUtf8String(path.filename())) : std::nullopt;
+}
+
+// The level with its models, read from their sources.
+[[nodiscard]] std::optional<assets::SceneAsset> loadFromSources(const scene::Level& level,
+                                                                std::string_view name,
+                                                                const SceneFolders& folders, JobSystem* jobs)
+{
+    std::vector<assets::CookedScene> models;
+    for (const scene::LevelModel& model : level.models)
+    {
+        std::optional<assets::SceneAsset> asset =
+            import::loadGltf(folders.content / std::filesystem::path(model.path), jobs);
+        if (!asset)
+        {
+            return std::nullopt; // logged
+        }
+        assets::CookedScene& scene = models.emplace_back();
+        scene.meshes = assets::cookedMeshGuids(model.guid, asset->meshes);
+        scene.images.resize(asset->images.size()); // nobody reads them by name
+        scene.asset = std::move(*asset);
+    }
+    std::optional<assets::CookedScene> whole = scene::buildLevel(level, std::move(models), name);
+    return whole ? std::optional(std::move(whole->asset)) : std::nullopt;
+}
+
 } // namespace
+
+std::vector<Guid> cookedScenes(const CookedContent& content)
+{
+    std::vector<Guid> scenes;
+    if (content.scene)
+    {
+        scenes.push_back(*content.scene);
+    }
+    else if (content.level)
+    {
+        for (const scene::LevelModel& model : content.level->models)
+        {
+            scenes.push_back(model.guid);
+        }
+    }
+    return scenes;
+}
+
+std::optional<assets::CookedScene> openCookedParts(const io::FileSystem& files, std::string_view folder,
+                                                   const CookedContent& content)
+{
+    KAY_ASSERT(content.scene || content.level);
+    return content.scene ? assets::openCookedScene(files, folder, *content.scene)
+                         : scene::openLevelParts(files, folder, *content.level, "The level");
+}
 
 std::filesystem::path resolveScenePath(std::string_view argument, const std::filesystem::path& scenesFolder)
 {
@@ -417,6 +499,91 @@ std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolde
     {
         setup->lightsSavePaths = lightsSavePaths(path, scenesFolder, folders.source / "scenes");
     }
+    return setup;
+}
+
+std::filesystem::path resolveLevelPath(std::string_view argument, const std::filesystem::path& levelsFolder)
+{
+    const std::filesystem::path given(argument);
+    std::error_code error;
+    if (std::filesystem::is_regular_file(given, error))
+    {
+        return given;
+    }
+    std::string name(argument);
+    if (!name.ends_with(scene::kLevelFileSuffix))
+    {
+        name += scene::kLevelFileSuffix;
+    }
+    return levelsFolder / std::filesystem::path(name);
+}
+
+std::optional<SceneSetup> setUpLevel(std::string_view argument, const SceneFolders& folders, JobSystem* jobs,
+                                     u32 maxImageSize)
+{
+    KAY_PROFILE_ZONE("Set up level");
+    const Stopwatch stopwatch;
+    const std::filesystem::path levelsFolder = folders.content / "levels";
+    const std::filesystem::path path = resolveLevelPath(argument, levelsFolder);
+    const bool inContent = path.parent_path() == levelsFolder;
+    SceneSetup setup;
+    setup.name = toUtf8String(path.filename());
+    setup.fromFile = true;
+    setup.level = readLevel(path, inContent, folders);
+    if (!setup.level)
+    {
+        return std::nullopt; // logged
+    }
+    if (folders.cooked == nullptr)
+    {
+        std::optional<assets::SceneAsset> asset = loadFromSources(*setup.level, setup.name, folders, jobs);
+        if (!asset)
+        {
+            return std::nullopt; // logged
+        }
+        for (assets::SceneImage& image : asset->images)
+        {
+            assets::limitSize(image.image, maxImageSize);
+        }
+        setup.asset = std::move(*asset);
+    }
+    else
+    {
+        std::optional<assets::CookedScene> parts =
+            scene::openLevelParts(*folders.cooked, kCookedPath, *setup.level, setup.name);
+        if (!parts)
+        {
+            return std::nullopt; // logged
+        }
+        setup.cooked = CookedContent{std::nullopt, setup.level, std::move(*parts)};
+        setup.toLoad = folders.stream;
+        if (setup.toLoad)
+        {
+            setup.asset = setup.cooked->parts.asset;
+        }
+        else
+        {
+            std::optional<assets::SceneAsset> asset = assets::loadCookedParts(
+                *folders.cooked, kCookedPath, setup.cooked->parts, setup.name, jobs, maxImageSize);
+            if (!asset)
+            {
+                return std::nullopt; // logged
+            }
+            setup.asset = std::move(*asset);
+        }
+    }
+    logInfo("Level {}, {}: {} nodes from {} models, {} in {:.0f} ms", setup.name,
+            folders.cooked != nullptr ? "cooked" : "from its source", setup.level->nodes.size(),
+            setup.level->models.size(), setup.toLoad ? "opened" : "read", stopwatch.elapsedMilliseconds());
+    // As the lights of a scene: first in the repository, or the next build would bring the old ones back.
+    std::error_code error;
+    const std::filesystem::path source = folders.source / "levels" / path.filename();
+    if (inContent && std::filesystem::is_regular_file(source, error))
+    {
+        setup.lightsSavePaths.push_back(source);
+    }
+    setup.lightsSavePaths.push_back(path);
+    chooseStart(setup);
     return setup;
 }
 

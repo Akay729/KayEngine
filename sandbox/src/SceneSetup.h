@@ -19,6 +19,7 @@
 #include "kay/math/Bounds.h"
 #include "kay/math/Math.h"
 #include "kay/scene/Camera.h"
+#include "kay/scene/Level.h"
 
 namespace kay
 {
@@ -85,26 +86,40 @@ inline constexpr std::string_view kCookedPath = "content:/.cooked";
 // what changes (ContentReloader).
 struct CookedContent
 {
-    // The file of the scene; nullopt when there is none, as for the cube, of which only the image is cooked.
+    // The file of the scene; nullopt when there is none, as for a level, and for the cube, of which only the
+    // image is cooked.
     std::optional<Guid> scene;
-    // As openCookedScene gives it: the meshes and the images have only their names, and the boxes.
+    // The level, whose models are the files.
+    std::optional<scene::Level> level;
+    // As openCookedParts gives it: the meshes and the images have only their names, and the boxes.
     assets::CookedScene parts;
 };
+
+// The cooked scenes that `content` is made of: its own, or the models of its level.
+[[nodiscard]] std::vector<Guid> cookedScenes(const CookedContent& content);
+// Reads them again from `folder`, all but the meshes and the images. nullopt, after logging why, when one
+// cannot be read.
+[[nodiscard]] std::optional<assets::CookedScene>
+openCookedParts(const io::FileSystem& files, std::string_view folder, const CookedContent& content);
 
 // What the sandbox shows, in CPU memory, before the GPU and the scene have their copies.
 struct SceneSetup
 {
-    // Without lights: they are in `lights`, each to be placed by a node of its own (addLight).
+    // Without lights: they are in `lights`, each to be placed by a node of its own (addLight). Those of a
+    // level stay on its nodes, and go where they go.
     assets::SceneAsset asset;
     std::vector<import::PlacedLight> lights;
+    // With --level: asset.nodes are its nodes, in the same order.
+    std::optional<scene::Level> level;
     std::string name; // "cube", "spheres", "physics" or the name of the file
     StartingView start;
-    bool fromFile = false;               // a glTF file, not a scene that the program makes
+    bool fromFile = false;               // a glTF file or a level, not a scene that the program makes
     std::optional<CookedContent> cooked; // nullopt when it comes from the sources, or there are no files
     // With SceneFolders::stream, for a scene that has been cooked: `asset` has only the names of the meshes
     // and of the images, and the boxes, and a SceneLoader brings the rest from `cooked`.
     bool toLoad = false;
-    // The files the lights are saved into (SceneLights.h); empty when there is no scene file to go with.
+    // The files the lights are saved into (SceneLights.h), those of the level itself for a level; empty when
+    // there is no scene file to go with.
     std::vector<std::filesystem::path> lightsSavePaths;
 };
 
@@ -145,6 +160,20 @@ struct SceneFolders
 // (render::RenderSettings::textureMaxSize).
 [[nodiscard]] std::optional<SceneSetup> setUpScene(std::string_view argument, const SceneFolders& folders,
                                                    JobSystem* jobs = nullptr, u32 copies = 1,
+                                                   u32 maxImageSize = assets::kAnyImageSize);
+
+// The file that --level names: `argument` itself when that file exists, otherwise the level of that name in
+// `levelsFolder` (bin/content/levels/), with or without scene::kLevelFileSuffix.
+[[nodiscard]] std::filesystem::path resolveLevelPath(std::string_view argument,
+                                                     const std::filesystem::path& levelsFolder);
+
+// Sets up the level that --level names in `argument` (resolveLevelPath), with the models it names in the
+// content. A level of the content is read as it was cooked, one with a path of its own from its source, and
+// its models are cooked ones all the same; without SceneFolders::cooked everything is read from the sources,
+// where the corrections of the .meta files to the materials are not. The camera starts where the level says
+// that who plays does, or else as for a scene. nullopt, after logging why, when something cannot be read.
+[[nodiscard]] std::optional<SceneSetup> setUpLevel(std::string_view argument, const SceneFolders& folders,
+                                                   JobSystem* jobs = nullptr,
                                                    u32 maxImageSize = assets::kAnyImageSize);
 
 } // namespace kay::sandbox

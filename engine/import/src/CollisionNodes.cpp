@@ -23,8 +23,6 @@ using assets::kNoIndex;
 using assets::Node;
 using assets::SceneAsset;
 
-constexpr std::string_view kSuffix = ".collision";
-
 // The node whose mesh takes the shape: the one called `name`, or the first that places the mesh called so.
 // nullptr when there is none.
 [[nodiscard]] const Node* findOwner(const SceneAsset& asset, std::string_view name)
@@ -76,12 +74,12 @@ bool extractCollision(SceneAsset& asset, std::string_view path)
     std::vector<bool> meshes(asset.meshes.size());
     for (Node& node : asset.nodes)
     {
-        const usize at = node.name.rfind(kSuffix);
+        const usize at = node.name.rfind(kCollisionSuffix);
         if (at == std::string::npos)
         {
             continue;
         }
-        const std::string_view rest = std::string_view(node.name).substr(at + kSuffix.size());
+        const std::string_view rest = std::string_view(node.name).substr(at + kCollisionSuffix.size());
         if (!rest.empty())
         {
             if (rest.front() != '.')

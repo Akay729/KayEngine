@@ -59,6 +59,12 @@ enum class CookedCollisionSection : u32
     Solid = 3,
 };
 
+// CookedKind::Level.
+enum class CookedLevelSection : u32
+{
+    Level = 1, // bytes, as io::toBinary writes a scene::Level
+};
+
 // CookedKind::Scene.
 enum class CookedSceneSection : u32
 {

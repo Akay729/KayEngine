@@ -47,8 +47,10 @@
 #include "kay/io/Json.h"
 #include "kay/io/Package.h"
 #include "kay/io/PackageWriter.h"
+#include "kay/io/Serialize.h"
 #include "kay/physics/CollisionShape.h"
 #include "kay/physics/Surface.h"
+#include "kay/scene/Level.h"
 
 namespace kay::cook
 {
@@ -125,6 +127,10 @@ struct SourceFiles
 // The kind of source that `name` is, by its extension; nullopt for the other files.
 [[nodiscard]] std::optional<CookedKind> sourceKind(std::string_view name)
 {
+    if (name.ends_with(scene::kLevelFileSuffix))
+    {
+        return CookedKind::Level;
+    }
     if (name.ends_with(import::kLightsFileSuffix))
     {
         return std::nullopt; // the lights that a program has saved for the scene beside it
@@ -296,6 +302,23 @@ using SoundLengths = std::map<std::string, u64, std::less<>>;
     return hasher.finish();
 }
 
+// Of a level: its text, and the models whose meshes it names.
+[[nodiscard]] Hash128 levelKey(std::string_view text, const AssetMeta& meta,
+                               std::span<const CookedSource* const> models)
+{
+    Hasher hasher;
+    hasher.add("level");
+    hasher.add(assets::cookedVersion(CookedKind::Level));
+    hasher.add(io::descriptionHash(typeOf<scene::Level>()));
+    addTo(hasher, meta);
+    hasher.add(text);
+    for (const CookedSource* const model : models)
+    {
+        hasher.add(model->key);
+    }
+    return hasher.finish();
+}
+
 // Of a mesh as the source has it.
 [[nodiscard]] Hash128 meshKey(const assets::SceneMesh& mesh, const import::MeshOptimizerOptions& options)
 {
@@ -351,9 +374,8 @@ using SoundLengths = std::map<std::string, u64, std::less<>>;
     return hasher.finish();
 }
 
-// Gives each name of a list a text of its own, for the Guids: a name that comes back has its number after it.
-// The Guids follow the names and not the positions, so adding a mesh to a scene does not change those of the
-// others.
+// Gives each image of a scene a name of its own, for the Guids: a name that comes back has its number after
+// it, as for the meshes (assets::cookedMeshGuids).
 class UniqueNames
 {
 public:
@@ -409,16 +431,101 @@ public:
         return true;
     }
 
+    // The same for a level, after its models, which are among `sources`, those that are cooked. A level whose
+    // models are not in the content folder is not a mistake: `cooked` stays as it was, without a path.
+    [[nodiscard]] bool cookLevel(const Source& source, const AssetMeta& meta, const CookedSource* previous,
+                                 std::span<const CookedSource> sources, CookedSource& cooked)
+    {
+        const std::optional<std::string> text = m_files.readText(contentPath(source.path));
+        const std::optional<scene::Level> level =
+            text ? scene::levelFromText(*text, source.path) : std::nullopt;
+        if (!level)
+        {
+            return false; // logged
+        }
+        std::vector<const CookedSource*> models;
+        for (const scene::LevelModel& model : level->models)
+        {
+            if (!m_files.info(contentPath(model.path)))
+            {
+                logWarn("{} is left out: its model {} is not there", source.path, model.path);
+                ++m_skipped;
+                return true;
+            }
+            const auto found = std::ranges::find(sources, model.guid, &CookedSource::guid);
+            if (found == sources.end() || found->kind != CookedKind::Scene)
+            {
+                logError("{} is not cooked: no scene that was cooked has the guid of its model {}",
+                         source.path, model.path);
+                return false;
+            }
+            models.push_back(&*found);
+        }
+        if (!hasItsMeshes(*level, models, source.path))
+        {
+            return false; // logged
+        }
+        const Hash128 key = levelKey(*text, meta, models);
+        if (!m_force && previous != nullptr && previous->key == key && previous->guid == meta.guid &&
+            hasItsFiles(*previous))
+        {
+            ++m_upToDate;
+            cooked = *previous;
+            return true;
+        }
+        const std::optional<CookedFileEntry> file =
+            write(meta.guid, CookedKind::Level, import::writeCookedLevel(*level, key));
+        if (!file)
+        {
+            return false; // logged
+        }
+        cooked = {source.path, meta.guid, CookedKind::Level, key, {}, {*file}};
+        ++m_cooked;
+        logInfo("Cooked {}: {} nodes, {:.1f} KiB", source.path, level->nodes.size(),
+                static_cast<f64>(file->bytes) / 1024.0);
+        return true;
+    }
+
     // Adds what was done to `report`.
     void addTo(CookReport& report) const
     {
         report.cooked += m_cooked;
         report.upToDate += m_upToDate;
+        report.skipped += m_skipped;
         report.filesWritten += m_filesWritten;
         report.filesReused += m_filesReused;
     }
 
 private:
+    // Whether the models have every mesh that the level places; logs the first that they do not have.
+    [[nodiscard]] static bool hasItsMeshes(const scene::Level& level,
+                                           std::span<const CookedSource* const> models, std::string_view path)
+    {
+        std::set<Guid> meshes;
+        for (const CookedSource* const model : models)
+        {
+            for (const CookedFileEntry& file : model->files)
+            {
+                if (file.kind == CookedKind::Mesh)
+                {
+                    meshes.insert(file.guid);
+                }
+            }
+        }
+        for (const scene::LevelNode& node : level.nodes)
+        {
+            if (node.mesh.isValid() && !meshes.contains(node.mesh))
+            {
+                logError(
+                    "{} is not cooked: the node {} ('{}') has a mesh that its models do not have: it was "
+                    "renamed or removed there",
+                    path, node.id, node.name);
+                return false;
+            }
+        }
+        return true;
+    }
+
     [[nodiscard]] bool isUpToDate(const Source& source, const AssetMeta& meta,
                                   const CookedSource& previous) const
     {
@@ -426,15 +533,20 @@ private:
         {
             return false;
         }
-        for (const CookedFileEntry& file : previous.files)
-        {
-            const std::optional<io::FileInfo> info = m_files.info(cookedPath(file.guid, file.kind));
-            if (!info || info->size != file.bytes)
-            {
-                return false;
-            }
-        }
-        return sourceKey(m_files, {source.path, previous.dependencies}, meta) == previous.key;
+        return hasItsFiles(previous) &&
+               sourceKey(m_files, {source.path, previous.dependencies}, meta) == previous.key;
+    }
+
+    // Whether what was made of a source is still there.
+    [[nodiscard]] bool hasItsFiles(const CookedSource& source) const
+    {
+        return std::ranges::all_of(source.files,
+                                   [this](const CookedFileEntry& file)
+                                   {
+                                       const std::optional<io::FileInfo> info =
+                                           m_files.info(cookedPath(file.guid, file.kind));
+                                       return info && info->size == file.bytes;
+                                   });
     }
 
     // The entry of a file that is already there with this key; nullopt when it has to be made.
@@ -575,12 +687,7 @@ private:
 
         std::vector<assets::SceneMesh>& meshes = gltf->asset.meshes;
         const std::vector<import::EncodedImage>& images = gltf->images;
-        std::vector<Guid> guids;
-        UniqueNames meshNames;
-        for (const assets::SceneMesh& mesh : meshes)
-        {
-            guids.push_back(derivedGuid(meta.guid, "mesh", meshNames.next(mesh.name)));
-        }
+        std::vector<Guid> guids = assets::cookedMeshGuids(meta.guid, meshes);
         std::array<UniqueNames, 2> imageNames; // an image can be there twice, once for each color space
         for (const import::EncodedImage& image : images)
         {
@@ -661,6 +768,7 @@ private:
     bool m_force = false;
     std::atomic<u32> m_cooked = 0;
     std::atomic<u32> m_upToDate = 0;
+    std::atomic<u32> m_skipped = 0;
     std::atomic<u32> m_filesWritten = 0;
     std::atomic<u32> m_filesReused = 0;
 };
@@ -845,7 +953,8 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
                 const auto [owner, isNew] = owners.try_emplace(meta->guid, source.path);
                 if (isNew)
                 {
-                    done = cooker.cook(source, *meta, before, result);
+                    done = kind == CookedKind::Level ? cooker.cookLevel(source, *meta, before, cooked, result)
+                                                     : cooker.cook(source, *meta, before, result);
                 }
                 else
                 {
@@ -858,7 +967,10 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
             partsOfScenes.insert(result.dependencies.begin(), result.dependencies.end());
             if (done)
             {
-                cooked.push_back(std::move(result));
+                if (!result.path.empty()) // a level that was left out has none
+                {
+                    cooked.push_back(std::move(result));
+                }
                 continue;
             }
             ++report.failed;
@@ -872,6 +984,7 @@ std::optional<CookReport> cookContent(const CookOptions& options, JobSystem& job
     };
     cookAll(CookedKind::Scene); // first: they say which images are theirs
     cookAll(CookedKind::Image);
+    cookAll(CookedKind::Level); // after the scenes, which have their meshes
 
     CookedIndex index;
     index.setSources(std::move(cooked));

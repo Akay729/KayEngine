@@ -1,12 +1,12 @@
 # cook
 
-> **Stato: completo per scene, mesh e texture (M8.2, M8.3), con il pacchetto (M8.4) e la ricarica mentre la sandbox gira (M8.6).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato.
+> **Stato: completo per scene, mesh e texture (M8.2, M8.3), con il pacchetto (M8.4) e la ricarica mentre la sandbox gira (M8.6), e per i livelli (M12.3).** `kay-cook` trasforma i sorgenti di una cartella di contenuti nei file che l'engine legge, e rifà solo ciò che è cambiato.
 
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-cook` |
 | Sorgente | `tools/cook/` |
-| Usa | `core`, `math`, `io`, `assets`, `physics`, `import` |
+| Usa | `core`, `math`, `io`, `assets`, `scene`, `physics`, `import` |
 
 ## A cosa serve
 
@@ -45,7 +45,10 @@ La build lo lancia da sola: il target `kay-content` cuoce `content/` in `content
 
 ```sh
 ./build/release/bin/kay-cook CONTENUTI [COTTI] [--package FILE] [--force] [--threads N]
+./build/release/bin/kay-cook import-level CONTENUTI SCENA [LIVELLO] [--force]
 ```
+
+Il secondo fa [un livello da un glTF](#i-livelli). Del primo:
 
 | Argomento | Effetto |
 | --- | --- |
@@ -61,6 +64,7 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 **Cosa cuoce:**
 
 - ogni `.gltf` e `.glb` è una scena, con un file per ogni sua immagine e due per ogni sua mesh: ciò che si disegna e [le sue forme per la fisica](import.md#le-forme-per-la-fisica). Le [celle e i portali](import.md#celle-e-portali) di un livello stanno nel file della scena; se uno è sbagliato, per esempio un portale verso una cella che non c'è, la scena non si cuoce. Lo stesso per una [forma di collisione fatta a mano](import.md#forme-di-collisione-fatte-a-mano);
+- ogni `.level.json` è un [livello](#i-livelli);
 - ogni `.png`, `.jpg` e `.jpeg` che nessuna scena usa è un'immagine;
 - ogni `.wav` e ogni `.ogg` è un [suono](audio.md#i-suoni), che l'engine legge com'è. Va nel pacchetto come i `.json` qui sotto. `kay-cook` lo decodifica fino in fondo, e se l'engine non lo può suonare (il file è rovinato, ha più di due canali, dura più di un'ora) conta tra i falliti e resta fuori: l'errore si vede nella build e non nel gioco;
 - ogni `.sounds.json` è un file di [eventi sonori](audio.md#il-file-degli-eventi), che va nel pacchetto com'è. Se ha un errore, se uno dei suoi suoni non c'è, o se dura più di 60 secondi e l'evento non ha `"streams": true`, conta tra i falliti e resta fuori;
@@ -68,6 +72,20 @@ Esce con 0 se tutto è cotto, 1 se qualcosa non lo è, 2 se è chiamato male.
 - i file `<nome>.lights.gltf` ([le luci salvate](import.md#salvare-le-luci)), i nomi che iniziano con un punto e tutto il resto si lasciano stare.
 
 Per leggere ciò che ha scritto: [assets](assets.md#leggere-i-file-cotti).
+
+## I livelli
+
+Un [livello](scene.md#il-livello) dice dove stanno le mesh dei suoi glTF. La prima volta si fa da uno di questi:
+
+```sh
+./build/release/bin/kay-cook import-level content scenes/shapespark-example-room.glb levels/room.level.json
+```
+
+- Prende i nodi del glTF, con ciò che dice il suo `.meta` (che cosa si può spostare, e quanto pesa) e con le luci del file `<nome>.lights.gltf` accanto, se c'è. Senza il terzo argomento scrive in `levels/<nome>.level.json`.
+- **Da lì in poi la disposizione sta nel livello.** Le modifiche alle mesh e ai materiali del glTF arrivano ancora; quelle ai suoi nodi no. Con `--force` il livello si rifà da capo, e ciò che qualcuno ci ha cambiato si perde: senza, `kay-cook` si rifiuta.
+- **Cuocerlo** è rapido, perché non contiene mesh: un file `.klevel` da 98 KiB per i 939 nodi del livello di prova. Si rifà quando cambia lui o uno dei suoi modelli.
+- **Se un suo modello non c'è**, per esempio perché la stanza non è stata scaricata, il livello resta fuori con un avviso, e la cottura riesce lo stesso. Se invece il modello c'è ma non ha più una delle mesh, è un errore, e il log dice quale nodo la usa.
+- Il suo `.meta` contiene solo il GUID.
 
 ## Mentre la sandbox gira
 

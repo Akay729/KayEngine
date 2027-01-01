@@ -3,10 +3,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#include "kay/core/Assert.h"
+#include "kay/core/File.h"
+#include "kay/math/Pose.h"
 
 namespace kay::sandbox
 {
@@ -160,6 +167,68 @@ bool saveSceneLights(const scene::Scene& scene, std::span<const std::filesystem:
     const std::vector<import::PlacedLight> lights = placedLights(scene);
     return std::all_of(paths.begin(), paths.end(), [&lights](const std::filesystem::path& path)
                        { return import::saveLights(lights, path); });
+}
+
+LevelLights::LevelLights(scene::Level level, std::vector<scene::Entity> entities)
+    : m_level(std::move(level)), m_entities(std::move(entities))
+{
+    KAY_ASSERT(m_level.nodes.size() == m_entities.size());
+}
+
+void LevelLights::update(const scene::Scene& scene)
+{
+    const scene::World& world = scene.world();
+    std::vector<scene::LevelNode> nodes;
+    std::vector<scene::Entity> entities;
+    for (usize i = 0; i < m_entities.size(); ++i)
+    {
+        // An entity goes away with those under it, and so do their nodes.
+        if (!world.isAlive(m_entities[i]))
+        {
+            continue;
+        }
+        entities.push_back(m_entities[i]);
+        scene::LevelNode& node = nodes.emplace_back(std::move(m_level.nodes[i]));
+        const auto* const source = world.get<scene::LightSource>(m_entities[i]);
+        if (source == nullptr)
+        {
+            node.light.reset();
+            continue;
+        }
+        node.light = source->light;
+        node.light->name.clear(); // that of the node
+        const auto* const place = world.get<scene::Transform>(m_entities[i]);
+        if (place != nullptr && place->matrix() != node.pose().matrix())
+        {
+            node.setPose(math::poseFromMatrix(place->matrix()));
+        }
+    }
+    m_level.nodes = std::move(nodes);
+    m_entities = std::move(entities);
+    world.each<const scene::LightSource, const scene::WorldTransform>(
+        [this](scene::Entity entity, const scene::LightSource& source, const scene::WorldTransform& place)
+        {
+            if (std::ranges::find(m_entities, entity) != m_entities.end())
+            {
+                return;
+            }
+            scene::LevelNode node;
+            node.id = scene::unusedId(m_level);
+            node.name = source.light.name;
+            node.setPose(math::poseFromMatrix(place.matrix()));
+            node.light = source.light;
+            node.light->name.clear();
+            m_level.nodes.push_back(std::move(node));
+            m_entities.push_back(entity);
+        });
+}
+
+bool LevelLights::save(const scene::Scene& scene, std::span<const std::filesystem::path> paths)
+{
+    update(scene);
+    const std::optional<std::string> text = scene::levelToText(m_level);
+    return text && std::ranges::all_of(paths, [&text](const std::filesystem::path& path)
+                                       { return replaceBinaryFile(path, std::as_bytes(std::span(*text))); });
 }
 
 math::Vec3 fallbackLightDirection()

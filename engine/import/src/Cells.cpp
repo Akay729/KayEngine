@@ -29,9 +29,6 @@ using math::Plane;
 using math::Vec2;
 using math::Vec3;
 
-constexpr std::string_view kCellPrefix = "cell.";
-constexpr std::string_view kPortalPrefix = "portal.";
-
 // How far from where it should be a point can be, in meters: what editors and 32-bit floats get wrong.
 constexpr f32 kTolerance = 0.005f;
 // The normals of the triangles of a flat face are closer than this, as the cosine of the angle.

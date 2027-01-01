@@ -34,6 +34,8 @@
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
 #include "kay/import/ImageFile.h"
+#include "kay/math/Math.h"
+#include "kay/math/Pose.h"
 
 namespace kay::import
 {
@@ -774,9 +776,26 @@ void appendPrimitive(const cgltf_data& data, const cgltf_primitive& primitive, c
     return light;
 }
 
+// The local transform of a node, in its parts.
+[[nodiscard]] math::Pose nodePose(const cgltf_node& node)
+{
+    if (node.has_matrix)
+    {
+        std::array<f32, 16> matrix{};
+        std::copy_n(node.matrix, matrix.size(), matrix.begin());
+        return math::poseFromMatrix(math::matrixFromColumns(matrix));
+    }
+    math::Pose pose;
+    pose.position = {node.translation[0], node.translation[1], node.translation[2]};
+    pose.rotation = math::Quat(node.rotation[3], node.rotation[0], node.rotation[1], node.rotation[2]);
+    pose.scale = {node.scale[0], node.scale[1], node.scale[2]};
+    return pose;
+}
+
 // The nodes of the scene shown by default (or of the first scene, or every node without a parent when the
 // file has no scene), depth first: every parent comes before its children, which keep their order.
-void appendNodes(const cgltf_data& data, std::vector<Node>& nodes)
+// `poses` gets the local transform of each.
+void appendNodes(const cgltf_data& data, std::vector<Node>& nodes, std::vector<math::Pose>& poses)
 {
     std::vector<const cgltf_node*> roots;
     const cgltf_scene* const scene =
@@ -818,6 +837,7 @@ void appendNodes(const cgltf_data& data, std::vector<Node>& nodes)
         node.parent = pending.parent;
         cgltf_node_transform_local(&source, node.localTransform.data());
         cgltf_node_transform_world(&source, node.worldTransform.data());
+        poses.push_back(nodePose(source));
         if (source.mesh != nullptr)
         {
             node.mesh = static_cast<u32>(cgltf_mesh_index(&data, source.mesh));
@@ -881,7 +901,8 @@ void appendNodes(const cgltf_data& data, std::vector<Node>& nodes)
 // index of each request. Meshes, materials and lights keep the order of the file, so the indices of glTF stay
 // valid.
 template <typename LoadImages>
-void convert(const cgltf_data& data, ImageLoader& images, const LoadImages& loadImages, SceneAsset& asset)
+void convert(const cgltf_data& data, ImageLoader& images, const LoadImages& loadImages, SceneAsset& asset,
+             std::vector<math::Pose>& poses)
 {
     asset.materials.reserve(data.materials_count);
     std::string opaque; // the materials that are transparent in name only
@@ -922,7 +943,7 @@ void convert(const cgltf_data& data, ImageLoader& images, const LoadImages& load
     {
         asset.lights.push_back(convertLight(data.lights[i], nameOr(data.lights[i].name, "light", i)));
     }
-    appendNodes(data, asset.nodes);
+    appendNodes(data, asset.nodes, poses);
 }
 
 } // namespace
@@ -938,7 +959,8 @@ std::optional<assets::SceneAsset> loadGltf(const std::filesystem::path& path, Jo
     }
     SceneAsset asset;
     ImageLoader images(*data, path.parent_path());
-    convert(*data, images, [&] { return images.decode(jobs, asset.images); }, asset);
+    std::vector<math::Pose> poses; // nobody asks for them here
+    convert(*data, images, [&] { return images.decode(jobs, asset.images); }, asset, poses);
     const std::string pathText = toUtf8String(path);
     if (!extractCells(asset, pathText) || !extractCollision(asset, pathText))
     {
@@ -971,7 +993,7 @@ std::optional<GltfFile> readGltf(const std::filesystem::path& path)
     }
     GltfFile file;
     ImageLoader images(*data, path.parent_path());
-    convert(*data, images, [&] { return images.copy(file.images); }, file.asset);
+    convert(*data, images, [&] { return images.copy(file.images); }, file.asset, file.poses);
     const std::string pathText = toUtf8String(path);
     if (!extractCells(file.asset, pathText) || !extractCollision(file.asset, pathText))
     {

@@ -6,7 +6,6 @@
 #include <format>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include <imgui.h>
 
@@ -59,7 +58,7 @@ constexpr usize kMaxListRows = 8; // of the list of lights; the others scroll
 
 } // namespace
 
-SceneWindow::SceneWindow(std::vector<std::filesystem::path> savePaths) : m_savePaths(std::move(savePaths)) {}
+SceneWindow::SceneWindow(std::function<bool(const scene::Scene&)> save) : m_save(std::move(save)) {}
 
 void SceneWindow::draw(scene::Scene& scene)
 {
@@ -135,7 +134,15 @@ void SceneWindow::drawList(scene::Scene& scene)
     ImGui::BeginDisabled(!world.has<scene::LightSource>(m_selected));
     if (ImGui::Button("Delete"))
     {
-        world.destroy(m_selected);
+        // A lamp of a level stays, without its light.
+        if (world.has<scene::MeshInstance>(m_selected))
+        {
+            world.remove<scene::LightSource>(m_selected);
+        }
+        else
+        {
+            world.destroy(m_selected);
+        }
         m_saveState = SaveState::Changed;
     }
     ImGui::EndDisabled();
@@ -251,7 +258,12 @@ void SceneWindow::drawSelectedLight(scene::Scene& scene)
     }
     if (moved)
     {
-        scene.world().get<scene::Transform>(m_selected)->set(lightTransform(placement));
+        // Relative to what it goes with, in a level.
+        const auto* const parent = scene.world().get<scene::WorldTransform>(scene.world().parent(m_selected));
+        const math::Mat4 world = lightTransform(placement);
+        scene.world()
+            .get<scene::Transform>(m_selected)
+            ->set(parent != nullptr ? glm::inverse(parent->matrix()) * world : world);
     }
     if (changed || moved)
     {
@@ -262,16 +274,16 @@ void SceneWindow::drawSelectedLight(scene::Scene& scene)
 void SceneWindow::drawSaving(scene::Scene& scene)
 {
     ImGui::Separator();
-    ImGui::BeginDisabled(m_savePaths.empty());
+    ImGui::BeginDisabled(!m_save);
     if (ImGui::Button("Save lights"))
     {
         scene.updateTransforms(); // the file takes the world transforms, the controls change the local ones
-        m_saveState = saveSceneLights(scene, m_savePaths) ? SaveState::Saved : SaveState::Failed;
+        m_saveState = m_save(scene) ? SaveState::Saved : SaveState::Failed;
     }
     ImGui::EndDisabled();
-    if (m_savePaths.empty())
+    if (!m_save)
     {
-        ImGui::TextDisabled("They are saved only with --scene FILE and without --lights");
+        ImGui::TextDisabled("They are saved only with --level or --scene FILE, and without --lights");
         return;
     }
     switch (m_saveState)

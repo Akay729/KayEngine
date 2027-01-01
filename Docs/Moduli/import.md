@@ -4,10 +4,10 @@
 
 | | |
 | --- | --- |
-| Target CMake | `kay::import` (porta con sé `kay::assets`) |
-| Header | `kay/import/Gltf.h` per le scene glTF; `kay/import/ImageFile.h` per PNG e JPEG; `kay/import/LightsFile.h` per salvare le luci; `kay/import/MeshOptimizer.h` per le mesh; `kay/import/TextureBuilder.h` per le texture; `kay/import/CookedWriter.h` e `kay/import/Ktx2Writer.h` per scrivere i file cotti |
+| Target CMake | `kay::import` (porta con sé `kay::assets` e `kay::scene`) |
+| Header | `kay/import/Gltf.h` per le scene glTF; `kay/import/ImageFile.h` per PNG e JPEG; `kay/import/LightsFile.h` per salvare le luci; `kay/import/LevelImport.h` per fare un livello; `kay/import/MeshOptimizer.h` per le mesh; `kay/import/TextureBuilder.h` per le texture; `kay/import/CookedWriter.h` e `kay/import/Ktx2Writer.h` per scrivere i file cotti |
 | Namespace | `kay::import` |
-| Dipende da | `core`, `math`, `io`, `assets` |
+| Dipende da | `core`, `math`, `io`, `assets`, `scene`, `physics` |
 | Librerie | stb_image 2.34 (commit `6b5799b`), stb_image_resize2 2.52, cgltf 1.15, meshoptimizer 1.0, bc7enc_rdo (commit `b943862`) |
 
 ## A cosa serve
@@ -158,6 +158,21 @@ Una `PlacedLight` è una luce (`Light`) con la sua posizione e, per le direziona
 
 La sandbox tiene così le lampade della stanza di prova, in `shapespark-example-room.lights.gltf`, e le cambia dalla finestra "Scene" ([sandbox](sandbox.md#la-finestra-scene)).
 
+### Fare un livello da un glTF
+
+```cpp
+#include "kay/import/LevelImport.h"
+
+const std::optional<kay::import::GltfFile> file = kay::import::readGltf("stanza.glb");
+kay::scene::Level level =
+    kay::import::levelFromScene(file->asset, file->poses, {guid, "scenes/stanza.glb"});
+```
+
+Dà un [livello](scene.md#il-livello) con gli stessi nodi, mesh, luci, masse e celle del file, che diventa il suo solo modello. `replaceLights` ci mette le luci di un file di sole luci. Di solito basta [`kay-cook import-level`](cook.md#i-livelli).
+
+- Posizione, rotazione e scala sono quelle scritte nel glTF (`GltfFile::poses`), e ne viene la stessa matrice, fino all'ultimo bit.
+- I nodi `cell.*`, `portal.*` e `*.collision` hanno già dato la loro forma e non entrano nel livello.
+
 ### Ottimizzare una mesh
 
 ```cpp
@@ -240,7 +255,7 @@ Il risultato non cambia con il numero di thread.
 
 ### Scrivere i file cotti
 
-`writeCookedMesh`, `writeCookedCollision` e `writeCookedScene` (`CookedWriter.h`) e `writeKtx2` (`Ktx2Writer.h`, per le immagini) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
+`writeCookedMesh`, `writeCookedCollision`, `writeCookedScene` e `writeCookedLevel` (`CookedWriter.h`) e `writeKtx2` (`Ktx2Writer.h`, per le immagini) danno i byte di un file cotto, che `assets` rilegge. Di solito li chiama solo `kay-cook`.
 
 Le immagini sono file **KTX2**, un formato di Khronos che altri programmi sanno aprire. Si controllano con `ktx validate` di KTX-Software, se è installato: dà solo due avvisi, per le due voci nostre (`KayKey`, da cosa è stato fatto il file, e `KayHash`, l'hash del resto). Con l'opzione `-e` gli avvisi diventano errori.
 

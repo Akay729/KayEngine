@@ -96,7 +96,8 @@ private:
     u32 m_asset = 0; // 0: start has not been called
     u32 m_maxImageSize = 0;
     // When the files in use were written: kay-cook writes only those that change.
-    std::optional<std::filesystem::file_time_type> m_sceneTime;
+    std::vector<Guid> m_scenes; // cookedScenes of m_content
+    std::vector<std::optional<std::filesystem::file_time_type>> m_sceneTimes;
     std::vector<std::optional<std::filesystem::file_time_type>> m_meshTimes;
     std::vector<std::optional<std::filesystem::file_time_type>> m_imageTimes;
 

@@ -57,6 +57,7 @@ add_executable(kay-tests
     import/GltfTests.cpp
     import/ImageFileTests.cpp
     import/LevelFile.h
+    import/LevelImportTests.cpp
     import/LightsFileTests.cpp
     import/MeshOptimizerTests.cpp
     import/TextureBuilderTests.cpp
@@ -125,6 +126,7 @@ add_executable(kay-tests
     sandbox/ContentReloaderTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/GameLoopTests.cpp
+    sandbox/LevelSetupTests.cpp
     sandbox/PhysicsSceneTests.cpp
     sandbox/PlayerInputTests.cpp
     sandbox/GameAudioTests.cpp
@@ -138,6 +140,7 @@ add_executable(kay-tests
     scene/CameraTests.cpp
     scene/CellGraphTests.cpp
     scene/CommandBufferTests.cpp
+    scene/LevelTests.cpp
     scene/SceneTests.cpp
     scene/TestLevelTests.cpp
     scene/VisibleCellsTests.cpp
@@ -176,6 +179,7 @@ target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src"
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/Cooker.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/FolderLock.cpp"
+                                 "${PROJECT_SOURCE_DIR}/tools/cook/src/LevelImporter.cpp"
                                  "${PROJECT_SOURCE_DIR}/tools/cook/src/SceneSettings.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src")
 # The records of a package, which the tests change to make one that is wrong.

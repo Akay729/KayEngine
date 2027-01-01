@@ -62,6 +62,13 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
     return values[values.size() / 2];
 }
 
+// The header of a level, and its hash: what is inside is up to kay::scene (readCookedLevel), which this
+// program does not link.
+[[nodiscard]] bool checkLevel(std::span<const std::byte> bytes, std::string_view path)
+{
+    return kay::assets::CookedReader::open(bytes, CookedKind::Level, path).has_value();
+}
+
 // Every asset, with the functions of kay::assets.
 [[nodiscard]] bool loadAll(const kay::io::FileSystem& files, const CookedIndex& index, kay::JobSystem& jobs)
 {
@@ -69,6 +76,13 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
         index.sources(),
         [&](const CookedSource& source)
         {
+            if (source.kind == CookedKind::Level)
+            {
+                const std::string path =
+                    std::format("{}/{}", kFolder, kay::assets::cookedFileName(source.guid, source.kind));
+                const auto bytes = files.readFile(path);
+                return bytes && checkLevel(*bytes, path);
+            }
             return source.kind == CookedKind::Scene
                        ? kay::assets::loadCookedScene(files, kFolder, source.guid, &jobs).has_value()
                        : kay::assets::loadCookedImage(files, kFolder, source.guid).has_value();
@@ -87,6 +101,8 @@ constexpr f64 kBytesPerMiB = 1024.0 * 1024.0;
             return kay::assets::readKtx2(bytes, path).has_value();
         case CookedKind::Collision:
             return kay::assets::readCookedCollision(bytes, path).has_value();
+        case CookedKind::Level:
+            return checkLevel(bytes, path);
     }
     return false;
 }

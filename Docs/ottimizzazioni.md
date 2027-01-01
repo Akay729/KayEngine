@@ -621,6 +621,14 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 
 **Quando.** Con i livelli grandi (M9), se lo storico dei frame lo fa vedere.
 
+### I modelli di un livello letti in parte
+
+**Oggi.** Un livello (M12.3) carica tutte le mesh e le immagini dei suoi modelli, anche quelle che nessun nodo usa. Con i livelli di oggi non costa nulla: hanno un modello ciascuno e lo usano tutto. Costerà con un modello che fa da libreria di pezzi, di cui un livello ne usa pochi.
+
+**Soluzioni.** In `scene::buildLevel` si tengono solo le mesh che i nodi indicano, con i loro materiali e le loro immagini: i GUID dicono già quali sono. L'editor invece le vuole tutte, per poterle collocare.
+
+**Quando.** Con il primo livello fatto di una libreria di pezzi: si confrontano la memoria video e il tempo di caricamento con quelli del solo usato.
+
 ### Memoria di sistema dopo il caricamento
 
 **Oggi.** Misurato il 30 dicembre 2026 sulla stanza, Ryzen 3 5300U, `release`, con un programma che chiama solo `loadGltf`:

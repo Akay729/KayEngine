@@ -28,6 +28,10 @@ constexpr f64 kMaxMass = 50'000.0;
 [[nodiscard]] Json settingsToJson(const AssetMeta& meta, CookedKind kind)
 {
     std::vector<JsonMember> settings;
+    if (kind == CookedKind::Level)
+    {
+        return Json::object(); // all there is to say of a level is in it
+    }
     if (kind == CookedKind::Scene)
     {
         settings = {{"levelsOfDetail", meta.meshes.levelsOfDetail}, {"closedParts", meta.meshes.closedParts}};
@@ -85,6 +89,10 @@ template <typename T>
 // sense.
 [[nodiscard]] bool readSetting(const JsonMember& setting, CookedKind kind, AssetMeta& meta)
 {
+    if (kind == CookedKind::Level)
+    {
+        return false;
+    }
     if (setting.name == "compressTextures")
     {
         return readBool(setting.value, meta.textures.compress);

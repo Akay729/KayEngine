@@ -1,13 +1,13 @@
 # scene
 
-> **Stato: parziale.** Da M10.1 la scena è un mondo di entità con i loro componenti (`World`), un ECS scritto per l'engine: trasformazione, genitore, nome, mesh, luce e camera sono componenti, e un programma aggiunge i suoi. La `Scene` si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` ha apertura, tempo e ISO, da cui viene la sua esposizione (M5.4). Un livello ha celle e portali, la scena sa in quali celle sta ogni oggetto (M9.1), e `VisibleCells` dice quali celle si vedono da un punto (M9.2).
+> **Stato: parziale.** Da M10.1 la scena è un mondo di entità con i loro componenti (`World`), un ECS scritto per l'engine: trasformazione, genitore, nome, mesh, luce e camera sono componenti, e un programma aggiunge i suoi. La `Scene` si costruisce da una scena glTF caricata con [assets](assets.md). La `Camera` ha apertura, tempo e ISO, da cui viene la sua esposizione (M5.4). Un livello ha celle e portali, la scena sa in quali celle sta ogni oggetto (M9.1), e `VisibleCells` dice quali celle si vedono da un punto (M9.2). Da M12.3 un livello è un file nostro, `.level.json` (`Level`).
 
 | | |
 | --- | --- |
 | Target CMake | `kay::scene` (porta con sé `kay::assets`, `kay::math` e `kay::core`) |
-| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `CommandBuffer.h`, `VisibleCells.h` e `Reflection.h`, con le [descrizioni](core.md#descrivere-un-tipo) |
+| Header | `#include "kay/scene/Scene.h"`, che include anche `World.h`, `Components.h` e `Camera.h`; a parte, `Level.h`, `CommandBuffer.h`, `VisibleCells.h` e `Reflection.h`, con le [descrizioni](core.md#descrivere-un-tipo) |
 | Namespace | `kay::scene` |
-| Dipende da | `core`, `math`, `assets` |
+| Dipende da | `core`, `math`, `io`, `assets` |
 
 ## A cosa serve
 
@@ -30,6 +30,7 @@ A ogni frame [game](game.md#la-copia-per-render) copia da `scene` ciò che serve
 - **`Scene`:** un `World` con i componenti di una scena, le celle del livello e il sistema che li tiene aggiornati, `updateTransforms`. `addAsset` crea le entità di una `SceneAsset`, una per nodo: dalla stanza di prova, 65 entità e 64 istanze, che la sandbox carica con `--scene` ([sandbox](sandbox.md#la-stanza-di-prova)).
 - **`Camera`:** posizione, direzione data da yaw e pitch (senza roll), campo visivo verticale e piano vicino; dà la matrice di vista e quella di proiezione con la Z invertita. Da apertura, tempo e ISO dà l'esposizione in EV100.
 - **`CellGraph`** (M9.1): le celle e i portali di un livello; in quale cella sta un punto, e quali celle toccano un box o una sfera. La `Scene` ne ha uno, che `addAsset` riempie.
+- **`Level`** (M12.3): il livello come file, che l'editor scrive e il gioco legge: [qui sotto](#il-livello).
 - **`VisibleCells`** (M9.2): le celle che si vedono da un punto attraverso i portali, e la parte dell'immagine in cui si vedono. Chi disegna lascia fuori il resto.
 
 ## Come si usa
@@ -160,6 +161,40 @@ commands.apply();
 
 Un frame che somiglia a quello prima non alloca memoria, nemmeno se crea e distrugge 100.000 entità.
 
+### Il livello
+
+```cpp
+#include "kay/scene/Level.h"
+
+// Il sorgente, per chi lo modifica...
+std::optional<kay::scene::Level> level = kay::scene::levelFromText(testo, "hangar.level.json");
+std::optional<std::string> dopo = kay::scene::levelToText(*level);
+
+// ...o ciò che ne ha fatto kay-cook, per chi gioca.
+level = kay::scene::openCookedLevel(files, "content:/.cooked", guid);
+// Le mesh, i materiali e le luci di tutti i suoi modelli, e un nodo per ognuno di quelli del livello.
+auto parti = kay::scene::openLevelParts(files, "content:/.cooked", *level, "hangar");
+std::vector<kay::scene::Entity> entities = scene.addAsset(parti->asset);
+```
+
+Un livello dice **che cosa sta dove**. Le mesh, i materiali e le immagini restano nei file glTF, i suoi *modelli*: cambiare una mesh nel programma di grafica la cambia in ogni livello che la usa.
+
+| In `Level` | Che cos'è |
+| --- | --- |
+| `models` | I file glTF da cui vengono le mesh: il GUID, che conta, e il percorso, per chi legge e per chi apre i sorgenti |
+| `nodes` | Ciò che c'è: un numero (`id`) che non cambia mai, il genitore, il nome, posizione, rotazione e scala, e poi, se servono, una mesh, una luce, una massa, il segno di partenza (`start`) |
+| `cells`, `portals` | Le stanze e le aperture ([qui sotto](#celle-e-portali)). Una cella che coincide con il suo box scrive solo quello |
+| `settings` | Le [variabili](core.md#variabili-e-comandi) che il livello vuole diverse, come `r.exposure.ev100`. `applySettings` cambia solo quelle che nessuno ha già cambiato, e mai quelle che spettano all'utente (`Saved`) |
+
+- **Una mesh si indica per GUID**, che `kay-cook` ricava dal GUID del suo glTF e dal nome della mesh: rinominare una mesh nel glTF la toglie al livello, e la cottura lo dice.
+- **Genitori prima dei figli**, `id` diversi, rotazioni di lunghezza 1, portali tra celle che ci sono: `findProblem` dice che cosa non va, e un livello con un problema non si legge e non si scrive.
+- **Lo stesso livello dà sempre lo stesso testo**, e riscrivere un livello appena letto non cambia nemmeno un byte: `git diff` mostra solo ciò che è stato cambiato.
+- **Le luci seguono il loro nodo**: una lampada con dentro la sua luce si sposta tutta insieme.
+- **Più scene dallo stesso livello** non si toccano tra loro: è ciò su cui conta l'editor, che ne tiene una per sé e ne dà un'altra al gioco.
+- **Quanto costa** (Ryzen 3 5300U, `release`, 1º gennaio 2027): il livello di prova, 939 nodi, si legge in 1,2 ms dal JSON (210 KB) e in 0,5 ms cotto (100 KB), e si scrive in 2,4 ms.
+
+Un livello si fa da un glTF con [`kay-cook import-level`](cook.md#i-livelli).
+
 ### Celle e portali
 
 Una **cella** è lo spazio dentro una stanza o un corridoio: un volume convesso, descritto dai suoi piani. Un **portale** è l'apertura tra due celle: un poligono convesso. Vengono dai nodi `cell.<nome>` e `portal.<cella>.<cella>` del file glTF ([import](import.md#celle-e-portali)), e `addAsset` li aggiunge a quelli della scena, spostati come l'entità `placement.parent` in quel momento. Da lì non si muovono più: un livello non si sposta.
@@ -280,4 +315,5 @@ const kay::f32 ev100 = camera.ev100(); // 4,9
 | Camere del glTF | Se servono | La scena ha una sola camera, quella libera; la sandbox la mette in una vista calcolata sul box della scena (`sandbox::startingView`), o nella prima cella (`sandbox::levelView`) |
 | Portali chiusi | Quando il gioco avrà le porte | Oggi un portale è sempre aperto |
 | Un pianificatore dei sistemi | Se serve | Oggi il programma li chiama nell'ordine che vuole, uno alla volta |
-| Componenti salvati e modificati nell'editor | M12, M20 | Con la reflection |
+| Componenti salvati e modificati nell'editor | M20 | Oggi un livello salva mesh, luci, masse e punto di partenza |
+| Modelli letti in parte | Se le misure lo chiedono | Un livello carica tutte le mesh dei suoi modelli, anche quelle che non usa ([ottimizzazioni](../ottimizzazioni.md#i-modelli-di-un-livello-letti-in-parte)) |

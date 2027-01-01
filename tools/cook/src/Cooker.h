@@ -31,7 +31,8 @@ struct CookReport
     // Sources.
     u32 cooked = 0;
     u32 upToDate = 0;
-    u32 failed = 0; // what was made of them the time before, if anything, is still there; data files too
+    u32 skipped = 0; // levels whose models are not there: see cookContent
+    u32 failed = 0;  // what was made of them the time before, if anything, is still there; data files too
     // Cooked files.
     u32 filesWritten = 0;
     u32 filesReused = 0; // of a source that changed, those that stayed the same
@@ -45,7 +46,10 @@ struct CookReport
 // - every .gltf and .glb is a scene, with a file for each of its images and two for each of its meshes, what
 //   is drawn and its shapes for the collisions (import::buildCollision), but for the files of lights
 //   (import::kLightsFileSuffix);
-// - every .png, .jpg and .jpeg that no scene uses is an image.
+// - every .png, .jpg and .jpeg that no scene uses is an image;
+// - every .level.json (scene::kLevelFileSuffix) is a level, whose meshes must be in its models. One whose
+//   models are not in the folder is left out with a warning, and is not a failure: the large files that are
+//   downloaded apart may not be there yet.
 // Every .json, and every sound (.wav, .ogg), is a data file, which the engine reads as it is: it goes into
 // the package, without a .meta file or a place in the index. One that is not valid JSON, not a sound that the
 // engine can play from its start to its end (audio::checkSound), or not a file of sound events

@@ -14,6 +14,7 @@
 #include "kay/core/Types.h"
 #include "kay/import/LightsFile.h"
 #include "kay/math/Math.h"
+#include "kay/scene/Level.h"
 #include "kay/scene/Scene.h"
 
 namespace kay::sandbox
@@ -62,6 +63,29 @@ void chooseShadowLight(scene::Scene& scene, scene::Entity light);
 
 // Saves the lights of `scene` into each of `paths`, in their order. False (logged) as soon as one fails.
 [[nodiscard]] bool saveSceneLights(const scene::Scene& scene, std::span<const std::filesystem::path> paths);
+
+// The level that a scene was made from, to take its lights back there.
+class LevelLights
+{
+public:
+    // `entities` are those of level.nodes, in their order: what Scene::addAsset has returned for the level
+    // (scene::buildLevel).
+    LevelLights(scene::Level level, std::vector<scene::Entity> entities);
+
+    // Brings into the level the lights of `scene`, as its entities have them now: those that have changed or
+    // moved, the new ones, each on a node of its own, and without those that are gone. Nothing else of the
+    // level changes, not even what the physics has moved. Call Scene::updateTransforms first.
+    void update(const scene::Scene& scene);
+    [[nodiscard]] const scene::Level& level() const { return m_level; }
+
+    // update, then writes the level into each of `paths`, in their order. False (logged) as soon as one
+    // fails.
+    [[nodiscard]] bool save(const scene::Scene& scene, std::span<const std::filesystem::path> paths);
+
+private:
+    scene::Level m_level;
+    std::vector<scene::Entity> m_entities; // one for each of m_level.nodes
+};
 
 // The light the sandbox gives a scene that has none, so that it is not lit by the ambient light alone: a
 // white directional light from above, with the illuminance of a room with its lamps on, in lux.

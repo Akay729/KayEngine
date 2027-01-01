@@ -33,16 +33,17 @@ enum class CookedKind : u32
     Mesh = 2,
     Image = 3, // a KTX2 file (Ktx2.h), not one of this container
     Collision = 4,
+    Level = 5,
 };
 
 // Each of them, for who goes through them all.
-inline constexpr std::array<CookedKind, 4> kCookedKinds = {CookedKind::Scene, CookedKind::Mesh,
-                                                           CookedKind::Image, CookedKind::Collision};
+inline constexpr std::array<CookedKind, 5> kCookedKinds = {
+    CookedKind::Scene, CookedKind::Mesh, CookedKind::Image, CookedKind::Collision, CookedKind::Level};
 
-// "scene", "mesh", "image", "collision".
+// "scene", "mesh", "image", "collision", "level".
 [[nodiscard]] std::string_view toString(CookedKind kind);
 [[nodiscard]] std::optional<CookedKind> cookedKindFromText(std::string_view text);
-// The name of the file of an asset: its Guid and ".kscene", ".kmesh", ".kcollision" or, for an
+// The name of the file of an asset: its Guid and ".kscene", ".kmesh", ".kcollision", ".klevel" or, for an
 // image, ".ktx2".
 [[nodiscard]] std::string cookedFileName(const Guid& guid, CookedKind kind);
 // The Guid of the shapes that the physics uses for a mesh: every cooked mesh has a file with them.

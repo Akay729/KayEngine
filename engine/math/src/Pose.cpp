@@ -6,9 +6,16 @@ namespace kay::math
 
 Mat4 Pose::matrix() const
 {
-    const Mat3 turned = glm::mat3_cast(rotation);
-    return {Vec4(turned[0] * scale.x, 0.0f), Vec4(turned[1] * scale.y, 0.0f), Vec4(turned[2] * scale.z, 0.0f),
-            Vec4(position, 1.0f)};
+    // In the order of cgltf, the reader of the glTF files, and not of glm::mat3_cast: a node that goes from a
+    // glTF file into a level gives the same matrix, to the last bit.
+    const Quat& q = rotation;
+    const Vec3 x(1.0f - 2.0f * q.y * q.y - 2.0f * q.z * q.z, 2.0f * q.x * q.y + 2.0f * q.z * q.w,
+                 2.0f * q.x * q.z - 2.0f * q.y * q.w);
+    const Vec3 y(2.0f * q.x * q.y - 2.0f * q.z * q.w, 1.0f - 2.0f * q.x * q.x - 2.0f * q.z * q.z,
+                 2.0f * q.y * q.z + 2.0f * q.x * q.w);
+    const Vec3 z(2.0f * q.x * q.z + 2.0f * q.y * q.w, 2.0f * q.y * q.z - 2.0f * q.x * q.w,
+                 1.0f - 2.0f * q.x * q.x - 2.0f * q.y * q.y);
+    return {Vec4(x * scale.x, 0.0f), Vec4(y * scale.y, 0.0f), Vec4(z * scale.z, 0.0f), Vec4(position, 1.0f)};
 }
 
 Pose poseFromMatrix(const Mat4& matrix)
