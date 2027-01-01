@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "kay/bake/LightmapImage.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "kay/core/Assert.h"
@@ -136,6 +137,64 @@ private:
     std::vector<bool> m_isWaiting; // is in a ring already
 };
 
+// A texel whose neighbors have found a light with more paths than these, on average, has not missed it by
+// chance: that happens to one in e^6 = 403.
+constexpr f32 kMostPathsMissed = 6.0f;
+
+// Makes Lit the texels that are Dark only by chance. `litPaths`: TexelLight::litPaths of each texel of the
+// page.
+void lightMissedTexels(LightmapImage& image, std::span<const u32> litPaths)
+{
+    if (std::ranges::find(image.states, TexelState::Dark) == image.states.end())
+    {
+        return;
+    }
+    const LightmapCharts charts = findCharts(image);
+    std::vector<std::pair<usize, Vec3>> missed; // with the direction of the light around them
+    for (u32 y = 0; y < image.height; ++y)
+    {
+        for (u32 x = 0; x < image.width; ++x)
+        {
+            const usize index = usize{y} * image.width + x;
+            if (image.states[index] != TexelState::Dark)
+            {
+                continue;
+            }
+            f32 texels = 0.0f;
+            f32 paths = 0.0f;
+            f32 brightness = 0.0f;
+            Vec3 direction(0.0f);
+            const u32 lastRow = std::min(y + kLightmapFillReach, image.height - 1);
+            const u32 lastColumn = std::min(x + kLightmapFillReach, image.width - 1);
+            for (u32 row = y - std::min(y, kLightmapFillReach); row <= lastRow; ++row)
+            {
+                for (u32 column = x - std::min(x, kLightmapFillReach); column <= lastColumn; ++column)
+                {
+                    const usize other = usize{row} * image.width + column;
+                    if (image.states[other] == TexelState::Lit &&
+                        charts.texels[other] == charts.texels[index])
+                    {
+                        const f32 weight = luminance(image.light[other]);
+                        texels += 1.0f;
+                        paths += static_cast<f32>(litPaths[other]);
+                        brightness += weight;
+                        direction += image.direction[other] * weight;
+                    }
+                }
+            }
+            if (texels > 0.0f && paths <= kMostPathsMissed * texels)
+            {
+                missed.emplace_back(index, brightness > 0.0f ? direction / brightness : Vec3(0.0f));
+            }
+        }
+    }
+    for (const auto& [index, direction] : missed)
+    {
+        image.states[index] = TexelState::Lit;
+        image.direction[index] = direction;
+    }
+}
+
 } // namespace
 
 f32 luminance(const Vec3& color)
@@ -192,6 +251,7 @@ LightmapImage buildLightmapImage(const LightmapSize& size, std::span<const Light
     image.light.assign(count, Vec3(0.0f));
     image.direction.assign(count, Vec3(0.0f));
     image.states.assign(count, TexelState::Free);
+    std::vector<u32> litPaths(count, 0);
     for (usize i = 0; i < texels.size(); ++i)
     {
         KAY_ASSERT(texels[i].x < size.width && texels[i].y < size.height);
@@ -203,13 +263,15 @@ LightmapImage buildLightmapImage(const LightmapSize& size, std::span<const Light
         }
         if (light[i].direct == Vec3(0.0f) && light[i].indirect == Vec3(0.0f))
         {
-            image.states[index] = TexelState::Dark; // not even one path has found a light
+            image.states[index] = TexelState::Dark;
             continue;
         }
         image.states[index] = TexelState::Lit;
         image.light[index] = light[i].indirect;
         image.direction[index] = light[i].indirectDirection;
+        litPaths[index] = light[i].litPaths;
     }
+    lightMissedTexels(image, litPaths);
     return image;
 }
 

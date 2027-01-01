@@ -105,6 +105,9 @@ struct TexelLight
     // PathTracerSettings::gap. Near 0 for a texel where somebody could be; near 1 for one inside a wall, or
     // behind a piece of furniture that stands against it, whose light means nothing.
     f32 insideFraction = 0.0f;
+    // How many of its paths have found a light. Few: `indirect` is rough, and another texel as lit as this
+    // one can have found none (buildLightmapImage).
+    u32 litPaths = 0;
 };
 
 // Computes the light a little at a time, so that a program goes on drawing meanwhile:
@@ -132,7 +135,7 @@ public:
     PathTracer(const PathTracer&) = delete;
     PathTracer& operator=(const PathTracer&) = delete;
 
-    // Starts again with other texels, for example those of the next page: 84 bytes of video memory each.
+    // Starts again with other texels, for example those of the next page: 88 bytes of video memory each.
     // False, after logging why, when there is no room for them.
     [[nodiscard]] bool begin(std::span<const LightmapTexel> texels);
     // One dispatch, of about `maxRays` rays, that goes on toward `samples` samples for each texel; nothing

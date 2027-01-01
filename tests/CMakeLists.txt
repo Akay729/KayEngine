@@ -19,6 +19,7 @@ add_executable(kay-tests
     audio/SoundStreamTests.cpp
     bake/BakeCommandTests.cpp
     bake/Bc6hEncoderTests.cpp
+    bake/CornellTests.cpp
     bake/DenoiserTests.cpp
     bake/LevelLightmapTests.cpp
     bake/LightmapAtlasTests.cpp
@@ -311,14 +312,23 @@ if(TARGET kay-content)
     set(kay_package_tests kay-package-check)
 endif()
 
-# The level that the tests read is what the script makes. Without Python 3 the check is not there: the file is.
+# The level and the Cornell box that the tests read are what the scripts make. Without Python 3 the checks are
+# not there: the files are.
+# kay_add_generated_file_test(<entry> <script> <file> <argument of the script>...)
 find_package(Python3 COMPONENTS Interpreter)
+function(kay_add_generated_file_test entry script file)
+    cmake_path(GET file FILENAME name)
+    add_test(NAME ${entry}
+        COMMAND "${CMAKE_COMMAND}" "-DKAY_PYTHON=${Python3_EXECUTABLE}" "-DKAY_SCRIPT=${script}"
+            "-DKAY_ARGUMENTS=${ARGN}" "-DKAY_FILE=${CMAKE_CURRENT_SOURCE_DIR}/${file}"
+            "-DKAY_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/${name}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckGeneratedFile.cmake")
+endfunction()
 if(Python3_Interpreter_FOUND)
-    add_test(NAME kay-test-level
-        COMMAND "${CMAKE_COMMAND}" "-DKAY_PYTHON=${Python3_EXECUTABLE}"
-            "-DKAY_SCRIPT=${PROJECT_SOURCE_DIR}/content/scenes/make_test_level.py"
-            "-DKAY_LEVEL=${CMAKE_CURRENT_SOURCE_DIR}/scene/data/level.glb"
-            "-DKAY_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/level.glb" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckTestLevel.cmake")
+    kay_add_generated_file_test(kay-test-level "${PROJECT_SOURCE_DIR}/content/scenes/make_test_level.py"
+        scene/data/level.glb --plain --rooms 6)
+    kay_add_generated_file_test(kay-test-cornell "${CMAKE_CURRENT_SOURCE_DIR}/bake/data/make_cornell.py"
+        bake/data/cornell.glb)
 endif()
 
 # Cases that need a changed environment: skipped in the normal run, each one run in an entry of its own.

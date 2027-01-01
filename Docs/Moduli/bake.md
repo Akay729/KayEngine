@@ -1,6 +1,6 @@
 # bake
 
-> **Stato: in costruzione (M14).** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Lo si lancia da riga di comando o [dall'editor](editor.md#calcolare-le-lightmap). Manca il confronto con un'immagine salvata.
+> **Stato: parziale.** `kay-bake` calcola le lightmap di un livello e le salva accanto a lui; `kay-cook` le mette tra i contenuti del gioco, che le mostra ([render](render.md#le-lightmap)). Lo si lancia da riga di comando o [dall'editor](editor.md#calcolare-le-lightmap) (M14). Le sonde, che danno la luce a ciò che si muove e i riflessi, arrivano con M15.
 
 | | |
 | --- | --- |
@@ -157,6 +157,7 @@ const auto light = tracer->readLight(); // un TexelLight per ogni texel
 | `indirect` | I rimbalzi della luce di tutte le lampade, le superfici che emettono, il cielo. È una media di campioni, con un rumore che si dimezza ogni volta che i campioni quadruplicano |
 | `directDirection`, `indirectDirection` | Da dove arriva in media ognuna delle due; il vettore è corto quando la luce viene da tutte le parti |
 | `insideFraction` | Quanti raggi vedono per primo il retro di un solido, o qualcosa a meno di `gap`. Vicino a 1, il texel è dentro un muro, sotto un mobile o in una fessura: nessuno lo può vedere, e la sua luce non vale niente |
+| `litPaths` | Quanti campioni hanno trovato una luce. Se sono pochi, un texel accanto può non averne trovata per caso: lo usa `buildLightmapImage` |
 
 **Le impostazioni** (`PathTracerSettings`):
 
@@ -205,10 +206,12 @@ if (denoiser->denoise(image)) // la sola luce indiretta: quella delle lampade no
 
 | Stato | Cosa vuol dire |
 | --- | --- |
-| `Lit` | Il texel ha una luce sua |
+| `Lit` | Il texel ha una luce sua, che può essere zero per caso |
 | `Dark` | Il texel ha una superficie, e non ci arriva nessuna luce |
 | `Hidden` | La superficie è dentro qualcos'altro o in una fessura (`insideFraction` oltre 0,5), e la sua luce non vale niente |
 | `Free` | Nessuna superficie lo tocca |
+
+**Zero per caso, o buio davvero?** Un pannello piccolo lo trova un raggio ogni tanto: con pochi campioni molti texel non lo incontrano mai, e altri lo incontrano più del dovuto. La media è giusta solo se si contano tutti, anche gli zeri. `buildLightmapImage` guarda quindi i texel attorno, entro 4 e sullo stesso pezzo: se hanno trovato luce con pochi campioni, in media non più di 6 (`litPaths`), lo zero è un caso e il texel è `Lit`. Se l'hanno trovata con molti, o con nessuno, lì la luce non arriva: il texel è `Dark`.
 
 **Il denoiser** è la rete di Open Image Denoise fatta per le lightmap. Lavora sulla CPU, con thread suoi. I pezzi di superficie (*chart*) stanno a due o tre texel l'uno dall'altro, e da sola la rete porterebbe la luce di uno molto chiaro in quello buio accanto: per questo ogni pezzo si divide prima per la sua luce media, e si rimoltiplica dopo.
 
@@ -292,7 +295,7 @@ Il path tracer, sulla Radeon dello stesso processore con le ray query emulate da
 | Luce diretta | 59 ms | 115 ms |
 | Un campione per ogni texel | 764 ms | 599 ms |
 
-Nella stanza `kay-bake` finisce in 194 secondi con 256 campioni, circa 13 minuti con 1.024. La RTX 4060 ha l'hardware per i raggi ed è da misurare, non prima del 6 gennaio 2027.
+Nella stanza `kay-bake` finisce in 194 secondi con 256 campioni, circa 13 minuti con 1.024. Per il livello di prova, tutte e tre le pagine, con 256 bastano 7 minuti (425 secondi), e il file è di 19 MB. La RTX 4060 ha l'hardware per i raggi ed è da misurare, non prima del 6 gennaio 2027.
 
 La stanza ha le pareti chiare, e la luce vi rimbalza a lungo. Con i rimbalzi fissi bisogna scegliere tra buio e lentezza; con `sureBounces` no:
 
@@ -312,9 +315,21 @@ Il rumore e le cuciture, sulla pagina della stanza, con la sola luce che va nell
 | 256 | 16,2% | 11,0% | 10,6% | 12,1% | 0,5% |
 
 - **Il riferimento ha anche lui un rumore**, metà di quello di 256 campioni: gli errori veri sono più bassi di così, e l'ultima riga è quasi tutta rumore suo.
+- **Sono misure di M14.3**, fatte prima di contare anche i texel che non hanno trovato luce per caso ([Dal rumore all'immagine](#dal-rumore-allimmagine)). Nella stanza la differenza si vede solo con pochi campioni: con 16 la luce media era più alta del 17%, con 1.024 l'immagine è la stessa.
 - **Il filtro conta sui pezzi piccoli.** Con 256 campioni, contro un riferimento di 4.096, quelli fino a 128 texel passano da un errore dell'11–13% a uno del 9–10%. Sulle pareti non cambia quasi niente: lì basta la rete.
 - **Una cucitura su quattro** differisce di più della metà anche nel riferimento: sono pezzi minuscoli, o accanto a una lampada, dove un texel copre mezza superficie. Chiuderle cambia quei texel, e solo loro: la mediana resta all'11%.
 - **Dividere ogni pezzo per la sua luce media** nella stanza conta poco: con 64 campioni l'errore ai bordi scende dal 24,2% al 23,6%. Serve dove un pezzo molto chiaro sta accanto a uno buio.
+
+**Un pannello luminoso chiede più campioni di una lampada.** I raggi puntano dritti alle lampade, mentre un pannello lo trovano per caso. Nella scatola di Cornell, illuminata solo da un pannello di 50×40 cm, l'immagine si allontana così da quella con 4.096 campioni, in livelli su 255:
+
+| Campioni | Differenza media |
+| --- | --- |
+| 16 | 16,3 |
+| 64 | 5,7 |
+| 256 | 3,2 |
+| 1.024 | 1,6 |
+
+Con pochi campioni restano macchie larghe, ma la luce in tutto è quella giusta. Dove si può, conviene che la luce di un pannello la dia una lampada, e che l'oggetto abbia `bakeEmission` spento: è ciò che fanno le plafoniere del livello di prova.
 
 Tempi per quella pagina, dopo i raggi:
 
@@ -347,6 +362,7 @@ Con i soli modi a una sfumatura il tempo scende a 0,25 s, ma il texel peggiore s
 - **la fornace:** una scatola chiusa, tutta uguale, dove una formula dice la luce dopo ogni rimbalzo;
 - una lampada puntiforme, una spot e una direzionale su un pavimento, e l'ombra di uno schermo;
 - un quadrato luminoso visto da sotto, e il rumore che si dimezza con il quadruplo dei campioni;
+- un quadrato piccolo, che pochi raggi trovano: con 16 campioni la luce media è quella di 256;
 - due lampade che illuminano un pavimento, visto da chi dà loro le spalle;
 - una lampada con e senza paralume: la luce della stanza deve essere la stessa;
 - i modi delle lampade, e un oggetto luminoso che non conta;
@@ -355,6 +371,8 @@ Con i soli modi a una sfumatura il tempo scende a 0,25 s, ma il texel peggiore s
 `tests/bake/LightmapImageTests.cpp`, `DenoiserTests.cpp` e `LightmapSeamsTests.cpp` controllano il resto su pagine piccole: un rumore noto, un pezzo cento volte più chiaro di quello accanto, una cucitura tra due quadrati. La luce del path tracer con 16 campioni, dopo il denoiser, sta entro l'8% da quella con 1.024.
 
 `tests/bake/BakeCommandTests.cpp` fa il giro intero su un livello piccolo: lo cuoce, ne calcola le lightmap, lo ricuoce e le legge come farà il gioco. Controlla anche che con `--background` il file sia identico. `tests/editor/LevelBakeTests.cpp` fa lo stesso giro dall'editor, con i programmi veri.
+
+`tests/bake/CornellTests.cpp` confronta con un'immagine salvata tutto il percorso, dal file glTF al disegno del gioco. La scena è la scatola di Cornell, che `tests/bake/data/make_cornell.py` genera: una parete rossa, una verde, due blocchi e un pannello luminoso, senza lampade. Il test la calcola con 1.024 campioni e la confronta con `cornell.png`, fatta con 4.096: in media può differire di meno di 2 livelli su 255, e un pixel su 200 di più di 16. Oggi differisce di 1,6, sulla Radeon emulata come su llvmpipe. Chi cambia la luce di proposito rifà l'immagine con i comandi scritti in cima al test, e la guarda prima di accettarla.
 
 `tests/bake/LightmapFilterTests.cpp` prova il filtro su una parete fatta di assi larghe due texel, sparse sulla pagina: il rumore scende a un sesto, un confine netto resta, e una lucciola non perde luce né la fa passare dall'altra parte del muro.
 
@@ -375,5 +393,4 @@ Su una GPU AMD senza l'hardware per i raggi servono le ray query emulate: `ctest
 | Funzione | Quando |
 | --- | --- |
 | La prova sulla RTX 4060 | Non prima del 6 gennaio 2027 |
-| Il calcolo dall'editor | M14.4 |
 | Le sonde di irradianza e di riflessione | M15 |

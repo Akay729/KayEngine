@@ -28,7 +28,7 @@ namespace
 {
 
 // Goes up when the same level gives another light: then the lightmaps are not up to date any more.
-constexpr u32 kBakeVersion = 1;
+constexpr u32 kBakeVersion = 2;
 constexpr f64 kSecondsBetweenReports = 10.0;
 constexpr f64 kSecondsBetweenCalls = 0.25; // of BakeOptions::onProgress
 constexpr f64 kBackgroundStep = 0.025;     // LevelBakerDesc::stepSeconds with BakeOptions::background

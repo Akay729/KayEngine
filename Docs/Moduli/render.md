@@ -1031,6 +1031,7 @@ Chi legge i file cotti di un livello non scrive questo codice: c'è [`game::stre
 | "GBuffer" | 2,03 ms | 2,49 ms | +0,46 |
 | "Lighting" | 1,02 ms | 1,06 ms | +0,04 |
 
+- Nel livello di prova, 841 oggetti in tre pagine, il costo è simile: 0,57 ms in più in "GBuffer" (da 1,80 a 2,37) e 0,03 in "Lighting" (da 0,79 a 0,82).
 - Una pagina da 2048 occupa 8 MiB di memoria video, e il target `indirect` 3,5 MiB a 1280×720.
 - **Un frame senza lightmap non paga niente:** usa altre pipeline, e il target non c'è.
 - **Quattro byte per pixel bastano:** con `Rgba16Float` il costo sarebbe 0,88 ms invece di 0,50. La differenza nell'immagine arriva a 3 livelli su 255, e senza esasperare il contrasto non si vede.

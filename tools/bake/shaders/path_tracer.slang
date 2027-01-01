@@ -27,7 +27,7 @@ struct Texel
     uint yAndCoverage;
 };
 
-// The sums of a texel. Scalar layout, 52 bytes: mirrored by GpuTexelSums in tools/bake/src/PathTracer.cpp.
+// The sums of a texel. Scalar layout, 56 bytes: mirrored by GpuTexelSums in tools/bake/src/PathTracer.cpp.
 struct TexelSums
 {
     float3 direct;            // lux
@@ -35,6 +35,7 @@ struct TexelSums
     float3 indirect;          // of the samples, lux
     float3 indirectDirection; // as directDirection
     uint insideCount;         // paths whose first surface shows its back, or is nearer than PushConstants::gap
+    uint litCount;            // paths that have found a light
 };
 
 // A part of a mesh: a geometry of its acceleration structure. Mirrored by GpuRayPart.
@@ -468,6 +469,7 @@ void csIndirect(uint3 id : SV_DispatchThreadID)
         let illuminance = radiance * kPi;
         sums.indirect += illuminance;
         sums.indirectDirection += firstDirection * luminanceOf(illuminance);
+        sums.litCount += any(illuminance > 0.0) ? 1 : 0;
     }
     gPush.sums[index] = sums;
 }

@@ -13,6 +13,7 @@
 
 #include "BakeCommand.h"
 #include "ScopedLogLevel.h"
+#include "bake/RayQueries.h"
 #include "cook/ContentFixture.h"
 #include "kay/assets/CookedAssets.h"
 #include "kay/assets/CookedIndex.h"
@@ -32,30 +33,11 @@ using kay::usize;
 using kay::bake::BakeReport;
 using kay::tests::Content;
 using kay::tests::ExpectedErrors;
+using kay::tests::hasRayQueries;
 using kay::tests::importTestLevel;
 using kay::tests::kLevelPath;
 using kay::tests::saveLevel;
 using kay::tests::sourceLevel;
-
-namespace
-{
-
-[[nodiscard]] bool hasRayQueries()
-{
-    kay::rhi::DeviceDesc desc;
-    desc.applicationName = "kay-tests";
-    desc.rayQueries = true;
-    const std::optional<kay::rhi::Device> device = kay::rhi::Device::create(desc);
-    REQUIRE(device.has_value());
-    if (!device->rayQueriesSupported())
-    {
-        MESSAGE("no ray queries on " << device->gpuInfo().name << ": nothing is checked");
-        return false;
-    }
-    return true;
-}
-
-} // namespace
 
 TEST_CASE("bake::bakeLevel: the lightmaps of a level, from its cooked files to those of the game")
 {

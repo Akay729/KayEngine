@@ -2,7 +2,7 @@
 
 Tutto ciò che si potrebbe rendere più veloce o più piccolo, con quanto costa oggi, le soluzioni possibili, il guadagno atteso e come controllarlo. Qui si annota. Si applica quando il progetto lo decide, una voce alla volta.
 
-Ultimo aggiornamento: 1º gennaio 2027, con M14.3 (le lightmap salvate).
+Ultimo aggiornamento: 1º gennaio 2027, con M14.4 (le lightmap nel gioco e nell'editor).
 
 - [Come si usa](#come-si-usa)
 - [Come si misura](#come-si-misura)
@@ -675,6 +675,7 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
   2. fermarsi prima nei texel che hanno già poco rumore;
   3. leggere i colori delle superfici da un livello piccolo delle texture, invece che dal più grande, tranne per i buchi delle maschere;
   4. strutture più piccole con la compattazione: oggi quelle della stanza sono 112 MiB.
+  5. raggi che puntano alle superfici luminose, come oggi alle lampade: oggi un cammino le trova per caso. Nella scatola di Cornell, illuminata da un pannello di 50×40 cm, con 256 campioni l'immagine è ancora a 3,2 livelli su 255 da quella con 4.096, e con 1.024 a 1,6 (misurato il 1º gennaio 2027). Serve un elenco dei triangoli che emettono, scelti in base a quanta luce danno, e la stessa luce non va contata due volte quando un cammino li trova anche da sé.
 - **Provato e scartato:** far partire una parte dei cammini dalle lampade invece che dai texel. La luce in media è la stessa, ma a parità di tempo il rumore è più alto.
 - **Quando:** dopo la misura sulla RTX 4060. Il denoiser c'è da M14.3: con lui servono 1.024 campioni perché gli aloni spariscano, o quasi.
 

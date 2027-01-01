@@ -23,7 +23,7 @@ namespace
 {
 
 // A page drawn with letters, a row for each line: '.' no surface, '#' a hidden texel, a digit a texel with as
-// many lux, from above: none is a dark one.
+// many lux, from above, which `litPaths` paths have found: 0 is one that no path has given a light.
 struct Page
 {
     u32 width = 0;
@@ -31,7 +31,7 @@ struct Page
     std::vector<LightmapTexel> texels;
     std::vector<TexelLight> light;
 
-    explicit Page(const std::vector<std::string_view>& rows)
+    explicit Page(const std::vector<std::string_view>& rows, u32 litPaths = 1000)
         : width(static_cast<u32>(rows.front().size())), height(static_cast<u32>(rows.size()))
     {
         for (u32 y = 0; y < height; ++y)
@@ -51,6 +51,7 @@ struct Page
                 value.insideFraction = letter == '#' ? 0.9f : 0.1f;
                 value.indirect = Vec3(letter == '#' ? 1000.0f : static_cast<f32>(letter - '0'));
                 value.indirectDirection = Vec3(0.0f, 1.0f, 0.0f);
+                value.litPaths = letter == '0' ? 0 : litPaths;
             }
         }
     }
@@ -160,6 +161,51 @@ TEST_CASE("bake::LightmapImage: where no light comes, only the edge takes that o
     // Between the black floor and the other chart there is something of both, and nothing on the floor.
     CHECK(luxAt(image, 12, 0) == 4.5f);
     CHECK(luxAt(image, 11, 1) == 0.0f);
+}
+
+TEST_CASE("bake::LightmapImage: a texel whose light was missed by chance counts as black")
+{
+    // The same page, which hardly any path has given a light, then nearly all.
+    const std::vector<std::string_view> rows = {"900000000.0", "006000000.0", "00#000000.0"};
+    const LightmapImage seldom = Page(rows, 2).image();
+    // All those within reach of one with a light: the black is part of the average.
+    for (u32 x = 0; x < 9; ++x)
+    {
+        CAPTURE(x);
+        const bool isNear = x <= 2 + kay::bake::kLightmapFillReach;
+        CHECK((seldom.states[x] == (isNear ? TexelState::Lit : TexelState::Dark)));
+        CHECK(luxAt(seldom, x, 0) == (x == 0 ? 9.0f : 0.0f));
+        // Where the light would have come from is what the others say.
+        CHECK(seldom.direction[x].y == doctest::Approx(isNear ? 1.0f : 0.0f));
+    }
+    CHECK((seldom.states[24] == TexelState::Hidden));
+    // Another chart, as near as it is, says nothing.
+    CHECK((seldom.states[10] == TexelState::Dark));
+
+    const LightmapImage often = Page(rows, 1000).image();
+    for (u32 x = 1; x < 9; ++x)
+    {
+        CAPTURE(x);
+        CHECK((often.states[x] == TexelState::Dark));
+    }
+}
+
+TEST_CASE("bake::LightmapImage: the shadow of a lamp in the open is black up to its edge")
+{
+    // No path finds a light: there is only what comes straight from the lamp, on the first three texels.
+    Page page({"00000000"});
+    for (usize i = 0; i < 3; ++i)
+    {
+        page.light[i].direct = Vec3(5.0f);
+    }
+    LightmapImage image = page.image();
+    kay::bake::addDirectLight(image, page.texels, page.light);
+    kay::bake::fillLightmap(image);
+    for (u32 x = 0; x < image.width; ++x)
+    {
+        CAPTURE(x);
+        CHECK(luxAt(image, x, 0) == (x < 3 ? 5.0f : 0.0f));
+    }
 }
 
 TEST_CASE("bake::findCharts: the texels that touch, also by a corner, are one chart")

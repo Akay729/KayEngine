@@ -38,8 +38,9 @@ struct GpuTexelSums
     math::Vec3 indirect{0.0f};
     math::Vec3 indirectDirection{0.0f};
     u32 insideCount = 0;
+    u32 litCount = 0;
 };
-static_assert(sizeof(GpuTexelSums) == 52, "must match TexelSums in path_tracer.slang");
+static_assert(sizeof(GpuTexelSums) == 56, "must match TexelSums in path_tracer.slang");
 
 struct GpuRayPart
 {
@@ -522,6 +523,7 @@ std::optional<std::vector<TexelLight>> PathTracer::readLight()
             light.indirect = sum.indirect * scale;
             light.indirectDirection = averageDirection(sum.indirectDirection, sum.indirect);
             light.insideFraction = static_cast<f32>(sum.insideCount) * scale;
+            light.litPaths = sum.litCount;
         }
     }
     return lights;

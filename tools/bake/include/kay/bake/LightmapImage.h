@@ -25,7 +25,7 @@ enum class TexelState : u8
     Free,   // no surface touches it
     Hidden, // a surface does, inside something else or in a gap: nobody can see it, its light means nothing
     Dark,   // a surface does, and no light comes there
-    Lit,
+    Lit,    // it has a light, which can be 0 by chance: see buildLightmapImage
 };
 
 // The size of a page, and for each of its texels, row by row, what TexelLight says of it.
@@ -62,6 +62,11 @@ inline constexpr u32 kLightmapFillReach = kLightmapBlockSide;
 // The light that is not straight from the lamps (TexelLight::indirect) of a page `size` large. `texels` are
 // those of the page (LightmapGBuffer::pages), and `light` has one for each. The texels that are not Lit are
 // black: see fillLightmap.
+//
+// A texel without light is Dark where those around it have found one with many paths, or with none: there, no
+// light comes. Where they have found it with few, as that of a small panel, this one has missed it by chance:
+// it is Lit, with a light of 0. Others have found more than their part, and only with all of them is the
+// average right.
 [[nodiscard]] LightmapImage buildLightmapImage(const LightmapSize& size,
                                                std::span<const LightmapTexel> texels,
                                                std::span<const TexelLight> light);

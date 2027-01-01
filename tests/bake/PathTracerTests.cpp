@@ -411,6 +411,56 @@ TEST_CASE("bake::PathTracer: a square that emits light gives what the formula sa
     checkNoMessages(*device);
 }
 
+TEST_CASE("bake::PathTracer: a small light that few paths find is as bright with few samples as with many")
+{
+    std::optional<kay::rhi::Device> device = createRayDevice();
+    if (!device)
+    {
+        return;
+    }
+    Model lamp({colored(Vec3(0.0f), Vec3(100.0f))});
+    addQuad(lamp.mesh(), {-0.1f, 1.0f, -0.1f}, {0.2f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.2f}, 0);
+    // Of one path, whose directions follow the cosine: that it meets the square.
+    const f64 chance = underSquare(0.1, 1.0) / f64{kPi};
+
+    constexpr u16 kSide = 64;
+    Work work;
+    work.texels = texelsAt(Vec3(0.0f), {0.0f, 1.0f, 0.0f}, kSide);
+    work.settings.bounces = 1;
+    for (const u32 samples : {16u, 256u})
+    {
+        CAPTURE(samples);
+        work.samples = samples;
+        const std::vector<TexelLight> lights = lightOf(*device, lamp.asset, work);
+        f64 paths = 0.0;
+        for (const TexelLight& light : lights)
+        {
+            paths += light.litPaths;
+        }
+        paths /= static_cast<f64>(lights.size());
+        // The more they all find, the closer they are: a few hundred with 16 samples.
+        const doctest::Approx expected = doctest::Approx(chance * samples).epsilon(0.48 / std::sqrt(samples));
+        CHECK(paths == expected);
+
+        // What the filters and the denoiser take for the light of the page: with 16 samples four texels out
+        // of five have none, and without those the others would be five times as bright.
+        const LightmapImage image = kay::bake::buildLightmapImage({kSide, kSide}, work.texels, lights);
+        f64 sum = 0.0;
+        u32 lit = 0;
+        for (usize i = 0; i < image.light.size(); ++i)
+        {
+            if (image.states[i] == kay::bake::TexelState::Lit)
+            {
+                sum += f64{image.light[i].x};
+                ++lit;
+            }
+        }
+        CHECK(lit > 0.99 * static_cast<f64>(image.light.size()));
+        CHECK(sum / lit / (100.0 * f64{kPi}) * samples == expected);
+    }
+    checkNoMessages(*device);
+}
+
 TEST_CASE(
     "bake::PathTracer: a lamp lights what it does not see, and its light is the same however it is split")
 {

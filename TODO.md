@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è in corso sul branch `m14`: M14.1, le UV delle lightmap e l'atlante, è fatta, e così M14.2, le ray query e il path tracer, tranne le prove sulla RTX 4060; anche M14.3 è fatta: denoiser, cuciture, compressione, e il programma `kay-bake` che salva le lightmap di un livello. Di M14.4 sono fatti i modi delle luci e le lightmap nel gioco e il calcolo dall'editor; manca il confronto con un'immagine salvata. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 1º gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa sul branch `m14`, da unire a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -102,7 +102,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M14 | M14.1 UV delle lightmap e atlante | fatta il 1º gennaio 2027 |
 | | M14.2 Strutture di accelerazione e path tracer | fatto, tranne la prova sulla RTX 4060 |
 | | M14.3 Denoiser, cuciture e compressione | fatto, tranne la prova sulla RTX 4060 |
-| | M14.4 Lightmap a runtime e calcolo dall'editor | in corso |
+| | M14.4 Lightmap a runtime e calcolo dall'editor | fatto, tranne la prova sulla RTX 4060 |
 | M15 | M15.1 Sonde di irradianza | da fare |
 | | M15.2 Sonde di riflessione | da fare |
 | | M15.3 Streaming delle texture per mip | da fare |
@@ -5954,7 +5954,7 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 
 ### M14.4 · Lightmap a runtime e calcolo dall'editor (chiude M14)
 
-**Stato:** in corso dal 1º gennaio 2027
+**Stato:** fatta il 1º gennaio 2027, tranne la prova sulla RTX 4060
 
 **Obiettivo.** Il pass "GBuffer" legge le lightmap e ne scrive la luce indiretta, al posto della luce ambiente uniforme di M5.2. L'editor ha un pannello "Bake" con avanzamento, anteprima e annullamento.
 
@@ -5982,7 +5982,8 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 - [x] `render`: lightmap nel pass "GBuffer", modi delle luci nel pass "Lighting", vista di debug "Lightmap".
 - [x] Editor: pannello "Bake" (la finestra "Lightmaps").
 - [x] `kay-bake` a riga di comando (fatto in M14.3), con i modi delle luci.
-- [ ] Misure del calcolo nella stanza, sulla RTX 4060 e, se le ray query ci sono, sulla 610M.
+- [x] Misure del calcolo nella stanza e nel livello di prova, sulla Radeon del Ryzen 3 5300U con le ray query emulate.
+- [ ] Le stesse misure sulla RTX 4060, non prima del 6 gennaio 2027. La 610M non c'è più.
 
 **Test**
 
@@ -6021,6 +6022,15 @@ Il baker è una libreria degli strumenti, `tools/bake/` (`kay::bake`), usata dal
 - **I modelli ricotti si ricaricano** quando si riapre un livello: prima restavano quelli vecchi, e con le lightmap nuove i texel non sarebbero al loro posto.
 - La densità e la dimensione delle pagine del livello si cambiano ancora solo nel file: servirà una finestra per le impostazioni del livello.
 - Da provare: la finestra con un mouse vero, e la RTX 4060.
+
+*1º gennaio 2027, quarta parte: la scatola di Cornell e le misure.*
+
+- **Il test** (`tests/bake/CornellTests.cpp`) importa, cuoce, calcola e disegna una scena che uno script genera, illuminata solo da un pannello. L'immagine salvata ha 4.096 campioni, il test 1.024: differiscono di 1,6 livelli su 255. Sulla Radeon dura un secondo, su llvmpipe sette.
+- **Un errore di M14.2, trovato e corretto.** Con pochi campioni l'immagine era troppo chiara: 450 lx di media con 16 campioni, 177 con 64, 116 con 1.024 in su. Un texel senza luce si scartava come buio, anche quando i suoi raggi avevano mancato il pannello per caso, e la media si faceva solo sugli altri. Ora `TexelLight::litPaths` conta i campioni che hanno trovato luce, e `buildLightmapImage` distingue i due casi: 113, 116 e 116 lx.
+- **Nella stanza** la luce viene dalle lampade, a cui i raggi puntano dritti, e l'errore era più piccolo: il 17% con 16 campioni. Con 1.024 le sei viste confrontate differiscono in media dello 0,015%. Le lightmap già fatte risultano comunque vecchie (`kBakeVersion` 2).
+- **Le superfici luminose del livello di prova** sono a posto: le 55 che stanno attorno a una lampada hanno `bakeEmission` spento dalla prima parte.
+- **Misure:** il livello di prova si calcola in 7 minuti con 256 campioni, e costa 0,60 ms nel gioco.
+- Le scene generate dagli script hanno un controllo in comune, `tests/CheckGeneratedFile.cmake`.
 
 ---
 
