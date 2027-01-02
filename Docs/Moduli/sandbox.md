@@ -112,8 +112,11 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--shadow-map LATO` | Il lato della shadow map: `512`, `1024` o `2048` (il default). Con `-single` in fondo la filtra con un confronto solo invece che con 3 × 3: `1024-single`. Serve a misurarne il costo; il pannello li cambia |
 | `--camera X,Y,Z` o `--camera X,Y,Z,YAW,PITCH` | Da dove parte la camera, in metri, e dove guarda, in gradi: `0,0`, il default, è verso -Z; uno yaw positivo gira a sinistra, un pitch positivo guarda in alto (da −89 a 89). Il pannello e il log mostrano la camera in questa forma, da copiare. Serve a misurare e a catturare sempre la stessa vista |
 | `--camera-move X,Y,Z` o `--camera-move X,Y,Z,YAW` | Sposta la camera di tanto a ogni frame, disegnato o no, in metri lungo gli assi della scena, e la gira di YAW gradi a sinistra. Con `--frames` ogni prova finisce nello stesso punto: serve a catture e misure con la camera in movimento, come la vista `velocity` (con `0,0,0,0.2` il centro dell'immagine si sposta di 2,2 pixel per frame) e la TAA. Con `--player` è chi cammina ad andare da quella parte, alla sua velocità e finché i muri lo lasciano |
+| `--camera-path FILE` | Muove la camera lungo un [percorso](#un-percorso-della-camera) registrato ed esce alla fine. Ogni frame vale un sessantesimo di secondo, per la camera e per il gioco. Ogni volta disegna le stesse immagini. Esce con codice 1 se il file manca o non è un percorso. Non va con `--camera-move`, `--player` e `--record-path` |
+| `--record-path FILE` | All'uscita scrive in FILE la strada che ha fatto la camera |
+| `--csv FILE` | Con `--frames` o `--camera-path`: all'uscita scrive in FILE i [numeri della prova](#un-percorso-della-camera), tempi, memoria e GPU |
 | `--player first` o `--player third` | Parte camminando, in prima o in terza persona, come con P. Esce con codice 1 se sotto la camera nessuno può stare in piedi |
-| `--spin GRADI` | Fa girare ogni oggetto della scena su sé stesso, di quei gradi al secondo (da −3600 a 3600; positivi a sinistra, visti dall'alto), attorno alla verticale che passa per il centro del suo box. Gira a [passo fisso](game.md), quindi la sezione ["Game"](#la-sezione-game) lo ferma e lo rallenta. Con `--copies 20000` misura quanto costano gli oggetti in movimento. Con `--capture` ogni frame vale un passo, qualunque sia la sua durata, così due catture si confrontano |
+| `--spin GRADI` | Fa girare ogni oggetto della scena su sé stesso, di quei gradi al secondo (da −3600 a 3600; positivi a sinistra, visti dall'alto), attorno alla verticale che passa per il centro del suo box. Gira a [passo fisso](game.md), quindi la sezione ["Game"](#la-sezione-game) lo ferma e lo rallenta. Con `--copies 20000` misura quanto costano gli oggetti in movimento. Con `--capture` o `--camera-path` ogni frame vale un passo, qualunque sia la sua durata, così due catture si confrontano |
 | `--window LARGHEZZAxALTEZZA` | Apre la finestra di quella dimensione, in coordinate della finestra, ogni lato da 320 a 7680 (di default `1280x720`): per esempio `--window 2560x1440` per le misure sulla RTX 4060. Il sistema delle finestre può darne una più piccola: KWin, sul monitor 2560×1440 con il pannello di Plasma, la ferma a 2560×1366. In una [sessione virtuale](#misurare-senza-disturbare-il-desktop) più grande la dà intera |
 | `--threads N` | I thread del job system, compreso il principale, da 1 a 256; di default uno per thread hardware. Decodificano le immagini di una scena (M7.2) e registrano i [pass con molti disegni](render.md#disegni-su-più-thread) (M7.7): con 1 fa tutto il thread principale, per confrontare i tempi. Il log dice quanti sono |
 | `--copies N` | Disegna N volte il cubo (da 1 a 20000) o la griglia di sfere (da 1 a 408, cioè fino a 19992 sfere), affiancati: la scena con migliaia di disegni che serve a misurare la CPU, per esempio con `--threads 1` e poi senza, o con `--set r.recording.parallel=off`. Non vale per un file di `--scene`. All'uscita, le statistiche dicono in quante parti è stato registrato ogni pass |
@@ -388,6 +391,49 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 - Su llvmpipe, che fa il lavoro della GPU sul processore e dà un'idea di una GPU debole, in `release`: "Cube" 1,9 ms al 100%, 1,06 al 50%, 0,78 al 25%; "Output" circa 2,1 ms a ogni risoluzione; "ImGui" 1,3 ms.
 - Sulla Radeon 610M, in `release`, il 14 dicembre 2026: 0,13 ms di CPU e 0,32 di GPU per frame, circa 2500 fps a schermo, e qui il limite è la GPU. "Cube" costa 0,13 ms al 100%, 0,07 al 50% e 0,02 al 25%; "Output" 0,15 ms al 100%, 0,13 al 50% e 0,11 al 25%; "ImGui" 0,03. "Output" era il costo minimo di ogni pass a schermo intero: a 1280×720 vale 0,15 ms, a 2560×1440 si può stimare quattro volte tanto, circa 0,6 ms. Le misure complete sono nelle note di lavoro di M3.6 in [TODO.md](../../TODO.md).
 
+### Un percorso della camera
+
+Due misure si confrontano solo se hanno disegnato le stesse immagini. Un percorso è la strada della camera in un file JSON, che la sandbox ripete sempre uguale:
+
+```sh
+./build/release/bin/kay-sandbox --level room --record-path giro.json            # vola nella stanza, poi chiudi
+./build/release/bin/kay-sandbox --level room --camera-path giro.json --no-vsync --no-interface --csv giro.csv
+```
+
+- **Registrare:** il percorso comincia quando la camera si muove e finisce quando si ferma per l'ultima volta. C'è un punto ogni quarto di secondo. Vale qualunque cosa muova la camera, anche chi cammina con `--player`.
+- **Ripetere:** ogni frame fa avanzare la camera e il gioco di un sessantesimo di secondo, per quanto tempo ci metta davvero, e tra un punto e l'altro la camera segue una curva morbida. Il frame 300 mostra sempre la stessa scena, anche con oggetti che girano: sulla stessa GPU l'immagine è identica a 20 e a 100 fps. Alla fine del percorso la sandbox esce, o prima con `--frames N`, per esempio per guardare con `--capture` che cosa si vede a metà.
+- **Scriverlo a mano:** bastano pochi punti, come in `tests/perf/paths/room.json`. Ogni punto ha i secondi dall'inizio, la posizione in metri e gli angoli in gradi, come li scrive il pannello per `--camera`. Il primo sta a zero secondi.
+
+`--csv FILE` scrive i numeri della prova, con `--frames` o `--camera-path`. Ha tre colonne: che cosa (`measure`), l'unità e il valore.
+
+- **La prova:** versione, commit, GPU, driver, dimensione dell'immagine, numero di frame.
+- **Memoria e avvio:** la memoria di sistema e quella video alla fine, e i secondi dall'avvio alla fine del primo frame (`start`).
+- **I tempi:** per il frame, la CPU, la GPU, ogni pass e le altre serie del log: media, mediana, 95° e 99° percentile, massimo, e la media dell'1% e dello 0,1% dei frame peggiori. Queste due sono gli scatti, che la media di tutti nasconde.
+
+### Il test di prestazioni
+
+Ripete cinque casi e confronta i tempi con quelli salvati per la stessa GPU: dice se una modifica ha rallentato l'engine. Dura circa due minuti e si lancia a computer fermo, sulla build `release`:
+
+```sh
+ctest --test-dir build/release -C perf -R kay-perf --output-on-failure
+```
+
+Il `ctest` normale non lo esegue: con altri programmi che lavorano i numeri non dicono niente.
+
+- **I casi** sono in `tests/perf/cases.json`, e i loro percorsi in `tests/perf/paths/`:
+  - per la GPU, la stanza a 1280×720 e a 1920×1080, e il livello di prova a 1920×1080;
+  - per la CPU, 20.000 cubi in un'immagine piccolissima, fermi (`draws-cpu`) e che girano (`moving-cpu`).
+- **Un caso confronta solo chi è al limite**, la GPU o la CPU. L'altra a ogni frame aspetta, e il sistema la addormenta o la rallenta come vuole: nella stanza la stessa CPU mette 0,38, 0,63 o 0,87 ms per lo stesso lavoro, secondo il minuto. Per questo i tempi della CPU nel CSV di un caso della GPU non si confrontano.
+- **Ogni caso gira tre volte** e di ogni numero conta il migliore, perché ciò che fa il resto del computer può solo rallentare. I casi oltre un limite si ripetono alla fine, dopo tutti gli altri: un disturbo passa, un peggioramento vero resta. Se gli altri programmi stanno usando la CPU, lo dice.
+- **I numeri di riferimento** stanno in `tests/perf/machines/`, un file per GPU. Su una GPU nuova il test non confronta niente e lo dice: il file si crea con il comando qui sotto e va nel repository.
+- **I limiti** (`LIMITS` in `tests/perf/run.py`) dicono di quanto si può peggiorare: 5% sulla mediana della GPU, 10% su quella della CPU, 15% e 35% sui frame peggiori, 2% sulla memoria video, 25% su quella di sistema, che cambia da sola da un giro all'altro. A ogni limite si aggiunge un piccolo margine fisso.
+- I CSV di ogni giro restano in `build/release/perf/`.
+
+```sh
+python3 -I tests/perf/run.py build/release/bin/kay-sandbox --update        # una macchina nuova, o un costo in più voluto
+python3 -I tests/perf/run.py build/release/bin/kay-sandbox --case room-720p  # un caso solo
+```
+
 ### Provare i preset sulla tua GPU
 
 ```sh
@@ -617,7 +663,7 @@ La sandbox salva i suoi file nella cartella dei dati utente (`Platform::userData
 - `quality.json`, il [preset di qualità](render.md#i-preset-di-qualità) scelto, e per quale GPU e driver.
 - `imgui.ini`, posizione e dimensione delle finestre di ImGui, scritto da ImGui stessa.
 
-Solo quando lo si chiede scrive anche altrove: "Save lights" il [file delle luci](#il-file-delle-luci), `--capture` l'immagine, `--measure-gpu` l'elenco delle GPU.
+Solo quando lo si chiede scrive anche altrove: "Save lights" il [file delle luci](#il-file-delle-luci), `--capture` l'immagine, `--measure-gpu` l'elenco delle GPU, `--record-path` il [percorso della camera](#un-percorso-della-camera), `--csv` i numeri della prova.
 
 I file della cartella si possono cancellare in ogni momento; se la cartella non si può creare, la sandbox gira senza log su file e senza cache, e le finestre di ImGui ripartono ogni volta dalla loro posizione iniziale.
 

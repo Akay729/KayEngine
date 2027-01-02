@@ -47,8 +47,10 @@
 
 #include <imgui.h>
 
+#include "CameraPath.h"
 #include "ContentReloader.h"
 #include "DebugShapes.h"
+#include "FrameStatistics.h"
 #include "GameAudio.h"
 #include "GameEvents.h"
 #include "GameLoop.h"
@@ -178,9 +180,12 @@ using kay::render::Tonemapper;
 using kay::rhi::CommandList;
 using kay::rhi::Device;
 using kay::rhi::DeviceDesc;
+using kay::sandbox::CameraPath;
 using kay::sandbox::ContentReloader;
+using kay::sandbox::FrameStatistics;
 using kay::sandbox::GameAudio;
 using kay::sandbox::GameLoop;
+using kay::sandbox::PassTimes;
 using kay::sandbox::PhysicsPlayground;
 using kay::sandbox::Player;
 using kay::sandbox::PlayerInput;
@@ -214,6 +219,7 @@ constexpr const char* kUsage =
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
     "NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
+    "                   [--camera-path FILE] [--record-path FILE] [--csv FILE]\n"
     "                   [--player first|third] [--spin DEGREES]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--audio on|off] [--sound EVENT]\n"
@@ -316,6 +322,15 @@ constexpr const char* kUsage =
     "                  and turn it YAW degrees to the left: with --frames every run ends at the same\n"
     "                  place, for captures and measurements with the camera moving. With --player, who\n"
     "                  walks goes that way instead, as fast as with the keys and as far as the walls allow\n"
+    "  --camera-path FILE\n"
+    "                  move the camera along a path that --record-path recorded, and exit at its end. Every\n"
+    "                  frame moves the camera and the game on by a sixtieth of a second, however long it\n"
+    "                  takes: every run draws the same images. It counts as --frames with as many frames\n"
+    "                  as the path has\n"
+    "  --record-path FILE\n"
+    "                  write the way of the camera into FILE at exit, from when it first moves\n"
+    "  --csv FILE      with --frames or --camera-path: write the times, the memory and the GPU of the run\n"
+    "                  into FILE, a line for each figure\n"
     "  --player first|third\n"
     "                  start walking on the floor under the camera, in first or in third person, as the key "
     "P\n"
@@ -324,8 +339,8 @@ constexpr const char* kUsage =
     "0\n"
     "                  to the right): something that moves in the fixed steps of the game, which the "
     "section\n"
-    "                  Game of the debug panel pauses and slows down. With --capture a frame is one step\n"
-    "                  long, however long it takes, so that captures can be compared\n"
+    "                  Game of the debug panel pauses and slows down. With --capture or --camera-path a\n"
+    "                  frame is one step long, however long it takes, so that images can be compared\n"
     "  --debug-draw LIST\n"
     "                  draw these shapes over the image, names separated by commas: boxes (of the parts\n"
     "                  of the meshes: green drawn, red left out by the culling), culling (the frustum of\n"
@@ -484,6 +499,9 @@ struct Options
     u32 windowWidth = 1280;                 // --window, in window coordinates
     u32 windowHeight = 720;
     std::filesystem::path capturePath; // --capture: empty for none
+    std::filesystem::path cameraPath;  // --camera-path: empty for none
+    std::filesystem::path recordPath;  // --record-path: empty for none
+    std::filesystem::path csvPath;     // --csv: empty for none
     bool waitForProfiler = false;      // --wait-for-profiler
     // --set, in order: the names and the values of the variables, checked by the registry.
     std::vector<std::pair<std::string, std::string>> variables;
@@ -890,7 +908,8 @@ template <usize Size>
             options.windowHeight = static_cast<u32>(*height);
             continue;
         }
-        if (argument == "--scene" || argument == "--level" || argument == "--capture")
+        if (argument == "--scene" || argument == "--level" || argument == "--capture" ||
+            argument == "--camera-path" || argument == "--record-path" || argument == "--csv")
         {
             if (i + 1 >= argc || argv[i + 1][0] == '\0')
             {
@@ -906,9 +925,21 @@ template <usize Size>
             {
                 options.level = argv[i];
             }
-            else
+            else if (argument == "--capture")
             {
                 options.capturePath = argv[i];
+            }
+            else if (argument == "--camera-path")
+            {
+                options.cameraPath = argv[i];
+            }
+            else if (argument == "--record-path")
+            {
+                options.recordPath = argv[i];
+            }
+            else
+            {
+                options.csvPath = argv[i];
             }
             continue;
         }
@@ -1172,6 +1203,18 @@ template <usize Size>
         std::fputs("kay-sandbox: --level does not go with --scene and --copies\n", stderr);
         return std::nullopt;
     }
+    if (!options.cameraPath.empty() && (options.cameraMove || options.player || !options.recordPath.empty()))
+    {
+        std::fputs("kay-sandbox: --camera-path does not go with --camera-move, --player and --record-path\n",
+                   stderr);
+        return std::nullopt;
+    }
+    if (!options.csvPath.empty() && options.cameraPath.empty() &&
+        options.frameLimit == std::numeric_limits<u64>::max())
+    {
+        std::fputs("kay-sandbox: --csv needs --frames or --camera-path\n", stderr);
+        return std::nullopt;
+    }
     return options;
 }
 
@@ -1312,105 +1355,6 @@ private:
     std::string m_errors; // output of the last build, when it failed
 };
 
-// The frame rate the CPU and the GPU could sustain without waiting for the display: the slower of the two
-// sets the pace. 0 when there is no time to go by.
-[[nodiscard]] f64 possibleFps(f64 cpuMilliseconds, f64 gpuMilliseconds)
-{
-    const f64 slowest = std::max(cpuMilliseconds, gpuMilliseconds);
-    return slowest > 0.0 ? 1000.0 / slowest : 0.0;
-}
-
-// Logs the mean, median, 95th and 99th percentiles and maximum of a series of times in milliseconds, and
-// returns the mean; nothing is logged, and 0 returned, for an empty series.
-f64 logTimeStatistics(std::string_view what, std::vector<f64> milliseconds, std::string_view note = {})
-{
-    if (milliseconds.empty())
-    {
-        return 0.0;
-    }
-    std::sort(milliseconds.begin(), milliseconds.end());
-    const usize count = milliseconds.size();
-    // Nearest rank: the smallest time that at least `percent` of the frames do not exceed.
-    const auto percentile = [&milliseconds, count](f64 percent)
-    {
-        const auto rank = static_cast<usize>(std::ceil(percent / 100.0 * static_cast<f64>(count)));
-        return milliseconds[std::clamp<usize>(rank, 1, count) - 1];
-    };
-    const f64 mean = std::accumulate(milliseconds.begin(), milliseconds.end(), 0.0) / static_cast<f64>(count);
-    kay::logInfo("{} over {} frames: mean {:.3f} ms, median {:.3f}, p95 {:.3f}, p99 {:.3f}, max {:.3f} ms{}",
-                 what, count, mean, percentile(50.0), percentile(95.0), percentile(99.0), milliseconds.back(),
-                 note);
-    return mean;
-}
-
-// The times of one pass of the render graph, in milliseconds.
-struct PassTimes
-{
-    std::string name;
-    std::vector<f64> gpuMilliseconds; // its GPU timer, in the frames the GPU timed
-    std::vector<f64> cpuMilliseconds; // RenderGraph::passCpuMilliseconds
-    u32 parts = 1;                    // RenderGraph::passParts of the last frame
-};
-
-// The times collected with --frames, kept for the statistics at exit.
-struct FrameStatistics
-{
-    std::vector<f64> frameTimes;   // milliseconds between consecutive drawn frames
-    std::vector<f64> cpuTimes;     // FrameTimings::cpuMilliseconds
-    std::vector<f64> gpuTimes;     // FrameTimings::gpuMilliseconds, when the GPU can time its work
-    std::vector<f64> latencies;    // FrameTimings::latencyMilliseconds, when a frame was seen on the screen
-    std::vector<f64> gameTimes;    // the steps of the game and the interpolation, on the CPU
-    std::vector<f64> physicsTimes; // of which the physics
-    std::vector<f64> cullingTimes; // Renderer::cullingMilliseconds
-    std::vector<f64> viewTimes;    // the visible cells and the copy of the scene, on the CPU
-    std::vector<PassTimes> passTimes; // the passes, in order of appearance
-
-    [[nodiscard]] PassTimes& pass(std::string_view name)
-    {
-        auto found = std::find_if(passTimes.begin(), passTimes.end(),
-                                  [name](const PassTimes& times) { return times.name == name; });
-        if (found == passTimes.end())
-        {
-            found = passTimes.insert(passTimes.end(), PassTimes{std::string(name), {}, {}});
-        }
-        return *found;
-    }
-};
-
-// Statistics of the frame, CPU and GPU times, then the frame rate on screen and the one the machine could
-// reach. `frameRateLimit` is the device's at exit, 0 without one.
-void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLimit, bool gpuTimersSupported)
-{
-    const std::string pacing = frameRateLimit > 0.0 ? std::format(" (vsync {}, limit {:.0f} fps)",
-                                                                  vsync ? "on" : "off", frameRateLimit)
-                                                    : std::format(" (vsync {})", vsync ? "on" : "off");
-    const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes), pacing);
-    const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
-    const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
-    logTimeStatistics("Time from the input to the screen", std::move(statistics.latencies));
-    logTimeStatistics("CPU time of the game", std::move(statistics.gameTimes));
-    logTimeStatistics("CPU time of the physics", std::move(statistics.physicsTimes));
-    logTimeStatistics("CPU time of the visible cells and the copy of the scene",
-                      std::move(statistics.viewTimes));
-    logTimeStatistics("CPU time of the culling", std::move(statistics.cullingTimes));
-    for (PassTimes& pass : statistics.passTimes)
-    {
-        logTimeStatistics(std::format("GPU time of pass \"{}\"", pass.name), std::move(pass.gpuMilliseconds));
-        logTimeStatistics(std::format("CPU time of pass \"{}\"", pass.name), std::move(pass.cpuMilliseconds),
-                          pass.parts > 1 ? std::format(" (recorded in {} parts)", pass.parts)
-                                         : std::string());
-    }
-    if (!gpuTimersSupported)
-    {
-        kay::logInfo("GPU time: not available on this GPU");
-    }
-    if (frameMean > 0.0 && cpuMean > 0.0)
-    {
-        kay::logInfo("Frame rate: {:.0f} fps on screen, {:.0f} possible (limited by the {})",
-                     1000.0 / frameMean, possibleFps(cpuMean, gpuMean), cpuMean >= gpuMean ? "CPU" : "GPU");
-    }
-}
-
 // The settings that have an option of their own, where it is given.
 void applyOptions(const Options& options, RenderSettings& settings)
 {
@@ -1474,8 +1418,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
     return title;
 }
 
-[[nodiscard]] int runSandbox(const Options& options)
+// `cameraPath` is that of --camera-path, read from its file.
+[[nodiscard]] int runSandbox(const Options& options, const std::optional<CameraPath>& cameraPath)
 {
+    const kay::Stopwatch startStopwatch;
     PlatformDesc platformDesc;
     platformDesc.appName = "KayEngine Sandbox";
     platformDesc.appIdentifier = "kayengine.sandbox";
@@ -2009,18 +1955,12 @@ void applyOptions(const Options& options, RenderSettings& settings)
     const bool collectStatistics = options.frameLimit != std::numeric_limits<u64>::max();
     kay::rhi::TextureHandle capturedTexture;
     Extent2D capturedSize;
+    kay::sandbox::CameraRecorder recorder; // --record-path
+    f64 startSeconds = 0.0;                // from the start of the program to the end of the first frame
     FrameStatistics statistics;
     if (collectStatistics)
     {
-        const auto capacity = static_cast<usize>(std::min<u64>(options.frameLimit, kMaxFrameTimes));
-        statistics.frameTimes.reserve(capacity);
-        statistics.cpuTimes.reserve(capacity);
-        statistics.gpuTimes.reserve(capacity);
-        statistics.latencies.reserve(capacity);
-        statistics.gameTimes.reserve(capacity);
-        statistics.physicsTimes.reserve(capacity);
-        statistics.cullingTimes.reserve(capacity);
-        statistics.viewTimes.reserve(capacity);
+        statistics.reserve(static_cast<usize>(std::min<u64>(options.frameLimit, kMaxFrameTimes)));
     }
 
     while (!window->shouldClose() && frameCount < options.frameLimit)
@@ -2063,7 +2003,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         // The real time since the previous iteration, drawn or not.
         const u64 frameNanoseconds = timeStopwatch.elapsedNanoseconds();
         timeStopwatch.reset();
-        const u64 gameNanoseconds = capturing ? kay::game::kStepNanoseconds : frameNanoseconds;
+        const u64 gameNanoseconds = capturing || cameraPath ? kay::game::kStepNanoseconds : frameNanoseconds;
 
         // The mouse turns the free camera when its button goes down outside ImGui's windows, and until it
         // goes up; it turns the view of who walks all the time, unless it has been freed.
@@ -2093,7 +2033,15 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 kay::sandbox::throwBall(*playground, scene, &player);
             }
         }
-        if (!player.isWalking())
+        if (cameraPath)
+        {
+            const kay::sandbox::CameraPose pose =
+                cameraPath->at(static_cast<f64>(frameCount) / CameraPath::kFrameRate);
+            camera.position = pose.position;
+            camera.yaw = pose.yaw;
+            camera.pitch = pose.pitch;
+        }
+        else if (!player.isWalking())
         {
             flyCamera.update(camera, playerInput.camera(), frameNanoseconds);
         }
@@ -2111,6 +2059,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
             }
             camera.yaw = std::remainder(camera.yaw + kay::math::radians(options.cameraMove->yawDegrees),
                                         2.0f * kay::math::kPi);
+        }
+        if (!options.recordPath.empty())
+        {
+            recorder.update({camera.position, camera.yaw, camera.pitch},
+                            static_cast<f64>(frameNanoseconds) * 1e-9);
         }
         audio.update(scene.world(), camera, window->hasFocus());
 
@@ -2275,12 +2228,14 @@ void applyOptions(const Options& options, RenderSettings& settings)
             const f64 viewMilliseconds = viewStopwatch.elapsedMilliseconds();
             renderView.camera.previousClipFromWorld = previousClipFromWorld;
             previousClipFromWorld = renderView.camera.projection * renderView.camera.view;
-            renderView.deltaSeconds = static_cast<f32>(exposureStopwatch.elapsedSeconds());
+            renderView.deltaSeconds =
+                cameraPath ? kay::game::kStepSeconds : static_cast<f32>(exposureStopwatch.elapsedSeconds());
             exposureStopwatch.reset();
             // A slow cycle through dark colors shows that frames keep coming; Space brightens it, a visible
             // check that keyboard input reaches the loop. With --capture it stands still, so that two
             // captures can be compared. In cd/m², like all the light of the frame.
-            const f32 phase = capturing ? 0.0f : static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
+            const f32 phase =
+                capturing || cameraPath ? 0.0f : static_cast<f32>(clock.elapsedSeconds()) * 0.5f;
             const bool brighter = keyboardFree && !player.isWalking() && input.isKeyDown(Key::Space);
             const f32 brightness = brighter ? 3.0f : 1.0f;
             renderView.background = Vec3(brightness * (1.5f + 1.1f * (1.0f + std::sin(phase))),
@@ -2397,7 +2352,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
             }
             frameStopwatch.reset();
             frameIntervalValid = true;
-            ++drawnFrames;
+            if (drawnFrames++ == 0)
+            {
+                startSeconds = startStopwatch.elapsedSeconds();
+            }
         }
         else
         {
@@ -2462,7 +2420,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     }
 
     kay::logInfo("Exiting after {} frames, {} drawn", frameCount, drawnFrames);
-    logFrameStatistics(std::move(statistics), device->isVsyncEnabled(), device->frameRateLimit(),
+    logFrameStatistics(statistics, device->isVsyncEnabled(), device->frameRateLimit(),
                        device->gpuTimersSupported());
     kay::logInfo(
         "Last frame: {} parts drawn, {} transparent draws, {} triangles, {} parts culled; {} parts into the "
@@ -2554,6 +2512,32 @@ void applyOptions(const Options& options, RenderSettings& settings)
                        static_cast<f64>(memory.videoMemoryByCategory[i]) / kBytesPerMiB);
     }
     kay::logInfo("Video memory by category: {}", categories);
+    bool fileFailed = false;
+    if (!options.csvPath.empty())
+    {
+        const auto mebibytes = [](u64 bytes)
+        {
+            return std::format("{:.2f}", static_cast<f64>(bytes) / kBytesPerMiB);
+        };
+        const kay::rhi::GpuInfo& gpu = device->gpuInfo();
+        const Extent2D size = device->backbufferSize();
+        const std::array<kay::sandbox::RunFact, 9> facts = {{
+            {"version", "", std::string(kay::versionString())},
+            {"commit", "", std::string(kay::buildCommit())},
+            {"gpu", "", gpu.name},
+            {"driver", "", gpu.driver},
+            {"image", "", std::format("{}x{}", size.width, size.height)},
+            {"frames", "", std::format("{}", drawnFrames)},
+            {"start", "s", std::format("{:.3f}", startSeconds)},
+            {"system memory", "MiB", mebibytes(kay::processMemoryBytes().value_or(0))},
+            {"video memory", "MiB", mebibytes(memory.videoMemoryUsed)},
+        }};
+        fileFailed = !kay::sandbox::writeCsv(options.csvPath, facts, statistics);
+    }
+    if (!options.recordPath.empty())
+    {
+        fileFailed = !kay::sandbox::saveCameraPath(options.recordPath, recorder.path()) || fileFailed;
+    }
     // Validation and loader messages fail the run, so an automated smoke test (--frames N) catches them.
     int exitCode = 0;
     if (const u32 messages = device->validationMessageCount(); messages > 0)
@@ -2573,7 +2557,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         kay::logError("Video memory went over the simulated budget {} times: see the log above", overruns);
         exitCode = 1;
     }
-    if (!measured || captureFailed || (sceneLoader && sceneLoader->progress().failed > 0))
+    if (!measured || captureFailed || fileFailed || (sceneLoader && sceneLoader->progress().failed > 0))
     {
         exitCode = 1; // logged already
     }
@@ -2609,5 +2593,17 @@ int main(int argc, char** argv)
                    stderr);
         return 2;
     }
-    return runSandbox(*options);
+    if (options->cameraPath.empty())
+    {
+        return runSandbox(*options, std::nullopt);
+    }
+    const std::optional<CameraPath> path = kay::sandbox::loadCameraPath(options->cameraPath);
+    if (!path)
+    {
+        return 1; // already logged
+    }
+    // The run ends with the path, unless --frames ends it before.
+    Options pathOptions = *options;
+    pathOptions.frameLimit = std::min<u64>(options->frameLimit, path->frames());
+    return runSandbox(pathOptions, path);
 }

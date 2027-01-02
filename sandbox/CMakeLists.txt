@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MIT
 add_executable(kay-sandbox
     src/main.cpp
+    src/CameraPath.cpp
+    src/CameraPath.h
     src/ContentReloader.cpp
     src/ContentReloader.h
     src/DebugShapes.cpp
     src/DebugShapes.h
+    src/FrameStatistics.cpp
+    src/FrameStatistics.h
     src/GameAudio.cpp
     src/GameAudio.h
     src/GameEvents.cpp

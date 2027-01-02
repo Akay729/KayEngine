@@ -34,6 +34,8 @@ Il 16 dicembre 2026 vi è stato unito il promemoria scritto sul portatile con la
 - Il log finale riporta la mediana di ogni pass: si confronta quella, non la media. Si ripete tre volte e si prende il valore più basso.
 - `--camera` fissa la vista. Le tre usate qui: **divano** (la vista iniziale, `-0.20,1.53,0.39,0,0`), **parete** (`-0.20,1.53,0.39,-90,0`) e **angolo** (`-5.0,1.6,-5.5,-135,-15`, da cui si vede quasi tutta la stanza).
 - Nessun altro programma deve usare la GPU: una condivisione dello schermo basta a raddoppiare un pass. Se non si può evitare, si confronta la mediana del singolo pass, non quella del frame.
+- Per un giro intero invece di una vista ferma: `--camera-path`, con i numeri in un file (`--csv`), e il [test di prestazioni](Moduli/sandbox.md#il-test-di-prestazioni), che li confronta da solo.
+- **Il tempo della CPU vale solo se è lei il limite.** Se aspetta la GPU si addormenta e rallenta: nella stanza, sul Ryzen 3 5300U, lo stesso lavoro dura 0,38, 0,63 o 0,87 ms secondo il minuto (misurato il 2 gennaio 2027). Si misura con un'immagine piccolissima e molti disegni: `--copies 20000 --window 640x360 --resolution 25`.
 - Per l'immagine: `--exposure 4.4 --capture prima.ppm`, e lo stesso dopo. Con `--capture` lo sfondo resta fermo, quindi due catture uguali sono uguali byte per byte.
 - Per misurare senza aprire finestre sul proprio desktop si può usare una sessione virtuale di KWin: [sandbox](Moduli/sandbox.md#misurare-senza-disturbare-il-desktop).
 - Sul portatile con la Radeon 610M: alimentatore collegato, nessuna compilazione in corso (CPU e GPU si dividono lo stesso limite di consumo) e nessun altro programma che usi la GPU. A batteria tutto costa fino al 10% in più.

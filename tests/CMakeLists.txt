@@ -171,12 +171,14 @@ add_executable(kay-tests
     editor/PropertyGridTests.cpp
     editor/SelectionTests.cpp
     editor/ViewportToolsTests.cpp
+    sandbox/CameraPathTests.cpp
     sandbox/ContentReloaderTests.cpp
     sandbox/DebugShapesTests.cpp
     sandbox/GameLoopTests.cpp
     sandbox/LevelSetupTests.cpp
     sandbox/PhysicsSceneTests.cpp
     sandbox/PlayerInputTests.cpp
+    sandbox/FrameStatisticsTests.cpp
     sandbox/GameAudioTests.cpp
     sandbox/GameEventsTests.cpp
     sandbox/PlayerTests.cpp
@@ -211,8 +213,10 @@ target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
 # the setup of the scenes, their lights, what moves in them, the window "Scene" and the shapes of the debug
 # drawing.
-target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloader.cpp"
+target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/CameraPath.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloader.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/DebugShapes.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/FrameStatistics.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameAudio.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameLoop.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/PhysicsScene.cpp"
@@ -353,6 +357,16 @@ if(Python3_Interpreter_FOUND)
         scene/data/level.glb --plain --rooms 6)
     kay_add_generated_file_test(kay-test-cornell "${CMAKE_CURRENT_SOURCE_DIR}/bake/data/make_cornell.py"
         bake/data/cornell.glb)
+endif()
+
+# The measures of the performance (tests/perf/run.py), which only mean something on an idle machine, in the release
+# build: not in a normal run of ctest, only with `ctest --test-dir build/release -C perf`.
+if(Python3_Interpreter_FOUND)
+    add_test(NAME kay-perf
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/perf/run.py" "$<TARGET_FILE:kay-sandbox>"
+                "--output=${CMAKE_BINARY_DIR}/perf"
+        CONFIGURATIONS perf)
+    set_tests_properties(kay-perf PROPERTIES LABELS perf RUN_SERIAL TRUE TIMEOUT 1800)
 endif()
 
 # Cases that need a changed environment: skipped in the normal run, each one run in an entry of its own.

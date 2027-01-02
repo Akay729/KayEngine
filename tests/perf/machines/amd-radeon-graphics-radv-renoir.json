@@ -1,0 +1,36 @@
+{
+  "cases": {
+    "room-720p": {
+      "gpu frame, median": 9.155,
+      "gpu frame, worst 1%": 9.863,
+      "video memory": 233.11,
+      "system memory": 106.5,
+      "start": 0.283
+    },
+    "room-1080p": {
+      "gpu frame, median": 17.053,
+      "gpu frame, worst 1%": 18.459,
+      "video memory": 295.42,
+      "system memory": 96.35,
+      "start": 0.287
+    },
+    "test-1080p": {
+      "gpu frame, median": 16.283,
+      "gpu frame, worst 1%": 19.07,
+      "video memory": 197.5,
+      "system memory": 67.93,
+      "start": 0.322
+    },
+    "draws-cpu": {
+      "cpu frame, median": 3.923,
+      "cpu frame, worst 1%": 4.896
+    },
+    "moving-cpu": {
+      "cpu frame, median": 10.293,
+      "cpu frame, worst 1%": 13.385
+    }
+  },
+  "gpu": "AMD Radeon Graphics (RADV RENOIR)",
+  "driver": "radv Mesa 26.3.2",
+  "version": "0.2.0"
+}

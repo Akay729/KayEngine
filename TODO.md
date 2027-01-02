@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Tocca alle parti di M19 che non chiedono la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 è fatta la prima parte, i percorsi della camera e il test di prestazioni; restano i test a immagini e, con la RTX 4060, la chiusura della fase 1. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -117,7 +117,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M18 | M18.1 Compilazione con MSVC e CI | da fare |
 | | M18.2 Piattaforma Windows | da fare |
 | | M18.3 Test, sandbox e misure su Windows | da fare |
-| M19 | M19.1 Percorsi della camera e test di prestazioni | da fare |
+| M19 | M19.1 Percorsi della camera e test di prestazioni | fatta il 2 gennaio 2027; restano i numeri della RTX 4060 |
 | | M19.2 Test a immagini di riferimento | da fare |
 | | M19.3 Chiusura della fase 1 e v0.4 | da fare |
 | M20 | Entità, eventi e gameplay ricaricabile (3 sotto-tappe) | proposta |
@@ -6786,7 +6786,7 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 ### M19.1 · Percorsi della camera e test di prestazioni
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027. Restano i numeri della RTX 4060, non prima del 6 gennaio
 
 **Obiettivo.** Un percorso della camera registrato si ripete sempre uguale. Le misure finiscono in un file e si confrontano con soglie per macchina.
 
@@ -6801,9 +6801,9 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 **Lavoro**
 
-- [ ] Registrazione e ripetizione dei percorsi.
-- [ ] Misure, CSV, soglie, voce ctest `perf`.
-- [ ] Percorsi della stanza e del livello di M9.
+- [x] Registrazione e ripetizione dei percorsi.
+- [x] Misure, CSV, soglie, voce ctest `perf`.
+- [x] Percorsi della stanza e del livello di M9.
 
 **Test:** la ripetizione di un percorso dà le stesse posizioni della camera, frame per frame.
 
@@ -6815,7 +6815,16 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 **Note di lavoro**
 
-—
+- **Dove si registra:** nella sandbox, con `--record-path`, non nell'editor: lì c'è già tutto ciò che muove la camera. I percorsi del test sono scritti a mano, con pochi punti, e quelli della stanza e del livello li ho guardati in 12 momenti ciascuno, più 16 attorno alle porte del livello: passano in mezzo alle porte e non toccano i mobili.
+- **Un passo per frame, non il tempo vero.** `--camera-path` avanza di 1/60 di secondo a ogni frame. Il caso è lo stesso a 30 e a 300 fps, e i frame sono sempre 721 per la stanza e 841 per il livello.
+- **Le statistiche dei frame sono uscite da `main.cpp`** (`sandbox/src/FrameStatistics.h`), così i test le provano. Il CSV ha in più l'1% e lo 0,1% dei frame peggiori, come media di quei frame.
+- **Anche il gioco avanza di un passo per frame** con `--camera-path`, come con `--capture`, e così l'esposizione. All'inizio non lo faceva, e due prove con oggetti in movimento sarebbero state diverse. Provato: il frame 120 della stanza con `--spin 40` è identico, bit per bit, a piena velocità e con `--fps-limit 20`.
+- **La CPU si misura solo dove è lei il limite.** Nella stanza lo stesso lavoro dura 0,63 ms, oppure 0,87 per qualche minuto, e 0,38 se un altro programma tiene sveglia la CPU: mentre aspetta la GPU la CPU, quasi certamente, si addormenta e cala di frequenza, secondo il firmware. Non l'ho visto nei contatori, ma con la CPU occupata tutto il tempo il salto non c'è più. Con i primi casi il test falliva spesso da solo. Ora i casi sono di due tipi, e quelli della CPU hanno 20.000 cubi in un'immagine piccolissima.
+- **Quanto sono stabili i numeri** sulla Radeon "Lucienne", a computer fermo, in cinque prove complete con i casi definitivi: tutte passate, con la mediana della GPU entro il 3,3% dal numero salvato e quella della CPU entro lo 0,6%. La memoria video è identica, quella di sistema cambia fino al 21%.
+- **I casi oltre il limite si ripetono alla fine**, e lo script dice quanta CPU usano gli altri programmi: un disturbo passa, un peggioramento vero resta.
+- **Provato che fallisce:** con un numero di riferimento più basso del 10% il caso va oltre il limite due volte ed esce con codice 1. Con due processi che occupano la CPU lo script avvisa.
+- **Una GPU senza numeri non fa fallire il test:** lo dice, e spiega come crearli. Vale per la RTX 4060. La 610M è guasta dal 30 dicembre 2026 e non avrà i suoi.
+- **I limiti** sono una mia scelta, più larghi del rumore visto qui: 5% sulla mediana della GPU, 10% su quella della CPU. Un rallentamento più piccolo passa, ma si vede nella percentuale stampata accanto a ogni numero.
 
 ### M19.2 · Test a immagini di riferimento
 

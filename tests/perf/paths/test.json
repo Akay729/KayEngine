@@ -1,0 +1,14 @@
+{
+  "$type": "sandbox.CameraPath",
+  "$version": 1,
+  "points": [
+    {"seconds": 0.0, "position": [9.0, 1.6, 9.0], "yaw": -60.0, "pitch": -5.0},
+    {"seconds": 2.0, "position": [13.0, 1.6, 2.0], "yaw": -75.0, "pitch": -2.0},
+    {"seconds": 4.0, "position": [18.0, 1.6, 1.5], "yaw": -90.0, "pitch": 0.0},
+    {"seconds": 6.0, "position": [23.0, 1.6, 2.5], "yaw": -115.0, "pitch": 0.0},
+    {"seconds": 8.0, "position": [28.5, 1.7, 6.5], "yaw": -105.0, "pitch": -4.0},
+    {"seconds": 10.0, "position": [34.5, 1.6, 7.5], "yaw": -90.0, "pitch": 0.0},
+    {"seconds": 12.0, "position": [40.0, 1.6, 7.0], "yaw": -80.0, "pitch": -2.0},
+    {"seconds": 14.0, "position": [46.0, 1.6, 6.0], "yaw": -20.0, "pitch": -4.0}
+  ]
+}

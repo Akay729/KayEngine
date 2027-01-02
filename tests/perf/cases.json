@@ -1,0 +1,22 @@
+{
+  "room-720p": {
+    "compares": "gpu",
+    "arguments": ["--level", "room", "--window", "1280x720", "--camera-path", "{paths}/room.json"]
+  },
+  "room-1080p": {
+    "compares": "gpu",
+    "arguments": ["--level", "room", "--window", "1920x1080", "--camera-path", "{paths}/room.json"]
+  },
+  "test-1080p": {
+    "compares": "gpu",
+    "arguments": ["--level", "test", "--window", "1920x1080", "--camera-path", "{paths}/test.json"]
+  },
+  "draws-cpu": {
+    "compares": "cpu",
+    "arguments": ["--copies", "20000", "--window", "640x360", "--resolution", "25", "--camera-path", "{paths}/copies.json"]
+  },
+  "moving-cpu": {
+    "compares": "cpu",
+    "arguments": ["--copies", "20000", "--spin", "90", "--window", "640x360", "--resolution", "25", "--camera-path", "{paths}/copies.json"]
+  }
+}
