@@ -341,7 +341,7 @@ struct RendererFixture
     lightingPass->addPass(graph, gbuffer, constants, fixture.view.lights, lightingParams);
     kay::render::TonemapParams tonemapParams;
     tonemapParams.exposure = kay::render::exposureFromEv100(kNeutralEv100);
-    tonemapPass->addPass(graph, gbuffer.hdr, output, tonemapParams);
+    tonemapPass->addPass(graph, gbuffer.hdr, {kSize, kSize}, output, {kSize, kSize}, tonemapParams);
     return execute(device, graph, pool, fixture.output);
 }
 
@@ -614,6 +614,95 @@ TEST_CASE("render::Renderer: the standard frame of a cube")
         checkPixel(half, 0, 0, kBackgroundBytes);
         checkPixel(half, kSize - 1, kSize - 1, kBackgroundBytes);
     }
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: at 200% every pixel of the output is the average of 4 of the 3D image")
+{
+    RendererFixture fixture;
+    const Pixels jagged = drawFrame(fixture);
+    fixture.settings.resolutionScale = 2.0f;
+    FrameResult result;
+    std::vector<std::byte> image;
+    const Pixels smooth = drawFrame(fixture, &result, &image);
+    CHECK(result.imageSize.width == 2 * kSize);
+    CHECK(result.imageSize.height == 2 * kSize);
+    REQUIRE(image.size() == usize{4} * kSize * kSize * 8);
+    const auto texel = [&image](u32 x, u32 y)
+    {
+        std::array<kay::u16, 4> halves{};
+        std::memcpy(halves.data(), image.data() + (usize{y} * 2 * kSize + x) * 8, 8);
+        return Vec3(kay::math::halfToFloat(halves[0]), kay::math::halfToFloat(halves[1]),
+                    kay::math::halfToFloat(halves[2]));
+    };
+    u32 wrong = 0;
+    u32 between = 0; // with a color that is neither of the cube nor of the background
+    u32 jaggedBetween = 0;
+    for (u32 y = 0; y < kSize; ++y)
+    {
+        for (u32 x = 0; x < kSize; ++x)
+        {
+            Vec3 sum(0.0f);
+            f32 total = 0.0f;
+            for (u32 i = 0; i < 4; ++i)
+            {
+                // The exposure of the fixture is 1: a texel counts the less the brighter it is.
+                const Vec3 color = texel(2 * x + i % 2, 2 * y + i / 2);
+                const f32 weight = 1.0f / (1.0f + glm::dot(color, Vec3(0.2126f, 0.7152f, 0.0722f)));
+                sum += color * weight;
+                total += weight;
+            }
+            const std::array<u8, 3> actual = pixelAt(smooth, x, y);
+            for (Vec3::length_type channel = 0; channel < 3; ++channel)
+            {
+                const double expected =
+                    kay::tests::tonemap::srgbSteps(static_cast<double>(sum[channel] / total));
+                wrong += std::abs(actual[static_cast<usize>(channel)] - expected) < 0.75 ? 0u : 1u;
+            }
+            const auto isNear = [](const std::array<u8, 3>& pixel, const std::array<u8, 3>& color)
+            {
+                return std::abs(pixel[0] - color[0]) <= 2 && std::abs(pixel[1] - color[1]) <= 2 &&
+                       std::abs(pixel[2] - color[2]) <= 2;
+            };
+            const auto isBetween = [&](const std::array<u8, 3>& pixel)
+            {
+                return isNear(pixel, kCubeBytes) || isNear(pixel, kBackgroundBytes) ? 0u : 1u;
+            };
+            between += isBetween(actual);
+            jaggedBetween += isBetween(pixelAt(jagged, x, y));
+        }
+    }
+    CHECK(wrong == 0u);
+    CHECK(jaggedBetween == 0u);
+    CHECK(between > kSize / 2); // along the sides of the cube that cross the middle of a pixel
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::Renderer: after some frames at 200% the video memory goes back to what it was")
+{
+    RendererFixture fixture;
+    fixture.settings.antiAliasing = kay::render::AntiAliasing::Taa; // which keeps images between frames too
+    TexturePool pool(*fixture.device);
+    const auto draw = [&](f32 scale, u32 frames)
+    {
+        fixture.settings.resolutionScale = scale;
+        for (u32 frame = 0; frame < frames; ++frame)
+        {
+            RenderGraph graph;
+            const GraphTexture output =
+                graph.importTexture(fixture.output, TextureState::ColorAttachment, "test: output");
+            REQUIRE(fixture.renderer
+                        ->addFrame(graph, {output, {kSize, kSize}}, fixture.view, *fixture.assets,
+                                   fixture.settings, nullptr)
+                        .has_value());
+            static_cast<void>(execute(*fixture.device, graph, pool, fixture.output));
+        }
+        return pool.pixelBytes();
+    };
+    constexpr u32 kFrames = TexturePool::kMaxIdleExecutions + 2;
+    const kay::u64 before = draw(1.0f, kFrames);
+    CHECK(draw(2.0f, kFrames) > 3 * before);
+    CHECK(draw(1.0f, kFrames) == before);
     checkNoMessages(*fixture.device);
 }
 
@@ -1269,21 +1358,21 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // occlusion (the first pass, the filter at full and at half resolution, the copy of the depth and the
     // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
     // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA), the six of
-    // "LightmapView", the three of "SMAA" and those of "LightClusters", "GBufferView", "Tonemap" (for the
-    // screen, and for the image that "FXAA" and "SMAA" filter), "FXAA", "DebugDraw" and "TAA": none has
-    // changed. Those of "GBuffer" with more samples, or with the lightmaps, come with the first frame that
-    // uses them.
+    // "LightmapView", the three of "SMAA", the four of "Tonemap" (for the screen and for the image that
+    // "FXAA" and "SMAA" filter, from a 3D image as large as the output at most or larger) and those of
+    // "LightClusters", "GBufferView", "FXAA", "DebugDraw" and "TAA": none has changed. Those of "GBuffer"
+    // with more samples, or with the lightmaps, come with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 54);
+    CHECK(result.checked == 56);
     CHECK(result.reloaded == 0);
-    // The shader of "Tonemap" changes into another one with the same entry points: the view's.
+    // The shader of "GBufferView" changes into another one with the same entry points: that of "Tonemap".
     std::error_code error;
-    std::filesystem::copy_file(scratch.path() / "gbuffer_view.spv", scratch.path() / "tonemap.spv",
+    std::filesystem::copy_file(scratch.path() / "tonemap.spv", scratch.path() / "gbuffer_view.spv",
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 54);
-    CHECK(result.reloaded == 2); // for the screen, and for the image of "FXAA" and "SMAA"
+    CHECK(result.checked == 56);
+    CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);
 }

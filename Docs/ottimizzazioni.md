@@ -72,6 +72,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | --- | --- | --- | --- | --- |
 | [Livelli di dettaglio](#livelli-di-dettaglio-delle-mesh) | "Shadow" | Fatti in M8.2; altri 0,25 ms con livelli apposta per la shadow map | Piccolo | Quando si vuole |
 | [Occlusione ambientale](#occlusione-ambientale) | I pass del GTAO | Le soluzioni 1 e 3 fatte in M7.0 (metà del costo a 1080p sulla 610M); restano la 2, la 5 e la 6 | Da piccolo a medio | Quando si vuole |
+| [Gli antialiasing dell'immagine finita e l'SSAA](#gli-antialiasing-dellimmagine-finita-e-lssaa) | "SmaaWeights", "SMAA", "Tonemap" con l'SSAA | Da misurare: fino a mezzo millisecondo con SMAA a 1280×720 | Medio | Deciso: dopo le tappe |
 | [Il pass della TAA](#il-pass-della-taa) | "TAA", soprattutto sulla 610M | Una parte dei 2,3–2,6 ms che il pass costa sulla 610M dopo il passaggio al compute | Medio | Quando si vuole |
 | [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 2,6–2,8 ms sulla 610M, 0,19 sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.5 |
 | [Texture compresse](#texture-compresse) | Memoria video, banda | Fatte in M8.3: le texture della stanza da 144 a 88 MiB, con quattro volte i pixel | Piccolo: i preset | M17.3 |
@@ -433,6 +434,25 @@ Si misura con otto frame consecutivi a camera ferma, uno per ciascun punto del j
 | divano | 1,21% → 0,16% | 0,36% → 0,027% |
 
 Restano pochi pixel di bordi molto luminosi e sottili, come l'orlo illuminato del paralume, e i dettagli sottili che si muovono, per i quali il blocco non vale. Le idee per il resto: un blocco anche per ciò che si muove, con la profondità del frame prima per riconoscere ciò che è comparso da dietro un oggetto, come fa FSR 2; un filtro di ricostruzione più largo con uno sharpening più forte.
+
+## Gli antialiasing dell'immagine finita e l'SSAA
+
+Il progetto ha deciso il 1º gennaio 2027 che, dopo le tappe, tutti gli antialiasing tranne la TAA vengano ottimizzati a fondo e che SMAA diventi una versione nostra. Qui c'è da dove partire. Misure sulla Radeon di workstation1, 2 gennaio 2027.
+
+| | 1280×720 | 1920×1080 |
+| --- | --- | --- |
+| "FXAA" Alta | 0,46 ms | 0,93 ms |
+| "SmaaEdges", "SmaaWeights" e "SMAA", Alta | 0,13 + 0,35 + 0,32 ms | 0,30 + 0,61 + 0,59 ms |
+| "Tonemap" al 141%, filtro di Mitchell-Netravali | 3,5 ms | 7,9 ms |
+| "Tonemap" al 200%, media di 2 × 2 | 0,92 ms | 2,1 ms |
+
+**Soluzioni:**
+
+1. **I pesi di SMAA solo dove c'è un bordo.** Il riferimento segna i pixel dei bordi nello stencil e salta gli altri prima dello shader. In alternativa un compute shader scrive la lista dei riquadri con un bordo e un *dispatch* indiretto li calcola. Nella stanza cambia 1 pixel su 80.
+2. **L'ultimo pass di SMAA solo su quei riquadri:** gli altri pixel sono già giusti. Vale quasi tutti gli 0,32 ms, ma chiede che "Tonemap" scriva la stessa immagine che SMAA corregge, e la swapchain non si può leggere.
+3. **Il filtro dell'SSAA con meno letture.** Mitchell-Netravali è separabile: due pass, uno per asse, leggono circa 12 pixel invece di 32, con un'immagine intermedia in più. Oppure letture bilineari, che ne prendono due alla volta.
+
+**Come controllarlo:** i test di `tests/render/SmaaTests.cpp`, `FxaaTests.cpp` e `TonemapTests.cpp`, che confrontano i pixel con un riferimento.
 
 ## MSAA
 
@@ -829,6 +849,7 @@ Restano da fare le soluzioni 2 (meno conti per gli stessi campioni), 5 (piramide
 
 | Cosa | Perché no |
 | --- | --- |
+| SSAA: i pesi delle colonne del filtro calcolati una volta per riga, in un array (M16.3) | "Tonemap" al 141% da 3,5 a 3,9 ms a 1280×720 sulla Radeon di workstation1: leggere l'array costa più che rifare il conto |
 | Un secondo test del culling sugli assi del box (M6.1) | Su 300 camere a caso nella stanza i cinque piani tengono 42,1 parti in media; con il secondo test 41,9; quelle con almeno un triangolo inquadrato sono 40,5. I falsi positivi sono troppo pochi |
 | Disegnare dalla parte più vicina alla più lontana, misurando dal punto più vicino del box o dal centro | Peggiora: 2,03 e 2,35 pixel calcolati per ogni pixel dal divano, contro 1,51 senza ordinare ([Ordine dei disegni](#ordine-dei-disegni)) |
 | Non pulire i tre target del G-buffer che la geometria copre comunque (`LoadOp::DontCare`) | Nessuna differenza sulla RTX 4060, a 1280×720 e a 2560×1440: la pulizia è già gratis |

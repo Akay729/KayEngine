@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "kay/core/Types.h"
+#include "kay/platform/Window.h"
 #include "kay/render/RenderGraph.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/rhi/Buffer.h"
@@ -53,16 +54,18 @@ struct TonemapParams
 
 // The pass "Tonemap": brings an image with linear colors of any brightness, such as hdr, onto the output of
 // the frame. It multiplies the image by the exposure, applies the tonemapping curve, which brings the colors
-// between 0 and 1, and dithers the result; an output larger than the image gets it stretched, with a bilinear
-// filter. Over the result it lays the lines of the debug drawing, if any. A full-screen triangle,
-// shaders/tonemap.slang. Created after the Device and destroyed before it.
+// between 0 and 1, and dithers the result. An output larger than the image gets it stretched, with a bilinear
+// filter; a smaller one gets the average of the texels under each of its pixels (supersampling, SSAA), which
+// costs more the larger the image is: a box of 2 x 2 texels when it is exactly twice as large, and the filter
+// of Mitchell and Netravali otherwise. Over the result it lays the lines of the debug drawing, if any. A
+// full-screen triangle, shaders/tonemap.slang. Created after the Device and destroyed before it.
 class TonemapPass
 {
 public:
     // The pass's name in the graph, in the debug panel and in the statistics.
     static constexpr std::string_view kName = "Tonemap";
 
-    // Creates the pipeline and a small buffer; nullopt (logged) when they cannot be created.
+    // Creates the pipelines and a small buffer; nullopt (logged) when they cannot be created.
     [[nodiscard]] static std::optional<TonemapPass> create(rhi::Device& device, const TonemapPassDesc& desc);
     // Destroys them; the device lets them go once the GPU has finished with them.
     ~TonemapPass();
@@ -71,18 +74,21 @@ public:
     TonemapPass(const TonemapPass&) = delete;
     TonemapPass& operator=(const TonemapPass&) = delete;
 
-    // Adds to `graph` the pass that draws `source` over the whole of `output`, whose format is
-    // TonemapPassDesc::outputFormat. `name` is for a second use of the pass in the same frame. `graph` must
-    // live until it has executed.
-    void addPass(RenderGraph& graph, GraphTexture source, GraphTexture output, const TonemapParams& params,
+    // Adds to `graph` the pass that draws `source`, of `sourceSize` pixels, over the whole of `output`, of
+    // `outputSize` pixels, whose format is TonemapPassDesc::outputFormat. `name` is for a second use of the
+    // pass in the same frame. `graph` must live until it has executed.
+    void addPass(RenderGraph& graph, GraphTexture source, platform::Extent2D sourceSize, GraphTexture output,
+                 platform::Extent2D outputSize, const TonemapParams& params,
                  std::string_view name = kName) const;
 
 private:
-    TonemapPass(rhi::Device& device, rhi::PipelineHandle pipeline, rhi::BufferHandle unitExposure);
+    TonemapPass(rhi::Device& device, rhi::PipelineHandle pipeline, rhi::PipelineHandle reducePipeline,
+                rhi::BufferHandle unitExposure);
     void destroy();
 
     rhi::Device* m_device = nullptr;
     rhi::PipelineHandle m_pipeline;
+    rhi::PipelineHandle m_reducePipeline; // for an image larger than the output
     // An exposure of 1, which the shader reads when there is no automatic one.
     rhi::BufferHandle m_unitExposure;
 };

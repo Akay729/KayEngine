@@ -407,9 +407,26 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
 
     int percent = static_cast<int>(std::lround(settings.resolutionScale * 100.0f));
     const int minPercent = static_cast<int>(std::lround(RenderSettings::kMinResolutionScale * 100.0f));
-    if (ImGui::SliderInt("Resolution", &percent, minPercent, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp))
+    const int maxPercent = static_cast<int>(std::lround(RenderSettings::kMaxResolutionScale * 100.0f));
+    if (ImGui::SliderInt("Resolution", &percent, minPercent, maxPercent, "%d%%",
+                         ImGuiSliderFlags_AlwaysClamp))
     {
         settings.resolutionScale = static_cast<f32>(percent) / 100.0f;
+    }
+    // Supersampling by its usual names: how many pixels of the 3D image make one of the output.
+    if (ImGui::SmallButton("100%"))
+    {
+        settings.resolutionScale = 1.0f;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("SSAA 2x"))
+    {
+        settings.resolutionScale = 1.41f;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("SSAA 4x"))
+    {
+        settings.resolutionScale = 2.0f;
     }
     const platform::Extent2D output = device.backbufferSize();
     const platform::Extent2D scene = settings.sceneExtent(output);

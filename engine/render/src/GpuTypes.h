@@ -501,7 +501,7 @@ inline constexpr u32 kTonemapperPbrNeutral = 0;
 inline constexpr u32 kTonemapperAces = 1;
 inline constexpr u32 kTonemapperNone = 2;
 
-// PushConstants in tonemap.slang: 36 bytes, and 4 more that the alignment of the u64 adds here.
+// PushConstants in tonemap.slang: 52 bytes, and 4 more that the alignment of the u64 adds here.
 struct TonemapPushConstants
 {
     u64 automaticExposure = 0; // Device::bufferAddress of a GpuExposureState, never 0
@@ -512,15 +512,19 @@ struct TonemapPushConstants
     u32 overlayTexture = kNoTexture; // of the image of the debug drawing, laid over the result
     f32 sharpness = 0.0f;            // TonemapParams::sharpness: 0 for none
     u32 storeLuma = 0;               // 1: TonemapParams::storeLuma
+    std::array<f32, 2> sourceSize{}; // in pixels
+    std::array<f32, 2> outputSize{};
     u32 padding = 0;
 };
-static_assert(sizeof(TonemapPushConstants) == 40, "must match PushConstants in shaders/tonemap.slang");
+static_assert(sizeof(TonemapPushConstants) == 56, "must match PushConstants in shaders/tonemap.slang");
 static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, tonemapper) == 16 &&
                   offsetof(TonemapPushConstants, dithering) == 20 &&
                   offsetof(TonemapPushConstants, overlayTexture) == 24 &&
                   offsetof(TonemapPushConstants, sharpness) == 28 &&
-                  offsetof(TonemapPushConstants, storeLuma) == 32,
+                  offsetof(TonemapPushConstants, storeLuma) == 32 &&
+                  offsetof(TonemapPushConstants, sourceSize) == 36 &&
+                  offsetof(TonemapPushConstants, outputSize) == 44,
               "must match PushConstants in shaders/tonemap.slang");
 
 // PushConstants in shaders/smaa.slang: 52 bytes.

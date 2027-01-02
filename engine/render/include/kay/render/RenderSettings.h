@@ -386,6 +386,8 @@ struct RenderSettings
 {
     // Smallest resolutionScale: a quarter of each side, a sixteenth of the pixels.
     static constexpr f32 kMinResolutionScale = 0.25f;
+    // And largest: twice each side, 4 pixels of the 3D image for each one of the output.
+    static constexpr f32 kMaxResolutionScale = 2.0f;
     // Range of customFrameRate, in frames per second.
     static constexpr u32 kMinFrameRate = 10;
     static constexpr u32 kMaxFrameRate = 1000;
@@ -429,8 +431,10 @@ struct RenderSettings
     FrameRateLimit frameRateLimit = FrameRateLimit::Off;
     // Frames per second for FrameRateLimit::Custom, clamped between kMinFrameRate and kMaxFrameRate.
     u32 customFrameRate = 60;
-    // Fraction of each side of the output at which the 3D image is drawn, between kMinResolutionScale and 1
-    // (sceneExtent). Below 1 the GPU shades fewer pixels and the image is stretched over the output.
+    // Fraction of each side of the output at which the 3D image is drawn, between kMinResolutionScale and
+    // kMaxResolutionScale (sceneExtent). Below 1 the GPU shades fewer pixels and the image is stretched over
+    // the output. Above 1 it shades more, and the pass "Tonemap" averages them: it is supersampling, or SSAA,
+    // the best image and the most expensive, which goes together with every value of antiAliasing.
     f32 resolutionScale = 1.0f;
     // The passes that can be turned off, in the order they were declared.
     std::vector<PassSwitch> passes;
@@ -504,7 +508,7 @@ struct RenderSettings
     void setPassEnabled(std::string_view name, bool enabled);
 
     // Size of the 3D image for an output of `output` pixels: each side times resolutionScale (clamped between
-    // kMinResolutionScale and 1), rounded, and at least 1 pixel.
+    // kMinResolutionScale and kMaxResolutionScale), rounded, and at least 1 pixel.
     [[nodiscard]] platform::Extent2D sceneExtent(platform::Extent2D output) const;
 
     // The frame-rate limit for rhi::Device::setFrameRateLimit, in frames per second; 0 for none.

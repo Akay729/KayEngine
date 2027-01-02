@@ -411,7 +411,7 @@ TEST_CASE("render::ExposurePass: the pass Tonemap of the same frame uses its exp
         params.exposure = factor;
         params.automaticExposure = fixture.pass->addPass(graph, hdr, kImageSize, fixture.settings, 0.0f);
         CHECK(params.automaticExposure != 0);
-        tonemapPass->addPass(graph, hdr, output, params);
+        tonemapPass->addPass(graph, hdr, kImageSize, output, kImageSize, params);
         bool executed = false;
         REQUIRE(
             device.submitImmediate([&](CommandList& commands) { executed = graph.execute(pool, commands); }));

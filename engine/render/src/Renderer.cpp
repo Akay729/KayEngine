@@ -634,7 +634,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         image =
             graph.createTexture(TransientTextureDesc{output.size.width, output.size.height, kCaptureFormat,
                                                      rhi::TextureUsage::None, "Tonemapped image", 1});
-        impl.tonemapImagePass->addPass(graph, result.image, image, tonemapParams);
+        impl.tonemapImagePass->addPass(graph, result.image, result.imageSize, image, output.size,
+                                       tonemapParams);
     }
     if (fxaa)
     {
@@ -647,7 +648,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     }
     else
     {
-        impl.tonemapPass->addPass(graph, result.image, output.texture, tonemapParams);
+        impl.tonemapPass->addPass(graph, result.image, result.imageSize, output.texture, output.size,
+                                  tonemapParams);
     }
     if (impl.capture)
     {
@@ -666,8 +668,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         }
         else
         {
-            impl.tonemapImagePass->addPass(graph, result.image, result.capture, tonemapParams,
-                                           kCapturePassName);
+            impl.tonemapImagePass->addPass(graph, result.image, result.imageSize, result.capture, output.size,
+                                           tonemapParams, kCapturePassName);
         }
     }
     return result;

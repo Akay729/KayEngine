@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <vector>
@@ -163,7 +164,8 @@ void checkNoMessages(const Device& device)
 }
 
 // The device, the pass and its sRGB target of kSize pixels on each side, destroyed in the reverse order.
-constexpr u32 kSize = 64;
+// kSize is no power of two, as no screen is: dividing by it is not exact on every GPU.
+constexpr u32 kSize = 90;
 
 struct TonemapFixture
 {
@@ -230,8 +232,9 @@ using ImageColor = std::function<Vec3(u32, u32)>;
     return static_cast<double>(kay::math::halfToFloat(glm::packHalf1x16(value)));
 }
 
-// Draws `image` with the pass and returns the bytes of the target, RGBA, row by row.
-[[nodiscard]] std::vector<std::byte> draw(TonemapFixture& fixture, TextureHandle image,
+// Draws `image`, with `size` pixels on each side, with the pass and returns the bytes of the target, RGBA,
+// row by row.
+[[nodiscard]] std::vector<std::byte> draw(TonemapFixture& fixture, TextureHandle image, u32 size,
                                           const TonemapParams& params)
 {
     Device& device = *fixture.device;
@@ -240,7 +243,7 @@ using ImageColor = std::function<Vec3(u32, u32)>;
     const GraphTexture source = graph.importTexture(image, TextureState::ShaderRead, "test: hdr");
     const GraphTexture output =
         graph.importTexture(fixture.target, TextureState::ColorAttachment, "test: tonemapped image");
-    fixture.pass->addPass(graph, source, output, params);
+    fixture.pass->addPass(graph, source, {size, size}, output, {kSize, kSize}, params);
     CHECK(std::string(graph.passName(0)) == "Tonemap");
     bool executed = false;
     REQUIRE(device.submitImmediate(
@@ -254,6 +257,60 @@ using ImageColor = std::function<Vec3(u32, u32)>;
     REQUIRE(bytes.has_value());
     REQUIRE(bytes->size() == usize{kSize} * kSize * 4);
     return std::move(*bytes);
+}
+
+// The filter of Mitchell and Netravali as their article gives it, with B = C = 1/3.
+[[nodiscard]] double mitchell(double x)
+{
+    constexpr double kB = 1.0 / 3.0;
+    constexpr double kC = 1.0 / 3.0;
+    const double d = std::abs(x);
+    if (d < 1.0)
+    {
+        return ((12.0 - 9.0 * kB - 6.0 * kC) * d * d * d + (-18.0 + 12.0 * kB + 6.0 * kC) * d * d +
+                (6.0 - 2.0 * kB)) /
+               6.0;
+    }
+    return d < 2.0 ? ((-kB - 6.0 * kC) * d * d * d + (6.0 * kB + 30.0 * kC) * d * d +
+                      (-12.0 * kB - 48.0 * kC) * d + (8.0 * kB + 24.0 * kC)) /
+                         6.0
+                   : 0.0;
+}
+
+// What the pass makes of the texels of a larger image under pixel (x, y) of the output: their mean, with the
+// filter `weight` of the distance in pixels of the output, where each texel counts the less the brighter it
+// is; never beyond the darkest and the brightest of those less than a pixel away.
+[[nodiscard]] DVec3 reduced(const std::vector<DVec3>& image, u32 size, u32 x, u32 y, double exposure,
+                            const std::function<double(double)>& weight)
+{
+    const double ratio = static_cast<double>(size) / kSize;
+    const auto distance = [ratio](u32 texel, u32 pixel)
+    {
+        return (texel + 0.5) / ratio - (pixel + 0.5);
+    };
+    DVec3 sum(0.0);
+    double total = 0.0;
+    DVec3 lowest(1e30);
+    DVec3 highest(0.0);
+    for (u32 row = 0; row < size; ++row)
+    {
+        const double dy = distance(row, y);
+        for (u32 column = 0; column < size && std::abs(dy) < 2.0; ++column)
+        {
+            const double dx = distance(column, x);
+            const DVec3& color = image[usize{row} * size + column];
+            const double luminance = 0.2126 * color.x + 0.7152 * color.y + 0.0722 * color.z;
+            const double count = weight(dx) * weight(dy) / (1.0 + luminance * exposure);
+            sum += color * count;
+            total += count;
+            if (std::abs(dx) < 1.0 && std::abs(dy) < 1.0)
+            {
+                lowest = glm::min(lowest, color);
+                highest = glm::max(highest, color);
+            }
+        }
+    }
+    return glm::clamp(sum / std::max(total, 1e-6), lowest, highest);
 }
 
 [[nodiscard]] double byteAt(const std::vector<std::byte>& bytes, u32 x, u32 y, usize channel)
@@ -440,10 +497,10 @@ TEST_CASE("render::TonemapPass: it writes the exposed color through the curve, i
     // From black to 16 from left to right, in four bands of colors from top to bottom.
     const auto color = [](u32 x, u32 y)
     {
-        const f32 value = 16.0f * std::pow(static_cast<f32>(x) / 63.0f, 4.0f);
+        const f32 value = 16.0f * std::pow(static_cast<f32>(x) / (kSize - 1), 4.0f);
         constexpr std::array<std::array<f32, 3>, 4> kTints = {
             {{1.0f, 1.0f, 1.0f}, {1.0f, 0.3f, 0.1f}, {0.2f, 1.0f, 0.4f}, {0.1f, 0.2f, 1.0f}}};
-        const std::array<f32, 3>& tint = kTints[y / 16];
+        const std::array<f32, 3>& tint = kTints[y * 4 / kSize];
         return Vec3(value * tint[0], value * tint[1], value * tint[2]);
     };
     const TextureHandle image = createImage(*fixture.device, kSize, color);
@@ -457,7 +514,7 @@ TEST_CASE("render::TonemapPass: it writes the exposed color through the curve, i
         TonemapParams params;
         params.tonemapper = kay::render::kTonemappers[index];
         params.exposure = kExposure;
-        const std::vector<std::byte> bytes = draw(fixture, image, params);
+        const std::vector<std::byte> bytes = draw(fixture, image, kSize, params);
         double worst = 0.0;
         for (u32 y = 0; y < kSize; ++y)
         {
@@ -489,7 +546,7 @@ TEST_CASE("render::TonemapPass: a smaller image fills the output, its first row 
                                          Vec3(0.0f, 0.0f, 1.0f), Vec3(1.0f, 1.0f, 1.0f)};
     const TextureHandle image =
         createImage(*fixture.device, 2, [&corners](u32 x, u32 y) { return corners[2 * y + x]; });
-    const std::vector<std::byte> bytes = draw(fixture, image, TonemapParams{});
+    const std::vector<std::byte> bytes = draw(fixture, image, 2, TonemapParams{});
     for (u32 corner = 0; corner < 4; ++corner)
     {
         CAPTURE(corner);
@@ -515,9 +572,9 @@ TEST_CASE("render::TonemapPass: the dithering mixes the two nearest steps, in th
     const auto gray = static_cast<f32>(tonemap::srgbToLinear(kSteps / 255.0));
     const TextureHandle image = createImage(*fixture.device, kSize, [gray](u32, u32) { return Vec3(gray); });
     TonemapParams params;
-    const std::vector<std::byte> plain = draw(fixture, image, params);
+    const std::vector<std::byte> plain = draw(fixture, image, kSize, params);
     params.dithering = true;
-    const std::vector<std::byte> dithered = draw(fixture, image, params);
+    const std::vector<std::byte> dithered = draw(fixture, image, kSize, params);
     double plainSum = 0.0;
     double ditheredSum = 0.0;
     double lowest = 255.0;
@@ -540,7 +597,96 @@ TEST_CASE("render::TonemapPass: the dithering mixes the two nearest steps, in th
     // Some GPUs round to the steps with an approximation of the sRGB curve, off by a tenth of a step.
     CHECK(std::abs(ditheredSum / kPixels - tonemap::srgbSteps(stored(gray))) < 0.15);
     // The same noise in every frame: a still image does not flicker.
-    CHECK(draw(fixture, image, params) == dithered);
+    CHECK(draw(fixture, image, kSize, params) == dithered);
     fixture.device->destroyTexture(image);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::TonemapPass: a larger image is averaged under each pixel, as in the C++ reference")
+{
+    TonemapFixture fixture;
+    u32 size = 2 * kSize;
+    std::function<double(double)> weight = [](double x)
+    {
+        return std::abs(x) < 0.5 ? 1.0 : 0.0;
+    };
+    SUBCASE("twice as large, the 4 texels of the pixel") {}
+    SUBCASE("1.41 times, with the filter of Mitchell and Netravali")
+    {
+        size = 127;
+        weight = mitchell;
+    }
+    SUBCASE("1.94 times")
+    {
+        size = 175;
+        weight = mitchell;
+    }
+    // Colors without an order, a tenth of them lamps: the worst image there can be.
+    std::mt19937 random(7);
+    const auto next = [&random]
+    {
+        return static_cast<f32>(random() % 1024) / 1023.0f;
+    };
+    std::vector<DVec3> colors;
+    const TextureHandle image = createImage(*fixture.device, size,
+                                            [&](u32, u32)
+                                            {
+                                                const f32 scale = random() % 10 == 0 ? 60.0f : 0.8f;
+                                                const f32 r = next() * scale;
+                                                const f32 g = next() * scale;
+                                                const f32 b = next() * scale;
+                                                colors.emplace_back(stored(r), stored(g), stored(b));
+                                                return Vec3(r, g, b);
+                                            });
+    TonemapParams params;
+    params.exposure = 0.5f;
+    const std::vector<std::byte> bytes = draw(fixture, image, size, params);
+    u32 wrong = 0;
+    // At 8 texels or more from the sides, beyond which the pass repeats the last texel.
+    for (u32 y = 4; y < kSize - 4; ++y)
+    {
+        for (u32 x = 4; x < kSize - 4; ++x)
+        {
+            const DVec3 expected = reduced(colors, size, x, y, 0.5, weight) * 0.5;
+            for (DVec3::length_type channel = 0; channel < 3; ++channel)
+            {
+                const double steps = tonemap::srgbSteps(expected[channel]);
+                wrong += std::abs(byteAt(bytes, x, y, static_cast<usize>(channel)) - steps) < 0.75 ? 0u : 1u;
+            }
+        }
+    }
+    CHECK(wrong == 0u);
+    fixture.device->destroyTexture(image);
+    checkNoMessages(*fixture.device);
+}
+
+TEST_CASE("render::TonemapPass: a lamp in a dark image does not darken or blind the pixels around it")
+{
+    TonemapFixture fixture;
+    for (const u32 size : {2 * kSize, 127u})
+    {
+        CAPTURE(size);
+        const u32 lamp = size / 2;
+        const TextureHandle image =
+            createImage(*fixture.device, size, [lamp](u32 x, u32 y)
+                        { return Vec3(x - lamp < 3 && y - lamp < 3 ? 30000.0f : 0.05f); });
+        const std::vector<std::byte> bytes = draw(fixture, image, size, TonemapParams{});
+        const double dark = byteAt(bytes, 2, 2, 0);
+        CHECK(std::abs(dark - tonemap::srgbSteps(0.05)) < 0.75);
+        u32 darker = 0;
+        u32 lit = 0;
+        for (u32 y = 0; y < kSize; ++y)
+        {
+            for (u32 x = 0; x < kSize; ++x)
+            {
+                darker += byteAt(bytes, x, y, 0) < dark ? 1u : 0u;
+                lit += byteAt(bytes, x, y, 0) > dark ? 1u : 0u;
+            }
+        }
+        CHECK(darker == 0u);
+        CHECK(lit >= 1u);
+        CHECK(lit <= 16u); // the lamp and the pixels it touches
+        fixture.device->destroyTexture(image);
+    }
     checkNoMessages(*fixture.device);
 }

@@ -108,7 +108,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M15.3 Streaming delle texture per mip | fatta il 2 gennaio 2027 |
 | M16 | M16.1 FXAA | fatta il 2 gennaio 2027 |
 | | M16.2 SMAA | fatta il 2 gennaio 2027 |
-| | M16.3 SSAA | da fare |
+| | M16.3 SSAA | fatta il 2 gennaio 2027 |
 | | M16.4 Risoluzione dinamica | da fare |
 | M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | da fare |
 | | M17.2 SGSR 2 per le GPU deboli | da fare |
@@ -6358,7 +6358,7 @@ Cosa hanno detto le prove:
 
 ### M16.3 · SSAA
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** SSAA (*supersampling*, il vecchio FSAA): l'immagine 3D si calcola a una risoluzione più alta di quella dello schermo e si riduce con un filtro di qualità. È il riferimento della qualità per le catture e per confrontare le altre tecniche; sulle GPU forti è anche un'opzione di gioco.
 
@@ -6381,8 +6381,8 @@ Cosa hanno detto le prove:
 
 **Lavoro**
 
-- [ ] La scala fino al 200% nelle impostazioni e in `--resolution`; le scorciatoie nel pannello.
-- [ ] Il filtro di riduzione in `tonemap.slang`.
+- [x] La scala fino al 200% nelle impostazioni e in `--resolution`; le scorciatoie nel pannello.
+- [x] Il filtro di riduzione in `tonemap.slang`.
 
 **Test**
 
@@ -6401,7 +6401,18 @@ Cosa hanno detto le prove:
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- La riduzione è una seconda pipeline di "Tonemap" (`psReduce`), non un ramo della prima: chi sta al 100% o sotto non paga niente.
+- I pesi negativi di Mitchell-Netravali farebbero aloni attorno alle lampade: il risultato resta tra il più scuro e il più chiaro dei pixel più vicini.
+- Il pannello ha tre pulsanti, "100%", "SSAA 2x" e "SSAA 4x", accanto al cursore.
+
+Cosa hanno detto le prove:
+
+- **Un difetto trovato misurando.** Al 200% "Tonemap" costava 8,8 ms a 1280×720, per 4 letture a pixel. Lo shader controllava che il rapporto tra le risoluzioni fosse 2, ma sulla Radeon 1440/720 non fa esattamente 2, e girava il filtro grande. Ora confronta le dimensioni, e costa 0,92 ms. I test avevano lati di 64 pixel, dove la divisione è esatta: ora sono di 90, e con lo shader vecchio falliscono.
+- **Provata e scartata:** i pesi delle colonne calcolati una volta per riga, in un array. "Tonemap" al 141% passava da 3,5 a 3,9 ms.
+- Con la camera ferma la TAA vale quanto l'SSAA 4x: 1,6 e 1,5 gradini di errore contro i 3,4 dell'immagine grezza. La tabella è in `render.md`.
+- Sulla RTX 4060 è da misurare, dal 6 gennaio.
 
 ### M16.4 · Risoluzione dinamica (chiude M16)
 

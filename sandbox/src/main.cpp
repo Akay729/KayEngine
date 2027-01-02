@@ -384,6 +384,7 @@ constexpr usize kMaxFrameTimes = 1'000'000;
 
 // Smallest value of --resolution.
 constexpr u64 kMinResolutionPercent = 25;
+constexpr u64 kMaxResolutionPercent = 200;
 // Largest value of --lights: as many as the list of a cluster holds by default (LightClusterSettings), since
 // these lights reach every cluster.
 constexpr u64 kMaxCircleLights = 64;
@@ -398,7 +399,8 @@ constexpr u64 kMaxWindowSide = 7680;
 constexpr f32 kSceneEmissiveScale = 100.0f;
 // Height of the panel's box with the output of a failed shader build, in pixels.
 constexpr f32 kShaderErrorsHeight = 200.0f;
-static_assert(static_cast<f32>(kMinResolutionPercent) == RenderSettings::kMinResolutionScale * 100.0f);
+static_assert(static_cast<f32>(kMinResolutionPercent) == RenderSettings::kMinResolutionScale * 100.0f &&
+              static_cast<f32>(kMaxResolutionPercent) == RenderSettings::kMaxResolutionScale * 100.0f);
 
 // --camera: where the camera starts, in place of the view that the scene gives it.
 struct CameraStart
@@ -787,10 +789,11 @@ template <usize Size>
             }
             ++i;
             const std::optional<u64> percent = parseCount(argv[i]);
-            if (!percent || *percent < kMinResolutionPercent || *percent > 100)
+            if (!percent || *percent < kMinResolutionPercent || *percent > kMaxResolutionPercent)
             {
-                std::fprintf(stderr, "kay-sandbox: invalid resolution '%s': give a percent from %u to 100\n",
-                             argv[i], static_cast<unsigned>(kMinResolutionPercent));
+                std::fprintf(stderr, "kay-sandbox: invalid resolution '%s': give a percent from %u to %u\n",
+                             argv[i], static_cast<unsigned>(kMinResolutionPercent),
+                             static_cast<unsigned>(kMaxResolutionPercent));
                 return std::nullopt;
             }
             options.resolutionPercent = *percent;

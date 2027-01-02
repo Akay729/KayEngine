@@ -327,7 +327,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | `uploadMiBPerFrame` | `8` | Quanti MiB al massimo ogni frame copia sulla GPU mentre una scena si carica, da 1 a 256: di più accorcia il caricamento e allunga i suoi frame ([un pezzo alla volta](#un-pezzo-alla-volta)) |
 | `frameRateLimit` | `FrameRateLimit::Off` | Il limite agli fps: `Off`, nessuno; `Display`, la frequenza del monitor su cui sta la finestra; `Custom`, il valore di `customFrameRate` |
 | `customFrameRate` | `60` | Fps per `Custom`, da `kMinFrameRate` (10) a `kMaxFrameRate` (1000) |
-| `resolutionScale` | `1.0` | Frazione di ogni lato dell'uscita a cui si disegna l'immagine 3D, da `kMinResolutionScale` (0,25) a 1 |
+| `resolutionScale` | `1.0` | Frazione di ogni lato dell'uscita a cui si disegna l'immagine 3D, da `kMinResolutionScale` (0,25) a `kMaxResolutionScale` (2). Sopra 1 è [SSAA](#ssaa) |
 | `passes` | vuoto | Gli interruttori dei pass (`PassSwitch`: nome e acceso), nell'ordine in cui sono dichiarati |
 | `frustumCulling` | `true` | Lascia fuori le parti delle mesh che la camera non può vedere ([Cosa si disegna](#cosa-si-disegna)). L'immagine è la stessa anche senza: spegnerlo serve a misurare quanto fa risparmiare |
 | `freezeCulling` | `false` | Ferma l'inquadratura del culling dov'è la camera, mentre la camera continua a muoversi: da fuori si vede che cosa resta della scena |
@@ -392,7 +392,7 @@ I campi di `TaaSettings`:
 
 - `applyDeviceSettings(device, settings, frequenzaDelMonitor)` passa vsync, anisotropia e limite agli fps al device; la frequenza è quella di `platform::Window::displayRefreshRate`, chiesta a ogni giro perché la finestra può cambiare monitor. Se nulla è cambiato non fa nulla, quindi si chiama a ogni giro, prima di `beginFrame`: un cambio di vsync vale da quel `beginFrame`, un limite nuovo dall'attesa successiva, un cambio di anisotropia aspetta prima che la GPU finisca.
 - `frameRateLimitFor(frequenzaDelMonitor)` dà il limite da passare a `rhi::Device::setFrameRateLimit`: 0 con `Off`, e anche con `Display` se la frequenza non si conosce (0); `customFrameRate` portato tra 10 e 1000 con `Custom`. Il default è `Off`, così senza vsync gli fps dicono quanto può la macchina. Con il vsync spento e `Display` i frame seguono il monitor anche dove il sistema delle finestre rallenta il vsync, come KWin mentre cattura lo schermo ([rhi](rhi.md#limite-agli-fps)).
-- `sceneExtent(uscita)` dà la dimensione dell'immagine 3D: ogni lato per `resolutionScale` (portato tra 0,25 e 1), arrotondato, almeno 1 pixel. Sotto 1 la GPU colora meno pixel e l'immagine si stira sull'uscita con un filtro bilineare.
+- `sceneExtent(uscita)` dà la dimensione dell'immagine 3D: ogni lato per `resolutionScale` (portato tra 0,25 e 2), arrotondato, almeno 1 pixel. Sotto 1 la GPU colora meno pixel e l'immagine si stira sull'uscita con un filtro bilineare; sopra 1 ne colora di più, e "Tonemap" ne fa la media ([SSAA](#ssaa)).
 - `declarePass(nome)` aggiunge un pass che si può spegnere, acceso; dichiararlo di nuovo non cambia nulla. `isPassEnabled(nome)` è falso solo per un pass dichiarato e spento: un pass mai dichiarato è sempre acceso. `setPassEnabled(nome, acceso)` lo cambia; con un nome mai dichiarato è un assert.
 - Spegnere un pass vuol dire non aggiungerlo al grafo, o aggiungerlo senza funzione se un pass dopo ha bisogno di ciò che scrive: "GBuffer", spento, pulisce soltanto il G-buffer, perché "Tonemap" legge comunque `hdr`; "AmbientOcclusion", spento, non c'è, né c'è il suo filtro, e la luce ambiente la scurisce solo l'occlusione della mappa; "Shadow", spento, non c'è, e la spot che fa ombra illumina senza; "LightClusters", spento, non c'è, e ogni pixel calcola tutte le luci; "Lighting", spento, non c'è, e in `hdr` resta solo la luce emessa.
 - `GBufferView` ha i valori `Final`, `Albedo`, `MapOcclusion`, `AmbientOcclusion`, `Normal`, `Roughness`, `Metallic`, `Depth`, `ShadowMap`, `Velocity`, `MsaaEdges`, `LightCount`, `LightmapUv` e `Lightmap`; `kGBufferViews` li elenca tutti, nell'ordine. `toString(vista)` dà il nome ("Map occlusion"), `gbufferViewFromString("map-occlusion")` la vista di un nome, senza distinguere maiuscole e minuscole e con il trattino al posto dello spazio (`nullopt` per un nome sconosciuto): la sandbox lo usa per `--view`. Fino a M5.2 `MapOcclusion` si chiamava `Occlusion`, e il nome vecchio non vale più.
@@ -465,7 +465,7 @@ Una finestra di ImGui, chiusa all'inizio: sopra le [ultime righe del log](core.m
 - gli fps a schermo, quelli possibili e chi limita, tra CPU e GPU; i tempi di CPU e GPU del frame;
 - la sezione "Last frames": i grafici degli [ultimi frame](#gli-ultimi-frame), dove si vedono gli scatti;
 - la tabella dei pass: ms della GPU, ms della CPU e, per i pass dichiarati in `RenderSettings`, la casella che li accende e spegne. Un timer annidato dentro un altro è rientrato. Un pass che non gira ha "-" al posto dei tempi, ma resta in tabella al suo posto, così si può riaccendere;
-- le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 100%, con le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final, un target del G-buffer o l'occlusione ambientale) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); l'antialiasing ("Antialiasing": None, TAA, MSAA, FXAA o SMAA) e, con FXAA e SMAA, la qualità ("Quality"), con la TAA, la nitidezza ("Sharpness", da 0 a 1), con l'MSAA i campioni ("Samples", solo i conteggi che la GPU supporta per tutto il G-buffer), la casella "Every sample" e la memoria del G-buffer, con quella a un campione accanto; il culling ("Frustum culling") e la casella che ne ferma l'inquadratura ("Freeze its view"); la luce ambiente ("Ambient", da 0 a 10000 cd/m²), la casella delle lightmap ("Lightmaps") e il fattore della luce emessa ("Emissive"), su scale logaritmiche;
+- le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 200%, con i pulsanti "100%", "SSAA 2x" e "SSAA 4x" e le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final, un target del G-buffer o l'occlusione ambientale) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); l'antialiasing ("Antialiasing": None, TAA, MSAA, FXAA o SMAA) e, con FXAA e SMAA, la qualità ("Quality"), con la TAA, la nitidezza ("Sharpness", da 0 a 1), con l'MSAA i campioni ("Samples", solo i conteggi che la GPU supporta per tutto il G-buffer), la casella "Every sample" e la memoria del G-buffer, con quella a un campione accanto; il culling ("Frustum culling") e la casella che ne ferma l'inquadratura ("Freeze its view"); la luce ambiente ("Ambient", da 0 a 10000 cd/m²), la casella delle lightmap ("Lightmaps") e il fattore della luce emessa ("Emissive"), su scale logaritmiche;
 - la sezione "Ambient occlusion": qualità ("Quality"), raggio ("Radius"), intensità ("Intensity") e mezza risoluzione ("Half resolution"), grigie quando il pass è spento, e i rimbalzi multipli ("Multiple bounces"), che restano attivi perché valgono anche per l'occlusione della mappa. L'interruttore è la casella della riga "AmbientOcclusion" nella tabella dei pass;
 - la sezione "Exposure": il modo ("Mode"), l'EV100 in uso e, con l'esposizione automatica, quello che l'immagine chiede; la compensazione ("Compensation"); l'EV100 di `Manual`; i limiti, la parte dei pixel che conta ("Pixels counted") e le due velocità di `Automatic`; la curva ("Tonemapper") e il dithering. L'EV100 arriva dal terzo parametro di `draw`, `Renderer::exposure()`: senza, la riga mostra "-";
 - la sezione "Memory": la memoria di sistema del processo con le parti che il programma ha dichiarato con `setSystemMemory`; la memoria video usata e riservata, quella usata divisa per [categoria](rhi.md#memoria-video), il budget, e quanti buffer e texture sono vivi;
@@ -571,7 +571,7 @@ device->endFrame();
 
 Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [Pass della v0.1](#pass-della-v01) qui sotto): possiede i pass e le loro pipeline, e a ogni frame li aggiunge al grafo a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Il programma tiene la finestra, l'input, la scena, l'interfaccia e la cattura: riempie la `RenderView`, importa nel grafo l'immagine in cui il frame finisce, chiama `addFrame`, aggiunge i suoi pass, come ImGui, ed esegue il grafo.
 
-- `create` legge dalla cartella `shaderFolder` gli SPIR-V dei pass (`gbuffer.spv`, `gbuffer_lightmaps.spv`, `shadow.spv`, `ambient_occlusion.spv`, `light_clusters.spv`, `lighting.spv`, `lighting_vertex.spv`, `forward.spv`, `taa.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv` e `debug_draw.spv`) e crea pipeline e buffer. Le pipeline ricordano i loro file, così F5 (`Device::reloadShaders`) le ricostruisce quando cambiano. Se manca uno shader, o una pipeline o un buffer non si crea, restituisce `nullopt` e il motivo è nel log.
+- `create` legge dalla cartella `shaderFolder` gli SPIR-V dei pass (`gbuffer.spv`, `gbuffer_lightmaps.spv`, `shadow.spv`, `ambient_occlusion.spv`, `light_clusters.spv`, `lighting.spv`, `lighting_vertex.spv`, `forward.spv`, `taa.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv`, `fxaa.spv`, `smaa.spv` e `debug_draw.spv`) e crea pipeline e buffer. Le pipeline ricordano i loro file, così F5 (`Device::reloadShaders`) le ricostruisce quando cambiano. Se manca uno shader, o una pipeline o un buffer non si crea, restituisce `nullopt` e il motivo è nel log.
 - `outputFormat` è il formato dell'immagine in cui il frame finisce: quello della swapchain, o quello di un'immagine di prova nei test.
 - `extraUsage` si aggiunge agli usi del G-buffer, dell'immagine della vista e delle due immagini della storia della TAA, per esempio `CopySource` per rileggere `hdr`: lo usano i test.
 - `capture` aggiunge un ultimo pass, "Capture", che disegna l'immagine finale una seconda volta in una texture che si può rileggere (`FrameResult::capture`, in `kCaptureFormat`, sRGB a 8 bit, grande come l'uscita), perché l'immagine della swapchain non si può. È così che la sandbox fa `--capture`.
@@ -586,7 +586,8 @@ Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [P
   8. "Exposure", solo con `ExposureMode::Automatic`, misura l'immagine del frame, quella della TAA o `hdr`, e adatta l'esposizione ([L'esposizione e il tonemapping](#lesposizione-e-il-tonemapping)).
   9. "GBufferView", solo se `RenderSettings::gbufferView` sceglie una vista ([La vista del G-buffer](#la-vista-del-g-buffer)), o "LightmapView" se la vista è `LightmapUv` ([La vista delle lightmap](#la-vista-delle-lightmap)); allora "TAA" ed "Exposure" non ci sono. La vista `Lightmap` è una luce, non un dato: passa da "Exposure" e "Tonemap" come l'immagine finale.
   10. "DebugDraw", solo se il programma passa a `addFrame` un `DebugDraw` con delle linee ([Il disegno di debug](#il-disegno-di-debug)). Spento dal pannello, non c'è.
-  11. "Tonemap" porta l'immagine del frame sull'uscita, con l'esposizione, la curva e il dithering delle impostazioni e, dopo la TAA, lo sharpening di `TaaSettings::sharpness`; oppure l'immagine della vista così com'è. Se l'immagine è più piccola la stira, con un filtro bilineare. Sopra mette le linee di "DebugDraw", se ci sono.
+  11. "Tonemap" porta l'immagine del frame sull'uscita, con l'esposizione, la curva e il dithering delle impostazioni e, dopo la TAA, lo sharpening di `TaaSettings::sharpness`; oppure l'immagine della vista così com'è. Se l'immagine è più piccola la stira, con un filtro bilineare; se è più grande fa la media dei suoi pixel ([SSAA](#ssaa)). Sopra mette le linee di "DebugDraw", se ci sono.
+  12. "FXAA", o "SmaaEdges", "SmaaWeights" e "SMAA", con `AntiAliasing::Fxaa` o `Smaa` e nessuna vista mostrata: "Tonemap" scrive allora un'immagine intermedia, e sono loro a scrivere l'uscita e a mettere le linee ([FXAA](#fxaa), [SMAA](#smaa)).
 - `FrameResult` dice quale immagine "Tonemap" porta sull'uscita (`image`, una texture del grafo nel formato di `hdr`, con i colori lineari: luminanze in cd/m², o i valori della vista; con la TAA l'immagine della storia che il pass ha scritto), quanto è grande (`imageSize`) e, se la si è chiesta, la cattura (`capture`). Dopo `execute`, `graph.texture(frame->capture)` la dà. `velocity` è il target della velocity, valido solo se il frame l'ha calcolata, e `jitter` di quanti pixel il jitter ha spostato la proiezione, 0 senza.
 - `taaHistoryFrames()` dice quanti frame fonde l'immagine dell'ultimo frame: 0 senza la TAA, 1 quando la storia è appena ripartita, poi uno in più a ogni frame.
 - `exposure()` dà l'EV100 dell'ultimo frame, senza la compensazione. Con l'esposizione automatica lo decide la GPU, quindi è quello di `rhi::kFramesInFlight` frame prima, e nei primi frame è `nullopt`; lo è anche con una vista del G-buffer.
@@ -1054,6 +1055,46 @@ Misurato come [quello di FXAA](#costo-di-fxaa), lo stesso giorno. In ms:
 - La memoria in più sono l'immagine intermedia, i bordi e i pesi, 10 byte per pixel dello schermo: 21,6 MiB a 1920×1080, con gli allineamenti.
 - Sulla RTX 4060 è da misurare.
 
+## SSAA
+
+*Supersampling*: l'immagine 3D si disegna più grande dello schermo, e ogni pixel dello schermo è la media di quelli che ha sotto. Non è un valore del selettore ma la scala della risoluzione sopra il 100%, quindi si combina con tutti gli antialiasing.
+
+```cpp
+settings.resolutionScale = 1.41f; // "SSAA 2x": 2 pixel dell'immagine 3D per ognuno dello schermo
+settings.resolutionScale = 2.0f;  // "SSAA 4x": il massimo, 4 pixel
+```
+
+- **Chi fa la media.** Il pass "Tonemap", con una seconda pipeline (`psReduce`) usata solo quando l'immagine 3D è più grande dell'uscita. Al 200% esatto somma i 2 × 2 pixel sotto ognuno. Alle altre scale usa il filtro di Mitchell-Netravali, largo quattro pixel dello schermo, che tiene nitidi i bordi.
+- **Le lampade.** Un pixel conta meno quanto più è luminoso dopo l'esposizione, come nella TAA e nell'MSAA: altrimenti un solo pixel di lampada vincerebbe sugli altri tre e il suo bordo resterebbe a scalini.
+- **Quando serve.** È il riferimento per giudicare gli altri antialiasing, e l'opzione di chi ha GPU d'avanzo. Un'immagine con la TAA al 200% è la più vicina al vero che l'engine sappia fare.
+- **La prova:** `tests/render/TonemapTests.cpp` confronta ogni pixel con un riferimento in C++, al 141%, al 194% e al 200%, su colori a caso con dentro delle lampade. `tests/render/RendererTests.cpp` controlla che tornando al 100% la memoria video torni quella di prima.
+
+Quanto si allontana ogni tecnica dall'immagine con la TAA al 200%: la stanza a camera ferma, a 1280×720, radice dell'errore quadratico medio su 255 gradini.
+
+| Nessuno | FXAA | SMAA | MSAA 4x | SSAA 2x | TAA | SSAA 4x |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3,4 | 2,7 | 2,8 | 2,3 | 2,3 | 1,6 | 1,5 |
+
+Con la camera ferma la TAA vale quanto l'SSAA 4x, e costa circa un ottavo: 1,5 ms contro 12,5.
+
+### Costo di SSAA
+
+Misurato come [quello di FXAA](#costo-di-fxaa), lo stesso giorno, con 120 frame. In ms:
+
+| | 100% | 141% | 200% |
+| --- | --- | --- | --- |
+| "Tonemap" a 1280×720 | 0,34 | 3,5 | 0,92 |
+| Frame della GPU a 1280×720 | 7,0 | 14,4 | 19,5 |
+| Frame della GPU a 1280×720, con la TAA | 8,5 | 17,0 | 24,6 |
+| "Tonemap" a 1920×1080 | 0,70 | 7,9 | 2,1 |
+| Frame della GPU a 1920×1080 | 12,5 | 28,5 | 39,1 |
+| Frame della GPU a 1920×1080, con la TAA | 15,5 | 34,5 | 51,4 |
+| Memoria dei target a 1920×1080, MiB | 87 | 152 | 280 |
+| Memoria dei target a 1920×1080, con la TAA, MiB | 127 | 235 | 439 |
+
+- Al 141% "Tonemap" costa quasi quattro volte che al 200%: il filtro largo legge circa 32 pixel per ognuno dello schermo, quello a scatola 4.
+- Sulla RTX 4060 è da misurare.
+
 ## L'ombra della spot
 
 Anche questo pass lo usa il [`Renderer`](#il-frame-standard) da solo, dopo "GBuffer", quando una spot della `RenderView` fa ombra.
@@ -1518,7 +1559,7 @@ params.exposure = std::exp2(settings.exposure.compensation);
 // L'esposizione automatica. Per una fissa: params.exposure *= kay::render::exposureFromEv100(ev100);
 params.automaticExposure =
     exposurePass->addPass(graph, gbuffer.hdr, gbuffer.size, settings.exposure, renderView.deltaSeconds);
-tonemapPass->addPass(graph, gbuffer.hdr, backbuffer, params);
+tonemapPass->addPass(graph, gbuffer.hdr, gbuffer.size, backbuffer, device->backbufferSize(), params);
 ```
 
 ### L'esposizione
@@ -1809,7 +1850,7 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 | Mesh con meno triangoli da lontano (livelli di dettaglio) | Da decidere con M8.2 | Dalla vista iniziale della stanza l'82% dei triangoli inquadrati è più piccolo di un pixel a 1280×720: è l'[ottimizzazione](../ottimizzazioni.md#livelli-di-dettaglio-delle-mesh) che rende di più |
 | Ciò che si muove nei riflessi | Riflessi dello schermo, M32 (proposta) | Le [sonde](#i-riflessi-della-stanza) mostrano la stanza vuota, e una sola parallasse per scatola |
 | Occlusione ambientale più pulita e più economica | Accumulo nel tempo con la TAA (M32.1) | Oggi lo schema delle fette è fermo e ogni frame parte da zero: con la TAA gli stessi punti, spalmati su più frame, danno meno rumore. Non c'è una piramide della profondità, che chiede temporanee con mipmap, né una correzione per gli oggetti sottili |
-| Antialiasing | SSAA in M16 (v0.4) | Oggi ci sono la TAA (M6.5), il default, l'MSAA (M6.6), FXAA (M16.1) e SMAA (M16.2), che dopo le tappe diventa una versione nostra; con `AntiAliasing::None` i bordi sono seghettati. Ogni tecnica entra nel selettore `RenderSettings::antiAliasing` quando arriva. Con l'MSAA i bordi dei trasparenti restano seghettati: un target a più campioni solo se le immagini lo chiedono |
+| Antialiasing | Uno SMAA nostro, dopo le tappe | Oggi ci sono la TAA (M6.5), il default, l'MSAA (M6.6), FXAA (M16.1), SMAA (M16.2) e l'SSAA (M16.3), che si combina con gli altri; con `AntiAliasing::None` i bordi sono seghettati. Ogni tecnica entra nel selettore `RenderSettings::antiAliasing` quando arriva. Con l'MSAA i bordi dei trasparenti restano seghettati: un target a più campioni solo se le immagini lo chiedono |
 | TAA più nitida e più stabile | Se gli occhi o le misure lo chiedono; l'upscaling temporale in M17 | Oggi la storia si riporta entro media ± deviazione dei 3×3 pixel attorno: le texture fini restano un po' morbide e un oggetto più sottile di un pixel può sfarfallare. I trasparenti, che non hanno velocity, passano da una maschera (M9.4); le particelle useranno la stessa |
 | Rifrazione (`KHR_materials_transmission`) e trasparenza indipendente dall'ordine | Se il gioco le chiede | Oggi un vetro lascia vedere dritto ciò che c'è dietro, e l'ordine è per mesh |
 | ImGui: forme del cursore, gamepad, composizione del testo (IME) | Quando servono | ImGui le supporta, il renderer non ancora |

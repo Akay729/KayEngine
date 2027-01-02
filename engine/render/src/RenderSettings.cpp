@@ -274,8 +274,8 @@ void RenderSettings::setPassEnabled(std::string_view name, bool enabled)
 platform::Extent2D RenderSettings::sceneExtent(platform::Extent2D output) const
 {
     // Written so that NaN also ends up at the minimum.
-    const f32 scale =
-        resolutionScale >= kMinResolutionScale ? std::min(resolutionScale, 1.0f) : kMinResolutionScale;
+    const f32 scale = resolutionScale >= kMinResolutionScale ? std::min(resolutionScale, kMaxResolutionScale)
+                                                             : kMinResolutionScale;
     const auto scaled = [scale](u32 side)
     {
         return std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(side) * scale)));

@@ -70,11 +70,15 @@ TEST_CASE("render::RenderSettings: sceneExtent scales each side, rounds, and kee
     settings.resolutionScale = 0.75f;
     CHECK(settings.sceneExtent({1001, 3}) == Extent2D{751, 2});
 
-    // The scale stays between kMinResolutionScale and 1.
+    // Above 1 the image is larger than the output.
+    settings.resolutionScale = 1.5f;
+    CHECK(settings.sceneExtent({1280, 720}) == Extent2D{1920, 1080});
+
+    // The scale stays between kMinResolutionScale and kMaxResolutionScale.
     settings.resolutionScale = 0.1f;
     CHECK(settings.sceneExtent({1280, 720}) == Extent2D{320, 180});
-    settings.resolutionScale = 2.0f;
-    CHECK(settings.sceneExtent({1280, 720}) == Extent2D{1280, 720});
+    settings.resolutionScale = 3.0f;
+    CHECK(settings.sceneExtent({1280, 720}) == Extent2D{2560, 1440});
     settings.resolutionScale = std::numeric_limits<kay::f32>::quiet_NaN();
     CHECK(settings.sceneExtent({1280, 720}) == Extent2D{320, 180});
 
