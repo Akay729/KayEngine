@@ -99,6 +99,10 @@ add_executable(kay-tests
     physics/CollisionShapeTests.cpp
     physics/PhysicsFixture.h
     physics/PhysicsWorldTests.cpp
+    net/AddressTests.cpp
+    net/NetFixture.h
+    net/ProcessTests.cpp
+    net/TransportTests.cpp
     platform/FileDialogTests.cpp
     platform/FileWatcherTests.cpp
     platform/GamepadTests.cpp
@@ -207,7 +211,7 @@ add_executable(kay-tests
 # platform alone.
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
-            kay::physics kay::audio kay::game kay::import kay::bake SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
+            kay::physics kay::audio kay::net kay::game kay::import kay::bake SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
             kay-flip kay-stb kay-imguizmo kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

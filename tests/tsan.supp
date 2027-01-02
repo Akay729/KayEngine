@@ -38,3 +38,12 @@ deadlock:libdbus-1.so.3
 # ThreadSanitizer, which does not see how their threads hand over their lists of tasks. Seen with
 # tests/bake/DenoiserTests.cpp on 1 January 2027.
 race:libtbb.so
+
+# GameNetworkingSockets 1.6.1: a new connection takes the lock of the table while it holds its own, the opposite of
+# what the others do. Its own list of suppressions has the same line and says why it is safe: both ways hold the
+# library's global lock, and nobody else knows the new connection yet. Seen on 2 January 2027.
+deadlock:SteamNetworkingSocketsLib::CSteamNetworkConnectionBase::BInitConnection
+# The same library: before it makes room for a message it looks, without the lock of the queue, at how many are
+# waiting to be read, and looks again with the lock before it adds the message. A number one message old changes
+# nothing. Seen with tests/net/TransportTests.cpp on 2 January 2027.
+race:SteamNetworkingSocketsLib::CSteamNetworkConnectionBase::AllocateNewRecvMessage

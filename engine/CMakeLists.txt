@@ -10,6 +10,7 @@ add_subdirectory(scene)
 add_subdirectory(render)
 add_subdirectory(physics)
 add_subdirectory(audio)
+add_subdirectory(net)
 add_subdirectory(game)
 # Not a module of the running engine: the readers of the source formats, for the tools and for the programs that
 # want them. It uses assets and the modules before it.

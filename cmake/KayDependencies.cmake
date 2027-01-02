@@ -24,6 +24,8 @@
 #   Jolt Physics    collision detection and rigid bodies, behind kay/physics/PhysicsWorld.h (engine/physics)
 #   miniaudio       the output of the sound, its mixer and, with stb_vorbis, the reader of WAV and Ogg Vorbis, behind
 #                   kay/audio (engine/audio)
+#   GameNetworkingSockets  the connections between the players, behind kay/net (engine/net), with protobuf, which it
+#                   needs, and the OpenSSL of the system
 #   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
 #   NVIDIA FLIP     compares the images of the tests with the saved ones (header only), with the tests only
@@ -31,7 +33,7 @@
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
 # kay-bc7enc only by kay-import (and the tests, for the decoders), kay-xatlas only by kay-import, kay-oidn only by kay-bake-library, Jolt only by kay-physics, kay-miniaudio only by
-# kay-audio, kay-imguizmo only by kay-editor (and the tests). Each library built into the programs copies its license
+# kay-audio, kay-gns only by kay-net, kay-imguizmo only by kay-editor (and the tests). Each library built into the programs copies its license
 # texts into bin/licenses/ (cmake/KayLicenses.cmake): keep NAME, VERSION and FILES in step with the archive.
 include_guard(GLOBAL)
 include(FetchContent)
@@ -461,6 +463,129 @@ target_link_libraries(kay-miniaudio
 if(NOT KAY_SANITIZERS)
     kay_optimize_in_debug(kay-miniaudio)
 endif()
+
+# GameNetworkingSockets, of Valve, behind kay/net (engine/net): only engine/net/src/Steam.h includes its headers. It needs
+# protobuf for the packets between two programs, and a library of cryptography.
+#
+# protobuf, built from its sources: 21.12 is the last version that does not need Abseil too. Its compiler, protoc, runs in
+# this build alone, for three files, so nobody waits for the compiler to optimize it. In a block for the names of its
+# options, as Jolt. Its project was written for an old CMake: with the policies of ours it listens to those options.
+block(PROPAGATE protobuf_SOURCE_DIR)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.28)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/protoc")
+    set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+    set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+    set(protobuf_BUILD_TESTS OFF)
+    set(protobuf_BUILD_SHARED_LIBS OFF)
+    set(protobuf_INSTALL OFF)
+    set(protobuf_WITH_ZLIB OFF)
+    FetchContent_Declare(protobuf
+        URL https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protobuf-cpp-3.21.12.tar.gz
+        URL_HASH SHA256=4eab9b524aa5913c6fffb20b2a8abf5ef7f95a80bc0701f3a6dbb4c607f73460
+        SYSTEM
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(protobuf)
+endblock()
+kay_add_license(NAME protobuf VERSION 3.21.12 TERMS "BSD-3-Clause" SOURCE_DIR "${protobuf_SOURCE_DIR}" FILES LICENSE)
+target_link_libraries(libprotobuf PRIVATE kay-sanitizers)
+target_link_libraries(libprotoc PRIVATE kay-sanitizers)
+kay_optimize_in_debug(libprotobuf)
+if(NOT MSVC)
+    target_compile_options(libprotobuf PRIVATE -w)
+    target_compile_options(libprotoc PRIVATE -O0 -w)
+endif()
+
+# The cryptography of GameNetworkingSockets: that of Windows, and OpenSSL elsewhere, the one dependency that the system
+# must give, because it has no CMake project and its security fixes come with the system's updates.
+if(NOT WIN32)
+    find_package(OpenSSL 1.1.1 COMPONENTS Crypto)
+    if(NOT OPENSSL_FOUND)
+        message(FATAL_ERROR
+            "The headers of OpenSSL are missing: install them with 'sudo dnf install openssl-devel' on Fedora, "
+            "'sudo apt install libssl-dev' on Debian and Ubuntu, then configure again.")
+    endif()
+endif()
+
+# Its CMake project stays out of the build (SOURCE_SUBDIR, as for GLM): the library is the sources below, its own list
+# without the connections through a server that lets two players meet (STEAMNETWORKINGSOCKETS_ENABLE_ICE), which the
+# engine has no server for.
+FetchContent_Declare(gamenetworkingsockets
+    URL https://github.com/ValveSoftware/GameNetworkingSockets/archive/refs/tags/v1.6.1.tar.gz
+    URL_HASH SHA256=4091ddcb5285134d5d0e97385ae4792b828e5b103c8ae2c79652dc7d177366d9
+    SOURCE_SUBDIR kay-no-cmake-project
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(gamenetworkingsockets)
+kay_add_license(NAME GameNetworkingSockets VERSION 1.6.1 TERMS "BSD-3-Clause"
+    SOURCE_DIR "${gamenetworkingsockets_SOURCE_DIR}" FILES LICENSE)
+add_library(kay-gns STATIC)
+block()
+    set(source "${gamenetworkingsockets_SOURCE_DIR}/src")
+    set(generated "${CMAKE_BINARY_DIR}/gns-messages")
+    file(MAKE_DIRECTORY "${generated}")
+    foreach(messages certs udp "")
+        string(JOIN "_" name steamnetworkingsockets_messages ${messages})
+        add_custom_command(
+            OUTPUT "${generated}/${name}.pb.cc" "${generated}/${name}.pb.h"
+            COMMAND protobuf::protoc "--cpp_out=${generated}" "-I${source}/common" "${source}/common/${name}.proto"
+            DEPENDS protobuf::protoc "${source}/common/${name}.proto"
+            COMMENT "Generating ${name}.pb.cc"
+            VERBATIM)
+        target_sources(kay-gns PRIVATE "${generated}/${name}.pb.cc" "${generated}/${name}.pb.h")
+    endforeach()
+    set(clientlib steamnetworkingsockets/clientlib)
+    set(files
+        common/steamid.cpp common/crypto.cpp common/crypto_textencode.cpp common/keypair.cpp
+        steamnetworkingsockets/steamnetworkingsockets_certs.cpp
+        steamnetworkingsockets/steamnetworkingsockets_certstore.cpp
+        steamnetworkingsockets/steamnetworkingsockets_shared.cpp
+        steamnetworkingsockets/steamnetworkingsockets_stats.cpp
+        steamnetworkingsockets/steamnetworkingsockets_thinker.cpp
+        ${clientlib}/csteamnetworkingsockets.cpp
+        ${clientlib}/csteamnetworkingmessages.cpp
+        ${clientlib}/steamnetworkingsockets_flat.cpp
+        ${clientlib}/steamnetworkingsockets_connections.cpp
+        ${clientlib}/steamnetworkingsockets_socketthread.cpp
+        ${clientlib}/steamnetworkingsockets_lowlevel_misc.cpp
+        ${clientlib}/steamnetworkingsockets_spew.cpp
+        ${clientlib}/steamnetworkingsockets_taskqueue.cpp
+        ${clientlib}/steamnetworkingsockets_p2p.cpp
+        ${clientlib}/steamnetworkingsockets_snp.cpp
+        ${clientlib}/steamnetworkingsockets_udp.cpp
+        tier0/dbg.cpp tier0/platformtime.cpp tier0/valve_tracelogging.cpp
+        tier1/netadr.cpp tier1/utlbuffer.cpp tier1/utlmemory.cpp tier1/ipv6text.c
+        vstdlib/strtools.cpp)
+    if(WIN32)
+        list(APPEND files common/crypto_bcrypt.cpp common/crypto_25519_donna.cpp
+            external/curve25519-donna/curve25519.c external/curve25519-donna/curve25519_VALVE_sse2.c
+            external/ed25519-donna/ed25519_VALVE.c external/ed25519-donna/ed25519_VALVE_sse2.c)
+        target_compile_definitions(kay-gns
+            PRIVATE VALVE_CRYPTO_BCRYPT VALVE_CRYPTO_25519_DONNA ED25519_HASH_BCRYPT
+            PUBLIC _WINDOWS)
+        target_link_libraries(kay-gns PRIVATE ws2_32 crypt32 winmm iphlpapi bcrypt)
+    else()
+        list(APPEND files common/crypto_openssl.cpp common/crypto_25519_openssl.cpp common/crypto_digest_opensslevp.cpp
+            common/crypto_symmetric_opensslevp.cpp common/opensslwrapper.cpp)
+        target_compile_definitions(kay-gns
+            PRIVATE VALVE_CRYPTO_OPENSSL VALVE_CRYPTO_25519_OPENSSLEVP
+            PUBLIC LINUX)
+        target_link_libraries(kay-gns PRIVATE OpenSSL::Crypto)
+    endif()
+    list(TRANSFORM files PREPEND "${source}/")
+    target_sources(kay-gns PRIVATE ${files})
+    target_include_directories(kay-gns
+        SYSTEM PUBLIC "${gamenetworkingsockets_SOURCE_DIR}/include"
+        PRIVATE "${source}/common" "${source}/public" "${generated}")
+endblock()
+# As its own project does: its functions are made here, and its users find them in a static library.
+target_compile_definitions(kay-gns
+    PRIVATE STEAMNETWORKINGSOCKETS_FOREXPORT GOOGLE_PROTOBUF_NO_RTTI VALVE_CRYPTO_ENABLE_25519 ENABLE_OPENSSLCONNECTION
+    INTERFACE STEAMNETWORKINGSOCKETS_STATIC_LINK)
+set_target_properties(kay-gns PROPERTIES CXX_EXTENSIONS ON CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden)
+target_link_libraries(kay-gns PRIVATE protobuf::libprotobuf Threads::Threads kay-sanitizers)
+if(NOT MSVC)
+    target_compile_options(kay-gns PRIVATE -w -fno-strict-aliasing $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>)
+endif()
+kay_optimize_in_debug(kay-gns)
 
 # Tracy, the profiler's client, only with KAY_TRACY (the profile preset). The client is one source file, built
 # into TracyClient, which kay-core links behind kay/core/Profile.h.

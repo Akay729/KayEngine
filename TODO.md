@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Il 2 gennaio ha deciso quelle della rete: la tappa MR viene prima di M20, e con MR.1 due programmi si collegano e si mandano messaggi. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -120,6 +120,13 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M19 | M19.1 Percorsi della camera e test di prestazioni | fatta il 2 gennaio 2027; restano i numeri della RTX 4060 |
 | | M19.2 Test a immagini di riferimento | fatta il 2 gennaio 2027 |
 | | M19.3 Chiusura della fase 1 e v0.4 | da fare |
+| MR | MR.1 Modulo net e trasporto | fatta il 2 gennaio 2027; resta la prova tra due computer |
+| | MR.2 Partite: chi ospita, chi entra, rete locale | da fare |
+| | MR.3 Il mondo condiviso | da fare |
+| | MR.4 Movimento senza ritardo | da fare |
+| | MR.5 Quando chi ospita esce | da fare |
+| | MR.6 Schermo diviso | da fare |
+| | MR.7 Pronti per i negozi, e chiusura della tappa | da fare |
 | M20 | Entità, eventi e gameplay ricaricabile (3 sotto-tappe) | proposta |
 | M21 | Camera di gioco, salvataggi e streaming per celle (3) | proposta |
 | M22 | Interfaccia di gioco, testo e localizzazione (4) | proposta |
@@ -190,7 +197,8 @@ Scritto il 14 dicembre 2026, a M4 chiusa, ed esteso lo stesso giorno fino alla v
 | M17 · Upscaler, preset di qualità e latenza | v0.4 | Upscaler a scelta tra TAA, FSR 3.1 e SGSR 2; preset scelto dalla GPU al primo avvio; latenza misurata | Shader di FSR 3.1 e di SGSR 2 |
 | M18 · Port Windows | v0.4 | Su Windows si compila con MSVC senza warning, i test passano e la sandbox apre la stanza. **Sospesa** dal 1º gennaio 2027: manca un PC con Windows, e si riprende quando lo dice il progetto, non prima del 6 gennaio | Nessuna |
 | M19 · Test di prestazioni e di immagine | v0.4 | La stanza con la luce precalcolata gira a 60 fps a 1440p nativi sulla RTX 4060, misurata da un test: fine della fase 1, **v0.4** | NVIDIA FLIP |
-| M20 · Entità, eventi e gameplay ricaricabile | v0.5 *(proposta)* | Entità, eventi e trigger in una libreria di gameplay che si ricarica senza chiudere il gioco, scritti per la coop in rete | Nessuna per M20; la tappa di rete che la precede ne avrà |
+| MR · Rete e coop | v0.5 | Quattro persone giocano la stessa partita, in rete o in due sullo stesso schermo, e chi fa il gioco non scrive codice di rete | GameNetworkingSockets, protobuf, OpenSSL |
+| M20 · Entità, eventi e gameplay ricaricabile | v0.5 *(proposta)* | Entità, eventi e trigger in una libreria di gameplay che si ricarica senza chiudere il gioco, scritti per la coop in rete | Nessuna |
 | M21 · Camera di gioco, salvataggi e streaming per celle | v0.5 *(proposta)* | Un livello più grande della memoria della 610M si attraversa senza caricamenti, e la partita si salva | Nessuna |
 | M22 · Interfaccia di gioco, testo e localizzazione | v0.5 *(proposta)* | Menu con mouse, tastiera e gamepad, in due lingue, leggibili a 1280 × 800 | Clay o RmlUi (D15), msdf-atlas-gen |
 | M23 · Audio delle stanze | v0.5 *(proposta)* | Riverbero per stanza, muri che attutiscono, suoni che arrivano dai portali | Nessuna |
@@ -294,7 +302,11 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M19 | Dove girano i test | *Decisa il 1º gennaio 2027:* solo sui PC del progetto. Niente GitHub Actions | — |
 | v0.5 | Tipo di gioco | *Decisa il 1º gennaio 2027:* infiltrazione (*stealth*) sul modello di MGS5, con un combattimento dinamico che usa l'ambiente: trappole, modi di spostare un nemico dove serve, stati come stordito, avvelenato, rallentato, in fiamme. L'engine dà sistemi che altri possono estendere per il loro gioco. I dettagli si approfondiscono a engine finito | D2 |
 | v0.5 | Spazi | *Decisa il 1º gennaio 2027:* basi al chiuso con cortili e piccole zone aperte. Vegetazione e luce calcolata in tempo reale arrivano dopo le tappe | — |
-| v0.5 | Multiplayer | *Decisa il 1º gennaio 2027:* **sì, in tutto l'engine.** Un gioco fatto con KayEngine deve poter diventare multiplayer, almeno su PC, senza riscrivere interi moduli, e l'engine gli dà gli strumenti. Si punta alla coop locale e online tra un gruppo di 4 persone; niente matchmaking né grandi server. Ogni scelta futura ne tiene conto. Serve una tappa di rete prima di M20, ancora da pianificare. *Precisato il 2 gennaio 2027:* "coop locale" vuol dire sia lo schermo diviso su un PC sia più PC sulla stessa rete | D3 |
+| v0.5 | Multiplayer | *Decisa il 1º gennaio 2027:* **sì, in tutto l'engine.** Un gioco fatto con KayEngine deve poter diventare multiplayer, almeno su PC, senza riscrivere interi moduli, e l'engine gli dà gli strumenti. Si punta alla coop locale e online tra un gruppo di 4 persone; niente matchmaking né grandi server. Ogni scelta futura ne tiene conto. La tappa di rete è MR, prima di M20. *Precisato il 2 gennaio 2027:* "coop locale" vuol dire sia lo schermo diviso su un PC sia più PC sulla stessa rete | D3 |
+| MR | Libreria di rete | *Decisa il 2 gennaio 2027:* GameNetworkingSockets, di Valve. Se più avanti serve qualcosa di fatto apposta, una nostra implementazione su una libreria più piccola | D3 |
+| MR | Come ci si trova | *Decisa il 2 gennaio 2027:* elenco in rete locale e indirizzo IP. Un servizio nostro con un codice per entrare sarebbe meglio, ma oggi non ci sono i server: l'interfaccia gli lascia il posto. L'engine è pronto per i servizi di Steam, Epic e GOG | D3 |
+| MR | Schermo diviso | *Decisa il 2 gennaio 2027:* 2 giocatori al massimo | D3 |
+| MR | Chi ospita esce | *Decisa il 2 gennaio 2027:* sceglie chi fa il gioco. Di partenza la partita si salva e finisce; può anche continuare sul computer di un altro | D3 |
 | v0.5 | Scripting | *Decisa il 1º gennaio 2027:* per ora solo C++ ricaricabile. Più avanti un *visual scripting* per chi disegna i livelli, cioè regole costruite collegando nodi, come i Blueprint di Unreal: M29.4 | D14 |
 | v0.5 | Interfaccia di gioco | Clay con un renderer nostro se l'interfaccia è poca; RmlUi se le schermate sono molte | D15 |
 | v0.5 | Lingue e scritture | Solo lingue latine all'inizio, con la struttura pronta per le altre | D16 |
@@ -353,6 +365,9 @@ Versioni e licenze vengono dal documento sui sottosistemi, verificate il 14 dice
 | M17 | FSR 3.1, shader del FidelityFX SDK | MIT | Upscaler per tutte le GPU | **Approvata il 1º gennaio 2027.** Shader compilati con Slang come pass del grafo |
 | M17 | Snapdragon GSR 2 | BSD-3 | Upscaler economico per le GPU deboli | **Approvata il 1º gennaio 2027.** Come FSR 3.1 |
 | M19 | NVIDIA FLIP | BSD-3 | Confronto delle immagini nei test | **Approvata il 1º gennaio 2027.** Solo nei test |
+| MR | GameNetworkingSockets 1.6.1 | BSD-3 | Collegamento tra i giocatori: messaggi affidabili e no, cifrati | **Approvata il 2 gennaio 2027.** Di Valve, con la stessa interfaccia dell'SDK di Steam |
+| MR | protobuf 21.12 | BSD-3 | Lo usa GameNetworkingSockets | **Approvata il 2 gennaio 2027.** Dai sorgenti; dalla 22 in poi porta con sé anche Abseil |
+| MR | OpenSSL, 1.1.1 o successiva | Apache 2.0, dalla 3.0 | La cifratura di GameNetworkingSockets | **Approvata il 2 gennaio 2027.** Dal sistema (`openssl-devel`); su Windows basta BCrypt |
 | M22 | Clay oppure RmlUi, secondo D15 | zlib; MIT | Interfaccia di gioco | |
 | M22 | msdfgen e msdf-atlas-gen | MIT | Atlanti dei font | Solo nel cooker |
 | M25 | AFL++ | Apache 2.0 | Fuzzing dei caricatori | Strumento esterno, non entra nel gioco |
@@ -6895,9 +6910,261 @@ Le tappe da M20 a M39 seguono il calendario del documento sui sottosistemi (§7)
 - **Sono una proposta.** Contenuto e ordine dipendono da decisioni da prendere prima della v0.5: D2 (tipo di gioco), D3 (multiplayer), D14 (scripting), D15 (interfaccia), D16 (lingue), D24 (modding).
 - **Per questo le sotto-tappe hanno solo obiettivo e criterio.** Prima della v0.5, una sessione di pianificazione le porta al formato di M5–M19 (letture, decisioni, test, documenti) e corregge numeri e ordine. Lo stato di tutte è "proposta".
 - **La fase 2 del renderer** è distribuita in quattro tappe alternate al gameplay, una per release: M24, M28, M32 e M33. **La fase 3** è in M36. Upscaler e preset di qualità, che il README mette nella fase 3, sono anticipati alla v0.4 (M17), perché la macchina minima ne ha bisogno.
-- **Se D3 dice sì al multiplayer,** prima di M20 si aggiunge una tappa di rete (trasporto, replicazione, predizione): cambia gameplay, fisica e animazione.
+- **La tappa di rete, MR,** viene prima di M20, perché cambia gameplay, fisica e animazione. È già nel formato completo, con le decisioni del 2 gennaio 2027.
 
-**Release v0.5 · Fondamenta del gioco:** tappe da M20 a M25.
+**Release v0.5 · Fondamenta del gioco:** MR e le tappe da M20 a M25.
+
+## MR · Rete e coop
+
+Criterio della tappa: quattro persone giocano la stessa partita. Possono stare su quattro computer, in rete locale o attraverso internet, oppure in due davanti allo stesso schermo. Ognuno muove il suo personaggio senza sentire il ritardo della rete, e tutti vedono gli stessi oggetti muoversi. Chi fa il gioco non scrive codice di rete: dice quali componenti si condividono.
+
+La tappa viene prima di M20, perché entità, eventi e gameplay devono nascere già per la rete (D3). Si chiama MR, e non con un numero, per non rinumerare quelle che seguono.
+
+**Decisioni del progetto, prese il 2 gennaio 2027**
+
+| Domanda | Risposta |
+| --- | --- |
+| Libreria di trasporto | GameNetworkingSockets, di Valve, con protobuf e OpenSSL. Se più avanti serve qualcosa di fatto apposta, la sostituisce una nostra implementazione su una libreria più piccola ("Dopo le tappe") |
+| Come ci si trova | Adesso l'elenco delle partite in rete locale, e l'indirizzo IP di chi ospita per giocare via internet. Un servizio nostro con un codice per entrare sarebbe meglio, ma vuole server che oggi non ci sono: l'interfaccia gli lascia il posto |
+| Negozi | L'engine è pronto per i servizi multiplayer di Steam, Epic Online Services e GOG Galaxy |
+| Schermo diviso | 2 giocatori al massimo |
+| Chi ospita esce | Lo sceglie chi fa il gioco. Di partenza la partita si salva e finisce, e il salvataggio si può passare a un altro, che la riprende. In alternativa la partita continua sul computer di un altro giocatore |
+
+**Come funziona, in breve** (dettagli decisi da chi esegue il piano)
+
+- **Una strada sola.** Chi gioca da solo ospita una partita con un giocatore, senza aprire la rete. Il codice del gioco è lo stesso, e un errore di rete si vede anche giocando da soli.
+- **Chi ospita decide.** Gli altri mandano i loro comandi, non il risultato: posizioni, danni e oggetti raccolti li calcola chi ospita.
+- **Si contano i giocatori, non i computer.** Un computer ne ha uno o due. Il numero massimo lo dà il gioco, e di partenza è 4.
+- **Niente lockstep.** I computer non devono calcolare la stessa fisica bit per bit, quindi il determinismo di Jolt tra piattaforme resta spento (M10.4).
+- **Dal primo giorno si prova con una rete cattiva:** ritardo, perdita e pacchetti fuori ordine si simulano nei test e dal pannello.
+
+**Budget di partenza**, da correggere con le misure: 64 KiB al secondo verso ogni giocatore, 0,5 ms di CPU per frame da chi ospita con 4 giocatori e 200 oggetti in movimento, nessuna allocazione nel frame a regime.
+
+Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 2 gennaio 2027. Gli SDK dei negozi sono altre dipendenze, da approvare una per una.
+
+### MR.1 · Modulo net e trasporto
+
+**Stato:** fatta il 2 gennaio 2027
+
+**Obiettivo.** Un modulo nuovo, `net`, collega due programmi e porta messaggi tra loro, affidabili o no. Ne esistono due versioni con la stessa interfaccia: una in memoria, per chi gioca da solo e per i test, e una su GameNetworkingSockets.
+
+**Leggi prima:** `physics::PhysicsLibrary` (lo stato globale di una libreria chiuso in un oggetto); `cmake/KayDependencies.cmake`; le eccezioni allo stato globale in ARCHITECTURE.md §8.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Interfaccia:** `net::Transport` ospita, si collega, chiude, manda e riceve messaggi, e dice ritardo, perdita e byte di ogni collegamento. Non mostra nessun tipo della libreria: così la nostra implementazione futura, o quella di un negozio, ne prende il posto.
+- **Indirizzi:** `net::Address` è un indirizzo IP con la porta. L'identità di un giocatore in un servizio diventa un altro suo tipo in MR.7, e il resto dell'engine non li distinguerà.
+- **Messaggi:** affidabili e in ordine (eventi, chi entra e chi esce) o non affidabili (stato del mondo, comandi), su corsie con priorità diverse.
+- **Rete cattiva:** il trasporto in memoria la simula da un seme, così un test che fallisce si ripete uguale. Quello vero usa la simulazione della libreria.
+- **Compilazione:** protobuf dai sorgenti, a versione fissa, come le altre dipendenze. La 21.12 è l'ultima serie che non porta con sé Abseil. OpenSSL viene dal sistema (`openssl-devel`), perché non si compila con CMake; su Windows c'è BCrypt, che è nel sistema (M18).
+- **Stato globale:** la libreria ne ha uno suo. Lo chiude `net::NetworkLibrary`, come `PhysicsLibrary`: è la quarta eccezione della lista in CLAUDE.md.
+
+**Lavoro**
+
+- [x] Dipendenze nella build; il modulo nella tabella di ARCHITECTURE.md §3.
+- [x] `Transport`, `Address`, messaggi, statistiche; il trasporto in memoria con la rete simulata.
+- [x] Il trasporto su GameNetworkingSockets; il suo log e i suoi errori nel nostro.
+
+**Test:** gli stessi casi girano su tutti e due i trasporti: collegamento, rifiuto, chiusura, messaggi lunghi, ordine dei messaggi affidabili con il 20% di perdita, chi sparisce senza salutare. Un programma che non è nostro e manda byte a caso non fa crollare chi ospita.
+
+**Fatto quando:** due processi sullo stesso computer si scambiano messaggi, e il test lo ripete con la rete simulata.
+
+**Documenti:** scheda nuova `net.md`, ARCHITECTURE.md §2, §3 e §8, README.md (pacchetti di sistema), CLAUDE.md.
+
+**Commit:** `MR.1: modulo net e trasporto`
+
+**Note di lavoro (2 gennaio 2027)**
+
+- **Un solo elenco di eventi.** `Transport::next` dà richieste, collegamenti, messaggi e chiusure nell'ordine in cui vanno letti: chi legge non vede mai un messaggio di un collegamento che non conosce ancora, o che è già finito.
+- **La build della libreria.** Si compilano i suoi sorgenti con un target nostro, `kay-gns`, senza il suo progetto CMake e senza la parte WebRTC. Protobuf è la 21.12; il suo `protoc` sta in `build/<preset>/protoc`. Serve `openssl-devel`. Il ramo per Windows, con BCrypt, c'è ma nessuno l'ha mai compilato (M18).
+- **Le sue prove.** I sette gruppi di test della libreria passano su questo computer, compilata con il suo progetto.
+- **Ciò che la libreria non fa come ci si aspetta:** rifiuta la porta 0, quindi `listen` ne cerca una libera da sé; tiene occupata per un momento la porta appena chiusa, quindi `listen` riprova per 100 ms; le condizioni della rete simulata valgono per tutto il processo.
+- **Chi sparisce senza salutare** si scopre tardi: la libreria manda un segnale di vita ogni 5–7 secondi, e il tempo di `TransportDesc::timeoutSeconds` comincia da lì. Con 0,5 secondi ne sono passati 8,5. In MR.2 ogni partita manda qualcosa a ogni passo, e il conto lo tiene lei.
+- **Velocità:** 256 KiB al secondo per collegamento, il default della libreria. Un messaggio di 512 KiB, il più lungo, ci mette circa 2 secondi. Basta per una partita; se il mondo iniziale di MR.3 è più grande, si alza.
+- **ThreadSanitizer** segnala due cose, tutte e due dentro la libreria: l'ordine di due lock, che anche le sue prove escludono, e un contatore letto senza lock prima di un controllo che poi si ripete con il lock. Sono in `tests/tsan.supp`, con il motivo.
+- **Non provato:** due computer diversi, e Windows.
+
+### MR.2 · Partite: chi ospita, chi entra, rete locale
+
+**Stato:** da fare
+
+**Obiettivo.** Una partita ha un elenco di giocatori. Chi ospita la apre, gli altri la trovano nell'elenco della rete locale o con un indirizzo IP, entrano ed escono.
+
+**Leggi prima:** MR.1; `io::Serialize` e `descriptionHash` (M12.2); i GUID e gli hash dei contenuti (M8.2).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Chi può entrare:** la stessa versione del protocollo e gli stessi contenuti, confrontati con un hash. Chi non entra sa il motivo: versione diversa, partita piena, rifiutato da chi ospita.
+- **Rete locale:** chi cerca manda una domanda a tutta la rete, chi ospita risponde con nome, giocatori e livello. Usa socket UDP nostri, dentro `net`, perché la libreria non offre questa parte.
+- **Entrare a partita cominciata:** sì, in ogni momento. Lo stato completo arriva per intero, poi solo i cambiamenti (MR.3).
+- **Via internet:** chi ospita apre la porta sul suo router. La documentazione lo dice, e dice che con i servizi dei negozi non serve (MR.7).
+
+**Lavoro**
+
+- [ ] `net::Session`: ospitare, entrare, uscire, allontanare qualcuno; giocatori con nome e numero, due per computer al massimo.
+- [ ] Ricerca in rete locale.
+- [ ] Nella sandbox `--host`, `--join INDIRIZZO`, e la sezione "Network" del pannello: partite trovate, giocatori, ritardo, perdita, byte al secondo, rete simulata.
+
+**Test:** entrare, uscire e rientrare; partita piena; versione e contenuti diversi; due ricerche nello stesso momento.
+
+**Fatto quando:** due sandbox sullo stesso computer si trovano da sole e mostrano lo stesso elenco di giocatori. La prova su due computer veri aspetta il desktop con la RTX 4060, non prima del 6 gennaio.
+
+**Documenti:** schede `net.md` e `sandbox.md`, CLAUDE.md (opzioni).
+
+**Commit:** `MR.2: partite e rete locale`
+
+### MR.3 · Il mondo condiviso
+
+**Stato:** da fare
+
+**Obiettivo.** Le entità e i componenti di chi ospita compaiono, cambiano e spariscono negli altri computer. Un componente si condivide perché il suo tipo lo dichiara, senza codice di rete.
+
+**Leggi prima:** `scene::World` (M10.1); la reflection (M12.1); il formato dei livelli (M12.3).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Che cosa si manda:** i componenti registrati come condivisi, descritti dalla reflection. Un segno sul campo dice ciò che resta su un computer solo, e con quale precisione viaggia un numero.
+- **Come:** solo le differenze dall'ultimo stato che l'altro ha confermato, 30 volte al secondo. Un pacchetto perso non si rimanda: il successivo contiene ciò che mancava.
+- **Identità:** le entità del livello si riconoscono dal loro posto nel file, quelle nate durante il gioco hanno un numero dato da chi ospita.
+- **Eventi e comandi:** un messaggio tipizzato, descritto dalla reflection, da chi ospita verso tutti o da un giocatore verso chi ospita. È la strada che useranno gli eventi di M20.2.
+- **Precedenza:** quando i byte non bastano partono prima le cose vicine a quel giocatore e quelle che aspettano da più tempo.
+
+**Lavoro**
+
+- [ ] Registro dei componenti condivisi; scrittura delle differenze campo per campo.
+- [ ] Nascita, morte, gerarchia, stato completo per chi entra.
+- [ ] Eventi e comandi tipizzati; limite ai byte; misure nel pannello.
+
+**Test:** dopo mille cambiamenti a caso, con perdita e pacchetti fuori ordine, il mondo degli altri è uguale a quello di chi ospita; un blocco di dati rovinato si rifiuta senza crash; nessuna allocazione a regime.
+
+**Fatto quando:** nella scena della fisica le casse che crollano da chi ospita crollano anche nell'altra sandbox, dentro il budget.
+
+**Documenti:** schede `net.md`, `scene.md`, `core.md`.
+
+**Commit:** `MR.3: il mondo condiviso`
+
+### MR.4 · Movimento senza ritardo
+
+**Stato:** da fare
+
+**Obiettivo.** Il proprio personaggio risponde subito ai tasti anche con 150 ms di ritardo, e gli altri si muovono in modo continuo.
+
+**Leggi prima:** `game::Character` e `game::Motion` (M10.3–M10.5); `FixedStepClock`; `ActionMap::beginStep`.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Il proprio personaggio** si muove subito, con gli stessi comandi mandati a chi ospita. Quando arriva la risposta, se non torna, si riparte da lì e si ripetono i comandi non ancora confermati. Una correzione piccola si assorbe in qualche frame.
+- **Gli altri e gli oggetti** si mostrano circa 100 ms nel passato, tra due stati già arrivati. Il margine cresce da solo se la rete è irregolare.
+- **Gli oggetti spinti** li decide chi ospita. Chi li spinge vede un piccolo ritardo: si misura, e si anticipano solo se dà fastidio.
+- **I comandi** viaggiano più volte in pacchetti successivi, così uno perso non ferma il personaggio.
+
+**Lavoro**
+
+- [ ] Comandi numerati per passo; stato del personaggio che si salva e si rimette.
+- [ ] Correzione e ripetizione; interpolazione degli altri.
+- [ ] Una pillola visibile per ogni giocatore; passi e urti degli altri che si sentono.
+
+**Test:** con 150 ms e il 5% di perdita, chi cammina nella stanza finisce dove dice chi ospita; senza perdita e senza ostacoli mobili non c'è nessuna correzione.
+
+**Fatto quando:** due sandbox con la rete simulata camminano insieme nella stanza. Il costo della ripetizione è misurato e sta nel budget.
+
+**Documenti:** schede `net.md`, `game.md`, `sandbox.md`.
+
+**Commit:** `MR.4: movimento senza ritardo`
+
+### MR.5 · Quando chi ospita esce
+
+**Stato:** da fare
+
+**Obiettivo.** Il gioco sceglie che cosa succede: la partita si salva e finisce, oppure continua sul computer di un altro.
+
+**Leggi prima:** MR.2, MR.3; i salvataggi previsti in M21.2.
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Di partenza** la partita finisce. Il gioco riceve l'avviso in tempo per salvare, e gli altri vedono perché è finita.
+- **Il salvataggio** contiene anche ciò che non si condivide, e si apre su un altro computer: chi lo riceve può ospitare. Qui nasce lo stato completo della partita, M21.2 ne fa un file con versione e slot.
+- **Continuare altrove:** chi ospita sceglie in anticipo un successore e gli manda ogni pochi secondi lo stato completo. Se chi ospita sparisce, il successore riapre la partita e gli altri si ricollegano da soli. Si perdono al massimo quei pochi secondi, e il pannello dice quanti.
+- **Chi sono i candidati:** solo chi è raggiungibile dagli altri, quindi sempre in rete locale. Via internet dipende dal router o dal servizio del negozio.
+
+**Lavoro**
+
+- [ ] La scelta nella descrizione della partita; avvisi al gioco.
+- [ ] Stato completo della partita, scritto e riletto.
+- [ ] Successore, ricollegamento, chi cade e rientra ritrova il suo personaggio.
+
+**Test:** chi ospita esce salutando e sparendo di colpo, con tutte e due le scelte; il successore sparisce a sua volta; lo stato completo riletto è uguale.
+
+**Fatto quando:** con tre processi, uccidere chi ospita lascia gli altri due nella stessa partita, oppure la fa finire con il salvataggio scritto, secondo la scelta.
+
+**Documenti:** scheda `net.md`, con la tabella per scegliere.
+
+**Commit:** `MR.5: quando chi ospita esce`
+
+### MR.6 · Schermo diviso
+
+**Stato:** da fare
+
+**Obiettivo.** Due persone giocano sullo stesso computer, ognuna nella sua metà dello schermo, con i suoi comandi. Gli altri giocatori possono essere in rete.
+
+**Leggi prima:** `Renderer::addFrame` e `FrameOutput` (M5.1); le storie di TAA, esposizione e riflessi; `ActionMap` (M10.2); `audio::SoundPlayer::setListener` (M11.1).
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Immagine:** lo stesso `Renderer` disegna più viste in un frame, ognuna con la sua storia per TAA ed esposizione. I dati uguali per tutti (mesh, materiali, lightmap, ombre che non dipendono dalla camera) si preparano una volta.
+- **Divisione:** lato a lato o una sopra l'altra, la sceglie il gioco. I pixel in tutto sono quelli di uno schermo intero; la CPU invece prepara due viste, e si misura.
+- **Comandi:** ogni giocatore ha la sua `ActionMap` e i suoi dispositivi. Il caso normale è una persona con tastiera e mouse e una con il gamepad, o due gamepad.
+- **Audio:** ogni suono si sente dal giocatore più vicino, senza suonare due volte.
+
+**Lavoro**
+
+- [ ] Più viste in `render`; culling e portali per vista.
+- [ ] Dispositivi assegnati ai giocatori; ascoltatori multipli.
+- [ ] `--split side|stacked` nella sandbox; il caso nel test delle prestazioni e in quello delle immagini.
+
+**Test:** ogni metà è uguale, bit per bit o entro il limite dei test a immagini, allo stesso punto di vista disegnato da solo a quella dimensione.
+
+**Fatto quando:** due persone giocano nella stanza sullo stesso schermo, con il costo misurato su questa Radeon.
+
+**Documenti:** schede `render.md`, `game.md`, `audio.md`, `sandbox.md`.
+
+**Commit:** `MR.6: schermo diviso`
+
+### MR.7 · Pronti per i negozi, e chiusura della tappa
+
+**Stato:** da fare
+
+**Obiettivo.** Un'interfaccia nostra per ciò che i negozi danno a una partita: chi è il giocatore, creare una partita e invitare gli amici, collegarsi senza aprire porte. Il gioco scrive una volta sola, e aggiungere un negozio vuol dire scrivere un modulo.
+
+**Leggi prima:** MR.1, MR.2; M37.1, che aggiunge alla stessa interfaccia obiettivi e salvataggi nel cloud; la decisione D21.
+
+**Che cosa si sa dei negozi** (ricerca del 2 gennaio 2027, da ricontrollare con l'SDK in mano):
+
+| Servizio | Che cosa offre | Attenzione |
+| --- | --- | --- |
+| Steam | Partite con inviti e collegamento attraverso i server di Valve. L'interfaccia di rete è la stessa di GameNetworkingSockets, quindi il nostro trasporto si riusa quasi tutto ([fonte](https://partner.steamgames.com/doc/features/multiplayer/steamdatagramrelay)) | Serve un account da sviluppatore. L'SDK non può stare nel repository |
+| Epic Online Services | Partite, collegamento diretto e, quando non riesce, attraverso i loro server. È gratuito e vale per giochi venduti in qualsiasi negozio, quindi può unire chi ha comprato in negozi diversi ([fonte](https://onlineservices.epicgames.com/multiplayer)) | La licenza lo permette solo dentro un videogioco, distribuito insieme a lui ([fonte](https://onlineservices.epicgames.com/services/terms/agreements)) |
+| GOG Galaxy | Partite, inviti e messaggi tra giocatori ([fonte](https://docs.gog.com/sdk-multiplayer/)) | Non ho trovato conferma ufficiale di una versione per Linux: va chiesto a GOG |
+
+**Decisioni da prendere**, con la raccomandazione:
+
+- **Dove stanno i moduli dei negozi:** fuori dal repository, spenti di partenza, come dice la raccomandazione di D21. Qui nascono l'interfaccia e un servizio finto, che i test usano al posto di uno vero. I moduli veri arrivano in M37, o prima se il progetto ottiene gli accessi.
+- **Un servizio nostro con il codice per entrare** è una versione in più della stessa interfaccia, il giorno in cui ci sono i server.
+
+**Lavoro**
+
+- [ ] `net::OnlineService`: identità, partite, inviti, amici; la versione di partenza, che è la rete locale con l'indirizzo IP; quella finta per i test.
+- [ ] Una scena di prova per la coop: quattro pillole, casse da spingere insieme, una porta che chiede due giocatori.
+- [ ] Uno script che lancia quattro sandbox con una rete cattiva e controlla che finiscano nello stesso stato.
+- [ ] Misure della tappa, schede, "Stato" in ARCHITECTURE.md.
+
+**Test:** il servizio finto fa tutto il giro: invito, ingresso, uscita, servizio che non risponde.
+
+**Fatto quando:** il criterio della tappa vale con quattro processi e la rete simulata su un computer solo, e con due computer veri.
+
+**Documenti:** scheda `net.md` con una guida: come rendere coop un gioco, e come si scrive il modulo di un negozio.
+
+**Commit:** `MR.7: pronti per i negozi, e chiusura della tappa`
 
 ## M20 · Entità, eventi e gameplay ricaricabile *(proposta)*
 
@@ -6905,7 +7172,7 @@ Criterio: un piccolo livello usa entità, eventi e trigger scritti in una librer
 
 Decisioni, prese il 1º gennaio 2027:
 
-- **Multiplayer (D3):** tutto ciò che nasce qui vale anche in rete, per la coop tra 4 persone. Chi ospita decide che cosa è vero; chi gioca da solo passa dalla stessa strada. Prima di M20 serve una tappa di rete, da pianificare con il progetto: trasporto, replicazione, predizione, strumenti per provarla su una macchina sola. La libreria di trasporto sarà una dipendenza, da approvare.
+- **Multiplayer (D3):** tutto ciò che nasce qui vale anche in rete, per la coop tra 4 persone. Chi ospita decide che cosa è vero; chi gioca da solo passa dalla stessa strada. La rete è quella della tappa MR, che viene prima: gli eventi di M20.2 viaggiano sui suoi, e i componenti si condividono dichiarandolo.
 - **Linguaggio (D14):** C++ che si ricarica. Il *visual scripting* arriva in M29.4, e gli eventi e i componenti di M20 nascono descritti dalla reflection, perché i nodi li possano usare.
 - **Sistemi di base:** salute e danni, inventario, obiettivi e missioni, torcia e luci portatili, fatti per essere estesi da altri. Da approfondire il modello: attributi, effetti che durano nel tempo (stordimento, veleno, lentezza, fuoco) ed etichette, sull'esempio del Gameplay Ability System di Unreal.
 - **Il gioco a cui si punta (D2):** infiltrazione sul modello di MGS5, e scontri in cui l'ambiente è un'arma. Per mostrarlo bastano pillole: niente asset né animazioni da scaricare.
@@ -6913,7 +7180,7 @@ Decisioni, prese il 1º gennaio 2027:
 - **Modding (D24, 2 gennaio 2027):** non è una priorità. Basta non chiudergli la strada: contenuti in file, trovati per GUID, e tipi descritti dalla reflection. Niente lavoro apposta.
 - **Coop locale (2 gennaio 2027):** schermo diviso e rete locale, tutti e due. Un processo può quindi avere più giocatori, ognuno con la sua camera, i suoi comandi e la sua parte di schermo: entità, input e salvataggi di M20 non danno per scontato che il giocatore sia uno.
 
-D4 è decisa dal 16 dicembre 2026: un ECS nostro, che nasce in M10.1. Dipendenze: nessuna, oltre a quella della tappa di rete.
+D4 è decisa dal 16 dicembre 2026: un ECS nostro, che nasce in M10.1. Dipendenze: nessuna.
 
 ### M20.1 · Entità di gioco e prefab
 
@@ -7285,7 +7552,7 @@ Decisioni prima della tappa: D21 e i canali di distribuzione. Dipendenze: Steamw
 
 ### M37.1 · Interfaccia di piattaforma
 
-- **Obiettivo:** un'interfaccia nostra per obiettivi, salvataggi nel cloud e presenza, con un'implementazione vuota di default. Steamworks e Steam Input sono un modulo facoltativo, che chi compila scarica a parte.
+- **Obiettivo:** l'interfaccia di MR.7 (`net::OnlineService`) si allarga a obiettivi, salvataggi nel cloud e presenza, con un'implementazione vuota di default. Arrivano qui i moduli veri di Steam, Epic e GOG, se il progetto non ne ha avuto bisogno prima. Steamworks e Steam Input sono un modulo facoltativo, che chi compila scarica a parte.
 - **Fatto quando:** la build senza SDK funziona; con l'SDK gli obiettivi si sbloccano.
 
 ### M37.2 · Distribuzione e risparmio energetico
@@ -7347,6 +7614,7 @@ Lavori chiesti dal progetto il 1º gennaio 2027, da fare quando le tappe del pia
 
 | Lavoro | Che cosa | Note |
 | --- | --- | --- |
+| Trasporto di rete nostro | Una versione di `net::Transport` scritta da noi su una libreria più piccola, al posto di GameNetworkingSockets | Solo se serve qualcosa di fatto apposta (2 gennaio 2027) |
 | SMAA nostro | Una versione scritta da noi al posto del codice di riferimento di M16.2 | Il confronto è con quello: la stessa qualità, a un costo uguale o minore |
 | Ottimizzazione degli antialiasing | Un lavoro a fondo su tutti, **tranne la TAA**: MSAA, FXAA, SMAA, SSAA | Con le misure sulle macchine vere, prima e dopo |
 | Documentazione per chi comincia | Una cartella in `Docs/` che spiega come funziona l'engine anche a chi non ne ha mai usato uno, piena di esempi di codice, con stanze d'esempio che mostrano ogni parte | Le schede di `Docs/Moduli/` restano, per chi lo conosce già |

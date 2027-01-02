@@ -136,10 +136,10 @@ Le tappe da M20 a M39 sono una proposta, da dettagliare dopo le decisioni sul ti
 
 ## Compilare
 
-Servono Linux (provato su Fedora 44, con GPU NVIDIA, AMD e llvmpipe) o Windows (non ancora provato), un compilatore C++20, CMake 3.28 o superiore, Ninja, git, SDL3, Slang 2026.24 e un driver Vulkan 1.3. Su Fedora:
+Servono Linux (provato su Fedora 44, con GPU NVIDIA, AMD e llvmpipe) o Windows (non ancora provato), un compilatore C++20, CMake 3.28 o superiore, Ninja, git, SDL3, OpenSSL, Slang 2026.24 e un driver Vulkan 1.3. Su Fedora:
 
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel spirv-tools vulkan-loader vulkan-validation-layers
+sudo dnf install gcc-c++ cmake ninja-build git SDL3-devel openssl-devel spirv-tools vulkan-loader vulkan-validation-layers
 ```
 
 Il driver Vulkan è quello della scheda video: `mesa-vulkan-drivers` per AMD e Intel, già installato con Fedora, il driver NVIDIA per le GeForce. Su una macchina senza GPU, o in un container, `sudo dnf install mesa-vulkan-drivers` installa llvmpipe, un driver software che basta per i test. Lì però i driver delle schede vere, che arrivano con lo stesso pacchetto, non trovano il loro dispositivo e scrivono errori che fanno fallire test e sandbox: prima di compilare si carica solo llvmpipe, con `export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`. Per lavorare sul progetto (formattazione, RenderDoc, sanitizer) servono altri pacchetti: il comando completo è in [ARCHITECTURE.md](ARCHITECTURE.md#preparare-la-macchina-fedora).
