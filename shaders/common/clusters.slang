@@ -29,10 +29,13 @@ public uint clusterIndex(uint3 cluster)
 }
 
 // Where the list of a cluster starts in the buffer of the clusters: the number of its lights, at most
-// `maxLights`, then each light as an index into the lights of the view, in their order.
+// `maxLights`, then each light as an index into the lights of the view, in their order, then a 0. Nobody uses
+// the 0, but llvmpipe (Mesa 26.3) reads what comes after the last light, and the light it names: it runs the
+// body of a loop once more with all its pixels off, and does not skip the reads that are the same for them all.
+// What was in the memory before could be any number, and the light of that number outside all memory.
 public uint clusterListStart(uint3 cluster, uint maxLights)
 {
-    return clusterIndex(cluster) * (maxLights + 1);
+    return clusterIndex(cluster) * (maxLights + 2);
 }
 
 // The same for the cluster of the point that `pixel` (SV_Position) shows, `distance` meters from the camera

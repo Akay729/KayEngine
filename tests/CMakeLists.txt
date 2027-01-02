@@ -124,6 +124,7 @@ add_executable(kay-tests
     render/LightClustersTests.cpp
     render/LightingTests.cpp
     render/LightmapTests.cpp
+    render/ReferenceImageTests.cpp
     render/ReflectionsTests.cpp
     render/LightmapViewTests.cpp
     render/MsaaTests.cpp
@@ -207,7 +208,7 @@ add_executable(kay-tests
 target_link_libraries(kay-tests
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
             kay::physics kay::audio kay::game kay::import kay::bake SDL3::SDL3 doctest::doctest kay-bc7enc meshoptimizer
-            kay-imguizmo kay-warnings kay-sanitizers kay-architecture)
+            kay-flip kay-stb kay-imguizmo kay-warnings kay-sanitizers kay-architecture)
 # Shared test helpers (ScopedLogLevel.h, ScratchDirectory.h) are included from any subfolder.
 target_include_directories(kay-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 # Everything of the sandbox but its main loop is compiled into the tests too, which check it (tests/sandbox/):
@@ -281,14 +282,16 @@ kay_add_shaders(kay-test-shaders
             shaders/timer_test.slang shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
-# subfolders hold the test files, of the content of the repository, of cmake, the program the platform::Process
-# tests run, of kay-cook, which the sandbox runs when the content changes, and of kay-bake, which the editor
-# runs; the version of project(), which kay/core/Version.h must give.
+# subfolders hold the test files, of the content of the repository, of the folder for the images that differ
+# from the saved ones, of cmake, the program the platform::Process tests run, of kay-cook, which the sandbox
+# runs when the content changes, and of kay-bake, which the editor runs; the version of project(), which
+# kay/core/Version.h must give.
 target_compile_definitions(kay-tests PRIVATE
     "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
     "KAY_TEST_SHADER_DIR=\"${kay_test_shader_dir}\""
     "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "KAY_TEST_CONTENT_DIR=\"${PROJECT_SOURCE_DIR}/content\""
+    "KAY_TEST_IMAGE_DIR=\"${CMAKE_BINARY_DIR}/test-images\""
     "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\""
     "KAY_COOK_COMMAND=\"$<TARGET_FILE:kay-cook>\""
     "KAY_BAKE_COMMAND=\"$<TARGET_FILE:kay-bake>\""

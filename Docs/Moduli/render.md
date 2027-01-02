@@ -1567,7 +1567,7 @@ lightingParams.clusters = clustersPass->addPass(graph, constants, view, projecti
 - **La griglia:** 16 × 9 riquadri dell'immagine per 24 fette di profondità, 3456 cluster. La prima fetta va dalla camera a 0,5 m, le altre si allungano sempre dello stesso fattore fino a 100 m, l'ultima non ha fine. Si ricostruisce tutta a ogni frame, in un compute shader (`shaders/light_clusters.slang`, [shader](shader.md#le-luci-per-cluster)).
 - **Quali luci:** puntiformi e spot. La CPU scarta prima quelle fuori dall'inquadratura (`lightCount()` dice quante ne restano). Le direzionali arrivano ovunque: non stanno in nessun elenco, e ogni pixel le calcola.
 - **Fin dove arriva una luce:** al suo `range`. Senza, fin dove il suo illuminamento scende a `kMinClusterIlluminance` (0,01 lux): `lightReach(luce)` lo dice in metri. Una lampada da 64 candele senza `range` arriva a 80 m, cioè ovunque in una casa, e i cluster non possono scartarla. **In un livello con molte luci vanno quindi dati i `range`.**
-- **Quante per cluster:** `RenderSettings::lightClusters.maxLights`, 64 di default, da 4 a 256 (`r.clusterMaxLights`). Dove se ne sovrappongono di più, quelle oltre non illuminano, e il log lo dice una volta per ogni valore dell'impostazione. Ogni luce in più costa 14 KiB di memoria video: con 64 l'elenco pesa 0,86 MiB.
+- **Quante per cluster:** `RenderSettings::lightClusters.maxLights`, 64 di default, da 4 a 256 (`r.clusterMaxLights`). Dove se ne sovrappongono di più, quelle oltre non illuminano, e il log lo dice una volta per ogni valore dell'impostazione. Ogni luce in più costa 14 KiB di memoria video: con 64 l'elenco pesa 0,87 MiB.
 - **Cosa è successo:** `statistics()`, e `Renderer::lightClusters()`, dicono quante luci ha il cluster più pieno, quanti cluster ne hanno troppe e quante ne ha uno in media. Le conta la GPU, quindi sono di qualche frame prima.
 - **Vederli:** la vista `LightCount` ([La vista del G-buffer](#la-vista-del-g-buffer)) colora ogni pixel per il numero di luci che calcola.
 - **Spento dal pannello,** ogni pixel torna a calcolare tutte le luci: la stessa immagine, più lenta. Serve a confrontare e a misurare.
@@ -2007,6 +2007,22 @@ view.cameraCut = salto; // la camera è saltata altrove: la TAA riparte da zero
 | 7 | Interfaccia di debug (ImGui) | swapchain |
 
 Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pass 2, "GBuffer" (M4.3, con il frustum culling da M6.1 e la velocity da M6.4), il pass 3, "AmbientOcclusion" e "AmbientOcclusionFilter" (M5.3), il pass 4, "Lighting" (M5.2, con "LightingEdges" per l'MSAA da M6.6 e "LightClusters" prima di lui da M9.3), il 4b, "Transparent" (M9.4), il pass 5, "TAA" (M6.5), il pass 6, "Exposure" e "Tonemap" (M5.4, con lo sharpening dopo la TAA da M6.5), e il pass 7, "ImGui" (M3.3). Con l'MSAA (M6.6) il pass 2 disegna con 2, 4 o 8 campioni e il 5 non c'è. Il pass di debug "GBufferView" (M4.4), quando una vista è scelta, prende il posto del 5 e dà a "Tonemap" la sua immagine al posto di `hdr`; "DebugDraw" (M6.2), solo per lo sviluppo, sta subito prima di "Tonemap". Da M5.1 i pass dall'1 al 6 li aggiunge il [`Renderer`](#il-frame-standard), man mano che arrivano; il 7 lo aggiunge il programma. Il renderer è deferred fin da subito, anche se per poche luci basterebbe un forward: passarci dopo vorrebbe dire riscrivere materiali e luci. Ogni pass ha un costo in millisecondi visibile a schermo, nel pannello di debug, e si può spegnere: il `Renderer` lo dichiara in `RenderSettings` (`declarePasses`) e chiede `isPassEnabled` prima di aggiungerlo.
+
+## Le immagini di riferimento
+
+Venti immagini salvate in `tests/render/references/` dicono che aspetto deve avere ciò che l'engine disegna. Tre casi di test (`tests/render/ReferenceImageTests.cpp`) le ridisegnano e le confrontano: chi cambia uno shader e sposta l'immagine se ne accorge anche se nessun altro test lo guarda.
+
+- **Che cosa c'è:** la griglia di sfere con i suoi materiali (colore, normali, rugosità, metallo); una stanza del livello di prova con ogni antialiasing e ogni upscaler; la stessa stanza nelle altre viste del G-buffer (occlusione, profondità, shadow map, velocity, bordi dell'MSAA, numero di luci). Le lightmap le guardano altri test, con la [scena di Cornell](bake.md).
+- **Come si confrontano:** con NVIDIA FLIP, che dà a ogni pixel un errore da 0 a 1 secondo quanto l'occhio vede la differenza passando da un'immagine all'altra.
+- **Su quale GPU:** le immagini salvate vengono da llvmpipe, che le ripete uguali al bit, e lì la soglia è strettissima: se ne accorge anche con la nitidezza aumentata del 30%, che a occhio quasi non si nota. Su una GPU vera gli arrotondamenti cambiano, e la soglia è larga: lì il test vede solo ciò che cambia davvero l'aspetto.
+
+**Quando un test fallisce,** il log dice in quale cartella guardare (`build/<preset>/test-images/`): c'è l'immagine nuova e la mappa delle differenze, nera dove non ce ne sono e gialla dove sono più grandi. Se il cambiamento è voluto, si rifanno le immagini e si guarda con git che cosa è cambiato prima del commit:
+
+```sh
+KAY_UPDATE_REFERENCES=1 KAY_GPU=llvmpipe ./build/release/bin/kay-tests --test-case="render: the saved*"
+```
+
+Per aggiungere un'immagine basta una chiamata a `checkImage` o a `checkView` con un nome nuovo, poi lo stesso comando.
 
 ## Cosa manca
 

@@ -30,11 +30,12 @@ namespace
 constexpr rhi::Format kEdgeMaskFormat = rhi::Format::D32Float;
 
 // Where the GpuLightData starts in a buffer of the lights, after kMaxLights of them, and then the numbers of
-// the directional lights, as many u32 at most.
+// the directional lights, as many u32 at most, and a 0 after the last one (clusterListStart in
+// shaders/common/clusters.slang says why).
 constexpr usize kDataOffset = LightingPass::kMaxLights * sizeof(GpuLight);
 constexpr usize kDirectionalOffset = kDataOffset + sizeof(GpuLightData);
 // Then the reflection probes of the frame.
-constexpr usize kReflectionsOffset = kDirectionalOffset + LightingPass::kMaxLights * sizeof(u32);
+constexpr usize kReflectionsOffset = kDirectionalOffset + (LightingPass::kMaxLights + 1) * sizeof(u32);
 constexpr usize kReflectionsSize = GpuReflections::kMaxVisible * sizeof(GpuReflectionProbe);
 
 // A RenderLight as shaders/common/lights.slang reads it: the range and the cones become the factors of the
@@ -218,6 +219,9 @@ FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targ
             ++directionalCount;
         }
     }
+    constexpr u32 kEnd = 0;
+    std::memcpy(memory.data() + kDirectionalOffset + usize{directionalCount} * sizeof(u32), &kEnd,
+                sizeof(kEnd));
 
     impl.reflectionCount =
         params.reflections == nullptr

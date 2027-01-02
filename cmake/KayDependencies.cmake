@@ -26,6 +26,7 @@
 #                   kay/audio (engine/audio)
 #   Tracy           the profiler's client, only with KAY_TRACY (the profile preset)
 #   doctest         always fetched, and only when KAY_BUILD_TESTS is ON
+#   NVIDIA FLIP     compares the images of the tests with the saved ones (header only), with the tests only
 # Consumers link SDL3::SDL3, Vulkan::Headers, volk::volk, vk-bootstrap::vk-bootstrap, kay-stb, kay-cgltf,
 # kay-glm, kay-imgui and doctest::doctest; enkiTS, kay-xxhash and Tracy::TracyClient are linked only by
 # kay-core, yyjson and kay-zstd only by kay-io, meshoptimizer only by kay-assets and kay-import, kay-stb-resize and
@@ -519,6 +520,17 @@ if(KAY_BUILD_TESTS)
         SYSTEM
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(doctest)
+
+    # FLIP is one header: the archive of its repository is 57 MB, nearly all of it pictures.
+    set(kay_flip_folder "${FETCHCONTENT_BASE_DIR}/flip-header")
+    FetchContent_Declare(flip
+        URL https://raw.githubusercontent.com/NVlabs/flip/6540b718977062a930874cd054e82b866a2e8a70/src/cpp/FLIP.h
+        URL_HASH SHA256=c6dfe508adb7802a9f602114ece3d822dccb739ba389b97320c91cf2b1ddbc07
+        DOWNLOAD_NO_EXTRACT ON
+        DOWNLOAD_DIR "${kay_flip_folder}")
+    FetchContent_MakeAvailable(flip)
+    add_library(kay-flip INTERFACE)
+    target_include_directories(kay-flip SYSTEM INTERFACE "${kay_flip_folder}")
 endif()
 
 kay_write_license_index()

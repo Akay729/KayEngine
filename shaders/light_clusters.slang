@@ -163,6 +163,7 @@ void csMain(uint3 cluster : SV_DispatchThreadID, uint3 group : SV_GroupID, uint 
     }
     let kept = min(count, pushConstants.maxLights);
     pushConstants.clusters[list] = kept;
+    pushConstants.clusters[list + 1 + kept] = 0; // for llvmpipe (clusterListStart)
 
     InterlockedMax(tMost, count);
     InterlockedAdd(tOverflowed, count > kept ? 1u : 0u);

@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 è fatta la prima parte, i percorsi della camera e il test di prestazioni; restano i test a immagini e, con la RTX 4060, la chiusura della fase 1. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -118,7 +118,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M18.2 Piattaforma Windows | da fare |
 | | M18.3 Test, sandbox e misure su Windows | da fare |
 | M19 | M19.1 Percorsi della camera e test di prestazioni | fatta il 2 gennaio 2027; restano i numeri della RTX 4060 |
-| | M19.2 Test a immagini di riferimento | da fare |
+| | M19.2 Test a immagini di riferimento | fatta il 2 gennaio 2027 |
 | | M19.3 Chiusura della fase 1 e v0.4 | da fare |
 | M20 | Entità, eventi e gameplay ricaricabile (3 sotto-tappe) | proposta |
 | M21 | Camera di gioco, salvataggi e streaming per celle (3) | proposta |
@@ -294,11 +294,11 @@ Le decisioni spettano al progetto, non a chi esegue il piano.
 | M19 | Dove girano i test | *Decisa il 1º gennaio 2027:* solo sui PC del progetto. Niente GitHub Actions | — |
 | v0.5 | Tipo di gioco | *Decisa il 1º gennaio 2027:* infiltrazione (*stealth*) sul modello di MGS5, con un combattimento dinamico che usa l'ambiente: trappole, modi di spostare un nemico dove serve, stati come stordito, avvelenato, rallentato, in fiamme. L'engine dà sistemi che altri possono estendere per il loro gioco. I dettagli si approfondiscono a engine finito | D2 |
 | v0.5 | Spazi | *Decisa il 1º gennaio 2027:* basi al chiuso con cortili e piccole zone aperte. Vegetazione e luce calcolata in tempo reale arrivano dopo le tappe | — |
-| v0.5 | Multiplayer | *Decisa il 1º gennaio 2027:* **sì, in tutto l'engine.** Un gioco fatto con KayEngine deve poter diventare multiplayer, almeno su PC, senza riscrivere interi moduli, e l'engine gli dà gli strumenti. Si punta alla coop locale e online tra un gruppo di 4 persone; niente matchmaking né grandi server. Ogni scelta futura ne tiene conto. Serve una tappa di rete prima di M20, ancora da pianificare. **Aperto:** se "coop locale" vuol dire anche più giocatori sullo stesso schermo | D3 |
+| v0.5 | Multiplayer | *Decisa il 1º gennaio 2027:* **sì, in tutto l'engine.** Un gioco fatto con KayEngine deve poter diventare multiplayer, almeno su PC, senza riscrivere interi moduli, e l'engine gli dà gli strumenti. Si punta alla coop locale e online tra un gruppo di 4 persone; niente matchmaking né grandi server. Ogni scelta futura ne tiene conto. Serve una tappa di rete prima di M20, ancora da pianificare. *Precisato il 2 gennaio 2027:* "coop locale" vuol dire sia lo schermo diviso su un PC sia più PC sulla stessa rete | D3 |
 | v0.5 | Scripting | *Decisa il 1º gennaio 2027:* per ora solo C++ ricaricabile. Più avanti un *visual scripting* per chi disegna i livelli, cioè regole costruite collegando nodi, come i Blueprint di Unreal: M29.4 | D14 |
 | v0.5 | Interfaccia di gioco | Clay con un renderer nostro se l'interfaccia è poca; RmlUi se le schermate sono molte | D15 |
 | v0.5 | Lingue e scritture | Solo lingue latine all'inizio, con la struttura pronta per le altre | D16 |
-| v0.5 | Modding | Da decidere: lo scripting (D14) è deciso, questo no | D24 |
+| v0.5 | Modding | *Decisa il 2 gennaio 2027:* non è una priorità. Si lascia un terreno solido, cioè si evitano le scelte che lo impedirebbero, senza dedicargli sotto-tappe né strumenti | D24 |
 | M20 | Sistemi di base del gioco | *Decisa il 1º gennaio 2027:* salute e danni, inventario, obiettivi e missioni, torcia e luci portatili, abbastanza ricchi da essere estesi da chi fa il gioco. Il Gameplay Ability System di Unreal è un esempio da tenere a mente, non da copiare. Per mostrarli bastano pillole: niente asset né animazioni da scaricare | — |
 | M21 | Salvataggi | *Decisa il 1º gennaio 2027:* l'engine offre sia quelli automatici nei punti scelti dal livello, sia quelli a mano con più slot; chi fa il gioco sceglie. La scena dimostrativa li usa tutti e due | — |
 | M25 | Crash report | sentry-native con il consenso esplicito, solo quando arrivano tester esterni | D18 |
@@ -6828,7 +6828,7 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 ### M19.2 · Test a immagini di riferimento
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Le immagini di viste note si confrontano con immagini di riferimento, così una modifica del renderer non cambia l'immagine senza che qualcuno se ne accorga.
 
@@ -6843,8 +6843,8 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 **Lavoro**
 
-- [ ] Integrazione di FLIP nei test; script di rigenerazione.
-- [ ] Riferimenti delle viste.
+- [x] Integrazione di FLIP nei test; script di rigenerazione.
+- [x] Riferimenti delle viste.
 
 **Test:** una modifica voluta di uno shader fa fallire il confronto; i riferimenti rigenerati lo fanno ripassare.
 
@@ -6856,7 +6856,13 @@ Prima di cominciare va approvato NVIDIA FLIP.
 
 **Note di lavoro**
 
-—
+- **Venti immagini da 480 × 270**, 1,1 MB in tutto. La griglia di sfere mostra i materiali, una stanza di `tests/scene/data/level.glb` gli antialiasing e le altre viste: le sue pareti a ogni angolo hanno bordi che le sfere non hanno.
+- **Niente stanza con lightmap e sonde:** la stanza di Shapespark non è nel repository, e le sue lightmap nemmeno. La luce precalcolata la controlla già la scena di Cornell (M14.4), con la sua immagine. Manca anche la vista "Map occlusion", perché nessuna scena di prova ha quella mappa: la prova `GBufferViewTests.cpp`.
+- **Non c'è uno script per rifarle:** lo fa il test stesso con `KAY_UPDATE_REFERENCES=1`, così immagini salvate e immagini controllate nascono dallo stesso codice.
+- **FLIP è un solo file** e si scarica quello: l'archivio del progetto pesa 57 MB, quasi tutti di immagini.
+- **Le soglie, misurate.** Su llvmpipe due esecuzioni in release sono uguali al bit, e debug sta nella stessa soglia. Sulla Radeon la differenza media arriva a 0,028 (la velocity, per un arrotondamento). Provate tre modifiche volute: luce speculare +10%, differenza 0,007–0,012; occlusione alla 1,2, 0,0025; nitidezza +30%, 0,001. Con la soglia a 0,0004 su llvmpipe falliscono tutte e tre. Sulla Radeon, con 0,04, la prima si vede solo nelle sfere, e le altre due no.
+- **Un'altra versione di Mesa** potrebbe spostare qualche pixel e chiedere di rifare le immagini, o una soglia un po' più larga. Non l'ho potuto provare: qui c'è solo la 26.3.2.
+- **Il primo giro ha trovato un difetto vero.** Con llvmpipe il programma crollava al quinto `Renderer` creato di seguito: lo shader delle luci leggeva la voce dopo l'ultima del suo elenco, mai scritta. Riempiendo di scarti tutti i buffer appena creati crollavano 18 test di `render` su 240. Ora i due elenchi finiscono con uno zero, che non costa niente ("LightClusters" 0,018 ms prima e dopo), e con gli scarti passano tutti, anche quelli degli altri moduli e sulla Radeon.
 
 ### M19.3 · Chiusura della fase 1 e v0.4 (chiude M19)
 
@@ -6904,7 +6910,10 @@ Decisioni, prese il 1º gennaio 2027:
 - **Sistemi di base:** salute e danni, inventario, obiettivi e missioni, torcia e luci portatili, fatti per essere estesi da altri. Da approfondire il modello: attributi, effetti che durano nel tempo (stordimento, veleno, lentezza, fuoco) ed etichette, sull'esempio del Gameplay Ability System di Unreal.
 - **Il gioco a cui si punta (D2):** infiltrazione sul modello di MGS5, e scontri in cui l'ambiente è un'arma. Per mostrarlo bastano pillole: niente asset né animazioni da scaricare.
 
-Resta aperta D24, il modding. D4 è decisa dal 16 dicembre 2026: un ECS nostro, che nasce in M10.1. Dipendenze: nessuna, oltre a quella della tappa di rete.
+- **Modding (D24, 2 gennaio 2027):** non è una priorità. Basta non chiudergli la strada: contenuti in file, trovati per GUID, e tipi descritti dalla reflection. Niente lavoro apposta.
+- **Coop locale (2 gennaio 2027):** schermo diviso e rete locale, tutti e due. Un processo può quindi avere più giocatori, ognuno con la sua camera, i suoi comandi e la sua parte di schermo: entità, input e salvataggi di M20 non danno per scontato che il giocatore sia uno.
+
+D4 è decisa dal 16 dicembre 2026: un ECS nostro, che nasce in M10.1. Dipendenze: nessuna, oltre a quella della tappa di rete.
 
 ### M20.1 · Entità di gioco e prefab
 

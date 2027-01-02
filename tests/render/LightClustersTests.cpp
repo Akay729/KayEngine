@@ -55,10 +55,11 @@ struct Lists
 {
     std::vector<u32> words;
     u32 maxLights = 0;
+    kay::rhi::BufferHandle buffer; // the pass's
 
     [[nodiscard]] std::span<const u32> of(u32 cluster) const
     {
-        const usize start = usize{cluster} * (maxLights + 1);
+        const usize start = usize{cluster} * (maxLights + 2);
         return std::span(words).subspan(start + 1, words[start]);
     }
     [[nodiscard]] u32 total() const
@@ -121,7 +122,8 @@ struct ClustersFixture
         if (read)
         {
             lists.maxLights = maxLights;
-            lists.words.resize(usize{LightClustersPass::kClusterCount} * (maxLights + 1));
+            lists.words.resize(usize{LightClustersPass::kClusterCount} * (maxLights + 2));
+            lists.buffer = clusters->buffer;
             REQUIRE(device->readBuffer(clusters->buffer, 0, std::as_writable_bytes(std::span(lists.words))));
         }
         return lists;
@@ -291,6 +293,35 @@ TEST_CASE("render::LightClustersPass: a light out of the view is in no list")
     CHECK(cone.of(clusterOf(0.5f, 0.5f, 14.0f)).size() == 1);
     CHECK(cone.of(clusterOf(0.5f, 0.5f, 5.0f)).empty());
     CHECK(cone.of(clusterOf(0.9f, 0.5f, 10.0f)).empty());
+    fixture.checkNoMessages();
+}
+
+TEST_CASE("render::LightClustersPass: a list ends with a zero, whatever its memory held before")
+{
+    // llvmpipe reads the number after the last one, and the light it names: it must be one that exists.
+    ClustersFixture fixture;
+    std::vector<RenderLight> lights(3);
+    for (RenderLight& light : lights)
+    {
+        light.position = fixture.camera.position + Vec3(0.6f, -0.2f, 0.8f) * 3.0f;
+        light.range = 2.0f;
+        light.intensity = 100.0f;
+    }
+    Lists lists = fixture.run(lights, 3);
+    std::ranges::fill(lists.words, 0xFF000000u);
+    REQUIRE(fixture.device->uploadBuffer(lists.buffer, 0, std::as_bytes(std::span(lists.words))));
+    lists = fixture.run(lights, 3);
+    u32 full = 0;
+    u32 withoutEnd = 0;
+    for (u32 cluster = 0; cluster < LightClustersPass::kClusterCount; ++cluster)
+    {
+        const std::span<const u32> list = lists.of(cluster);
+        full += list.size() == 3 ? 1u : 0u;
+        withoutEnd += list.data()[list.size()] != 0 ? 1u : 0u; // the span leaves it out
+    }
+    CHECK(full > 0);
+    CHECK(full < LightClustersPass::kClusterCount);
+    CHECK(withoutEnd == 0);
     fixture.checkNoMessages();
 }
 

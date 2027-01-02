@@ -99,7 +99,8 @@ struct LightClustersPass::Impl
         }
         device->destroyBuffer(clusters); // the device keeps it until the frames in flight have finished
         rhi::BufferDesc desc;
-        desc.size = u64{kClusterCount} * (lights + 1) * sizeof(u32);
+        // Each list: how many lights it has, the lights, and a 0 (clusterListStart in common/clusters.slang).
+        desc.size = u64{kClusterCount} * (lights + 2) * sizeof(u32);
         desc.debugName = "Light clusters";
         clusters = device->createBuffer(desc);
         maxLights = lights;
