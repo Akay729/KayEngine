@@ -1129,21 +1129,29 @@ TEST_CASE("render::Renderer: the capture holds the same pixels as the output")
     checkNoMessages(*fixture.device);
 }
 
-TEST_CASE("render::Renderer: FXAA smooths the finished image, and the lines of the debug drawing stay sharp")
+TEST_CASE("render::Renderer: FXAA and SMAA smooth the finished image, and the debug drawing stays sharp")
 {
     using kay::render::AntiAliasing;
+    AntiAliasing filter = AntiAliasing::Fxaa;
+    std::vector<std::string> expected = {"Tonemap", "FXAA", "Capture"};
+    SUBCASE("FXAA") {}
+    SUBCASE("SMAA")
+    {
+        filter = AntiAliasing::Smaa;
+        expected = {"Tonemap", "SmaaEdges", "SmaaWeights", "SMAA", "Capture"};
+    }
     RendererFixture fixture(true);
+    // The cube is almost as bright as the background: for the other qualities its sides are no edges.
+    fixture.settings.smaa.quality = kay::render::SmaaQuality::Ultra;
     fixture.settings.antiAliasing = AntiAliasing::None;
     std::vector<std::string> passes;
     Pixels capture;
     const Pixels jagged = drawFrame(fixture, nullptr, nullptr, &passes, &capture);
-    CHECK(std::ranges::count(passes, "FXAA") == 0);
-    fixture.settings.antiAliasing = AntiAliasing::Fxaa;
+    CHECK(std::ranges::count(passes, expected[expected.size() - 2]) == 0);
+    fixture.settings.antiAliasing = filter;
     const Pixels smooth = drawFrame(fixture, nullptr, nullptr, &passes, &capture);
-    REQUIRE(passes.size() > 3);
-    CHECK(passes[passes.size() - 3] == "Tonemap");
-    CHECK(passes[passes.size() - 2] == "FXAA");
-    CHECK(passes.back() == "Capture");
+    REQUIRE(passes.size() > expected.size());
+    CHECK(std::ranges::equal(std::span(passes).last(expected.size()), expected));
     CHECK(capture == smooth);
     CHECK(smooth != jagged);
     checkPixel(smooth, kSize / 2, kSize / 2, kCubeBytes); // the middle of the cube is as it was
@@ -1162,10 +1170,10 @@ TEST_CASE("render::Renderer: FXAA smooths the finished image, and the lines of t
     CHECK(drawFrame(fixture) != sharp);
 
     // A view of the G-buffer shows exact values.
-    fixture.settings.antiAliasing = AntiAliasing::Fxaa;
+    fixture.settings.antiAliasing = filter;
     fixture.settings.gbufferView = kay::render::GBufferView::Normal;
     static_cast<void>(drawFrame(fixture, nullptr, nullptr, &passes));
-    CHECK(std::ranges::count(passes, "FXAA") == 0);
+    CHECK(std::ranges::count(passes, expected[expected.size() - 2]) == 0);
     checkNoMessages(*fixture.device);
 }
 
@@ -1241,7 +1249,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     for (const char* name :
          {"gbuffer.spv", "gbuffer_lightmaps.spv", "ambient_occlusion.spv", "light_clusters.spv",
           "lighting.spv", "lighting_vertex.spv", "forward.spv", "gbuffer_view.spv", "lightmap_view.spv",
-          "exposure.spv", "tonemap.spv", "fxaa.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
+          "exposure.spv", "tonemap.spv", "fxaa.spv", "smaa.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -1261,11 +1269,12 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // occlusion (the first pass, the filter at full and at half resolution, the copy of the depth and the
     // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
     // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA), the six of
-    // "LightmapView" and those of "LightClusters", "GBufferView", "Tonemap" (for the screen, and for the
-    // image that "FXAA" filters), "FXAA", "DebugDraw" and "TAA": none has changed. Those of "GBuffer" with
-    // more samples, or with the lightmaps, come with the first frame that uses them.
+    // "LightmapView", the three of "SMAA" and those of "LightClusters", "GBufferView", "Tonemap" (for the
+    // screen, and for the image that "FXAA" and "SMAA" filter), "FXAA", "DebugDraw" and "TAA": none has
+    // changed. Those of "GBuffer" with more samples, or with the lightmaps, come with the first frame that
+    // uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 51);
+    CHECK(result.checked == 54);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1273,8 +1282,8 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 51);
-    CHECK(result.reloaded == 2); // for the screen, and for the image of "FXAA"
+    CHECK(result.checked == 54);
+    CHECK(result.reloaded == 2); // for the screen, and for the image of "FXAA" and "SMAA"
     CHECK(result.failed == 0);
     checkNoMessages(*device);
 }

@@ -145,6 +145,18 @@ kay_add_license(NAME stb_image_resize2 VERSION "2.52 (commit 7ac3d1f)" TERMS "MI
 add_library(kay-stb-resize INTERFACE)
 target_include_directories(kay-stb-resize SYSTEM INTERFACE "${stbresize_SOURCE_DIR}")
 
+# SMAA: the reference of its authors, whose shader shaders/smaa.slang includes as it is, and its two tables, which
+# engine/render/src/SmaaPass.cpp compiles in. The repository has only files to include and a demo for Windows.
+FetchContent_Declare(smaa
+    URL https://github.com/iryoku/smaa/archive/71c806a838bdd7d517df19192a20f0c61b3ca29d.tar.gz
+    URL_HASH SHA256=046a435f5713f8bfe8148fe6305c2abf1409fc2122bee6070061c675e1e55f57
+    SOURCE_SUBDIR kay-no-cmake-project
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(smaa)
+kay_add_license(NAME smaa VERSION "commit 71c806a" TERMS "MIT" SOURCE_DIR "${smaa_SOURCE_DIR}" FILES LICENSE.txt)
+add_library(kay-smaa INTERFACE)
+target_include_directories(kay-smaa SYSTEM INTERFACE "${smaa_SOURCE_DIR}/Textures")
+
 # bc7enc_rdo: the encoders of the BC formats, their decoders (for the tests, and for the reduction of the
 # entropy, which looks at what it makes) and that reduction. Its CMake project builds a command-line program: it
 # stays out of the build (SOURCE_SUBDIR, as for GLM), and with it the sources under other licenses (LodePNG,

@@ -39,6 +39,7 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, lu
 | Compressione | zstd, dietro `kay::io::compress` (da M8.3) | 1.6.0 | Decomprime in fretta a ogni livello, ed è la supercompressione dei KTX2; compilata senza assembly e senza i formati vecchi |
 | Mesh | meshoptimizer (da M8.2) | 1.0 | Ordine dei triangoli, livelli di dettaglio e codec per vertici e indici; scritta in C++, senza dipendenze |
 | UV delle lightmap | xatlas (da M14.1) | commit `f700c77` | Stende le mesh senza sovrapposizioni dove il file non ha seconde UV buone; sta in `import`, solo nel cooker |
+| SMAA | Implementazione di riferimento degli autori (da M16.2) | commit `71c806a` | Uno shader da includere e due tabelle, MIT; la usa solo `render`. Dopo le tappe la sostituisce una versione nostra |
 | Denoiser delle lightmap | Open Image Denoise, dietro `kay::bake::Denoiser` (da M14.3) | 2.5.1 | Ha una rete fatta per le lightmap. È l'unica dipendenza che non si compila dai sorgenti: la build scarica il pacchetto ufficiale, 67 MB, con TBB dentro. Solo negli strumenti |
 | Profiler | Tracy, solo nel preset `profile` (da M7.3) | 0.15.0 | Zone della CPU e della GPU sulla stessa linea del tempo; raccoglie dati solo mentre è collegato, e solo da questa macchina |
 | Test | doctest | 2.5.3 | Leggero da compilare |
@@ -55,7 +56,7 @@ Con Tracy (`KAY_TRACY=ON`, il preset `profile`) il suo client definisce `dlclose
 - la variante *docking* di Dear ImGui è arrivata in M13.1, ImGuizmo (i gizmo, solo in `kay-editor`) in M13.2;
 - xatlas (le UV delle lightmap, solo nel cooker) è arrivata in M14.1;
 - Open Image Denoise (il denoiser delle lightmap, solo negli strumenti) è arrivata in M14.3, come pacchetto binario ufficiale;
-- gli shader di SMAA (antialiasing): M16;
+- gli shader di SMAA (antialiasing) sono arrivati in M16.2;
 - gli shader di FSR 3.1 e di SGSR 2 (upscaler): M17;
 - NVIDIA FLIP (test a immagini): M19;
 - dalla v0.5, quelle della proposta (interfaccia, font, animazione, navigazione e altre), elencate in TODO.md.
@@ -170,7 +171,7 @@ Implementato in M3.2: `kay::render::RenderGraph`, con le texture temporanee di `
 | 4b | Trasparenti (forward), dal più lontano al più vicino, con le luci e l'ombra del pass 4 | si fondono con `hdr` |
 | 5 | TAA, l'antialiasing di default | un'immagine della storia, che prende il posto di `hdr` |
 | 6 | Esposizione e tonemapping | swapchain |
-| 6b | FXAA, solo quando è scelto (M16.1): il pass 6 scrive allora un'immagine `RGBA8_SRGB` con la luminanza nell'alpha | swapchain |
+| 6b | FXAA (M16.1) o SMAA (M16.2, tre pass), solo quando uno dei due è scelto: il pass 6 scrive allora un'immagine `RGBA8_SRGB` con la luminanza nell'alpha | swapchain |
 | 7 | ImGui | swapchain |
 
 | Target | Formato | Contenuto |
@@ -193,8 +194,8 @@ Occlusione e antialiasing, decisi il 14 dicembre 2026 (sezione 8):
   - il G-buffer ha più campioni per pixel, e `hdr` e la profondità hanno una copia a più campioni nel pass 2;
   - il pass 4 calcola la luce per campione solo nei pixel sui bordi, in un pass a parte;
   - la profondità si risolve con il campione 0 per i pass che la leggono, e chi legge la normale prende il campione 0.
-- FXAA (pass 6b, M16.1) filtra l'immagine finita. SMAA e SSAA arrivano con le altre sotto-tappe di M16.
-- TAA, MSAA e FXAA si escludono.
+- FXAA e SMAA (pass 6b, M16.1 e M16.2) filtrano l'immagine finita. L'SSAA arriva con M16.3.
+- TAA, MSAA, FXAA e SMAA si escludono.
 
 Da M3.4 il frame ha la sua forma finale: l'immagine 3D si disegna in una texture `hdr` (`RGBA16_SFLOAT`), alla risoluzione scelta nelle impostazioni, e un triangolo a schermo intero la porta sulla swapchain, stirandola con un filtro bilineare. Fino a M5.3 era il pass "Output", che copiava e basta; oggi è il pass 6, "Tonemap".
 
@@ -306,6 +307,7 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2027-01-02 | M16.2, lo shader di riferimento di SMAA resta fuori dal repository e non si modifica: lo scarica CMake come le altre dipendenze, e `smaa.slang` gli dà solo i nomi delle nostre texture. Le quattro qualità sono costanti di una sola pipeline | Il confronto con la versione nostra, dopo le tappe, si fa con l'originale. Quattro varianti compilate sarebbero dodici pipeline per risparmiare poco: tra Bassa e Ultra ci sono 0,2 ms su 0,8 |
 | 2027-01-02 | M16.1, FXAA è scritto da noi dall'algoritmo pubblicato, lavora sull'immagine dopo il tonemapping e la legge da un'immagine intermedia `RGBA8_SRGB` con la luminanza percepita nell'alpha, la stessa che servirà a SMAA. Il disegno di debug si sovrappone dopo il filtro | Nessuna dipendenza, e chi non lo sceglie non paga niente: l'immagine intermedia e la seconda pipeline di "Tonemap" si usano solo con il filtro. Gli occhi vedono i bordi sui colori dello schermo, non su quelli della scena |
 | 2027-01-02 | M15.3, i livelli delle texture si scelgono sulla CPU, dalla distanza degli oggetti e dalla densità delle UV misurata dal cooker, non da ciò che gli shader leggono davvero | Non aggiunge niente ai pass e funziona su ogni GPU. Sbaglia quasi sempre per eccesso: conta anche ciò che è nascosto dietro un altro oggetto |
 | 2027-01-02 | M15.3, una texture che cambia livello è un'immagine nuova con un altro indice bindless, e la tabella dei materiali cambia insieme a lei. Supera `Device::replaceTexture` (M8.6) dentro `render` | Nessuno aspetta la GPU, e un frame in volo legge sempre una tabella e delle texture che vanno insieme. La *sparse residency* resta scartata |

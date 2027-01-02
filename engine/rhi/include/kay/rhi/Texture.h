@@ -19,6 +19,7 @@ enum class Format : u8
 {
     Undefined,
     R8Unorm,      // R8_UNORM: one value from 0 to 1, such as the ambient occlusion
+    Rg8Unorm,     // R8G8_UNORM: two values from 0 to 1, such as the edges that SMAA finds
     Rgba8Unorm,   // R8G8B8A8_UNORM: data, such as normal maps and roughness
     Rgba8Srgb,    // R8G8B8A8_SRGB: colors; shaders read them already converted to linear
     Bgra8Srgb,    // B8G8R8A8_SRGB: the swapchain

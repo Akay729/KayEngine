@@ -35,6 +35,7 @@ target_sources(kay-render
         src/SceneLights.h
         src/PickingPass.cpp
         src/ShadowPass.cpp
+        src/SmaaPass.cpp
         src/TaaPass.cpp
         src/TextureResidency.cpp
         src/TexturePool.cpp
@@ -73,6 +74,7 @@ target_sources(kay-render
             include/kay/render/RenderView.h
             include/kay/render/PickingPass.h
             include/kay/render/ShadowPass.h
+            include/kay/render/SmaaPass.h
             include/kay/render/TaaPass.h
             include/kay/render/TextureResidency.h
             include/kay/render/TexturePool.h
@@ -86,4 +88,4 @@ target_sources(kay-render
 # interface with ImGui's own functions.
 target_link_libraries(kay-render
     PUBLIC kay::core kay::math kay::platform kay::rhi kay::assets kay-imgui
-    PRIVATE kay-engine-options)
+    PRIVATE kay-smaa kay-engine-options)

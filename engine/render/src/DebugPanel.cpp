@@ -74,6 +74,29 @@ constexpr f32 kGraphMilliseconds = 50.0f;
 constexpr u32 kGraphColumns = FrameHistory::kFrameCount / 2;
 constexpr f32 kGraphHeight = 54.0f;
 
+// A menu with one of `qualities`, an array of an enum that toString names.
+template <typename Qualities, typename Quality>
+void chooseQuality(const char* label, const Qualities& qualities, Quality& current)
+{
+    if (!ImGui::BeginCombo(label, toString(current).data()))
+    {
+        return;
+    }
+    for (const Quality quality : qualities)
+    {
+        const bool selected = quality == current;
+        if (ImGui::Selectable(toString(quality).data(), selected))
+        {
+            current = quality;
+        }
+        if (selected)
+        {
+            ImGui::SetItemDefaultFocus();
+        }
+    }
+    ImGui::EndCombo();
+}
+
 } // namespace
 
 bool DebugPanel::update(const rhi::Device& device, const RenderGraph* drawnGraph)
@@ -439,22 +462,13 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
         ImGui::SliderFloat("Sharpness", &settings.taa.sharpness, 0.0f, TaaSettings::kMaxSharpness, "%.2f",
                            ImGuiSliderFlags_AlwaysClamp);
     }
-    if (settings.antiAliasing == AntiAliasing::Fxaa &&
-        ImGui::BeginCombo("Quality##fxaa", toString(settings.fxaa.quality).data()))
+    if (settings.antiAliasing == AntiAliasing::Fxaa)
     {
-        for (const FxaaQuality quality : kFxaaQualities)
-        {
-            const bool selected = quality == settings.fxaa.quality;
-            if (ImGui::Selectable(toString(quality).data(), selected))
-            {
-                settings.fxaa.quality = quality;
-            }
-            if (selected)
-            {
-                ImGui::SetItemDefaultFocus();
-            }
-        }
-        ImGui::EndCombo();
+        chooseQuality("Quality##fxaa", kFxaaQualities, settings.fxaa.quality);
+    }
+    if (settings.antiAliasing == AntiAliasing::Smaa)
+    {
+        chooseQuality("Quality##smaa", kSmaaQualities, settings.smaa.quality);
     }
     if (settings.antiAliasing == AntiAliasing::Msaa)
     {

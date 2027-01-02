@@ -251,7 +251,7 @@ inline constexpr std::array kTonemappers = {Tonemapper::PbrNeutral, Tonemapper::
 // command line ("pbr-neutral"); nullopt for any other text.
 [[nodiscard]] std::optional<Tonemapper> tonemapperFromString(std::string_view name);
 
-// How the frame smooths the jagged edges of what it draws. M16 adds SMAA.
+// How the frame smooths the jagged edges of what it draws.
 enum class AntiAliasing : u8
 {
     None, // one sample per pixel and no filter: for debugging and for the tests that compare exact pixels
@@ -264,13 +264,16 @@ enum class AntiAliasing : u8
     // A filter over the finished image (FxaaPass): the cheapest, without history or trails, but it only
     // guesses what was between the pixels: thin lines stay broken, and crawl when the camera moves.
     Fxaa,
+    // A filter that recognizes the shape of the edges (SmaaPass): sharper than FXAA, for some more work, with
+    // the same limits.
+    Smaa,
 };
 
 // Every AntiAliasing, in the order of the enum: for menus and for parsing.
 inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa, AntiAliasing::Msaa,
-                                              AntiAliasing::Fxaa};
+                                              AntiAliasing::Fxaa, AntiAliasing::Smaa};
 
-// "None", "TAA", "MSAA", "FXAA".
+// "None", "TAA", "MSAA", "FXAA", "SMAA".
 [[nodiscard]] std::string_view toString(AntiAliasing antiAliasing);
 // The antialiasing whose toString is `name`, ignoring case ("taa"); nullopt for any other text.
 [[nodiscard]] std::optional<AntiAliasing> antiAliasingFromString(std::string_view name);
@@ -332,6 +335,28 @@ inline constexpr std::array kFxaaQualities = {FxaaQuality::Low, FxaaQuality::Med
 struct FxaaSettings
 {
     FxaaQuality quality = FxaaQuality::High;
+};
+
+// How much work SMAA does: the presets of its authors.
+enum class SmaaQuality : u8
+{
+    Low,    // strong edges, and their ends up to 8 pixels away
+    Medium, // fainter edges, up to 16
+    High,   // up to 32, and the diagonals and the corners too
+    Ultra,  // the faintest edges, up to 64
+};
+
+// Every SmaaQuality, in the order of the enum: for menus.
+inline constexpr std::array kSmaaQualities = {SmaaQuality::Low, SmaaQuality::Medium, SmaaQuality::High,
+                                              SmaaQuality::Ultra};
+
+// "Low", "Medium", "High", "Ultra".
+[[nodiscard]] std::string_view toString(SmaaQuality quality);
+
+// The settings of SMAA (AntiAliasing::Smaa).
+struct SmaaSettings
+{
+    SmaaQuality quality = SmaaQuality::High;
 };
 
 // How the CPU records the passes with many draws; the image does not change. The program that executes the
@@ -429,6 +454,7 @@ struct RenderSettings
     TaaSettings taa;
     MsaaSettings msaa;
     FxaaSettings fxaa;
+    SmaaSettings smaa;
     // Moves the projection by a fraction of a pixel every frame (jitterOffset in FrameConstantsBuffer.h) and
     // computes the velocity, even without the TAA, which does both by itself: without it the image shakes,
     // and the tests use it to see the frames the TAA blends. Ignored while a view of the G-buffer is shown,

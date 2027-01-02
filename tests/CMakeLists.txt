@@ -134,6 +134,7 @@ add_executable(kay-tests
     render/TaaTests.cpp
     render/VelocityTests.cpp
     render/RenderSettingsTests.cpp
+    render/SmaaTests.cpp
     render/SphereGridTests.cpp
     render/TextureResidencyTests.cpp
     render/TimingAveragesTests.cpp

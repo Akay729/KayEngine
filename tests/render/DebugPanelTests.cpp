@@ -309,6 +309,10 @@ TEST_CASE("render::DebugPanel: its boxes and lists change the settings they name
         CHECK((settings.antiAliasing == kay::render::AntiAliasing::Fxaa));
         panel.choose("Quality##fxaa", "Low");
         CHECK((settings.fxaa.quality == kay::render::FxaaQuality::Low));
+        panel.choose("Antialiasing", "SMAA");
+        CHECK((settings.antiAliasing == kay::render::AntiAliasing::Smaa));
+        panel.choose("Quality##smaa", "Ultra");
+        CHECK((settings.smaa.quality == kay::render::SmaaQuality::Ultra));
         panel.choose("Antialiasing", "TAA");
         CHECK((settings.antiAliasing == kay::render::AntiAliasing::Taa));
     }

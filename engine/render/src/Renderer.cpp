@@ -35,6 +35,7 @@
 #include "kay/render/LightmapViewPass.h"
 #include "kay/render/PickingPass.h"
 #include "kay/render/ShadowPass.h"
+#include "kay/render/SmaaPass.h"
 #include "kay/render/TaaPass.h"
 #include "kay/render/TonemapPass.h"
 #include "kay/render/TransparentPass.h"
@@ -68,7 +69,8 @@ struct Renderer::Impl
     std::optional<TonemapPass> tonemapImagePass;
     std::optional<FxaaPass> fxaaPass;
     std::optional<FxaaPass> fxaaCapturePass; // with RendererDesc::capture
-    bool capture = false;                    // RendererDesc::capture
+    std::optional<SmaaPass> smaaPass;
+    bool capture = false; // RendererDesc::capture
     std::optional<DebugDrawPass> debugDrawPass;
     std::optional<ShadowPass> shadowPass;
     std::optional<TaaPass> taaPass;
@@ -124,6 +126,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path shadowPath = desc.shaderFolder / "shadow.spv";
     const std::filesystem::path taaPath = desc.shaderFolder / "taa.spv";
     const std::filesystem::path fxaaPath = desc.shaderFolder / "fxaa.spv";
+    const std::filesystem::path smaaPath = desc.shaderFolder / "smaa.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
     const std::optional<std::vector<std::byte>> gbufferLightmapsShader = readBinaryFile(gbufferLightmapsPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
@@ -139,10 +142,11 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
     const std::optional<std::vector<std::byte>> fxaaShader = readBinaryFile(fxaaPath);
+    const std::optional<std::vector<std::byte>> smaaShader = readBinaryFile(smaaPath);
     if (!gbufferShader || !gbufferLightmapsShader || !ambientOcclusionShader || !lightClustersShader ||
         !lightingShader || !lightingVertexShader || !forwardShader || !gbufferViewShader ||
         !lightmapViewShader || !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader ||
-        !taaShader || !fxaaShader)
+        !taaShader || !fxaaShader || !smaaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -209,6 +213,15 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
         fxaaDesc.outputFormat = kCaptureFormat;
         impl->fxaaCapturePass = FxaaPass::create(device, fxaaDesc);
     }
+    SmaaPassDesc smaaDesc;
+    smaaDesc.shader = *smaaShader;
+    smaaDesc.shaderPath = smaaPath;
+    smaaDesc.outputFormats[0] = desc.outputFormat;
+    if (desc.capture)
+    {
+        smaaDesc.outputFormats[1] = kCaptureFormat;
+    }
+    impl->smaaPass = SmaaPass::create(device, smaaDesc);
     DebugDrawPassDesc debugDrawDesc;
     debugDrawDesc.shader = *debugDrawShader;
     debugDrawDesc.shaderPath = debugDrawPath;
@@ -239,8 +252,8 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass ||
         !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
         !impl->lightmapViewPass || !impl->exposurePass || !impl->tonemapPass || !impl->tonemapImagePass ||
-        !impl->fxaaPass || (desc.capture && !impl->fxaaCapturePass) || !impl->debugDrawPass ||
-        !impl->shadowPass || !impl->taaPass || (desc.picking && !impl->pickingPass))
+        !impl->fxaaPass || !impl->smaaPass || (desc.capture && !impl->fxaaCapturePass) ||
+        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass || (desc.picking && !impl->pickingPass))
     {
         return std::nullopt; // the device has logged why
     }
@@ -283,6 +296,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     const bool taa = settings.antiAliasing == AntiAliasing::Taa && !viewShown;
     const bool msaa = settings.antiAliasing == AntiAliasing::Msaa;
     const bool fxaa = settings.antiAliasing == AntiAliasing::Fxaa && !viewShown;
+    const bool smaa = settings.antiAliasing == AntiAliasing::Smaa && !viewShown;
     const bool jitter = (settings.jitter || taa) && !viewShown && !msaa;
     const bool velocity = jitter || settings.gbufferView == GBufferView::Velocity;
     impl.samples = 1;
@@ -608,11 +622,12 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         }
     }
 
-    // FXAA looks at the finished image: "Tonemap" draws it into one of its own, and FXAA onto the output. The
-    // lines of the debug drawing go over its result: they stay as sharp as they are.
+    // FXAA and SMAA look at the finished image: "Tonemap" draws it into one of its own, and they onto the
+    // output. The lines of the debug drawing go over their result: they stay as sharp as they are.
     const GraphTexture overlay = tonemapParams.overlay;
     GraphTexture image;
-    if (fxaa)
+    SmaaTargets smaaTargets;
+    if (fxaa || smaa)
     {
         tonemapParams.overlay = {};
         tonemapParams.storeLuma = true;
@@ -620,7 +635,15 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
             graph.createTexture(TransientTextureDesc{output.size.width, output.size.height, kCaptureFormat,
                                                      rhi::TextureUsage::None, "Tonemapped image", 1});
         impl.tonemapImagePass->addPass(graph, result.image, image, tonemapParams);
+    }
+    if (fxaa)
+    {
         impl.fxaaPass->addPass(graph, image, output.size, output.texture, settings.fxaa, overlay);
+    }
+    else if (smaa)
+    {
+        smaaTargets = impl.smaaPass->addWeightPasses(graph, image, output.size, settings.smaa);
+        impl.smaaPass->addBlendPass(graph, image, smaaTargets, output.size, output.texture, 0, overlay);
     }
     else
     {
@@ -635,6 +658,11 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         {
             impl.fxaaCapturePass->addPass(graph, image, output.size, result.capture, settings.fxaa, overlay,
                                           kCapturePassName);
+        }
+        else if (smaa)
+        {
+            impl.smaaPass->addBlendPass(graph, image, smaaTargets, output.size, result.capture, 1, overlay,
+                                        kCapturePassName);
         }
         else
         {

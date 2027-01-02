@@ -35,6 +35,8 @@ FormatBlock formatBlock(Format format)
             return {};
         case Format::R8Unorm:
             return {1, 1};
+        case Format::Rg8Unorm:
+            return {1, 2};
         case Format::R16Float:
             return {1, 2};
         case Format::Rgba8Unorm:
@@ -84,6 +86,8 @@ VkFormat toVkFormat(Format format)
             return VK_FORMAT_UNDEFINED;
         case Format::R8Unorm:
             return VK_FORMAT_R8_UNORM;
+        case Format::Rg8Unorm:
+            return VK_FORMAT_R8G8_UNORM;
         case Format::Rgba8Unorm:
             return VK_FORMAT_R8G8B8A8_UNORM;
         case Format::Rgba8Srgb:

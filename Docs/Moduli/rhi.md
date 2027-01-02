@@ -219,6 +219,7 @@ Le immagini PNG e JPEG con le loro mipmap si caricano con [import](import.md#car
 | `Rg16Snorm` | Normali del G-buffer | 4 |
 | `Rg16Float` | Due valori con la virgola, render target: l'occlusione ambientale prima del filtro, con la profondità (M5.3); in M6.4 la velocità per la TAA | 4 |
 | `R8Unorm` | Un valore da 0 a 1, render target: l'occlusione ambientale (M5.3) | 1 |
+| `Rg8Unorm` | Due valori da 0 a 1, render target: i bordi trovati da SMAA (M16.2) | 2 |
 | `R16Float` | Un valore con la virgola, render target: l'occlusione ambientale filtrata a mezza risoluzione (M7.0) | 2 |
 | `R32Float` | Un valore con la virgola a piena precisione, render target: la copia della profondità a mezza risoluzione per l'occlusione ambientale (M7.0) | 4 |
 | `D32Float` | Profondità, con la Z invertita | 4 |

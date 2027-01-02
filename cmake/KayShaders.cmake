@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Shader toolchain: finds slangc (required) and spirv-val (optional) and provides
 #
-#   kay_add_shaders(<target> OUTPUT_DIR <dir> SOURCES <file.slang>...)
+#   kay_add_shaders(<target> OUTPUT_DIR <dir> SOURCES <file.slang>... [INCLUDE_DIRS <dir>...])
 #
 # which compiles each source to <dir>/<stem>.spv at build time, validates the result with spirv-val when it is
 # available, and rebuilds a shader when any module it imports changes (through slangc's depfile).
@@ -53,7 +53,7 @@ if(NOT KAY_SPIRV_VAL)
 endif()
 
 function(kay_add_shaders target)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "OUTPUT_DIR" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "OUTPUT_DIR" "SOURCES;INCLUDE_DIRS")
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "kay_add_shaders(${target}): unknown arguments: ${ARG_UNPARSED_ARGUMENTS}")
     endif()
@@ -67,6 +67,11 @@ function(kay_add_shaders target)
     if(KAY_WARNINGS_AS_ERRORS)
         set(warningArgs -warnings-as-errors all)
     endif()
+
+    set(includeArgs "")
+    foreach(directory IN LISTS ARG_INCLUDE_DIRS)
+        list(APPEND includeArgs -I "${directory}")
+    endforeach()
 
     set(sourcePaths "")
     set(spvPaths "")
@@ -109,6 +114,7 @@ function(kay_add_shaders target)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${outputDir}"
             COMMAND "${KAY_SLANGC}" "${sourcePath}"
                 -I "${KAY_SHADER_SOURCE_DIR}"
+                ${includeArgs}
                 -target spirv -profile spirv_1_6+sm_6_6
                 -fvk-use-entrypoint-name -fvk-use-scalar-layout -matrix-layout-column-major
                 "$<IF:$<CONFIG:Debug>,-O0,-O2>"

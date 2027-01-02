@@ -3,6 +3,7 @@
 # own: slangc's depfile rebuilds every shader that imports one when it changes.
 kay_add_shaders(kay-shaders
     OUTPUT_DIR "${KAY_SHADER_OUTPUT_DIR}"
+    INCLUDE_DIRS "${smaa_SOURCE_DIR}" # SMAA.hlsl, for smaa.slang
     SOURCES
         ambient_occlusion.slang
         debug_draw.slang
@@ -19,5 +20,6 @@ kay_add_shaders(kay-shaders
         lightmap_view.slang
         picking.slang
         shadow.slang
+        smaa.slang
         taa.slang
         tonemap.slang)

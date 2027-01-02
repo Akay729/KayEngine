@@ -107,7 +107,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M15.2 Sonde di riflessione | fatta il 2 gennaio 2027 |
 | | M15.3 Streaming delle texture per mip | fatta il 2 gennaio 2027 |
 | M16 | M16.1 FXAA | fatta il 2 gennaio 2027 |
-| | M16.2 SMAA | da fare |
+| | M16.2 SMAA | fatta il 2 gennaio 2027 |
 | | M16.3 SSAA | da fare |
 | | M16.4 Risoluzione dinamica | da fare |
 | M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | da fare |
@@ -6294,13 +6294,13 @@ Dettagli scelti da Claude, da rivedere se non convincono:
 Cosa hanno detto le prove:
 
 - **I test misurano l'errore al quadrato**, non la media degli scarti. FXAA sposta di poco molti pixel accanto al bordo e di molto i pochi che fanno lo scalino: la media degli scarti li conta allo stesso modo, e a 20° diceva che l'immagine migliorava del 7% appena. Il filtro simulato in Python dà gli stessi numeri della GPU, quindi lo shader fa ciò che l'algoritmo prescrive. Al quadrato l'errore scende del 95% a 6°, dell'80% a 20° e del 25–35% a 45°, dove gli scalini sono lunghi un pixel: lì serve SMAA.
-- Nella stanza cambiano solo i bordi: lampadario, libri, gambe delle sedie, cornici. Pavimento, tappeto e quadri restano identici.
+- Nella stanza cambiano i bordi: lampadario, libri, gambe delle sedie, cornici. Il pavimento resta identico. Nei quadri, che hanno bordi netti dentro la texture, cambia 1 pixel su 5: qui era scritto che restavano identici, e la misura fatta per M16.2 dice il contrario.
 - Costo sulla Radeon di workstation1, a 1280×720: 0,32, 0,35 e 0,46 ms per le tre qualità; a 1920×1080 0,65, 0,74 e 0,93. Sulla RTX 4060 è da misurare, dal 6 gennaio.
 - La seconda pipeline di "Tonemap" nasce all'avvio anche senza FXAA: F5 ne ricostruisce quindi due.
 
 ### M16.2 · SMAA
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** SMAA 1x (*Enhanced Subpixel Morphological Antialiasing*, Jimenez e altri, 2012) riconosce la forma dei bordi (scalini, angoli, diagonali) e la ricostruisce. È più nitido di FXAA, a un costo poco più alto.
 
@@ -6322,8 +6322,8 @@ Cosa hanno detto le prove:
 
 **Lavoro**
 
-- [ ] Shader di SMAA in `shaders/thirdparty/smaa/`, con la licenza nell'elenco delle licenze (M6.7).
-- [ ] I tre pass e le texture precalcolate; `Smaa` nel selettore; `--aa smaa`.
+- [x] Shader di SMAA, scaricato da CMake, con la licenza nell'elenco delle licenze (M6.7).
+- [x] I tre pass e le texture precalcolate; `Smaa` nel selettore; `--aa smaa`.
 
 **Test**
 
@@ -6341,7 +6341,20 @@ Cosa hanno detto le prove:
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- **Il riferimento non è copiato nel repository:** lo scarica CMake, fissato a un commit, come le altre dipendenze. `slangc` lo compila senza modifiche.
+- Le due tabelle (180 KB) si caricano sempre con il `Renderer`, non solo quando SMAA è scelto: cambiare antialiasing non deve aspettare un caricamento, e 180 KB non si notano.
+- Le qualità sono costanti di una sola pipeline. Con varianti compilate "Bassa" salterebbe il codice delle diagonali, ma tra Bassa e Ultra ci sono 0,2 ms in tutto.
+- Il riferimento usa lo stencil per calcolare i pesi solo sui pixel dei bordi. Qui no: gli altri pixel escono dopo una lettura. Vale al massimo una parte dei 0,35 ms di "SmaaWeights", da provare nell'ottimizzazione degli antialiasing dopo le tappe.
+
+Cosa hanno detto le prove:
+
+- **Un lato dritto cambia vicino agli angoli**, fin dove arriva la ricerca (8, 16, 32 o 64 pixel): è l'algoritmo, che arrotonda gli angoli. Con Alta e Ultra lo fa meno.
+- **A 45°** il riferimento non sa da che parte degli scalini passi il bordo e prende la via di mezzo, un quarto e tre quarti. Bassa e Media non cercano le diagonali e lasciano la scaletta com'è.
+- **Il cubo dei test non aveva bordi per SMAA:** è quasi chiaro come lo sfondo, 0,08 di luminanza contro una soglia di 0,1. Lo stesso vale per i grigi vicini di una stanza buia: il test usa Ultra.
+- Nella stanza, a 1280×720, SMAA cambia 11.700 pixel e FXAA 48.400, su 921.600: lampadario, libri, cornici e gambe delle sedie sono lisci con entrambi. Dentro i quadri SMAA cambia 1 pixel su 100 e FXAA 1 su 5.
+- Costo sulla Radeon di workstation1 con la qualità Alta: 0,80 ms a 1280×720 contro 0,46 di FXAA, e 1,50 a 1920×1080 contro 0,93. Sulla RTX 4060 è da misurare, dal 6 gennaio.
 
 ### M16.3 · SSAA
 

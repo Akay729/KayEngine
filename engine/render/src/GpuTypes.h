@@ -523,6 +523,26 @@ static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, storeLuma) == 32,
               "must match PushConstants in shaders/tonemap.slang");
 
+// PushConstants in shaders/smaa.slang: 52 bytes.
+struct SmaaPushConstants
+{
+    std::array<f32, 2> texelSize{}; // 1 / the size of the image
+    std::array<f32, 2> size{};      // in pixels
+    u32 areaTexture = 0;            // Device::textureIndex of the two tables of the reference
+    u32 searchTexture = 0;
+    u32 sourceTexture = 0;           // of the image, or of the edges for the second pass
+    u32 secondTexture = 0;           // of the weights, for the last pass
+    u32 overlayTexture = kNoTexture; // for the last pass, as in TonemapPushConstants
+    f32 threshold = 0.0f;            // the contrast of an edge
+    i32 maxSearchSteps = 0;          // along an edge, of two pixels each
+    i32 maxDiagonalSteps = 0;        // along a diagonal, of one pixel; 0: no search for the diagonals
+    f32 cornerRounding = 0.0f;       // from 0 to 100
+};
+static_assert(sizeof(SmaaPushConstants) == 52 && offsetof(SmaaPushConstants, areaTexture) == 16 &&
+                  offsetof(SmaaPushConstants, overlayTexture) == 32 &&
+                  offsetof(SmaaPushConstants, cornerRounding) == 48,
+              "must match PushConstants in shaders/smaa.slang");
+
 // PushConstants in shaders/fxaa.slang: 32 bytes.
 struct FxaaPushConstants
 {

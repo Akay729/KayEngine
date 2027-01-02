@@ -180,7 +180,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 7u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 57u);
+    CHECK(program.registry.variables().size() == 58u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")
@@ -279,7 +279,7 @@ TEST_CASE("render::registerCVars: what is saved is the player's choice, not the 
     };
     for (const std::string_view name :
          {"r.vsync", "r.frameRateLimit", "r.resolutionScale", "r.antiAliasing", "r.fxaa.quality",
-          "r.exposure.mode", "r.pass.AmbientOcclusion", "r.pass.Shadow"})
+          "r.smaa.quality", "r.exposure.mode", "r.pass.AmbientOcclusion", "r.pass.Shadow"})
     {
         CAPTURE(name);
         CHECK((flags(name) == CVarFlags::Saved));
