@@ -633,6 +633,18 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 1. **Rotazioni vicine, conto semplice:** tra due passi un oggetto gira quasi sempre di pochi gradi, e lì la media normalizzata dei due quaternioni è indistinguibile da quella sferica. Quella sferica resta per gli angoli grandi.
 2. **Su più thread:** `World::parallelEach`, perché ogni oggetto è indipendente.
 
+### Il confronto degli oggetti condivisi
+
+**Oggi.** Chi ospita una partita confronta 30 volte al secondo tutti i campi di tutti gli oggetti condivisi, anche di quelli fermi (`net::WorldHost`, MR.3). Con 3 ospiti costa 0,27 ms per frame, in media, con 2000 oggetti fermi, e 0,013 con 100 (misurato, Ryzen 3 5300U, `release`, 2 gennaio 2027). Si manda un frame sì e uno no, e il frame che manda costa il doppio. Chi gioca da solo non paga niente.
+
+**Soluzioni.**
+
+1. **Saltare chi dorme:** un `Motion` fermo da più passi non può essere cambiato, e lo dice già con `m_settled`. Serve un modo, per ogni tipo condiviso, di dire "da allora non sono cambiato".
+2. **Dividere il confronto tra i due frame:** metà degli oggetti per volta. Il frame peggiore costa la metà, e il ritardo cresce di un sessantesimo di secondo per metà degli oggetti.
+3. **Su più thread:** ogni oggetto si confronta da solo; l'invio resta in serie.
+
+**Quando:** quando una partita vera condivide più di 1000 oggetti.
+
 ### La luce delle sonde per chi sta fermo
 
 **Oggi.** `game::LevelLight::lightInstances` chiede a `scene::probeLight` la luce di ogni oggetto senza lightmap, a ogni frame, anche se l'oggetto non si è mosso. Costa 1,0 µs per oggetto (misurato, Ryzen 3 5300U, `release`, 1º gennaio 2027). Nella stanza sono una ventina, quasi tutti vetri fermi: niente. Con 1.000 sarebbe 1 ms per frame.

@@ -259,7 +259,7 @@ I suoni li genera `python3 content/sounds/make_sounds.py`; con `--vorbis` rifà 
 
 ### La sezione "Network"
 
-Qui si gioca insieme, con il modulo [net](net.md). Per ora si condivide l'elenco dei giocatori; gli oggetti e i personaggi arrivano con MR.3 e MR.4.
+Qui si gioca insieme, con il modulo [net](net.md). Si condividono l'elenco dei giocatori e ciò che si muove: gli oggetti con una massa del livello, e tutto quello di `--scene physics`. Chi è ospite può lanciare una palla (F) e rimettere tutto a posto (R): lo chiede a chi ospita, che lo fa per tutti. I personaggi arrivano con MR.4.
 
 - **Da soli**: il proprio nome, il pulsante "Host a session", un indirizzo in cui entrare, e l'elenco delle partite trovate in rete locale. Quelle con un'altra scena o un'altra versione si vedono ma non si possono scegliere: passandoci sopra si legge il perché.
 - **In una partita**: la porta aperta, per chi ospita; i giocatori con ritardo, pacchetti persi e KiB al secondo; "Put out" per allontanare qualcuno; "Close the session" o "Leave" per tornare da soli.

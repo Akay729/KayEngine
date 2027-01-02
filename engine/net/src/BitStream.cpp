@@ -118,6 +118,20 @@ void BitWriter::blob(std::span<const std::byte> value)
     m_bits += value.size() * 8;
 }
 
+void BitWriter::rewind(usize count)
+{
+    KAY_ASSERT_MSG(!m_finished && count <= m_bits, "{} bits of {}", count, m_bits);
+    const usize whole = count / 8;
+    if (whole < m_bytes->size())
+    {
+        m_pending = static_cast<u64>((*m_bytes)[whole]);
+        m_bytes->resize(whole);
+    }
+    m_pendingCount = static_cast<u32>(count % 8);
+    m_pending &= lowest(m_pendingCount);
+    m_bits = count;
+}
+
 std::span<const std::byte> BitWriter::finish()
 {
     if (!m_finished && m_pendingCount > 0)

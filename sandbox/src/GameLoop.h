@@ -50,6 +50,10 @@ public:
     // What plays them (game::ContactSounds::play), until the last update; silence without it.
     void setSounds(game::ContactSounds* sounds) { m_sounds = sounds; }
 
+    // On a guest of a session: what moves is what the host moves (game::followHost), and only the player and
+    // the physics of this computer go on.
+    void setFollowsHost(bool follows) { m_followsHost = follows; }
+
     // --spin: every mesh that the scene has now begins to turn on itself. The transforms must be up to date
     // (Scene::updateTransforms).
     void spinMeshes(f32 degreesPerSecond);
@@ -90,6 +94,7 @@ private:
     Player* m_player = nullptr;
     GameEvents* m_events = nullptr;
     game::ContactSounds* m_sounds = nullptr;
+    bool m_followsHost = false;
     game::FixedStepClock m_clock;
     f64 m_milliseconds = 0.0;
     f64 m_physicsMilliseconds = 0.0;

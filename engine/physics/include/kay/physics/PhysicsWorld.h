@@ -138,6 +138,9 @@ public:
     // (CollisionShape::canMove).
     [[nodiscard]] BodyId createBody(const BodyDesc& desc);
     void destroyBody(BodyId body);
+    // Who moves it from now on: a kinematic body becomes dynamic, and awake, or the other way round, and
+    // still. Not a static one, which never moves.
+    void setMotion(BodyId body, BodyMotion motion);
     // False for a body that was destroyed.
     [[nodiscard]] bool contains(BodyId body) const;
     // Call it after creating many bodies, once: it arranges them so that the queries and the steps find them

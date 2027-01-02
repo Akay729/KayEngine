@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Il 2 gennaio ha deciso quelle della rete: la tappa MR viene prima di M20, con MR.1 due programmi si collegano e si mandano messaggi, e con MR.2 due sandbox si trovano in rete locale e hanno gli stessi giocatori. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Il 2 gennaio ha deciso quelle della rete: la tappa MR viene prima di M20, con MR.1 due programmi si collegano e si mandano messaggi, con MR.2 due sandbox si trovano in rete locale e hanno gli stessi giocatori, e con MR.3 gli oggetti si muovono per tutti. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -122,7 +122,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M19.3 Chiusura della fase 1 e v0.4 | da fare |
 | MR | MR.1 Modulo net e trasporto | fatta il 2 gennaio 2027; resta la prova tra due computer |
 | | MR.2 Partite: chi ospita, chi entra, rete locale | fatta il 2 gennaio 2027; resta la prova tra due computer |
-| | MR.3 Il mondo condiviso | da fare |
+| | MR.3 Il mondo condiviso | fatta il 2 gennaio 2027 |
 | | MR.4 Movimento senza ritardo | da fare |
 | | MR.5 Quando chi ospita esce | da fare |
 | | MR.6 Schermo diviso | da fare |
@@ -7026,7 +7026,7 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 
 ### MR.3 · Il mondo condiviso
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Le entità e i componenti di chi ospita compaiono, cambiano e spariscono negli altri computer. Un componente si condivide perché il suo tipo lo dichiara, senza codice di rete.
 
@@ -7042,17 +7042,39 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 
 **Lavoro**
 
-- [ ] Registro dei componenti condivisi; scrittura delle differenze campo per campo.
-- [ ] Nascita, morte, gerarchia, stato completo per chi entra.
-- [ ] Eventi e comandi tipizzati; limite ai byte; misure nel pannello.
+- [x] Registro dei componenti condivisi; scrittura delle differenze campo per campo.
+- [x] Nascita, morte, gerarchia, stato completo per chi entra.
+- [x] Eventi e comandi tipizzati; limite ai byte; misure nel pannello.
 
 **Test:** dopo mille cambiamenti a caso, con perdita e pacchetti fuori ordine, il mondo degli altri è uguale a quello di chi ospita; un blocco di dati rovinato si rifiuta senza crash; nessuna allocazione a regime.
 
 **Fatto quando:** nella scena della fisica le casse che crollano da chi ospita crollano anche nell'altra sandbox, dentro il budget.
 
-**Documenti:** schede `net.md`, `scene.md`, `core.md`.
+**Documenti:** schede `net.md`, `core.md`, `game.md`, `fisica.md`, `sandbox.md`.
 
 **Commit:** `MR.3: il mondo condiviso`
+
+**Note di lavoro (2 gennaio 2027)**
+
+- **Come si trovano i cambiamenti.** Nessun sistema del gioco avvisa che ha cambiato qualcosa: 30 volte al secondo chi ospita confronta ogni campo, scritto come viaggia, con quello di prima, e segna quando è cambiato. Un movimento più piccolo della precisione di un campo non si manda.
+- **Un pacchetto perso non si rimanda.** A ogni ospite va tutto ciò che è cambiato dall'ultimo stato che ha confermato. Ogni pacchetto sta in 1100 byte e si legge da solo.
+- **Chi gioca da solo non paga niente:** il confronto comincia quando entra il primo ospite.
+- **Un componente può costruire ciò che non viaggia.** `PlaygroundObject` della sandbox dice che oggetto è, e la mesh e il corpo li fa ogni computer. È la strada per tutto ciò che nasce durante il gioco.
+- **Sull'ospite i corpi dinamici diventano cinematici** (`Body::setLed`, `PhysicsWorld::setMotion`) e vanno dove dice chi ospita. Fermi, dormono: a regime la fisica di un ospite costa quanto quella di chi è solo. All'ingresso si svegliano tutti per mezzo secondo.
+- **Una palla che rotola non si fermava mai,** ed era un difetto di M10.4. Jolt riusa i punti di contatto di due corpi che in un passo si spostano meno di 1 mm, e sotto una palla il punto vecchio la spinge avanti: restava a 6 cm/s per sempre, e chi ospita la mandava per sempre. Con 0,2 mm rallenta e si addormenta. Il costo della fisica non cambia (0,18 ms, quattro prove alternate nella scena della fisica).
+- **Costo per chi ospita, con 3 ospiti** (Ryzen 3 5300U, `release`, media per frame a 60 fps; si manda un frame sì e uno no, e quel frame costa il doppio):
+
+| Oggetti condivisi | In movimento | CPU di chi ospita | CPU di un ospite | Verso ogni ospite |
+| --- | --- | --- | --- | --- |
+| 100 | nessuno | 0,013 ms | 0 | 0 |
+| 100 | 10 | 0,017 | 0,001 ms | 4 KiB/s |
+| 100 | 100 | 0,041 | 0,008 | 38 |
+| 2000 | nessuno | 0,27 | 0 | 0 |
+| 2000 | 200 | 0,33 | 0,018 | 85 |
+| 2000 | 2000 | 0,84 | 0,17 | 852 |
+
+- **Il limite è nei byte, non nella CPU:** con 64 KiB al secondo si muovono insieme circa 160 oggetti. Oltre, ogni oggetto si aggiorna meno spesso, con la precedenza a quelli vicini al giocatore. Nella tabella il limite è tolto, per misurare tutto.
+- **Provato** con due sandbox su questo computer, nella stanza, nel livello e nella scena della fisica. Nel test delle casse colpite da palle veloci, su una rete senza ritardo, le posizioni distano meno di 1 m mentre tutto si muove, perché l'ultimo stato ha fino a un ventesimo di secondo, e meno di 3 mm alla fine. Con ritardo, perdita e pacchetti fuori ordine lo provano i test di `net`.
 
 ### MR.4 · Movimento senza ritardo
 

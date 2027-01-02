@@ -12,6 +12,7 @@
 #include "kay/core/Time.h"
 #include "kay/game/Body.h"
 #include "kay/game/Motion.h"
+#include "kay/game/SharedMotion.h"
 #include "kay/scene/CommandBuffer.h"
 #include "kay/scene/Components.h"
 
@@ -49,6 +50,7 @@ GameLoop::GameLoop(scene::Scene& scene, game::TimeControl& time, physics::Physic
     game::registerComponents(scene.world());
     scene.world().registerComponent<Spin>("Spin");
     scene.world().registerComponent<Shuttle>("Shuttle");
+    scene.world().registerComponent<PlaygroundObject>("PlaygroundObject");
 }
 
 void GameLoop::spinMeshes(f32 degreesPerSecond)
@@ -117,8 +119,15 @@ void GameLoop::step()
     {
         m_player->step();
     }
-    updateSpin(world);
-    updateShuttles(world);
+    if (m_followsHost && m_physics != nullptr)
+    {
+        game::followHost(world, *m_physics);
+    }
+    else
+    {
+        updateSpin(world);
+        updateShuttles(world);
+    }
     if (m_physics != nullptr)
     {
         const Stopwatch stopwatch;

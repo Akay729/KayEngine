@@ -69,6 +69,8 @@ enum class Channel : u8
 {
 };
 inline constexpr u32 kMaxChannels = 200;
+// Those from here on are of the engine's own systems: the world that is shared, the events.
+inline constexpr u32 kFirstEngineChannel = 150;
 
 struct SessionEvent
 {

@@ -341,6 +341,8 @@ TEST_CASE("sandbox::makePhysicsScene: who walks climbs what is green, and not wh
 TEST_CASE("sandbox::drawPhysicsSection: the buttons of the scene of the physics")
 {
     Playground playground;
+    kay::sandbox::SharedGame shared(playground.scene, playground.physics.world, playground.game,
+                                    &*playground.objects);
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
@@ -354,7 +356,7 @@ TEST_CASE("sandbox::drawPhysicsSection: the buttons of the scene of the physics"
         {
             ImGui::SetNextItemOpen(true);
             kay::sandbox::drawPhysicsSection(playground.scene, playground.physics.world,
-                                             playground.physics.library, 0.1, &*playground.objects);
+                                             playground.physics.library, 0.1, &shared);
         }
         ImGui::End();
         ImGui::EndFrame();

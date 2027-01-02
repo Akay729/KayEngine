@@ -58,8 +58,11 @@ public:
         const Stopwatch clock;
         while (!condition() && clock.elapsedSeconds() < seconds)
         {
-            anna->update(0.002);
-            bruno->update(0.002);
+            for (Multiplayer* const sandbox : {anna.get(), bruno.get()})
+            {
+                sandbox->update(0.002);
+                sandbox->send(0.002);
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         return condition();

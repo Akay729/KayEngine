@@ -78,6 +78,8 @@ Una `SurfaceId` dice di che cosa è fatta una cosa, per chi ci cammina e per chi
 | `Kinematic` | Il programma, con `moveKinematic` a ogni passo: porte, piattaforme. Spinge gli altri e niente lo ferma |
 | `Dynamic` | La fisica: cade, urta, si addormenta quando è fermo |
 
+`setMotion` passa un corpo da `Kinematic` a `Dynamic` e viceversa, senza ricrearlo: serve a chi è ospite in una [partita](game.md#ciò-che-si-muove-in-una-partita), dove a muovere le cose è il computer di chi ospita.
+
 ### I layer
 
 Un `CollisionLayer` dice con chi un corpo si urta: `Static`, `Dynamic`, `Character`, `Trigger` (si accorge di chi entra, ma non ferma nessuno) e `Query` (solo per raggi e sweep). `collide(a, b)` dà la regola, e una `LayerMask` sceglie chi può rispondere a una query: di default `kSolidLayers`.

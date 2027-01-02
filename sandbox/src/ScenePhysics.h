@@ -11,6 +11,7 @@
 #include "PhysicsScene.h"
 #include "Player.h"
 #include "SceneSetup.h"
+#include "SharedGame.h"
 #include "kay/core/Types.h"
 #include "kay/physics/CollisionShape.h"
 #include "kay/physics/PhysicsLibrary.h"
@@ -52,13 +53,13 @@ struct LookedAt
                                                 const physics::PhysicsWorld& physics);
 
 // The section "Physics", in the current ImGui window. `stepMilliseconds` is the time of a step, averaged by
-// the caller (GameLoop::shownPhysicsMilliseconds). With a `playground`, its buttons throw a ball and put
-// everything back; the ball comes from the `player`, when there is one and it walks.
+// the caller (GameLoop::shownPhysicsMilliseconds). With a `game` that has a playground, its buttons throw a
+// ball and put everything back; the ball comes from the `player`, when there is one and it walks.
 void drawPhysicsSection(const scene::Scene& scene, const physics::PhysicsWorld& physics,
                         const physics::PhysicsLibrary& library, f64 stepMilliseconds,
-                        PhysicsPlayground* playground = nullptr, const Player* player = nullptr);
+                        SharedGame* game = nullptr, const Player* player = nullptr);
 
 // Throws a ball from the hand of the player who walks, or else from the camera.
-void throwBall(PhysicsPlayground& playground, const scene::Scene& scene, const Player* player);
+void throwBall(SharedGame& game, const scene::Scene& scene, const Player* player);
 
 } // namespace kay::sandbox

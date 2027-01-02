@@ -65,6 +65,7 @@
 #include "SceneSetup.h"
 #include "SceneSounds.h"
 #include "SceneWindow.h"
+#include "SharedGame.h"
 #include "TextureSection.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/core/CVar.h"
@@ -1919,6 +1920,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
         playground.emplace(scene, physicsWorld, collisionShapes, placement.firstMesh);
         playerInput.enablePlayground(true);
     }
+    // What the others see move, if they enter: all that can move now, before anybody walks.
+    kay::sandbox::SharedGame sharedGame(scene, physicsWorld, game, playground ? &*playground : nullptr);
     collisionShapes = {};
     kay::logInfo(
         "Physics: {} bodies, {} of which it can move, in {:.1f} ms, their shapes in {:.1f} ms; {:.2f} "
@@ -1964,7 +1967,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
         std::format("{}: {}", options.level.empty() ? "Scene" : "Level", setup->name);
     Multiplayer::Desc multiplayerDesc;
     multiplayerDesc.version = std::format("KayEngine sandbox {}", kay::versionString());
-    multiplayerDesc.contentHash = sharedSceneHash;
+    multiplayerDesc.contentHash = sharedSceneHash ^ sharedGame.hash();
+    multiplayerDesc.game = &sharedGame;
     multiplayerDesc.place = setup->name;
     multiplayer.start(std::move(multiplayerDesc));
     if (options.hostPort && !multiplayer.host(*options.hostPort))
@@ -2092,13 +2096,14 @@ void applyOptions(const Options& options, RenderSettings& settings)
             playground->update();
             if (playerInput.resetsPlayground())
             {
-                playground->reset();
+                sharedGame.resetPlayground();
             }
             if (playerInput.throwsBall())
             {
-                kay::sandbox::throwBall(*playground, scene, &player);
+                kay::sandbox::throwBall(sharedGame, scene, &player);
             }
         }
+        multiplayer.send(static_cast<f64>(frameNanoseconds) * 1e-9);
         if (cameraPath)
         {
             const kay::sandbox::CameraPose pose =
@@ -2252,8 +2257,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     kay::sandbox::drawTexturesSection(textures ? &*textures : nullptr, settings);
                     game.drawPanelSection();
                     kay::sandbox::drawPhysicsSection(scene, physicsWorld, physicsLibrary,
-                                                     game.shownPhysicsMilliseconds(),
-                                                     playground ? &*playground : nullptr, &player);
+                                                     game.shownPhysicsMilliseconds(), &sharedGame, &player);
                     player.drawPanelSection();
                     gameEvents.drawPanelSection(scene.world());
                     audio.drawPanelSection();

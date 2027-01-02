@@ -445,3 +445,37 @@ TEST_CASE("core::Reflection: the defaults of the engine's types are valid")
 
 } // namespace
 } // namespace kay::tests
+
+namespace kay::tests
+{
+
+struct DoorRang
+{
+};
+struct Traveller
+{
+    f32 height = 1.0f;
+    i32 seen = 0;
+};
+KAY_DESCRIBED(DoorRang);
+KAY_DESCRIBED(Traveller);
+KAY_REFLECT_EMPTY(DoorRang, "tests.DoorRang", 3)
+KAY_REFLECT(Traveller, "tests.Traveller", 1, KAY_FIELD(height, .step = 0.01),
+            KAY_FIELD(seen, .flags = FieldFlags::Local))
+
+} // namespace kay::tests
+
+TEST_CASE("core::Reflection: a struct without fields, and what is for the other computers of a session")
+{
+    const kay::TypeInfo& empty = kay::typeOf<kay::tests::DoorRang>();
+    CHECK((empty.kind == kay::TypeKind::Struct));
+    CHECK(empty.name == "tests.DoorRang");
+    CHECK(empty.version == 3);
+    CHECK(empty.fields.empty());
+
+    const kay::TypeInfo& type = kay::typeOf<kay::tests::Traveller>();
+    CHECK(type.fields[0].meta.step == 0.01);
+    CHECK_FALSE(kay::hasFlag(type.fields[0].meta.flags, kay::FieldFlags::Local));
+    CHECK(type.fields[1].meta.step == 0.0);
+    CHECK(kay::hasFlag(type.fields[1].meta.flags, kay::FieldFlags::Local));
+}

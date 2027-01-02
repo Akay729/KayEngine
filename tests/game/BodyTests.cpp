@@ -309,3 +309,54 @@ TEST_CASE("game::Body: a step does not ask for memory")
     counter.stop();
     CHECK_MESSAGE(counter.count() == 0u, counter.report());
 }
+
+TEST_CASE("game::Body: one that is led goes where its entity is moved, and falls again when it is not")
+{
+    Game game;
+    const Entity crate = game.createAt({0.0f, 3.0f, 0.0f});
+    REQUIRE(game.addCube(crate, BodyMotion::Dynamic));
+    Body& body = *game.scene.world().get<Body>(crate);
+    Motion& motion = *game.scene.world().get<Motion>(crate);
+    body.setLed(true);
+    CHECK(body.isLed());
+    CHECK((body.motion() == BodyMotion::Kinematic));
+    for (u32 i = 0; i < 30; ++i)
+    {
+        game.step();
+    }
+    CHECK(game.positionOf(crate).y == 3.0f);
+    for (u32 i = 0; i < 10; ++i)
+    {
+        game.step(crate, {0.1f, 0.0f, 0.0f});
+    }
+    CHECK(game.bodyPositionOf(crate).x == doctest::Approx(1.0f));
+
+    // While it stays it sleeps, and it goes again as soon as its entity does.
+    for (u32 i = 0; i < 60; ++i)
+    {
+        game.step();
+    }
+    CHECK_FALSE(game.physics.world.isActive(body.id()));
+    CHECK(game.bodyPositionOf(crate).x == doctest::Approx(1.0f));
+    game.step(crate, {0.1f, 0.0f, 0.0f});
+    game.step();
+    CHECK(game.bodyPositionOf(crate).x == doctest::Approx(1.1f));
+
+    const kay::u8 jumps = motion.jumps();
+    Pose place;
+    place.position = {-4.0f, 2.0f, 0.0f};
+    kay::game::teleport(game.scene.world(), game.physics.world, crate, place);
+    CHECK(motion.jumps() == static_cast<kay::u8>(jumps + 1));
+    CHECK(motion.previous().position.x == -4.0f);
+    CHECK(game.bodyPositionOf(crate).x == doctest::Approx(-4.0f));
+    game.step();
+    CHECK(distance(game.physics.world.linearVelocity(body.id()), Vec3(0.0f)) < 1e-3f);
+
+    body.setLed(false);
+    CHECK((body.motion() == BodyMotion::Dynamic));
+    for (u32 i = 0; i < 120; ++i)
+    {
+        game.step();
+    }
+    CHECK(game.positionOf(crate).y == doctest::Approx(0.5f).epsilon(0.05));
+}

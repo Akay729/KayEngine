@@ -38,7 +38,7 @@ Body::~Body()
 
 Body::Body(Body&& other) noexcept
     : m_world(other.m_world), m_id(std::exchange(other.m_id, {})), m_motion(other.m_motion),
-      m_moving(other.m_moving)
+      m_led(other.m_led), m_moving(other.m_moving)
 {
 }
 
@@ -47,8 +47,23 @@ Body& Body::operator=(Body&& other) noexcept
     std::swap(m_world, other.m_world);
     std::swap(m_id, other.m_id);
     std::swap(m_motion, other.m_motion);
+    std::swap(m_led, other.m_led);
     std::swap(m_moving, other.m_moving);
     return *this;
+}
+
+void Body::setLed(bool led)
+{
+    if (led == m_led)
+    {
+        return;
+    }
+    m_led = led;
+    m_moving = true;
+    if (m_motion == physics::BodyMotion::Dynamic)
+    {
+        m_world->setMotion(m_id, motion());
+    }
 }
 
 bool addBody(scene::World& world, physics::PhysicsWorld& physics, scene::Entity entity,
@@ -108,14 +123,30 @@ math::Mat4 worldMatrix(const scene::World& world, scene::Entity entity)
     return matrix;
 }
 
+void teleport(scene::World& world, physics::PhysicsWorld& physics, scene::Entity entity,
+              const math::Pose& place)
+{
+    Motion* const motion = world.get<Motion>(entity);
+    KAY_ASSERT_MSG(motion != nullptr, "Only an entity with a Motion can be moved");
+    motion->place(place);
+    if (const Body* const body = world.get<Body>(entity);
+        body != nullptr && body->motion() != physics::BodyMotion::Static)
+    {
+        physics.setPose(body->id(), bodyPose(math::poseFromMatrix(worldMatrix(world, entity))));
+    }
+}
+
 void stepPhysics(scene::World& world, physics::PhysicsWorld& physics)
 {
     KAY_PROFILE_ZONE("Physics");
     // At every step, for those that stand still too: it is what stops the ones that have just arrived.
     world.each<const Body, const Motion>(
-        [&](scene::Entity entity, const Body& body, const Motion&)
+        [&](scene::Entity entity, const Body& body, const Motion& motion)
         {
-            if (body.motion() == physics::BodyMotion::Kinematic)
+            // One that is led has no parent: once it has arrived and sleeps, there is nothing to tell it.
+            const bool isAtRest = body.m_led && body.m_motion == physics::BodyMotion::Dynamic &&
+                                  motion.current() == motion.previous() && !physics.isActive(body.id());
+            if (body.motion() == physics::BodyMotion::Kinematic && !isAtRest)
             {
                 physics.moveKinematic(body.id(), bodyPose(math::poseFromMatrix(worldMatrix(world, entity))),
                                       kStepSeconds);

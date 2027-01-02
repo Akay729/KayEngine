@@ -33,6 +33,14 @@ struct PhysicsWorld::Impl
                     layerTouchesLayer);
         system.SetGravity(physics::toJolt(desc.gravity));
         system.SetContactListener(&impacts);
+
+        // Two bodies that move less than this in a step keep the points where they touched. Under a ball that
+        // rolls the old point pushes it on: with Jolt's millimeter it never stops, at 6 cm/s. With this it
+        // slows down until it is slow enough to fall asleep.
+        constexpr f32 kSameContactsWithin = 0.0002f; // meters
+        JPH::PhysicsSettings settings = system.GetPhysicsSettings();
+        settings.mBodyPairCacheMaxDeltaPositionSq = kSameContactsWithin * kSameContactsWithin;
+        system.SetPhysicsSettings(settings);
     }
 
     // Without locks: the header says who can call what together (PhysicsWorld).

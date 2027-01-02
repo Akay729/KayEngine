@@ -4,8 +4,8 @@
 
 | | |
 | --- | --- |
-| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::audio`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `LevelLight.h`, `GameCVars.h` |
+| Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::audio`, `kay::net`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `SharedMotion.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `LevelLight.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
@@ -140,6 +140,24 @@ if (const auto hit = physics.castRay(eye, forward, 3.0f))
 - `addMeshBodies` dà la superficie, ferma, alle mesh senza `Motion`, e il solido, `Kinematic`, a quelle che ne hanno uno. Ciò che segue un oggetto mosso dalla fisica, come la pianta di un vaso, resta senza corpo.
 - Uno `Static` si sposta togliendogli il corpo e ridandoglielo. Se deve muoversi spesso è un `Kinematic`.
 - `worldMatrix` dice dov'è un'entità nel gioco adesso, senza aspettare `updateTransforms`.
+
+### Ciò che si muove in una partita
+
+```cpp
+#include "kay/game/SharedMotion.h"
+
+net::SharedTypes types;
+game::shareMotion(types); // su ogni computer: i Motion viaggiano, al millimetro
+
+// Chi è ospite, a ogni passo, dopo beginStep e al posto dei sistemi che muovono ciò che è condiviso:
+game::followHost(world, physics);
+// quando la partita è finita:
+game::stopFollowing(world);
+```
+
+Su chi ospita non cambia niente: la fisica e i sistemi muovono le entità come sempre. Su un ospite la fisica di chi ospita decide anche per i suoi corpi: quelli dinamici diventano cinematici (`Body::setLed`), seguono la loro entità e non cadono. Con `stopFollowing` tornano com'erano.
+
+`teleport(world, physics, entity, place)` mette un'entità e il suo corpo in un posto senza farceli passare. Anche gli ospiti la vedono sparire da una parte e comparire dall'altra.
 
 ### L'orologio
 

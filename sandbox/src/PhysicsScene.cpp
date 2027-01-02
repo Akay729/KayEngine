@@ -22,6 +22,9 @@
 
 namespace kay::sandbox
 {
+
+KAY_REFLECT(PlaygroundObject, "sandbox.PlaygroundObject", 1, KAY_FIELD(mesh, .min = 0, .max = 63))
+
 namespace
 {
 
@@ -494,23 +497,52 @@ PhysicsPlayground::PhysicsPlayground(scene::Scene& scene, physics::PhysicsWorld&
     placeObjects();
 }
 
-void PhysicsPlayground::reset()
+void PhysicsPlayground::clear()
 {
     for (std::vector<scene::Entity>* entities : {&m_objects, &m_balls})
     {
         for (const scene::Entity entity : *entities)
         {
-            m_scene->world().destroy(entity); // with its body
+            if (m_scene->world().isAlive(entity))
+            {
+                m_scene->world().destroy(entity); // with its body
+            }
         }
         entities->clear();
     }
+}
+
+void PhysicsPlayground::reset()
+{
+    clear();
     placeObjects();
+}
+
+void PhysicsPlayground::receive(scene::Entity entity, const PlaygroundObject& object)
+{
+    scene::World& world = m_scene->world();
+    if (object.mesh >= m_shapes.size() || world.has<scene::MeshInstance>(entity) ||
+        !world.has<scene::Transform>(entity))
+    {
+        return;
+    }
+    const bool isBall = object.mesh == indexOf(Mesh::Ball);
+    world.add(entity, scene::Name{isBall ? "Ball" : "Object of the host"});
+    physics::BodyDesc desc;
+    desc.motion = physics::BodyMotion::Kinematic;
+    desc.layer = physics::CollisionLayer::Dynamic;
+    equip(entity, object.mesh, std::move(desc));
+    (isBall ? m_balls : m_objects).push_back(entity);
+}
+
+Vec3 PhysicsPlayground::startOfBall(const scene::Camera& camera)
+{
+    return camera.position + camera.forward() * 0.5f;
 }
 
 void PhysicsPlayground::throwBall(const scene::Camera& camera)
 {
-    // Far enough for the ball not to be cut by the near plane.
-    throwBall(camera.position + camera.forward() * 0.5f, camera.forward());
+    throwBall(startOfBall(camera), camera.forward());
 }
 
 void PhysicsPlayground::throwBall(const Vec3& from, const Vec3& direction)
@@ -538,6 +570,10 @@ void PhysicsPlayground::update()
         std::erase_if(*entities,
                       [this](scene::Entity entity)
                       {
+                          if (!m_scene->world().isAlive(entity))
+                          {
+                              return true; // the host of the session has taken it away
+                          }
                           const auto* const motion = m_scene->world().get<game::Motion>(entity);
                           const bool fallen = motion == nullptr || motion->current().position.y < kLowestY;
                           if (fallen)
@@ -632,10 +668,16 @@ scene::Entity PhysicsPlayground::add(std::string name, u32 mesh, const Mat4& pla
     entityDesc.name = std::move(name);
     entityDesc.transform = place;
     const scene::Entity entity = m_scene->createEntity(entityDesc);
+    m_scene->world().add(entity, PlaygroundObject{mesh});
+    equip(entity, mesh, std::move(desc));
+    return entity;
+}
+
+void PhysicsPlayground::equip(scene::Entity entity, u32 mesh, physics::BodyDesc desc)
+{
     m_scene->world().add(entity, scene::MeshInstance(m_firstMesh + mesh, m_bounds[mesh]));
     desc.shape = m_shapes[mesh];
     game::addBody(m_scene->world(), *m_physics, entity, std::move(desc)); // a failure is in the log
-    return entity;
 }
 
 } // namespace kay::sandbox

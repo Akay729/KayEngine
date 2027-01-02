@@ -37,6 +37,8 @@ add_executable(kay-sandbox
     src/SceneSounds.h
     src/SceneWindow.cpp
     src/SceneWindow.h
+    src/SharedGame.cpp
+    src/SharedGame.h
     src/TextureSection.cpp
     src/TextureSection.h)
 target_link_libraries(kay-sandbox

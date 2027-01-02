@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include "SharedGame.h"
 #include "kay/core/Log.h"
 
 namespace kay::sandbox
@@ -60,8 +61,22 @@ void Multiplayer::playAlone()
 {
     m_joinFirst = false;
     m_announcer.reset();
-    m_session = makeSession(false);
-    m_session->host();
+    std::unique_ptr<net::Session> session = makeSession(false);
+    session->host();
+    replaceSession(std::move(session));
+}
+
+void Multiplayer::replaceSession(std::unique_ptr<net::Session> session)
+{
+    if (m_desc.game != nullptr)
+    {
+        m_desc.game->end();
+    }
+    m_session = std::move(session);
+    if (m_desc.game != nullptr && m_session->isHost())
+    {
+        m_desc.game->begin(*m_session);
+    }
 }
 
 bool Multiplayer::host(u16 port)
@@ -79,7 +94,7 @@ bool Multiplayer::host(u16 port)
         m_message = std::format("Port {} is taken by another program", port);
         return false; // already logged
     }
-    m_session = std::move(session);
+    replaceSession(std::move(session));
     // Without it who knows the address enters all the same.
     m_announcer = net::LocalGameAnnouncer::start(m_desc.localGamesPort);
     logInfo("The session is open at port {}", m_session->address().port());
@@ -120,7 +135,7 @@ bool Multiplayer::enter(const net::Address& address)
         return false;
     }
     logInfo("Entering the session at {}", address.text());
-    m_session = std::move(session);
+    replaceSession(std::move(session));
     return true;
 }
 
@@ -165,10 +180,17 @@ void Multiplayer::update(f64 seconds)
             playAlone();
             break; // the event was of the session that is no more
         }
+        if (m_desc.game != nullptr)
+        {
+            if (event->kind == net::SessionEvent::Kind::Joined)
+            {
+                m_desc.game->begin(*m_session);
+            }
+            m_desc.game->take(*event);
+        }
         anyChange |= event->kind == net::SessionEvent::Kind::PlayerEntered ||
                      event->kind == net::SessionEvent::Kind::PlayerLeft;
     }
-    m_session->flush();
     if (anyChange && (m_session->isOpen() || !m_session->isHost()))
     {
         std::string names;
@@ -207,6 +229,15 @@ void Multiplayer::update(f64 seconds)
             enter(first->address);
         }
     }
+}
+
+void Multiplayer::send(f64 seconds)
+{
+    if (m_desc.game != nullptr)
+    {
+        m_desc.game->update(seconds);
+    }
+    m_session->flush();
 }
 
 void Multiplayer::drawPanelSection()
@@ -255,6 +286,10 @@ void Multiplayer::drawPanelSection()
     if (m_session->isOpen() || !m_session->isHost())
     {
         drawPlayers();
+        if (m_desc.game != nullptr)
+        {
+            m_desc.game->drawPanelLines();
+        }
     }
     drawConditions();
 }

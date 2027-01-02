@@ -71,37 +71,36 @@ std::optional<LookedAt> lookAhead(const scene::Scene& scene, const physics::Phys
     return seen;
 }
 
-void throwBall(PhysicsPlayground& playground, const scene::Scene& scene, const Player* player)
+void throwBall(SharedGame& game, const scene::Scene& scene, const Player* player)
 {
-    if (player != nullptr && player->isWalking())
-    {
-        playground.throwBall(player->hand(PhysicsPlayground::kBallRadius), scene.camera().forward());
-        return;
-    }
-    playground.throwBall(scene.camera());
+    const scene::Camera& camera = scene.camera();
+    const bool isWalking = player != nullptr && player->isWalking();
+    game.throwBall(isWalking ? player->hand(PhysicsPlayground::kBallRadius)
+                             : PhysicsPlayground::startOfBall(camera),
+                   camera.forward());
 }
 
 void drawPhysicsSection(const scene::Scene& scene, const physics::PhysicsWorld& physics,
-                        const physics::PhysicsLibrary& library, f64 stepMilliseconds,
-                        PhysicsPlayground* playground, const Player* player)
+                        const physics::PhysicsLibrary& library, f64 stepMilliseconds, SharedGame* game,
+                        const Player* player)
 {
     if (!ImGui::CollapsingHeader("Physics"))
     {
         return;
     }
-    if (playground != nullptr)
+    if (game != nullptr && game->playground() != nullptr)
     {
         if (ImGui::Button("Throw a ball"))
         {
-            throwBall(*playground, scene, player);
+            throwBall(*game, scene, player);
         }
         ImGui::SetItemTooltip("Where the camera looks. The keys are in the section \"Input\".");
         ImGui::SameLine();
         if (ImGui::Button("Put everything back"))
         {
-            playground->reset();
+            game->resetPlayground();
         }
-        ImGui::Text("Balls %u of %u", playground->ballCount(), PhysicsPlayground::kMaxBalls);
+        ImGui::Text("Balls %u of %u", game->playground()->ballCount(), PhysicsPlayground::kMaxBalls);
     }
     const physics::PhysicsStats stats = physics.stats();
     ImGui::Text("Bodies %u, moving %u", stats.bodyCount, stats.activeBodyCount);

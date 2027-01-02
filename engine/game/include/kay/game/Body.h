@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kay/math/Math.h"
+#include "kay/math/Pose.h"
 #include "kay/physics/PhysicsWorld.h"
 #include "kay/scene/Entity.h"
 #include "kay/scene/World.h"
@@ -33,7 +34,15 @@ public:
     Body& operator=(const Body&) = delete;
 
     [[nodiscard]] physics::BodyId id() const { return m_id; }
-    [[nodiscard]] physics::BodyMotion motion() const { return m_motion; }
+    // Who moves it now: as the program has made it, unless it is led.
+    [[nodiscard]] physics::BodyMotion motion() const
+    {
+        return m_led && m_motion == physics::BodyMotion::Dynamic ? physics::BodyMotion::Kinematic : m_motion;
+    }
+    // While it is led a dynamic body follows its entity as a kinematic one does: for who knows from elsewhere
+    // where it goes, as the guests of a session do.
+    void setLed(bool led);
+    [[nodiscard]] bool isLed() const { return m_led; }
 
 private:
     friend void stepPhysics(scene::World& world, physics::PhysicsWorld& physics);
@@ -41,6 +50,7 @@ private:
     physics::PhysicsWorld* m_world;
     physics::BodyId m_id;
     physics::BodyMotion m_motion;
+    bool m_led = false;
     bool m_moving = true; // the physics was moving it at the last step, as far as its Motion knows
 };
 
@@ -59,6 +69,11 @@ bool addBody(scene::World& world, physics::PhysicsWorld& physics, scene::Entity 
 // Where the game has the entity in the world: as of the current step for what has a Motion, and without
 // waiting for Scene::updateTransforms, which places what a frame shows.
 [[nodiscard]] math::Mat4 worldMatrix(const scene::World& world, scene::Entity entity);
+
+// Puts `entity`, which has a Motion, at `place`, relative to its parent, with its body when it has one: it is
+// there without having gone there, and pushes nothing on the way.
+void teleport(scene::World& world, physics::PhysicsWorld& physics, scene::Entity entity,
+              const math::Pose& place);
 
 // The system that moves the bodies by a fixed step (kStepSeconds), after beginStep and after the systems that
 // move entities: the kinematic bodies go where the Motion of their entities is, then the characters

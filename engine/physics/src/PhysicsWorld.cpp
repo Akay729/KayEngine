@@ -172,6 +172,20 @@ void PhysicsWorld::destroyBody(BodyId body)
     m_impl->bodies().DestroyBody(physics::toJolt(body));
 }
 
+void PhysicsWorld::setMotion(BodyId body, BodyMotion motion)
+{
+    KAY_ASSERT_MSG(motion != BodyMotion::Static && !m_impl->body(body).IsStatic(),
+                   "A static body never moves");
+    const JPH::BodyID id = physics::toJolt(body);
+    if (motion == BodyMotion::Kinematic)
+    {
+        m_impl->bodies().SetLinearAndAngularVelocity(id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+    }
+    m_impl->bodies().SetMotionType(id, toJolt(motion),
+                                   motion == BodyMotion::Dynamic ? JPH::EActivation::Activate
+                                                                 : JPH::EActivation::DontActivate);
+}
+
 bool PhysicsWorld::contains(BodyId body) const
 {
     return body.isValid() &&

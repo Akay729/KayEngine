@@ -42,6 +42,8 @@ public:
     void blob(std::span<const std::byte> value);
 
     [[nodiscard]] usize bitCount() const { return m_bits; }
+    // Takes back what was written after the first `count` bits.
+    void rewind(usize count);
     // The message: whole bytes, with zeros after the last bit. Nothing more can be written.
     [[nodiscard]] std::span<const std::byte> finish();
 

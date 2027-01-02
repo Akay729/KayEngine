@@ -35,7 +35,11 @@ public:
         m_previous = place;
         m_current = place;
         m_settled = false;
+        ++m_jumps;
     }
+    // How many times it has been placed, then 0 again after 255: who looks from time to time, as the other
+    // computers of a session do, knows that it has not gone all the way.
+    [[nodiscard]] u8 jumps() const { return m_jumps; }
 
 private:
     friend void beginStep(scene::World& world);
@@ -44,6 +48,7 @@ private:
     math::Pose m_previous;
     math::Pose m_current;
     bool m_settled = false; // still, and its Transform says so already
+    u8 m_jumps = 0;
 };
 
 // Registers the components of game in `world`: once, before adding any.

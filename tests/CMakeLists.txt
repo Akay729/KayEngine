@@ -105,6 +105,8 @@ add_executable(kay-tests
     net/NetFixture.h
     net/ProcessTests.cpp
     net/SessionTests.cpp
+    net/SharedEventsTests.cpp
+    net/SharedWorldTests.cpp
     net/TransportTests.cpp
     platform/FileDialogTests.cpp
     platform/FileWatcherTests.cpp
@@ -195,6 +197,7 @@ add_executable(kay-tests
     sandbox/SceneLoaderTests.cpp
     sandbox/ScenePhysicsTests.cpp
     sandbox/SceneSetupTests.cpp
+    sandbox/SharedGameTests.cpp
     sandbox/SceneWindowTests.cpp
     scene/CameraTests.cpp
     scene/CellGraphTests.cpp
@@ -240,6 +243,7 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/CameraPath.c
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSounds.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/QualitySection.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SharedGame.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/TextureSection.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # And everything of kay-cook but its command line (tests/cook/).

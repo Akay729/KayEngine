@@ -83,6 +83,8 @@ enum class FieldFlags : u8
     // Left out of the files while it has the value of a new object: what most objects leave as it is, and
     // would only make the file longer. Changing that value changes the objects of the files of before.
     OmitDefault = 1 << 2,
+    /// Of this computer alone: who shares the value with other computers leaves it out (net::writeValue).
+    Local = 1 << 3,
 };
 
 [[nodiscard]] constexpr FieldFlags operator|(FieldFlags a, FieldFlags b)
@@ -106,6 +108,9 @@ struct FieldMeta
     /// list of numbers.
     f64 min = -std::numeric_limits<f64>::infinity();
     f64 max = std::numeric_limits<f64>::infinity();
+    /// How precise a real, or a vector of them, is for the other computers of a session: it travels as a
+    /// whole number of steps of this size, such as 0.001 for a millimeter. 0: with all of its bits.
+    f64 step = 0.0;
     /// The only values an unsigned integer can have, in ascending order; empty: all those in the range.
     std::span<const u32> choices = {};
     FieldHint hint = FieldHint::None;
@@ -560,6 +565,14 @@ private:
         static constexpr ::kay::FieldInfo kFields[] = {__VA_ARGS__};                                         \
         static constexpr ::kay::TypeInfo kInfo =                                                             \
             ::kay::detail::structType<Self>(typeName, typeVersion, kFields);                                 \
+        return kInfo;                                                                                        \
+    }
+
+/// A struct without fields, such as an event that says all with its name.
+#define KAY_REFLECT_EMPTY(Type, typeName, typeVersion)                                                       \
+    const ::kay::TypeInfo& describeType(::kay::TypeTag<Type>)                                                \
+    {                                                                                                        \
+        static constexpr ::kay::TypeInfo kInfo = ::kay::detail::structType<Type>(typeName, typeVersion, {}); \
         return kInfo;                                                                                        \
     }
 

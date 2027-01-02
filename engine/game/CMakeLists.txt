@@ -21,6 +21,7 @@ target_sources(kay-game
         src/QualityControl.cpp
         src/SceneBodies.cpp
         src/SceneView.cpp
+        src/SharedMotion.cpp
         src/SoundEmitter.cpp
         src/TextureStreamer.cpp
     PUBLIC
@@ -45,13 +46,14 @@ target_sources(kay-game
             include/kay/game/QualityControl.h
             include/kay/game/SceneBodies.h
             include/kay/game/SceneView.h
+            include/kay/game/SharedMotion.h
             include/kay/game/SoundEmitter.h
             include/kay/game/TextureStreamer.h)
 
 # game is where the modules that do not know each other meet (ARCHITECTURE.md §3): it moves the entities of
-# scene, copies them into the RenderView of render, ties them to the bodies of physics, and gives them the sounds of
-# audio. It is the last module, and may use all the others.
+# scene, copies them into the RenderView of render, ties them to the bodies of physics, gives them the sounds of
+# audio, and shares them with the other computers of net. It is the last module, and may use all the others.
 target_link_libraries(kay-game
     PUBLIC kay::core kay::math kay::platform kay::io kay::assets kay::scene kay::render kay::physics
-           kay::audio
+           kay::audio kay::net
     PRIVATE kay-engine-options)

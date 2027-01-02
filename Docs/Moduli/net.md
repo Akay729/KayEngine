@@ -1,12 +1,12 @@
 # net
 
-> **Stato: parziale.** Ci sono le partite (MR.2): si ospita, si entra con un indirizzo o dall'elenco della rete locale, tutti vedono gli stessi giocatori e ci si mandano messaggi. Il mondo condiviso arriva in MR.3.
+> **Stato: parziale.** Ci sono le partite (MR.2) e il mondo condiviso (MR.3): le entità e i componenti di chi ospita compaiono, cambiano e spariscono negli altri computer, e comandi ed eventi passano da uno all'altro come struct. Il movimento senza ritardo arriva in MR.4.
 
 | | |
 | --- | --- |
 | Header | `kay/net/` |
 | Target | `kay::net` |
-| Usa | `core` |
+| Usa | `core`, `math`, `scene` |
 | Librerie | GameNetworkingSockets 1.6.1, con protobuf 21.12 e OpenSSL, che nessun altro modulo vede |
 
 ## A cosa serve
@@ -17,7 +17,9 @@ Di solito un gioco usa tre cose:
 
 - **`Session`**, la partita: chi la ospita, chi entra, chi c'è e perché qualcuno è uscito.
 - **`LocalGameAnnouncer`** e **`LocalGameSearch`**, per trovarsi in rete locale senza scrivere indirizzi.
-- **`BitWriter`** e **`BitReader`**, per scrivere messaggi corti e leggerli senza fidarsi di chi li manda.
+- **`SharedTypes`**, **`WorldHost`** e **`WorldGuest`**, per avere lo stesso mondo su tutti i computer.
+- **`SharedEvents`**, per chiedere qualcosa a chi ospita e per dire a tutti ciò che è successo.
+- **`BitWriter`** e **`BitReader`**, per scrivere messaggi corti e leggerli senza fidarsi di chi li manda: servono solo a chi vuole un messaggio tutto suo.
 
 Sotto ci sono due modi di viaggiare, con la stessa interfaccia, `Transport`:
 
@@ -101,6 +103,82 @@ for (const LocalGameSearch::Game& game : search->games())
 ```
 
 Chi cerca manda una domanda al secondo a tutta la rete, sulla porta 27183 UDP, e chi ospita risponde. Si vedono anche le partite dello stesso computer, utili per provare. Una partita che tace da 4 secondi sparisce dall'elenco. La domanda non passa i router: via internet, e nelle reti private come Tailscale, si entra con l'indirizzo.
+
+### Un mondo condiviso
+
+Chi ospita fa girare il gioco. Gli altri ne ricevono una copia, 30 volte al secondo, e solo ciò che è cambiato. Un componente si condivide perché il gioco lo elenca: nessuno scrive codice di rete.
+
+```cpp
+#include "kay/net/SharedTypes.h"
+#include "kay/net/SharedWorld.h"
+
+// Un componente del gioco, descritto come per i file (scheda core)
+struct Health
+{
+    u32 points = 100;
+    f32 shield = 0.0f;
+    f32 flashSeconds = 0.0f; // solo per il disegno
+};
+KAY_DESCRIBED(Health);
+// Nel .cpp:
+KAY_REFLECT(Health, "game.Health", 1,
+            KAY_FIELD(points, .min = 0, .max = 100),           // 7 bit
+            KAY_FIELD(shield, .min = 0, .max = 1, .step = 0.01), // a centesimi: 7 bit invece di 32
+            KAY_FIELD(flashSeconds, .flags = FieldFlags::Local)) // non viaggia
+
+// Su ogni computer, gli stessi tipi nello stesso ordine:
+SharedTypes types;
+game::shareMotion(types); // il movimento delle entità: scheda game
+types.add<Health>();
+desc.contentHash = levelHash ^ types.hash(); // entra solo chi condivide le stesse cose
+
+// Chi ospita:
+WorldHost shared(session, world, types);
+shared.shareFromStart(levelEntities);           // ciò che ogni computer ha già, dallo stesso livello
+const SharedId door = shared.share(doorEntity); // ciò che nasce dopo: gli altri lo creano
+// a ogni frame: shared.take(*event) per ogni evento della partita, poi, dopo i passi del gioco,
+shared.update(seconds);
+
+// Chi è ospite, quando arriva l'evento Joined:
+WorldGuest shared(session, world, types);
+shared.shareFromStart(levelEntities); // le stesse, nello stesso ordine
+// a ogni frame: shared.take(*event), poi shared.update(seconds)
+```
+
+- **Decide chi ospita.** Se un ospite cambia un componente condiviso, il cambiamento sparisce al prossimo che arriva. Per cambiare qualcosa si manda un comando.
+- **Il livello non viaggia.** `shareFromStart` vuole le stesse entità nello stesso ordine su ogni computer: poi passano solo i cambiamenti. Chi ospita un mondo che è già andato avanti usa `Start::Changed`.
+- **Un riferimento tra entità** è un `SharedId`, non uno `scene::Entity`, che vale su un computer solo. `WorldGuest::entityOf` dà l'entità.
+- **La gerarchia viaggia da sola:** se tutti e due i capi sono condivisi, chi è figlio lo resta.
+- **`isComplete`** dice quando è arrivato tutto ciò che c'era all'ingresso: fino ad allora il gioco può mostrare un'attesa.
+- **I byte:** 64 KiB al secondo per ospite (`WorldHost::Desc`). Quando non bastano, partono prima le cose vicine al punto di vista del giocatore (`setViewpoint`) e quelle che aspettano da più tempo: nessuna resta indietro per sempre.
+- **Un tipo con una sua forma.** `types.add<Motion, MotionState>(read, write)` manda solo una parte di un componente, o qualcosa che si calcola. `write` può anche costruire ciò che non viaggia, come la mesh e il corpo di un oggetto: lo fa `SharedGame.cpp` della sandbox con `PlaygroundObject`.
+
+### Comandi ed eventi
+
+```cpp
+#include "kay/net/SharedEvents.h"
+
+struct OpenDoor { SharedId door; };
+struct DoorCreaked { math::Vec3 position{0.0f}; };
+// descritte con KAY_REFLECT, come Health; una struct vuota usa KAY_REFLECT_EMPTY
+
+SharedEvents events;
+events.addCommand<OpenDoor>([&](PlayerId player, const OpenDoor& command)
+{
+    // Solo su chi ospita. Il giocatore è quello vero; se è abbastanza vicino alla porta si controlla qui.
+    openDoor(command.door);
+    events.sendEvent(DoorCreaked{positionOf(command.door)});
+});
+events.addEvent<DoorCreaked>([&](const DoorCreaked& event) { playCreak(event.position); }); // su tutti
+events.setSession(&session); // e events.take(*event) per ogni evento della partita
+
+events.sendCommand(localPlayer, OpenDoor{door}); // da qualunque computer
+```
+
+- **Da soli funziona uguale:** senza partita, o per chi ospita, comandi ed eventi arrivano dentro la chiamata stessa.
+- **Evento o componente?** Un evento è ciò che succede una volta sola: chi entra dopo non lo sa. Una porta aperta è un componente, il suo cigolio un evento.
+- **Un evento può arrivare prima dell'entità di cui parla**, se è appena nata: conviene che porti anche la posizione.
+- **`Delivery::Unreliable`**, come secondo argomento, per ciò che si ripete spesso e può andare perso.
 
 ### Scrivere e leggere un messaggio
 
@@ -199,7 +277,7 @@ Vale per tutte e due le reti, per ciò che si manda da quel momento. Il ritardo 
 
 ## Cosa manca
 
-- Il mondo condiviso: oggi ogni gioco manda da sé ciò che cambia (MR.3).
+- Il movimento senza ritardo: oggi un ospite vede muoversi le cose 30 volte al secondo, e in ritardo (MR.4).
 - Un secondo giocatore che si aggiunge a metà partita sullo stesso computer (MR.6).
 - La ricerca in rete locale con indirizzi IPv6.
 - I nomi dei computer al posto dell'indirizzo, come `pc-di-marco.local`.

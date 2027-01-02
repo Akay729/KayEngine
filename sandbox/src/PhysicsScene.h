@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "SceneSetup.h"
+#include "kay/core/Reflection.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
 #include "kay/physics/CollisionShape.h"
@@ -41,6 +42,14 @@ struct Shuttle
     f32 elapsed = 0.0f; // since it was last at `from`
 };
 
+// The component of each thing that PhysicsPlayground places: with it the other computers of a session know
+// how to make the same.
+struct PlaygroundObject
+{
+    u32 mesh = 0; // of the asset of makePhysicsScene
+};
+KAY_DESCRIBED(PlaygroundObject);
+
 // The system of Shuttle, for the entities that have a game::Motion too.
 void updateShuttles(scene::World& world);
 
@@ -64,17 +73,26 @@ public:
     void update();
     // Everything goes back to its place, and the balls go away.
     void reset();
+    // Takes everything away.
+    void clear();
+    // Gives its mesh and a body to something that the host of a session has placed, and that only goes where
+    // the host says (game::followHost). Nothing happens when `object` is none of this scene.
+    void receive(scene::Entity entity, const PlaygroundObject& object);
     // Throws a ball that starts from `from`, its center, towards `direction`, which is unit.
     void throwBall(const math::Vec3& from, const math::Vec3& direction);
     // The same from the camera, where it looks.
     void throwBall(const scene::Camera& camera);
+    // Far enough from it for the ball not to be cut by the near plane.
+    [[nodiscard]] static math::Vec3 startOfBall(const scene::Camera& camera);
 
     [[nodiscard]] u32 objectCount() const { return static_cast<u32>(m_objects.size()); }
     [[nodiscard]] u32 ballCount() const { return static_cast<u32>(m_balls.size()); }
 
 private:
     void placeObjects();
-    // An entity with the mesh `mesh` of the asset and a body made of `desc`.
+    // Gives to an entity the mesh `mesh` of the asset and a body made of `desc`.
+    void equip(scene::Entity entity, u32 mesh, physics::BodyDesc desc);
+    // A new entity with them.
     scene::Entity add(std::string name, u32 mesh, const math::Mat4& place, physics::BodyDesc desc);
 
     scene::Scene* m_scene;

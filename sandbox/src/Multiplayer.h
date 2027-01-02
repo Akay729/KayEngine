@@ -17,6 +17,8 @@
 namespace kay::sandbox
 {
 
+class SharedGame;
+
 // The session of the sandbox, and the ways to share it: who starts it plays alone, until the section
 // "Network" of the panel, --host or --join say otherwise.
 class Multiplayer
@@ -30,6 +32,8 @@ public:
         // Those that the panel uses, and others for the tests.
         u16 port = net::kDefaultPort;
         u16 localGamesPort = net::kLocalGamesPort;
+        // What is played, told of each session; nobody without it. It must outlive the last update.
+        SharedGame* game = nullptr;
         // The one of the program, when it has it: otherwise one is made the first time that others matter.
         net::NetworkLibrary* library = nullptr;
     };
@@ -51,8 +55,11 @@ public:
     // Alone again, in a session of its own.
     void playAlone();
 
-    // Once a frame: `seconds` is the time since the last one.
+    // Once a frame, before the steps of the game: takes in what has arrived. `seconds` is the time since the
+    // last one.
     void update(f64 seconds);
+    // Once a frame, after the steps of the game: what the others must know leaves.
+    void send(f64 seconds);
 
     // The section "Network" of the panel, in the current ImGui window.
     void drawPanelSection();
@@ -71,6 +78,8 @@ private:
     // without a network.
     [[nodiscard]] std::unique_ptr<net::Session> makeSession(bool onNetwork);
     bool enter(const net::Address& address);
+    // `session` takes the place of the one there is, and the game begins in it, unless it has still to enter.
+    void replaceSession(std::unique_ptr<net::Session> session);
     bool startSearch();
     [[nodiscard]] bool canEnter(const net::GameInfo& info) const;
     void applyConditions();

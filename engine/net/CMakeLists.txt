@@ -10,12 +10,16 @@ target_sources(kay-net
         src/MemoryNetwork.cpp
         src/NetworkLibrary.cpp
         src/Session.cpp
+        src/SharedEvents.cpp
+        src/SharedTypes.cpp
+        src/SharedWorld.cpp
         src/Sockets.h
         src/Steam.h
         src/Text.cpp
         src/Text.h
         src/Transport.cpp
         src/UdpSocket.cpp
+        src/ValueCodec.cpp
         src/UdpSocket.h
     PUBLIC
         FILE_SET HEADERS
@@ -27,11 +31,14 @@ target_sources(kay-net
             include/kay/net/MemoryNetwork.h
             include/kay/net/NetworkLibrary.h
             include/kay/net/Session.h
+            include/kay/net/SharedEvents.h
+            include/kay/net/SharedTypes.h
+            include/kay/net/SharedWorld.h
             include/kay/net/Transport.h)
 
 # Its public headers do not include those of GameNetworkingSockets.
 target_link_libraries(kay-net
-    PUBLIC kay::core
+    PUBLIC kay::core kay::math kay::scene
     PRIVATE kay-gns kay-engine-options)
 if(WIN32)
     target_link_libraries(kay-net PRIVATE ws2_32)

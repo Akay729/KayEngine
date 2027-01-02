@@ -282,6 +282,29 @@ TEST_CASE("physics::PhysicsWorld: a cube falls, rests on the floor and falls asl
     CHECK(fixture.world.pose(cube).position.x > 0.3f);
 }
 
+TEST_CASE("physics::PhysicsWorld: a ball that rolls slows down, stops and falls asleep")
+{
+    PhysicsFixture fixture;
+    fixture.addFloor();
+    BodyDesc desc;
+    desc.shape = CollisionShape::sphere(0.2f);
+    desc.motion = BodyMotion::Dynamic;
+    desc.layer = CollisionLayer::Dynamic;
+    desc.mass = 2.0f;
+    desc.pose.position = {0.0f, 0.2f, 0.0f};
+    const BodyId ball = fixture.world.createBody(desc);
+    fixture.world.addImpulse(ball, {0.3f, 0.0f, 0.0f});
+    fixture.step(5 * 60);
+    CHECK(fixture.world.isActive(ball));
+    const f32 speed = fixture.world.linearVelocity(ball).x;
+    CHECK(speed > 0.06f);
+    fixture.step(5 * 60);
+    CHECK(fixture.world.linearVelocity(ball).x < speed);
+    fixture.step(20 * 60);
+    CHECK_FALSE(fixture.world.isActive(ball));
+    CHECK(fixture.world.pose(ball).position.y == doctest::Approx(0.2f).epsilon(0.001));
+}
+
 TEST_CASE("physics::PhysicsWorld: a kinematic body arrives where it is told and pushes what it meets")
 {
     PhysicsFixture fixture;
@@ -584,4 +607,25 @@ TEST_CASE("physics::PhysicsWorld: a body that starts asleep waits to be touched"
     REQUIRE(fixture.world.createBody(desc).isValid());
     fixture.step(120);
     CHECK(fixture.world.pose(body).position.y < 0.5f);
+}
+
+TEST_CASE("physics::PhysicsWorld: a body passes from the physics to the game, and back")
+{
+    PhysicsFixture fixture;
+    fixture.addFloor();
+    const BodyId body = fixture.addCube({0.0f, 4.0f, 0.0f});
+    fixture.step(20);
+    const Vec3 taken = fixture.world.pose(body).position;
+    CHECK(taken.y < 4.0f);
+    fixture.world.setMotion(body, BodyMotion::Kinematic);
+    fixture.step(60);
+    checkNear(fixture.world.pose(body).position, taken, 0.0f); // in the air, and still
+    fixture.world.moveKinematic(body, {{1.0f, 3.0f, 0.0f}}, 1.0f / 60.0f);
+    fixture.step(1);
+    checkNear(fixture.world.pose(body).position, {1.0f, 3.0f, 0.0f}, 1e-4f);
+    fixture.world.moveKinematic(body, {{1.0f, 3.0f, 0.0f}}, 1.0f / 60.0f);
+    fixture.step(1);
+    fixture.world.setMotion(body, BodyMotion::Dynamic);
+    fixture.step(180);
+    checkNear(fixture.world.pose(body).position, {1.0f, 0.5f, 0.0f}, 0.03f);
 }
