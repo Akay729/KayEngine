@@ -39,7 +39,7 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Esposizione** (`ExposurePass`): con l'esposizione automatica il pass "Exposure" misura la luminanza dell'immagine e ne ricava quanta luce far passare, adattandosi nel tempo come fa l'occhio. In alternativa l'esposizione è quella della camera (apertura, tempo e ISO) o un valore fissato.
 - **Tonemapping** (`TonemapPass`): il pass "Tonemap" porta l'immagine sull'uscita: la moltiplica per l'esposizione, comprime le luci con la curva scelta (Khronos PBR Neutral, ACES o nessuna) e aggiunge un rumore invisibile contro le bande nelle sfumature scure. Dopo la TAA rende di nuovo nitida l'immagine (lo sharpening).
 - **Vista del G-buffer** (`GBufferViewPass`): il pass "GBufferView" disegna uno dei target (albedo, occlusione della mappa, normale, rugosità, metallo, profondità) o l'occlusione ambientale, la shadow map, la velocity, i bordi dell'MSAA, il numero di luci di ogni pixel o la luce delle lightmap in un'immagine che il programma mostra al posto di quella finale, per controllare a occhio cosa hanno scritto i pass prima di "Lighting".
-- **Upscaler** (`Upscaler`): [dietro un'interfaccia sola](#gli-upscaler) ci sono la TAA e FSR 3.1 di AMD (`Fsr3Upscaler`), che riportano alla misura dello schermo un'immagine 3D più piccola.
+- **Upscaler** (`Upscaler`): [dietro un'interfaccia sola](#gli-upscaler) ci sono la TAA, FSR 3.1 di AMD (`Fsr3Upscaler`) e SGSR 2 di Qualcomm (`Sgsr2Upscaler`), che riportano alla misura dello schermo un'immagine 3D più piccola.
 - **Risoluzione dinamica** (`DynamicResolution`): quando la GPU non tiene i 60 fps l'immagine 3D diventa più piccola, e la TAA la riporta alla misura dello schermo; quando c'è di nuovo margine risale. È accesa di partenza.
 - **Disegno di debug** (`DebugDraw`, `DebugDrawPass`): linee di un pixel sopra l'immagine, nascoste da ciò che sta davanti, per vedere box, raggi, coni e frustum; le etichette di testo le disegna ImGui.
 - **Scelta con il puntatore** (`PickingPass`): dice quale istanza si vede in un punto dell'immagine. C'è solo per chi la chiede, come l'[editor](editor.md).
@@ -348,7 +348,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | `exposure` | vedi sotto | Le impostazioni dell'[esposizione](#lesposizione-e-il-tonemapping) (`ExposureSettings`) |
 | `tonemapper` | `Tonemapper::PbrNeutral` | La curva del pass "Tonemap": `PbrNeutral`, `Aces` o `None` |
 | `dithering` | `true` | Il rumore del pass "Tonemap" contro le bande nelle sfumature |
-| `antiAliasing` | `AntiAliasing::Taa` | L'antialiasing: `Taa`, l'[antialiasing temporale](#lantialiasing-temporale), `Msaa`, quello a [campioni multipli](#lantialiasing-a-campioni-multipli), `Fxaa` e `Smaa`, quelli sull'immagine finita ([FXAA](#fxaa), [SMAA](#smaa)), `Fsr3`, l'[upscaler](#gli-upscaler) di AMD, o `None`, l'immagine grezza, per il debug e i test |
+| `antiAliasing` | `AntiAliasing::Taa` | L'antialiasing: `Taa`, l'[antialiasing temporale](#lantialiasing-temporale), `Msaa`, quello a [campioni multipli](#lantialiasing-a-campioni-multipli), `Fxaa` e `Smaa`, quelli sull'immagine finita ([FXAA](#fxaa), [SMAA](#smaa)), `Fsr3` e `Sgsr2`, gli [upscaler](#gli-upscaler) di AMD e di Qualcomm, o `None`, l'immagine grezza, per il debug e i test |
 | `taa` | vedi sotto | Le impostazioni della TAA (`TaaSettings`) |
 | `msaa` | vedi sotto | Le impostazioni dell'MSAA (`MsaaSettings`): `samples`, 2, 4 (il default) o 8, e `everySample`, che fa calcolare ogni campione di ogni pixel, per i test e le misure |
 | `fxaa` | vedi sotto | Le impostazioni di [FXAA](#fxaa) (`FxaaSettings`): `quality`, `Low`, `Medium` o `High` (il default) |
@@ -585,7 +585,7 @@ Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [P
   4. "LightClusters", se ci sono luci e "Lighting" è acceso o la vista è `LightCount`, elenca le luci che arrivano in ogni blocco della vista, con `RenderSettings::lightClusters` ([Le luci per cluster](#le-luci-per-cluster)). Spento dal pannello, non c'è, e l'immagine è la stessa.
   5. "Lighting" somma a `hdr` la luce delle luci della `RenderView` e della luce ambiente, scurita dalle due occlusioni ([L'illuminazione](#lilluminazione)). La luce ambiente è quella della [lightmap](#le-lightmap), e `RenderSettings::ambientLuminance` dove non c'è. La luce della spot che fa ombra non arriva dove la shadow map dice che qualcosa la copre. Gira anche quando una vista del G-buffer è scelta, così il suo costo resta nel pannello. Spento dal pannello, non c'è.
   6. "Transparent" disegna sopra `hdr` le parti trasparenti che la camera vede ([I trasparenti](#i-trasparenti)). Senza "Lighting" mostrano solo la luce che emettono. Se non se ne vede nessuna, o con una vista del G-buffer, non c'è; spento dal pannello, i trasparenti non si disegnano.
-  7. "TAA", con `AntiAliasing::Taa` e nessuna vista mostrata (con `Fsr3` i pass "FSR", [Gli upscaler](#gli-upscaler)), fonde `hdr` con la storia dei frame prima ([L'antialiasing temporale](#lantialiasing-temporale)). La sua immagine prende il posto di `hdr` per i pass che seguono. Senza, la storia riparte da zero quando la TAA torna.
+  7. "TAA", con `AntiAliasing::Taa` e nessuna vista mostrata (con `Fsr3` e `Sgsr2` i pass "FSR" e "SGSR", [Gli upscaler](#gli-upscaler)), fonde `hdr` con la storia dei frame prima ([L'antialiasing temporale](#lantialiasing-temporale)). La sua immagine prende il posto di `hdr` per i pass che seguono. Senza, la storia riparte da zero quando la TAA torna.
   8. "Exposure", solo con `ExposureMode::Automatic`, misura l'immagine del frame, quella della TAA o `hdr`, e adatta l'esposizione ([L'esposizione e il tonemapping](#lesposizione-e-il-tonemapping)).
   9. "GBufferView", solo se `RenderSettings::gbufferView` sceglie una vista ([La vista del G-buffer](#la-vista-del-g-buffer)), o "LightmapView" se la vista è `LightmapUv` ([La vista delle lightmap](#la-vista-delle-lightmap)); allora "TAA" ed "Exposure" non ci sono. La vista `Lightmap` è una luce, non un dato: passa da "Exposure" e "Tonemap" come l'immagine finale.
   10. "DebugDraw", solo se il programma passa a `addFrame` un `DebugDraw` con delle linee ([Il disegno di debug](#il-disegno-di-debug)). Spento dal pannello, non c'è.
@@ -995,12 +995,13 @@ Misurato sulla Radeon di workstation1 il 2 gennaio 2027, come [quello di FXAA](#
 
 ## Gli upscaler
 
-Un upscaler disegna l'immagine 3D con meno pixel e la riporta alla misura dello schermo usando anche i frame di prima: una GPU lenta risparmia su tutti i pass che lavorano a pixel. L'engine ne ha due, dietro una sola interfaccia, `render::Upscaler`:
+Un upscaler disegna l'immagine 3D con meno pixel e la riporta alla misura dello schermo usando anche i frame di prima: una GPU lenta risparmia su tutti i pass che lavorano a pixel. L'engine ne ha tre, dietro una sola interfaccia, `render::Upscaler`:
 
 | | `AntiAliasing` | A cosa serve |
 | --- | --- | --- |
 | [TAA](#lantialiasing-temporale) | `Taa`, il default | A piena risoluzione, e per la [risoluzione dinamica](#la-risoluzione-dinamica) |
-| FSR 3.1 | `Fsr3` | Da metà dei pixel per lato in su, ricostruisce più dettaglio e costa di più |
+| FSR 3.1 | `Fsr3` | Per le GPU dedicate: il migliore con ciò che si muove, e il più caro |
+| SGSR 2 | `Sgsr2` | Fatto per le GPU dei telefoni: due pass, costa poco più della TAA |
 
 ```cpp
 settings.antiAliasing = kay::render::AntiAliasing::Fsr3;
@@ -1021,7 +1022,16 @@ settings.resolutionScale = 0.67f; // Qualità 0,67, Bilanciato 0,59, Prestazioni
 - **I trasparenti** non hanno velocity: dove coprono il pixel la storia conta meno (`kReactiveness`).
 - **Quando sceglierlo.** Su una GPU dedicata. Su una integrata costa quanto i pass che fa risparmiare, e la TAA dà un'immagine altrettanto vicina al riferimento.
 - **Limiti.** Gira con numeri a 32 bit, anche dove la GPU ne avrebbe di più piccoli e più veloci ([ottimizzazioni](../ottimizzazioni.md#fsr-31-con-numeri-a-16-bit)).
-- **Le prove:** `tests/render/Fsr3UpscalerTests.cpp`. Una scena ferma converge alla media dei frame, un cubo fermo visto da una camera che si muove resta al suo posto, un oggetto che si muove non lascia scie, e cambiare scala non fa ripartire la storia.
+- **Le prove**, comuni a FSR e SGSR: `tests/render/UpscalerTests.cpp`. Una scena ferma converge alla media dei frame, un cubo fermo visto da una camera che si muove resta al suo posto, un oggetto che si muove non lascia scie, e cambiare scala non fa ripartire la storia.
+
+### SGSR 2
+
+*Snapdragon Game Super Resolution 2* di Qualcomm, nella variante a due pass (licenza BSD-3). Lo abbiamo riscritto in Slang dal GLSL originale: un file solo, `shaders/sgsr2.slang`, lanciato da `Sgsr2Upscaler`.
+
+- **Cosa fa.** "SGSR convert" prepara ogni pixel dell'immagine 3D: il colore dopo una curva, di quanto si è spostata la sua superficie e quanto risalta da ciò che ha dietro. "SGSR upscale" filtra i vicini di ogni pixel dello schermo, riporta la storia dentro i loro colori e fonde i due.
+- **Le differenze dall'originale** sono elencate in cima allo shader. Le due che contano:
+  - i colori stanno in 64 bit e non in 32: in una stanza buia i 32 si vedono, e qui i 64 sono anche più veloci;
+  - la storia tiene i colori della scena, così resta giusta quando cambia l'esposizione, e per questo la curva si toglie con l'inversa esatta. Il margine dell'originale scurirebbe la storia a ogni frame.
 
 ### Qualità e costo degli upscaler
 
@@ -1031,8 +1041,13 @@ Errore rispetto all'[SSAA](#ssaa) al 200%, come nella [risoluzione dinamica](#la
 | --- | --- | --- | --- | --- |
 | Camera ferma, TAA | 2,5 | 2,2 | 1,9 | 1,6 |
 | Camera ferma, FSR 3.1 | 2,8 | 2,4 | 2,2 | 1,9 |
+| Camera ferma, SGSR 2 | 2,7 | 2,3 | 2,3 | 1,9 |
 | Camera in movimento, TAA | 3,8 | 3,3 | 3,2 | 3,6 |
 | Camera in movimento, FSR 3.1 | 4,0 | 3,5 | 3,2 | 2,8 |
+| Camera in movimento, SGSR 2 | 4,5 | 3,8 | 3,5 | 2,8 |
+| Casse che cadono, TAA | 2,5 | | 2,0 | 1,8 |
+| Casse che cadono, FSR 3.1 | 1,8 | | 1,5 | 1,1 |
+| Casse che cadono, SGSR 2 | 2,5 | | 2,0 | 1,0 |
 
 Costo sulla Radeon di workstation1 il 2 gennaio 2027, nella stanza, `release`, mediana di tre prove di 300 frame, in ms:
 
@@ -1040,13 +1055,17 @@ Costo sulla Radeon di workstation1 il 2 gennaio 2027, nella stanza, `release`, m
 | --- | --- | --- | --- | --- |
 | TAA a 1280×720 | 1,3 | 1,4 | 1,4 | 1,3 |
 | FSR 3.1 a 1280×720 | 4,3 | 5,0 | 5,4 | 8,4 |
+| SGSR 2 a 1280×720 | 1,4 | 1,8 | 2,0 | 2,6 |
 | TAA a 1920×1080 | 3,0 | 3,0 | 3,2 | 2,7 |
 | FSR 3.1 a 1920×1080 | 10,0 | 11,0 | 12,6 | 19,1 |
+| SGSR 2 a 1920×1080 | 3,4 | 3,8 | 4,2 | 6,0 |
 | Frame della GPU a 1920×1080, TAA | 8,8 | 9,8 | 11,0 | 15,6 |
 | Frame della GPU a 1920×1080, FSR 3.1 | 15,9 | 17,8 | 20,4 | 31,9 |
+| Frame della GPU a 1920×1080, SGSR 2 | 9,3 | 10,7 | 12,1 | 18,9 |
 
+- **Su una GPU integrata la scelta è la TAA:** costa meno degli altri due, e con la camera che si muove è la più vicina al riferimento sotto il 100%.
 - Con FSR dal 50% il frame costa quanto a piena risoluzione con la TAA: su questa GPU non conviene.
-- La memoria video in più, rispetto alla TAA alla stessa scala, va da 12 MiB (1280×720, 50%) a 97 MiB (1920×1080, 100%).
+- La memoria video in più, rispetto alla TAA alla stessa scala, va per FSR da 12 MiB (1280×720, 50%) a 97 MiB (1920×1080, 100%), per SGSR da 4 a 32.
 - L'avvio non cambia: 1 s la prima volta e 0,3 s dopo, con o senza gli shader di FSR.
 - Sulla RTX 4060 è da misurare.
 
@@ -1949,7 +1968,6 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Preset di qualità | M17.3 (v0.4) | Oggi ogni impostazione si sceglie da sola |
-| SGSR 2 | M17.2 | Un upscaler più leggero di FSR 3.1, per le GPU integrate |
 | Streaming delle lightmap e dei riflessi | Se un livello grande lo chiede | Oggi restano sulla GPU per intero: 27 MiB nella stanza |
 | Aliasing della memoria delle temporanee | Quando la memoria lo chiede | Due temporanee che non servono mai insieme potrebbero condividere la memoria; conta sulla Radeon 610M |
 | Riordino dei pass, async compute | Dopo la v0.1 | Oggi i pass girano nell'ordine di dichiarazione, su una sola coda |

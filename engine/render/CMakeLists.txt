@@ -37,6 +37,7 @@ target_sources(kay-render
         src/SceneLights.h
         src/PickingPass.cpp
         src/ShadowPass.cpp
+        src/Sgsr2Upscaler.cpp
         src/SmaaPass.cpp
         src/TaaPass.cpp
         src/TextureResidency.cpp

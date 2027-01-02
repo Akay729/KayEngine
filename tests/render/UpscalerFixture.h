@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // For the tests of the upscalers (render::Upscaler), through render::Renderer: TaaTests.cpp and
-// Fsr3UpscalerTests.cpp. A cube one meter wide, white and rough, lit only by the uniform ambient light, in
-// front of the camera: its silhouette is the only edge of the image. The tests read back the image the
-// upscaler writes, which is the one the frame shows, before the exposure. The exposure of the screen is low
-// (EV100 6), so the weights of the upscalers, which depend on how bright a color is on the screen, are almost
-// the same for every color, and their blending stays close to a plain average.
+// UpscalerTests.cpp. A cube one meter wide, white and rough, lit only by the uniform ambient light, in front
+// of the camera: its silhouette is the only edge of the image. The tests read back the image the upscaler
+// writes, which is the one the frame shows, before the exposure. The exposure of the screen is low (EV100 6),
+// so the weights of the upscalers, which depend on how bright a color is on the screen, are almost the same
+// for every color, and their blending stays close to a plain average.
 #pragma once
 
 #include <algorithm>

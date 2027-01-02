@@ -439,13 +439,15 @@ La causa è il peso del frame nuovo, 5%: in movimento la storia si rifiltra a og
 | 20% | 2,66 | 3,14 |
 | 40% | 2,54 | 3,29 |
 
+Gli altri upscaler dicono la stessa cosa: con le casse che cadono, al 100%, FSR 3.1 e SGSR 2 sbagliano di 1,1 e 1,0 gradini, la TAA di 1,8.
+
 **Guadagno:** con il 20% un quarto dell'errore in meno e meno tremolio, a costo zero; da fermi non cambia niente. **Lavoro:** una riga dello shader, poi le prove di `tests/render/TaaTests.cpp` e uno sguardo in movimento.
 
 ### FSR 3.1 con numeri a 16 bit
 
 Gli shader di AMD hanno due versioni, con numeri a 32 e a 16 bit (`FFX_HALF`). Noi compiliamo la prima, che gira ovunque. Oggi, sulla Radeon di workstation1 a 1280×720 dal 50%, costano 4,3 ms, e 3,0 sono di "FSR accumulate".
 
-**Soluzione:** compilare anche la seconda e sceglierla quando la GPU dichiara `shaderFloat16`, che `rhi` oggi non chiede. Serve un secondo SPIR-V per ogni pass, e le prove di `tests/render/Fsr3UpscalerTests.cpp` su tutti e due.
+**Soluzione:** compilare anche la seconda e sceglierla quando la GPU dichiara `shaderFloat16`, che `rhi` oggi non chiede. Serve un secondo SPIR-V per ogni pass, e le prove di `tests/render/UpscalerTests.cpp` su tutti e due.
 
 ### Il tremolio della TAA
 

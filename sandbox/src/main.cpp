@@ -290,7 +290,8 @@ constexpr const char* kUsage =
     "                  the ones before; msaa, with 4 samples per pixel, or msaa2, msaa4, msaa8 (the\n"
     "                  nearest count the GPU supports); fxaa, a filter over the finished image, the\n"
     "                  cheapest; smaa, a sharper one; fsr3, AMD's FSR 3.1, which starts from fewer pixels\n"
-    "                  (--resolution); or none, for the raw image; the debug panel changes it\n"
+    "                  (--resolution); sgsr2, Qualcomm's SGSR 2, lighter than fsr3; or none, for the raw "
+    "image; the debug panel changes it\n"
     "                  too\n"
     "  --no-culling    draw what is outside the view of the camera, and in the rooms it does not see, too,\n"
     "                  to measure what leaving it out saves: the image is the same; the debug panel\n"
@@ -1047,7 +1048,7 @@ template <usize Size>
             {
                 std::fprintf(stderr,
                              "kay-sandbox: invalid antialiasing '%s': give taa, msaa, msaa2, msaa4, msaa8, "
-                             "fxaa, smaa, fsr3 or none\n",
+                             "fxaa, smaa, fsr3, sgsr2 or none\n",
                              argv[i]);
                 return std::nullopt;
             }

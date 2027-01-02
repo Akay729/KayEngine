@@ -160,6 +160,9 @@ target_include_directories(kay-smaa SYSTEM INTERFACE "${smaa_SOURCE_DIR}/Texture
 # FSR 3.1: AMD's shaders, in the repository (shaders/thirdparty/fsr3/README.md says why and from where).
 kay_add_license(NAME FidelityFX-FSR3 VERSION "1.1.4 (commit c6efa6b)" TERMS "MIT"
     SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../shaders/thirdparty/fsr3" FILES LICENSE.txt)
+# SGSR 2: shaders/sgsr2.slang is Qualcomm's, written again in Slang.
+kay_add_license(NAME SGSR2 VERSION "commit d926f07" TERMS "BSD-3-Clause"
+    SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../shaders/thirdparty/sgsr2" FILES LICENSE)
 
 # bc7enc_rdo: the encoders of the BC formats, their decoders (for the tests, and for the reduction of the
 # entropy, which looks at what it makes) and that reduction. Its CMake project builds a command-line program: it

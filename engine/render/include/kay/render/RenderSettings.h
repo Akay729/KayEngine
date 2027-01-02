@@ -271,13 +271,16 @@ enum class AntiAliasing : u8
     // pixels than those of the output (RenderSettings::resolutionScale): sharper than Taa there, for more
     // work and memory.
     Fsr3,
+    // Snapdragon Game Super Resolution 2 (Sgsr2Upscaler): as Fsr3, for the GPUs where that costs too much.
+    Sgsr2,
 };
 
 // Every AntiAliasing, in the order of the enum: for menus and for parsing.
 inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa,  AntiAliasing::Msaa,
-                                              AntiAliasing::Fxaa, AntiAliasing::Smaa, AntiAliasing::Fsr3};
+                                              AntiAliasing::Fxaa, AntiAliasing::Smaa, AntiAliasing::Fsr3,
+                                              AntiAliasing::Sgsr2};
 
-// "None", "TAA", "MSAA", "FXAA", "SMAA", "FSR3".
+// "None", "TAA", "MSAA", "FXAA", "SMAA", "FSR3", "SGSR2".
 [[nodiscard]] std::string_view toString(AntiAliasing antiAliasing);
 // The antialiasing whose toString is `name`, ignoring case ("taa"); nullopt for any other text.
 [[nodiscard]] std::optional<AntiAliasing> antiAliasingFromString(std::string_view name);
@@ -286,7 +289,8 @@ inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::
 // output to its size.
 [[nodiscard]] constexpr bool isTemporal(AntiAliasing antiAliasing)
 {
-    return antiAliasing == AntiAliasing::Taa || antiAliasing == AntiAliasing::Fsr3;
+    return antiAliasing == AntiAliasing::Taa || antiAliasing == AntiAliasing::Fsr3 ||
+           antiAliasing == AntiAliasing::Sgsr2;
 }
 
 // The settings of the multisampling (AntiAliasing::Msaa).

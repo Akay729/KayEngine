@@ -111,7 +111,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M16.3 SSAA | fatta il 2 gennaio 2027 |
 | | M16.4 Risoluzione dinamica | fatta il 2 gennaio 2027 |
 | M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | fatta il 2 gennaio 2027 |
-| | M17.2 SGSR 2 per le GPU deboli | da fare |
+| | M17.2 SGSR 2 per le GPU deboli | fatta il 2 gennaio 2027 |
 | | M17.3 Preset di qualità e riconoscimento dell'hardware | da fare |
 | | M17.4 Attesa della presentazione e latenza | da fare |
 | M18 | M18.1 Compilazione con MSVC e CI | da fare |
@@ -6538,7 +6538,7 @@ Cosa resta da provare: la RTX 4060, dal 6 gennaio.
 
 ### M17.2 · SGSR 2 per le GPU deboli
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Un upscaler temporale più economico, pensato per GPU come la Radeon 610M.
 
@@ -6551,8 +6551,8 @@ Cosa resta da provare: la RTX 4060, dal 6 gennaio.
 
 **Lavoro**
 
-- [ ] SGSR 2 dietro `render::Upscaler`.
-- [ ] Misure di TAA, FSR 3.1 e SGSR 2 sulle due macchine.
+- [x] SGSR 2 dietro `render::Upscaler`.
+- [x] Misure di TAA, FSR 3.1 e SGSR 2 sulle due macchine.
 
 **Test:** gli stessi di M17.1.
 
@@ -6564,7 +6564,21 @@ Cosa resta da provare: la RTX 4060, dal 6 gennaio.
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- C'è solo la variante a due pass. Quella a tre serve alle GPU dei telefoni, e qui SGSR non è comunque la scelta migliore.
+- È riscritto in Slang: il GLSL di Qualcomm è corto, e andava adattato alla Z invertita e alla nostra velocity.
+
+Cosa hanno detto le prove, sulla Radeon di workstation1:
+
+- **Due difetti trovati misurando, tutti e due nostri.** La prima versione cancellava il disegno del parquet: dal 50%, a camera ferma, 5,2 gradini di errore contro i 2,5 della TAA.
+  - La curva dei colori si toglieva con il margine dell'originale, che scurisce poco. Ma la nostra storia torna nei colori della scena, e quel poco si sommava a ogni frame. Con l'inversa esatta l'errore è 2,7.
+  - I colori impacchettati in 32 bit, al buio, sbagliavano del 4%. In 64 bit sono giusti, e il pass costa anche meno: 2,5 contro 2,8 ms a 1920×1080.
+- **Sulla Radeon la TAA resta la scelta:** costa 1,3 ms contro 1,4 a 1280×720 dal 50%, e in movimento sbaglia 3,8 gradini contro 4,5.
+- **La TAA si può migliorare:** con le casse che cadono, al 100%, SGSR e FSR sbagliano quasi la metà. È la proposta in `Docs/ottimizzazioni.md`, da decidere.
+- Suite complete in debug e release, sulla Radeon e su llvmpipe: 1066 casi su 1066.
+
+Cosa resta da provare: la 610M, che è guasta (il criterio dei 30 fps resta aperto), e la RTX 4060, dal 6 gennaio.
 
 ### M17.3 · Preset di qualità e riconoscimento dell'hardware
 

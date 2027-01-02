@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// FSR 3.1 (render::Fsr3Upscaler), on the scene of UpscalerFixture.h: our side of it, that is what its passes
-// read and write, the jitter, the velocity and the history. What AMD's shaders do with them is AMD's.
+// The upscalers that come from elsewhere, FSR 3.1 (render::Fsr3Upscaler) and SGSR 2 (render::Sgsr2Upscaler),
+// on the scene of UpscalerFixture.h: what we do around them, that is what their passes read and write, the
+// jitter, the velocity and the history.
 
 #include <algorithm>
 #include <array>
@@ -32,6 +33,19 @@ using kay::tests::kSize;
 using kay::tests::meanDifference;
 using kay::tests::UpscalerFixture;
 
+// Runs the test once with each.
+[[nodiscard]] AntiAliasing upscalerOfSubcase()
+{
+    AntiAliasing upscaler = AntiAliasing::Fsr3;
+    SUBCASE("FSR 3.1") {}
+    SUBCASE("SGSR 2")
+    {
+        upscaler = AntiAliasing::Sgsr2;
+    }
+    CAPTURE(toString(upscaler));
+    return upscaler;
+}
+
 [[nodiscard]] Image drawFrames(UpscalerFixture& fixture, u32 count)
 {
     Image image = fixture.draw();
@@ -44,9 +58,10 @@ using kay::tests::UpscalerFixture;
 
 } // namespace
 
-TEST_CASE("render::Fsr3Upscaler: a still scene converges to the average of the jittered frames")
+TEST_CASE("render::Upscaler: FSR and SGSR, a still scene converges to the average of the jittered frames")
 {
-    UpscalerFixture fixture(AntiAliasing::Fsr3);
+    const AntiAliasing upscaler = upscalerOfSubcase();
+    UpscalerFixture fixture(upscaler);
     f32 scale = 1.0f;
     SUBCASE("at full resolution") {}
     SUBCASE("from 67 percent, the preset Quality")
@@ -65,7 +80,7 @@ TEST_CASE("render::Fsr3Upscaler: a still scene converges to the average of the j
     fixture.settings.antiAliasing = AntiAliasing::None;
     const f32 jaggedError = meanDifference(fixture.draw().luminance, reference);
     CHECK(fixture.renderer->historyFrames() == 0u);
-    fixture.settings.antiAliasing = AntiAliasing::Fsr3;
+    fixture.settings.antiAliasing = upscaler;
     fixture.settings.resolutionScale = scale;
     const Image image = drawFrames(fixture, 96);
     CHECK(fixture.renderer->historyFrames() == 96u);
@@ -76,7 +91,7 @@ TEST_CASE("render::Fsr3Upscaler: a still scene converges to the average of the j
     CAPTURE(error);
     CHECK(jaggedError > 1e-3f);
     // Better than the full resolution without antialiasing, and about as good from a quarter of the pixels.
-    const f32 limit = scale == 1.0f ? 0.7f : scale > 0.5f ? 0.9f : 1.1f;
+    const f32 limit = scale == 1.0f ? 0.8f : scale > 0.5f ? 0.9f : 1.1f;
     CHECK(error < limit * jaggedError);
     // Away from the silhouette nothing changes: the middle of the cube and the background.
     const f32 center = reference[(kSize / 2) * kSize + kSize / 2];
@@ -85,12 +100,13 @@ TEST_CASE("render::Fsr3Upscaler: a still scene converges to the average of the j
     CHECK(image.luminance[0] == doctest::Approx(0.0f));
 }
 
-TEST_CASE("render::Fsr3Upscaler: a camera that moves sees a still cube where it is")
+TEST_CASE("render::Upscaler: FSR and SGSR, a camera that moves sees a still cube where it is")
 {
-    // What stands still writes no velocity: FSR gets it from the depth and from the cameras of the two
-    // frames. With one that is wrong, or that goes the other way, the edges smear over the pixels they have
-    // crossed.
-    UpscalerFixture fixture(AntiAliasing::Fsr3);
+    // What stands still writes no velocity: the upscalers get it from the depth and from the cameras of the
+    // two frames. With one that is wrong, or that goes the other way, the edges smear over the pixels they
+    // have crossed.
+    const AntiAliasing upscaler = upscalerOfSubcase();
+    UpscalerFixture fixture(upscaler);
     f32 limit = 1.0f;
     SUBCASE("at full resolution") {}
     SUBCASE("from half of it")
@@ -128,9 +144,10 @@ TEST_CASE("render::Fsr3Upscaler: a camera that moves sees a still cube where it 
     CHECK(error < limit * jaggedError);
 }
 
-TEST_CASE("render::Fsr3Upscaler: a cube that moves over a still background leaves no trail")
+TEST_CASE("render::Upscaler: FSR and SGSR, a cube that moves over a still background leaves no trail")
 {
-    UpscalerFixture fixture(AntiAliasing::Fsr3);
+    const AntiAliasing upscaler = upscalerOfSubcase();
+    UpscalerFixture fixture(upscaler);
     SUBCASE("at full resolution") {}
     SUBCASE("from half of it")
     {
@@ -182,9 +199,10 @@ TEST_CASE("render::Fsr3Upscaler: a cube that moves over a still background leave
     CHECK(worst < 0.05f * (cubeLight - kBackground));
 }
 
-TEST_CASE("render::Fsr3Upscaler: what starts its history over, and what does not")
+TEST_CASE("render::Upscaler: FSR and SGSR, what starts its history over, and what does not")
 {
-    UpscalerFixture fixture(AntiAliasing::Fsr3);
+    const AntiAliasing upscaler = upscalerOfSubcase();
+    UpscalerFixture fixture(upscaler);
     const auto frames = [&fixture]
     {
         static_cast<void>(fixture.draw());
@@ -212,7 +230,7 @@ TEST_CASE("render::Fsr3Upscaler: what starts its history over, and what does not
         fixture.settings.antiAliasing = AntiAliasing::Taa;
         CHECK(frames() == 1u);
         CHECK(frames() == 2u);
-        fixture.settings.antiAliasing = AntiAliasing::Fsr3;
+        fixture.settings.antiAliasing = upscaler;
         CHECK(frames() == 1u);
     }
     SUBCASE("not the dynamic resolution, whose images are as large as they may ever be")

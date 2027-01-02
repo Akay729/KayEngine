@@ -116,7 +116,6 @@ add_executable(kay-tests
     render/FrameAllocationTests.cpp
     render/FrameGeometryTests.cpp
     render/FrameHistoryTests.cpp
-    render/Fsr3UpscalerTests.cpp
     render/FxaaTests.cpp
     render/GBufferTests.cpp
     render/GBufferViewTests.cpp
@@ -134,6 +133,7 @@ add_executable(kay-tests
     render/RendererTests.cpp
     render/ShadowTests.cpp
     render/TaaTests.cpp
+    render/UpscalerTests.cpp
     render/VelocityTests.cpp
     render/RenderSettingsTests.cpp
     render/SmaaTests.cpp

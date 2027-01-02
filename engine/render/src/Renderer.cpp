@@ -36,6 +36,7 @@
 #include "kay/render/LightingPass.h"
 #include "kay/render/LightmapViewPass.h"
 #include "kay/render/PickingPass.h"
+#include "kay/render/Sgsr2Upscaler.h"
 #include "kay/render/ShadowPass.h"
 #include "kay/render/SmaaPass.h"
 #include "kay/render/TaaPass.h"
@@ -77,6 +78,7 @@ struct Renderer::Impl
     std::optional<ShadowPass> shadowPass;
     std::optional<TaaPass> taaPass;
     std::optional<Fsr3Upscaler> fsr3;
+    std::optional<Sgsr2Upscaler> sgsr2;
     DynamicResolution dynamicResolution;
     platform::Extent2D imageSize{0, 0};     // of the last frame
     std::optional<PickingPass> pickingPass; // with RendererDesc::picking
@@ -119,6 +121,8 @@ struct Renderer::Impl
                 return &*taaPass;
             case AntiAliasing::Fsr3:
                 return &*fsr3;
+            case AntiAliasing::Sgsr2:
+                return &*sgsr2;
             case AntiAliasing::None:
             case AntiAliasing::Msaa:
             case AntiAliasing::Fxaa:
@@ -148,6 +152,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path debugDrawPath = desc.shaderFolder / "debug_draw.spv";
     const std::filesystem::path shadowPath = desc.shaderFolder / "shadow.spv";
     const std::filesystem::path taaPath = desc.shaderFolder / "taa.spv";
+    const std::filesystem::path sgsr2Path = desc.shaderFolder / "sgsr2.spv";
     const std::filesystem::path fxaaPath = desc.shaderFolder / "fxaa.spv";
     const std::filesystem::path smaaPath = desc.shaderFolder / "smaa.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
@@ -164,12 +169,13 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
+    const std::optional<std::vector<std::byte>> sgsr2Shader = readBinaryFile(sgsr2Path);
     const std::optional<std::vector<std::byte>> fxaaShader = readBinaryFile(fxaaPath);
     const std::optional<std::vector<std::byte>> smaaShader = readBinaryFile(smaaPath);
     if (!gbufferShader || !gbufferLightmapsShader || !ambientOcclusionShader || !lightClustersShader ||
         !lightingShader || !lightingVertexShader || !forwardShader || !gbufferViewShader ||
         !lightmapViewShader || !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader ||
-        !taaShader || !fxaaShader || !smaaShader)
+        !taaShader || !sgsr2Shader || !fxaaShader || !smaaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -259,6 +265,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     taaDesc.extraUsage = desc.extraUsage;
     impl->taaPass = TaaPass::create(device, taaDesc);
     impl->fsr3 = Fsr3Upscaler::create(device, {desc.shaderFolder, desc.extraUsage});
+    impl->sgsr2 = Sgsr2Upscaler::create(device, {*sgsr2Shader, sgsr2Path, desc.extraUsage});
     if (desc.picking)
     {
         PickingPassDesc pickingDesc;
@@ -277,7 +284,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
         !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
         !impl->lightmapViewPass || !impl->exposurePass || !impl->tonemapPass || !impl->tonemapImagePass ||
         !impl->fxaaPass || !impl->smaaPass || (desc.capture && !impl->fxaaCapturePass) ||
-        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass || !impl->fsr3 ||
+        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass || !impl->fsr3 || !impl->sgsr2 ||
         (desc.picking && !impl->pickingPass))
     {
         return std::nullopt; // the device has logged why
@@ -810,7 +817,8 @@ std::optional<math::Mat4> Renderer::shadowClipFromWorld() const
 u32 Renderer::historyFrames() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return std::max(m_impl->taaPass->historyFrames(), m_impl->fsr3->historyFrames());
+    return std::max(
+        {m_impl->taaPass->historyFrames(), m_impl->fsr3->historyFrames(), m_impl->sgsr2->historyFrames()});
 }
 
 u32 Renderer::msaaSamples() const

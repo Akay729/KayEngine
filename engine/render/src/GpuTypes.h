@@ -688,6 +688,34 @@ static_assert(sizeof(Fsr3PushConstants) == 128 && offsetof(Fsr3PushConstants, co
                   offsetof(Fsr3PushConstants, history) == 96 && offsetof(Fsr3PushConstants, pyramid) == 100,
               "must match Fsr3PushConstants in shaders/fsr3/callbacks.slang");
 
+// PushConstants in sgsr2.slang: 112 bytes, the two passes of Sgsr2Upscaler.
+struct Sgsr2PushConstants
+{
+    u64 frame = 0;                         // FrameConstantsBuffer::write
+    std::array<f32, 12> historyFromClip{}; // historyFromClip in HistoryFromClip.h
+    std::array<u32, 2> outputSize{};
+    // Device::textureIndex of each texture, or kNoTexture where there is none.
+    u32 currentTexture = kNoTexture;
+    u32 velocityTexture = kNoTexture;
+    u32 depthTexture = kNoTexture;
+    u32 reactiveTexture = kNoTexture;
+    u32 colorTexture = kNoTexture;  // what the first pass makes of the colors
+    u32 motionTexture = kNoTexture; // and of the velocity and the depth
+    u32 historyTexture = kNoTexture;
+    u32 outputTexture = kNoTexture;
+    f32 exposure = 1.0f;    // UpscalerParams::exposure
+    f32 tanHalfView = 1.0f; // across
+    u32 cameraMoved = 0;    // 0: what stands still has no velocity
+    u32 hasHistory = 0;
+};
+static_assert(sizeof(Sgsr2PushConstants) == 112 && offsetof(Sgsr2PushConstants, historyFromClip) == 8 &&
+                  offsetof(Sgsr2PushConstants, outputSize) == 56 &&
+                  offsetof(Sgsr2PushConstants, currentTexture) == 64 &&
+                  offsetof(Sgsr2PushConstants, outputTexture) == 92 &&
+                  offsetof(Sgsr2PushConstants, exposure) == 96 &&
+                  offsetof(Sgsr2PushConstants, hasHistory) == 108,
+              "must match PushConstants in shaders/sgsr2.slang");
+
 // DebugLine in debug_draw.slang: 28 bytes, one line of a DebugDraw.
 struct GpuDebugLine
 {
