@@ -42,7 +42,7 @@ Esce con codice 1 anche quando la validation o il loader Vulkan hanno segnalato 
 | Outliner | i nodi del livello ad albero, con il loro tipo; un clic li sceglie, e chi si sceglie nella vista si vede anche qui. Trascinando un nodo su un altro lo si fa suo figlio, e nel vuoto lo si stacca: resta dov'è nel mondo. La riga in alto cerca un nome, e allora i nodi trovati stanno uno sotto l'altro |
 | Inspector | i campi del nodo scelto per ultimo: nome, posa, mesh, luce, massa, punto di partenza |
 | Lightmaps | [calcola le lightmap](#calcolare-le-lightmap) del livello, e sceglie come guardarle |
-| KayEngine | il [pannello di debug](render.md#il-pannello) del gioco: tempi di ogni pass, ultimi frame, memoria, impostazioni; in fondo i numeri del livello e il posto della camera |
+| KayEngine | il [pannello di debug](render.md#il-pannello) del gioco: tempi di ogni pass, ultimi frame, memoria, impostazioni; in fondo i numeri del livello e il posto della camera. La [risoluzione dinamica](render.md#la-risoluzione-dinamica) qui parte spenta, perché nell'editor si guardano i dettagli |
 | Console | il log e le [variabili](render.md#la-console) |
 
 Si spostano e si agganciano trascinando il loro titolo. I posti restano da un avvio all'altro in `user:/editor.ini`, che è di ImGui; `Window > Default layout` rimette quelli di partenza. Le altre preferenze stanno in `user:/editor.json`.

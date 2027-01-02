@@ -78,9 +78,16 @@ void FrameConstantsBuffer::destroy()
     }
 }
 
-math::Vec2 jitterOffset(u32 frameNumber)
+u32 jitterSampleCount(platform::Extent2D size, platform::Extent2D output)
 {
-    const u32 index = frameNumber % kJitterSampleCount + 1;
+    const f64 pixels = std::max(f64{1.0} * size.width * size.height, 1.0);
+    const f64 ratio = f64{1.0} * output.width * output.height / pixels;
+    return kJitterSampleCount * static_cast<u32>(std::ceil(std::clamp(ratio, 1.0, 16.0) - 1e-3));
+}
+
+math::Vec2 jitterOffset(u32 frameNumber, u32 sampleCount)
+{
+    const u32 index = frameNumber % sampleCount + 1;
     return {math::halton(index, 2) - 0.5f, math::halton(index, 3) - 0.5f};
 }
 
@@ -95,7 +102,7 @@ math::Mat4 jitterProjection(const math::Mat4& projection, math::Vec2 offset, pla
 }
 
 u64 FrameConstantsBuffer::write(const RenderCamera& camera, platform::Extent2D sceneSize, u32 frameNumber,
-                                math::Vec2 jitter)
+                                math::Vec2 jitter, platform::Extent2D textureSize, f32 mipBias)
 {
     const rhi::BufferHandle buffer = m_buffers[m_nextBuffer];
     KAY_ASSERT_MSG(buffer, "FrameConstantsBuffer::write on a moved-from buffer");
@@ -120,6 +127,9 @@ u64 FrameConstantsBuffer::write(const RenderCamera& camera, platform::Extent2D s
     constants.previousClipFromWorld =
         camera.previousClipFromWorld.value_or(constants.unjitteredClipFromWorld);
     constants.jitter = jitter;
+    constants.textureSize = {std::max(textureSize.width, sceneSize.width),
+                             std::max(textureSize.height, sceneSize.height)};
+    constants.mipBias = mipBias;
     const std::span<std::byte> memory = m_device->mappedMemory(buffer);
     KAY_ASSERT(memory.size() >= sizeof(FrameConstants));
     std::memcpy(memory.data(), &constants, sizeof(FrameConstants));

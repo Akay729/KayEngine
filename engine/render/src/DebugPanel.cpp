@@ -147,7 +147,7 @@ void DebugPanel::setSystemMemory(std::span<const SystemMemoryPart> parts)
 }
 
 void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings,
-                      const std::optional<ExposureReading>& exposure)
+                      const std::optional<ExposureReading>& exposure, platform::Extent2D imageSize)
 {
     ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_FirstUseEver);
     // Begin returns false while the window is collapsed; End goes with it either way.
@@ -156,7 +156,7 @@ void DebugPanel::draw(const rhi::Device& device, RenderSettings& settings,
         drawFrameFigures();
         drawFrameHistory();
         drawPasses(settings);
-        drawSettings(device, settings);
+        drawSettings(device, settings, imageSize);
         drawExposure(settings, exposure);
         drawMemory();
         drawGpu(device);
@@ -321,7 +321,66 @@ void DebugPanel::drawPasses(RenderSettings& settings)
     ImGui::EndTable();
 }
 
-void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& settings)
+void DebugPanel::drawResolution(const rhi::Device& device, RenderSettings& settings,
+                                platform::Extent2D imageSize)
+{
+    int percent = static_cast<int>(std::lround(settings.resolutionScale * 100.0f));
+    const int minPercent = static_cast<int>(std::lround(RenderSettings::kMinResolutionScale * 100.0f));
+    const int maxPercent = static_cast<int>(std::lround(RenderSettings::kMaxResolutionScale * 100.0f));
+    if (ImGui::SliderInt("Resolution", &percent, minPercent, maxPercent, "%d%%",
+                         ImGuiSliderFlags_AlwaysClamp))
+    {
+        settings.resolutionScale = static_cast<f32>(percent) / 100.0f;
+    }
+    // Supersampling by its usual names: how many pixels of the 3D image make one of the output.
+    if (ImGui::SmallButton("100%"))
+    {
+        settings.resolutionScale = 1.0f;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("SSAA 2x"))
+    {
+        settings.resolutionScale = 1.41f;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("SSAA 4x"))
+    {
+        settings.resolutionScale = 2.0f;
+    }
+    ImGui::Checkbox("Dynamic resolution", &settings.dynamicResolution.enabled);
+    if (settings.dynamicResolution.enabled && !settings.hasDynamicResolution())
+    {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(off above 100%% and for the views)");
+    }
+    const platform::Extent2D output = device.backbufferSize();
+    const platform::Extent2D scene =
+        imageSize == platform::Extent2D{} ? settings.sceneExtent(output) : imageSize;
+    const f32 scale = 100.0f * static_cast<f32>(scene.height) / static_cast<f32>(std::max(output.height, 1u));
+    if (settings.hasDynamicResolution())
+    {
+        ImGui::SliderFloat("Target", &settings.dynamicResolution.targetFrameRate,
+                           DynamicResolutionSettings::kMinFrameRate, DynamicResolutionSettings::kMaxFrameRate,
+                           "%.0f fps", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        int minimum = static_cast<int>(std::lround(settings.dynamicResolution.minScale * 100.0f));
+        constexpr int kMinimum = static_cast<int>(DynamicResolutionSettings::kMinScale * 100.0f);
+        if (ImGui::SliderInt("Minimum", &minimum, kMinimum, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp))
+        {
+            settings.dynamicResolution.minScale = static_cast<f32>(minimum) / 100.0f;
+        }
+        m_scales[m_nextScale] = scale;
+        m_nextScale = (m_nextScale + 1) % kScaleHistory;
+        m_text.clear();
+        std::format_to(std::back_inserter(m_text), "{:.0f}%", scale);
+        ImGui::PlotLines("Scale", m_scales.data(), static_cast<int>(kScaleHistory),
+                         static_cast<int>(m_nextScale), m_text.c_str(), 0.0f, 100.0f,
+                         ImVec2(0.0f, kGraphHeight));
+    }
+    text("3D image {}x{}, output {}x{}", scene.width, scene.height, output.width, output.height);
+}
+
+void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& settings,
+                              platform::Extent2D imageSize)
 {
     if (!ImGui::CollapsingHeader("Settings", ImGuiTreeNodeFlags_DefaultOpen))
     {
@@ -405,33 +464,7 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
         ImGui::EndCombo();
     }
 
-    int percent = static_cast<int>(std::lround(settings.resolutionScale * 100.0f));
-    const int minPercent = static_cast<int>(std::lround(RenderSettings::kMinResolutionScale * 100.0f));
-    const int maxPercent = static_cast<int>(std::lround(RenderSettings::kMaxResolutionScale * 100.0f));
-    if (ImGui::SliderInt("Resolution", &percent, minPercent, maxPercent, "%d%%",
-                         ImGuiSliderFlags_AlwaysClamp))
-    {
-        settings.resolutionScale = static_cast<f32>(percent) / 100.0f;
-    }
-    // Supersampling by its usual names: how many pixels of the 3D image make one of the output.
-    if (ImGui::SmallButton("100%"))
-    {
-        settings.resolutionScale = 1.0f;
-    }
-    ImGui::SameLine();
-    if (ImGui::SmallButton("SSAA 2x"))
-    {
-        settings.resolutionScale = 1.41f;
-    }
-    ImGui::SameLine();
-    if (ImGui::SmallButton("SSAA 4x"))
-    {
-        settings.resolutionScale = 2.0f;
-    }
-    const platform::Extent2D output = device.backbufferSize();
-    const platform::Extent2D scene = settings.sceneExtent(output);
-    text("3D image {}x{}, output {}x{}", scene.width, scene.height, output.width, output.height);
-
+    drawResolution(device, settings, imageSize);
     // The final image, a target of the G-buffer or the ambient occlusion (GBufferViewPass), or the lightmaps'
     // layout (LightmapViewPass); the depth shows up to a range.
     if (ImGui::BeginCombo("View", toString(settings.gbufferView).data()))
@@ -516,6 +549,8 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
         ImGui::Checkbox("Every sample", &settings.msaa.everySample);
         const bool velocity = settings.gbufferView == GBufferView::Velocity;
         constexpr f64 kMebibyte = 1024.0 * 1024.0;
+        // With the dynamic resolution the images are as large as they may ever be.
+        const platform::Extent2D scene = settings.sceneExtent(device.backbufferSize());
         text("G-buffer {:.1f} MiB, {:.1f} with one sample",
              static_cast<f64>(gbufferBytes(scene, velocity, samples)) / kMebibyte,
              static_cast<f64>(gbufferBytes(scene, velocity, 1)) / kMebibyte);

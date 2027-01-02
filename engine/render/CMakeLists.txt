@@ -10,6 +10,7 @@ target_sources(kay-render
         src/DebugDrawPass.cpp
         src/DebugPanel.cpp
         src/DfgTable.cpp
+        src/DynamicResolution.cpp
         src/ExposurePass.cpp
         src/FrameConstantsBuffer.cpp
         src/FrameGeometry.cpp

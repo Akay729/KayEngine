@@ -12,6 +12,7 @@
 #include "kay/core/Handle.h"
 #include "kay/core/LinearArena.h"
 #include "kay/core/Types.h"
+#include "kay/platform/Window.h"
 #include "kay/render/RenderSettings.h"
 #include "kay/rhi/CommandList.h"
 #include "kay/rhi/Pipeline.h"
@@ -47,6 +48,12 @@ struct TransientTextureDesc
     // Samples per pixel (rhi::TextureDesc::samples): more than 1 for a multisampled target, which a pass
     // resolves into a texture of one sample (PassBuilder::resolve).
     u32 samples = 1;
+    // The size the texture has on the GPU, when it is not `width` x `height`: at least as large. The passes
+    // draw only into the top-left corner of `width` x `height` pixels, and the rest is undefined. An image
+    // whose size changes from frame to frame (RenderSettings::dynamicResolution) reserves the largest, and no
+    // frame creates a texture. 0: no more than it uses.
+    u32 reservedWidth = 0;
+    u32 reservedHeight = 0;
 };
 
 // A barrier computed by RenderGraph::compile: before a pass, or after the last one.
@@ -161,6 +168,13 @@ public:
     // its first use must be a write, or an attachment that does not Load. Its usages are those of the passes,
     // plus desc.extraUsage. A temporary texture that no pass uses gets no texture.
     [[nodiscard]] GraphTexture createTexture(const TransientTextureDesc& desc);
+    // The size that a temporary texture has on the GPU, and {0, 0} for an imported one: what another texture
+    // used at the same size should reserve.
+    [[nodiscard]] platform::Extent2D reservedSize(GraphTexture texture) const;
+    // What part of each side of it the passes use, more than 0 and at most 1: what the shaders that read it
+    // by coordinates from 0 to 1 multiply them by (samplePart in shaders/common/bindless.slang). 1 for an
+    // imported texture.
+    [[nodiscard]] std::array<f32, 2> usedPart(GraphTexture texture) const;
     // Adds a pass, which runs after the ones added before it.
     [[nodiscard]] PassBuilder addPass(std::string_view name);
 
@@ -231,6 +245,8 @@ private:
         rhi::TextureState importState = rhi::TextureState::ShaderRead;
         u32 width = 0; // the size and format of a temporary texture
         u32 height = 0;
+        u32 reservedWidth = 0; // at least as large: what the GPU has
+        u32 reservedHeight = 0;
         rhi::Format format = rhi::Format::Undefined;
         u32 samples = 1;
         rhi::TextureUsage extraUsage = rhi::TextureUsage::None;

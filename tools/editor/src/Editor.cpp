@@ -108,6 +108,8 @@ bool Editor::load()
     render::Renderer::declarePasses(m_settings);
     m_settings.exposure.mode = render::ExposureMode::Automatic;
     m_settings.emissiveScale = kColorEmissiveScale;
+    // Who builds a level looks at details: the image stays sharp, even when a frame takes longer.
+    m_settings.dynamicResolution.enabled = false;
     render::registerCVars(m_variables, m_settings);
     game::registerCVars(m_variables, m_inputSettings);
     game::registerCVars(m_variables, m_characterSettings);
@@ -1102,7 +1104,7 @@ void Editor::drawBake()
 
 void Editor::drawStatistics()
 {
-    m_statistics.draw(*m_desc.device, m_settings, m_renderer->exposure());
+    m_statistics.draw(*m_desc.device, m_settings, m_renderer->exposure(), m_renderer->imageSize());
     if (ImGui::Begin(render::DebugPanel::kWindowName))
     {
         const scene::Level& level = m_document.level();

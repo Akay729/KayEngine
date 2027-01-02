@@ -13,8 +13,8 @@
 
 import common.bindless;
 
-// Scalar layout, 32 bytes: overlayTexture at 4, texelSize at 8, edgeThreshold at 16, minEdgeThreshold at 20,
-// subpixel at 24, quality at 28. Mirrored by FxaaPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 40 bytes: overlayTexture at 4, texelSize at 8, edgeThreshold at 16, minEdgeThreshold at 20,
+// subpixel at 24, quality at 28, overlayPart at 32. Mirrored by FxaaPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     // Device::textureIndex of the image: an *_SRGB texture with the luma of each color in the alpha, as the
@@ -26,6 +26,7 @@ struct PushConstants
     float minEdgeThreshold; // and at least this: the eye does not see the edges in the dark
     float subpixel;         // how much a pixel unlike its neighbors moves toward them, from 0 to 1
     uint quality;           // an index in kStepCounts and kSteps
+    float2 overlayPart;     // as in tonemap.slang
 };
 
 [[vk::push_constant]]
@@ -162,7 +163,7 @@ float4 psMain(VertexOutput input) : SV_Target0
     var color = antialias(input.uv);
     if (pushConstants.overlayTexture != kNoTexture)
     {
-        let overlay = sampleTexture(pushConstants.overlayTexture, kSamplerLinearClamp, input.uv);
+        let overlay = samplePart(pushConstants.overlayTexture, input.uv, pushConstants.overlayPart);
         color = color * (1.0 - overlay.a) + overlay.rgb;
     }
     return float4(color, 1.0);

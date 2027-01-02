@@ -52,15 +52,21 @@ std::optional<TaaPass> TaaPass::create(rhi::Device& device, const TaaPassDesc& d
     pipelineDesc.shaderPath = desc.shaderPath;
     pipelineDesc.debugName = kName;
     const rhi::PipelineHandle pipeline = device.createComputePipeline(pipelineDesc);
-    if (!pipeline)
+    pipelineDesc.entryPoint = "csUpscale";
+    pipelineDesc.debugName = "TAA, to a larger image";
+    const rhi::PipelineHandle upscalePipeline = device.createComputePipeline(pipelineDesc);
+    if (!pipeline || !upscalePipeline)
     {
+        device.destroyPipeline(pipeline); // invalid handles are ignored
+        device.destroyPipeline(upscalePipeline);
         return std::nullopt; // the device has logged why
     }
-    return TaaPass(device, pipeline, desc.extraUsage);
+    return TaaPass(device, pipeline, upscalePipeline, desc.extraUsage);
 }
 
-TaaPass::TaaPass(rhi::Device& device, rhi::PipelineHandle pipeline, rhi::TextureUsage extraUsage)
-    : m_device(&device), m_pipeline(pipeline), m_extraUsage(extraUsage)
+TaaPass::TaaPass(rhi::Device& device, rhi::PipelineHandle pipeline, rhi::PipelineHandle upscalePipeline,
+                 rhi::TextureUsage extraUsage)
+    : m_device(&device), m_pipeline(pipeline), m_upscalePipeline(upscalePipeline), m_extraUsage(extraUsage)
 {
 }
 
@@ -80,7 +86,9 @@ void TaaPass::destroy()
     {
         destroyHistory();
         m_device->destroyPipeline(m_pipeline);
+        m_device->destroyPipeline(m_upscalePipeline);
         m_pipeline = {};
+        m_upscalePipeline = {};
     }
 }
 
@@ -91,6 +99,7 @@ TaaPass::~TaaPass()
 
 TaaPass::TaaPass(TaaPass&& other) noexcept
     : m_device(other.m_device), m_pipeline(std::exchange(other.m_pipeline, rhi::PipelineHandle{})),
+      m_upscalePipeline(std::exchange(other.m_upscalePipeline, rhi::PipelineHandle{})),
       m_extraUsage(other.m_extraUsage), m_history(std::exchange(other.m_history, {})),
       m_size(std::exchange(other.m_size, {0, 0})), m_read(other.m_read),
       m_frames(std::exchange(other.m_frames, 0))
@@ -104,6 +113,7 @@ TaaPass& TaaPass::operator=(TaaPass&& other) noexcept
         destroy();
         m_device = other.m_device;
         m_pipeline = std::exchange(other.m_pipeline, rhi::PipelineHandle{});
+        m_upscalePipeline = std::exchange(other.m_upscalePipeline, rhi::PipelineHandle{});
         m_extraUsage = other.m_extraUsage;
         m_history = std::exchange(other.m_history, {});
         m_size = std::exchange(other.m_size, {0, 0});
@@ -152,11 +162,17 @@ GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
     KAY_ASSERT_MSG(m_pipeline, "TaaPass::addPass on a moved-from pass");
     KAY_ASSERT_MSG(params.current.isValid() && params.velocity.isValid() && params.depth.isValid(),
                    "TaaPass::addPass needs hdr, the velocity and the depth");
-    if (params.size != m_size || !m_history[0])
+    const platform::Extent2D outputSize =
+        params.outputSize == platform::Extent2D{} ? params.size : params.outputSize;
+    KAY_ASSERT_MSG(outputSize.width >= params.size.width && outputSize.height >= params.size.height,
+                   "TaaPass::addPass from {}x{} pixels to fewer, {}x{}", params.size.width,
+                   params.size.height, outputSize.width, outputSize.height);
+    const bool upscales = outputSize != params.size;
+    if (outputSize != m_size || !m_history[0])
     {
         // A new size: the history starts over. The new images are not in a state yet; the first frame does
         // not read the history, and its writing gives the image one.
-        if (!createHistory(params.size))
+        if (!createHistory(outputSize))
         {
             m_frames = 0;
             return {};
@@ -228,8 +244,8 @@ GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
     // Every pixel is written, by a group of kGroupSize x kGroupSize pixels.
     pass.write(output).execute(
         [device = m_device, &graph, current = params.current, velocity = params.velocity,
-         depth = params.depth, reactive = params.reactive, history, output, constants, size = params.size,
-         pipeline = m_pipeline](rhi::CommandList& commands) mutable
+         depth = params.depth, reactive = params.reactive, history, output, constants, size = outputSize,
+         pipeline = upscales ? m_upscalePipeline : m_pipeline](rhi::CommandList& commands) mutable
         {
             constants.currentTexture = device->textureIndex(graph.texture(current));
             constants.velocityTexture = device->textureIndex(graph.texture(velocity));

@@ -80,6 +80,11 @@ struct RenderingDesc
     // The color targets, from the first; the first invalid texture ends the list.
     std::array<ColorTarget, kMaxColorTargets> colorTargets{};
     DepthTarget depthTarget;
+    // The part of the targets that is drawn, from their top-left corner, in pixels: the viewport, the
+    // scissor, the clears and the resolves stay within it, and the rest keeps what it had. 0: all of them.
+    // For images kept as large as they may ever be, of which each frame uses what it needs.
+    u32 width = 0;
+    u32 height = 0;
     // More than 0, at most kMaxRenderingParts: the draws come in this many parts, each recorded into a list
     // of its own (CommandList::beginPart), so that several threads can record them at once. The list that
     // begins the rendering records nothing until endRendering. Worth it for hundreds of draws: a part costs
@@ -133,8 +138,8 @@ public:
 
     // Starts drawing into the targets, which must be in the ColorAttachment or DepthAttachment state, have
     // one mip level, the same size and the same samples. The viewport and the scissor cover the whole
-    // targets; the viewport has a negative height, so Y goes up as in normalized device coordinates
-    // (ARCHITECTURE.md §4).
+    // targets, or the part of RenderingDesc::width and height; the viewport has a negative height, so Y goes
+    // up as in normalized device coordinates (ARCHITECTURE.md §4).
     void beginRendering(const RenderingDesc& desc);
     // With RenderingDesc::parts, every part must have ended: the GPU runs them in the order of their numbers,
     // whatever the order they were recorded in. Afterwards no pipeline and no index buffer is bound.

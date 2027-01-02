@@ -512,6 +512,14 @@ void CommandList::beginRendering(const RenderingDesc& desc)
         recording.depthFormat = record->format;
     }
     KAY_ASSERT_MSG(width > 0, "beginRendering needs at least one target");
+    KAY_ASSERT_MSG((desc.width > 0) == (desc.height > 0) && desc.width <= width && desc.height <= height,
+                   "beginRendering: a part of {}x{} pixels of targets of {}x{}", desc.width, desc.height,
+                   width, height);
+    if (desc.width > 0 && desc.height > 0)
+    {
+        width = std::min(width, desc.width);
+        height = std::min(height, desc.height);
+    }
 
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;

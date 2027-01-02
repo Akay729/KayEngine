@@ -122,6 +122,16 @@ KAY_REFLECT(LightClusterSettings, "render.LightClusterSettings", 1,
                       .min = Self::kMinLights, .max = Self::kMaxLights, .flags = kDevelopment,
                       .variable = "r.clusterMaxLights"))
 
+KAY_REFLECT(DynamicResolutionSettings, "render.DynamicResolutionSettings", 1,
+            KAY_FIELD(enabled, .description = "Makes the 3D image smaller when the GPU does not keep up",
+                      .flags = kSaved),
+            KAY_FIELD(minScale, .description = "The smallest the 3D image gets, as r.resolutionScale",
+                      .min = Self::kMinScale, .max = 1.0, .flags = kSaved),
+            KAY_FIELD(targetFrameRate, .description = "The frames per second that the GPU should reach",
+                      .unit = "fps", .min = Self::kMinFrameRate, .max = Self::kMaxFrameRate, .flags = kSaved),
+            KAY_FIELD(forcedScale, .description = "The scale to show, whatever the GPU takes; 0 for none",
+                      .min = 0.0, .max = 1.0, .flags = kDevelopment))
+
 KAY_REFLECT(TaaSettings, "render.TaaSettings", 1,
             KAY_FIELD(sharpness, .description = "How much the image blended by the TAA is sharpened",
                       .min = 0.0, .max = Self::kMaxSharpness, .flags = kSaved))
@@ -166,7 +176,7 @@ KAY_REFLECT(
         .description = "How far from its place a simpler surface may be drawn, in pixels of the 3D image",
         .unit = "px", .min = Self::kMinDetailError, .max = Self::kMaxDetailError, .flags = kDevelopment),
     KAY_FIELD(antiAliasing, .description = "How the jagged edges are smoothed", .flags = kSaved),
-    KAY_FIELD(taa), KAY_FIELD(msaa), KAY_FIELD(fxaa), KAY_FIELD(smaa),
+    KAY_FIELD(dynamicResolution), KAY_FIELD(taa), KAY_FIELD(msaa), KAY_FIELD(fxaa), KAY_FIELD(smaa),
     KAY_FIELD(jitter, .description = "Moves the image by a fraction of a pixel even without the TAA",
               .flags = kDevelopment),
     KAY_FIELD(gbufferView, .description = "What the window shows: the image or what a pass wrote",

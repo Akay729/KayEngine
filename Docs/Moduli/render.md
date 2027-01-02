@@ -39,6 +39,7 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Esposizione** (`ExposurePass`): con l'esposizione automatica il pass "Exposure" misura la luminanza dell'immagine e ne ricava quanta luce far passare, adattandosi nel tempo come fa l'occhio. In alternativa l'esposizione è quella della camera (apertura, tempo e ISO) o un valore fissato.
 - **Tonemapping** (`TonemapPass`): il pass "Tonemap" porta l'immagine sull'uscita: la moltiplica per l'esposizione, comprime le luci con la curva scelta (Khronos PBR Neutral, ACES o nessuna) e aggiunge un rumore invisibile contro le bande nelle sfumature scure. Dopo la TAA rende di nuovo nitida l'immagine (lo sharpening).
 - **Vista del G-buffer** (`GBufferViewPass`): il pass "GBufferView" disegna uno dei target (albedo, occlusione della mappa, normale, rugosità, metallo, profondità) o l'occlusione ambientale, la shadow map, la velocity, i bordi dell'MSAA, il numero di luci di ogni pixel o la luce delle lightmap in un'immagine che il programma mostra al posto di quella finale, per controllare a occhio cosa hanno scritto i pass prima di "Lighting".
+- **Risoluzione dinamica** (`DynamicResolution`): quando la GPU non tiene i 60 fps l'immagine 3D diventa più piccola, e la TAA la riporta alla misura dello schermo; quando c'è di nuovo margine risale. È accesa di partenza.
 - **Disegno di debug** (`DebugDraw`, `DebugDrawPass`): linee di un pixel sopra l'immagine, nascoste da ciò che sta davanti, per vedere box, raggi, coni e frustum; le etichette di testo le disegna ImGui.
 - **Scelta con il puntatore** (`PickingPass`): dice quale istanza si vede in un punto dell'immagine. C'è solo per chi la chiede, come l'[editor](editor.md).
 - **Frame standard** (`Renderer`): possiede i pass del frame e a ogni frame li aggiunge al grafo, a partire da una `RenderView`, dalle `GpuAssets` e dalle `RenderSettings`. Oggi sono "GBuffer", "Shadow" quando una spot fa ombra, "AmbientOcclusion", "AmbientOcclusionFilter", "LightClusters" quando ci sono luci, "Lighting", "LightingEdges" con l'MSAA, "Transparent" quando si vede qualcosa di trasparente, "TAA" con la TAA, "Exposure" con l'esposizione automatica, "GBufferView" quando una vista è scelta, "DebugDraw" quando ci sono linee da disegnare, "Tonemap" e, con FXAA, "FXAA", o con SMAA i suoi tre; il programma aggiunge i suoi, come ImGui.
@@ -87,7 +88,7 @@ if (device->beginFrame(window->pixelSize()))
 
 - `importTexture(texture, stato, nome)` porta nel grafo una texture che vive fuori: l'immagine della swapchain, o una texture che resta tra un frame e l'altro (per esempio una shadow map in cache o la storia della TAA). Lo `stato` è quello in cui la texture si trova quando il grafo esegue (`CommandList::textureState`), e il grafo ve la riporta alla fine. L'immagine della swapchain è in `ColorAttachment` all'inizio del frame.
 - Una texture appena creata non è in nessuno stato: il grafo la porta nello stato dichiarato prima del primo pass, con il contenuto indefinito. Così la storia della TAA nasce dentro il frame, dove `submitImmediate` non si può chiamare (la prova è in `tests/render/RenderGraphGpuTests.cpp`). Una texture che uno stato ce l'ha deve essere in quello dichiarato.
-- `createTexture({larghezza, altezza, formato, usi in più, nome, campioni})` dichiara una texture temporanea, con un solo livello di mipmap. Con più di un campione (`TransientTextureDesc::samples`, 2, 4 o 8) è un target dell'MSAA: si disegna e si legge negli shader con `Texture2DMS`, e un pass la risolve in una texture a un campione con `resolve`. Gli usi (`Sampled`, `ColorAttachment`, ...) li ricava il grafo da come la usano i pass; gli usi in più servono per ciò che i pass non dichiarano, per esempio `CopySource` per rileggerla in un test.
+- `createTexture({larghezza, altezza, formato, usi in più, nome, campioni})` dichiara una texture temporanea, con un solo livello di mipmap. Con `TransientTextureDesc::reservedWidth` e `reservedHeight` la texture è più grande di ciò che i pass usano, che sta nell'angolo in alto a sinistra: un'immagine che cambia misura a ogni frame non crea così texture nuove. `usedPart(texture)` dice agli shader quale frazione leggere (`samplePart` in `common/bindless.slang`). Con più di un campione (`TransientTextureDesc::samples`, 2, 4 o 8) è un target dell'MSAA: si disegna e si legge negli shader con `Texture2DMS`, e un pass la risolve in una texture a un campione con `resolve`. Gli usi (`Sampled`, `ColorAttachment`, ...) li ricava il grafo da come la usano i pass; gli usi in più servono per ciò che i pass non dichiarano, per esempio `CopySource` per rileggerla in un test.
 - Il contenuto di una temporanea è indefinito finché un pass non la scrive: il primo pass che la usa deve scriverla. Una temporanea che nessun pass usa non riceve una texture.
 - Una `GraphTexture` vale fino al prossimo `clear()` del grafo che l'ha data; usarla dopo è un assert.
 
@@ -418,7 +419,8 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 | Variabili | Flag |
 | --- | --- |
 | `r.vsync`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy`, `r.textureMaxSize`, `r.textureStreaming`, `r.textureBudgetMiB` | `Saved` |
-| `r.antiAliasing`, `r.taa.sharpness`, `r.msaa.samples` | `Saved` |
+| `r.dynamicResolution.enabled`, `.minScale`, `.targetFrameRate` | `Saved` |
+| `r.antiAliasing`, `r.taa.sharpness`, `r.msaa.samples`, `r.fxaa.quality`, `r.smaa.quality` | `Saved` |
 | `r.ambientOcclusion.quality`, `.halfResolution`, `.multipleBounces`, `.radius`, `.intensity`; `r.pass.AmbientOcclusion` | `Saved` |
 | `r.shadow.resolution`, `.filter`; `r.pass.Shadow` | `Saved` |
 | `r.exposure.mode`, `.ev100`, `.compensation`, `.minEv100`, `.maxEv100`, `.lowPercentile`, `.highPercentile`, `.speedToLight`, `.speedToDark`; `r.tonemapper`, `r.dithering` | `Saved` |
@@ -465,7 +467,7 @@ Una finestra di ImGui, chiusa all'inizio: sopra le [ultime righe del log](core.m
 - gli fps a schermo, quelli possibili e chi limita, tra CPU e GPU; i tempi di CPU e GPU del frame;
 - la sezione "Last frames": i grafici degli [ultimi frame](#gli-ultimi-frame), dove si vedono gli scatti;
 - la tabella dei pass: ms della GPU, ms della CPU e, per i pass dichiarati in `RenderSettings`, la casella che li accende e spegne. Un timer annidato dentro un altro è rientrato. Un pass che non gira ha "-" al posto dei tempi, ma resta in tabella al suo posto, così si può riaccendere;
-- le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 200%, con i pulsanti "100%", "SSAA 2x" e "SSAA 4x" e le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final, un target del G-buffer o l'occlusione ambientale) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); l'antialiasing ("Antialiasing": None, TAA, MSAA, FXAA o SMAA) e, con FXAA e SMAA, la qualità ("Quality"), con la TAA, la nitidezza ("Sharpness", da 0 a 1), con l'MSAA i campioni ("Samples", solo i conteggi che la GPU supporta per tutto il G-buffer), la casella "Every sample" e la memoria del G-buffer, con quella a un campione accanto; il culling ("Frustum culling") e la casella che ne ferma l'inquadratura ("Freeze its view"); la luce ambiente ("Ambient", da 0 a 10000 cd/m²), la casella delle lightmap ("Lightmaps") e il fattore della luce emessa ("Emissive"), su scale logaritmiche;
+- le impostazioni: vsync con il modo di presentazione in uso; il limite agli fps ("Frame limit": Off, Display, 30, 60, 120 o 240, con accanto il limite che il device sta usando; un altro valore, scelto per esempio dalle opzioni della sandbox, compare come scelta corrente); anisotropia (da "Off" al limite della GPU); risoluzione dal 25% al 200%, con i pulsanti "100%", "SSAA 2x" e "SSAA 4x", la casella "Dynamic resolution" con l'obiettivo in fps ("Target"), il minimo ("Minimum") e il grafico della scala negli ultimi 240 frame ("Scale"), e le dimensioni dell'immagine 3D e dell'uscita; la vista ("View": Final, un target del G-buffer o l'occlusione ambientale) e, per la profondità, l'intervallo ("Depth range", da 1 a 1000 m, su una scala logaritmica); l'antialiasing ("Antialiasing": None, TAA, MSAA, FXAA o SMAA) e, con FXAA e SMAA, la qualità ("Quality"), con la TAA, la nitidezza ("Sharpness", da 0 a 1), con l'MSAA i campioni ("Samples", solo i conteggi che la GPU supporta per tutto il G-buffer), la casella "Every sample" e la memoria del G-buffer, con quella a un campione accanto; il culling ("Frustum culling") e la casella che ne ferma l'inquadratura ("Freeze its view"); la luce ambiente ("Ambient", da 0 a 10000 cd/m²), la casella delle lightmap ("Lightmaps") e il fattore della luce emessa ("Emissive"), su scale logaritmiche;
 - la sezione "Ambient occlusion": qualità ("Quality"), raggio ("Radius"), intensità ("Intensity") e mezza risoluzione ("Half resolution"), grigie quando il pass è spento, e i rimbalzi multipli ("Multiple bounces"), che restano attivi perché valgono anche per l'occlusione della mappa. L'interruttore è la casella della riga "AmbientOcclusion" nella tabella dei pass;
 - la sezione "Exposure": il modo ("Mode"), l'EV100 in uso e, con l'esposizione automatica, quello che l'immagine chiede; la compensazione ("Compensation"); l'EV100 di `Manual`; i limiti, la parte dei pixel che conta ("Pixels counted") e le due velocità di `Automatic`; la curva ("Tonemapper") e il dithering. L'EV100 arriva dal terzo parametro di `draw`, `Renderer::exposure()`: senza, la riga mostra "-";
 - la sezione "Memory": la memoria di sistema del processo con le parti che il programma ha dichiarato con `setSystemMemory`; la memoria video usata e riservata, quella usata divisa per [categoria](rhi.md#memoria-video), il budget, e quanti buffer e texture sono vivi;
@@ -575,7 +577,7 @@ Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [P
 - `outputFormat` è il formato dell'immagine in cui il frame finisce: quello della swapchain, o quello di un'immagine di prova nei test.
 - `extraUsage` si aggiunge agli usi del G-buffer, dell'immagine della vista e delle due immagini della storia della TAA, per esempio `CopySource` per rileggere `hdr`: lo usano i test.
 - `capture` aggiunge un ultimo pass, "Capture", che disegna l'immagine finale una seconda volta in una texture che si può rileggere (`FrameResult::capture`, in `kCaptureFormat`, sRGB a 8 bit, grande come l'uscita), perché l'immagine della swapchain non si può. È così che la sandbox fa `--capture`.
-- `addFrame` lavora alla risoluzione delle impostazioni (`RenderSettings::sceneExtent` dell'uscita) e aggiunge questi pass:
+- `addFrame` lavora alla risoluzione delle impostazioni (`RenderSettings::sceneExtent` dell'uscita), o a una più piccola con la [risoluzione dinamica](#la-risoluzione-dinamica) (`imageSize()` dà quella dell'ultimo frame), e aggiunge questi pass:
   1. "GBuffer" disegna nel G-buffer ciò che la camera vede della `RenderView` ([Cosa si disegna](#cosa-si-disegna), [Il G-buffer](#il-g-buffer)), sopra lo sfondo `RenderView::background`, con la luce emessa in `hdr`. Con la TAA, con `RenderSettings::jitter` o per la vista `Velocity` scrive anche la velocity ([Il jitter e la velocity](#il-jitter-e-la-velocity)). Spento dal pannello, pulisce soltanto.
   2. "Shadow", se una delle luci che "Lighting" usa è una spot con `castsShadow`, disegna in una shadow map la profondità della scena vista da quella luce, la prima se sono più d'una ([L'ombra della spot](#lombra-della-spot)), con `RenderSettings::shadow`. C'è solo se "Lighting" è acceso o la vista è `ShadowMap`. Spento dal pannello, non c'è, e la spot illumina senza ombra.
   3. "AmbientOcclusion" e "AmbientOcclusionFilter" calcolano quanta luce ambiente arriva a ogni pixel, con `RenderSettings::ambientOcclusion` ([L'occlusione ambientale](#locclusione-ambientale)). Hanno un solo interruttore, "AmbientOcclusion", che li spegne entrambi.
@@ -588,7 +590,7 @@ Il `Renderer` costruisce il frame standard (ARCHITECTURE.md §5, e la tabella [P
   10. "DebugDraw", solo se il programma passa a `addFrame` un `DebugDraw` con delle linee ([Il disegno di debug](#il-disegno-di-debug)). Spento dal pannello, non c'è.
   11. "Tonemap" porta l'immagine del frame sull'uscita, con l'esposizione, la curva e il dithering delle impostazioni e, dopo la TAA, lo sharpening di `TaaSettings::sharpness`; oppure l'immagine della vista così com'è. Se l'immagine è più piccola la stira, con un filtro bilineare; se è più grande fa la media dei suoi pixel ([SSAA](#ssaa)). Sopra mette le linee di "DebugDraw", se ci sono.
   12. "FXAA", o "SmaaEdges", "SmaaWeights" e "SMAA", con `AntiAliasing::Fxaa` o `Smaa` e nessuna vista mostrata: "Tonemap" scrive allora un'immagine intermedia, e sono loro a scrivere l'uscita e a mettere le linee ([FXAA](#fxaa), [SMAA](#smaa)).
-- `FrameResult` dice quale immagine "Tonemap" porta sull'uscita (`image`, una texture del grafo nel formato di `hdr`, con i colori lineari: luminanze in cd/m², o i valori della vista; con la TAA l'immagine della storia che il pass ha scritto), quanto è grande (`imageSize`) e, se la si è chiesta, la cattura (`capture`). Dopo `execute`, `graph.texture(frame->capture)` la dà. `velocity` è il target della velocity, valido solo se il frame l'ha calcolata, e `jitter` di quanti pixel il jitter ha spostato la proiezione, 0 senza.
+- `FrameResult` dice quale immagine "Tonemap" porta sull'uscita (`image`, una texture del grafo nel formato di `hdr`, con i colori lineari: luminanze in cd/m², o i valori della vista; con la TAA l'immagine della storia che il pass ha scritto), quanto è grande l'immagine 3D (`imageSize`) e quanto quella mostrata (`shownSize`, diversa quando la TAA la ingrandisce) e, se la si è chiesta, la cattura (`capture`). Dopo `execute`, `graph.texture(frame->capture)` la dà. `velocity` è il target della velocity, valido solo se il frame l'ha calcolata, e `jitter` di quanti pixel il jitter ha spostato la proiezione, 0 senza.
 - `taaHistoryFrames()` dice quanti frame fonde l'immagine dell'ultimo frame: 0 senza la TAA, 1 quando la storia è appena ripartita, poi uno in più a ogni frame.
 - `exposure()` dà l'EV100 dell'ultimo frame, senza la compensazione. Con l'esposizione automatica lo decide la GPU, quindi è quello di `rhi::kFramesInFlight` frame prima, e nei primi frame è `nullopt`; lo è anche con una vista del G-buffer.
 - `cullingClipFromWorld()` dà la vista e la proiezione della camera con il cui frustum l'ultimo frame ha confrontato le parti: quella della `RenderView`, o quella fermata da `freezeCulling`. Serve a disegnarlo con `DebugDraw::frustum`.
@@ -624,13 +626,15 @@ Le costanti del frame sono ciò che ogni pass sa del frame: la camera e l'immagi
 | `worldFromView`, `viewFromClip`, `worldFromClip` | Le tre inverse: servono, per esempio, a ricostruire la posizione di un pixel dalla sua profondità |
 | `cameraPosition` | La posizione della camera nel mondo, in metri |
 | `nearPlane` | Il piano vicino della proiezione, in metri: una profondità `d` è a `nearPlane / d` dalla camera |
-| `sceneSize` | L'immagine 3D, grande come il G-buffer, in pixel |
+| `sceneSize` | L'immagine 3D, in pixel |
+| `textureSize` | Quanto sono grandi le texture che la contengono: di più, con la [risoluzione dinamica](#la-risoluzione-dinamica) |
+| `mipBias` | Quanto si somma al livello di mipmap delle texture dei materiali: sotto 0 quando la TAA ingrandisce l'immagine |
 | `frameNumber` | Il numero del frame: il `Renderer` lo conta da 0 |
 | `unjitteredClipFromWorld` | `clipFromWorld` senza il jitter: dove un punto sta davvero sullo schermo. Lo usano la velocity e il disegno di debug |
 | `previousClipFromWorld` | La vista e la proiezione del frame prima, senza jitter (`RenderCamera::previousClipFromWorld`); senza un frame prima, uguale a `unjitteredClipFromWorld` |
 | `jitter` | Di quanti pixel il jitter sposta la proiezione, x a destra e y in basso; 0 senza |
 
-Il nome di una matrice dice da quale spazio a quale porta un punto: `viewFromWorld` lo porta dal mondo allo spazio della camera. Negli shader si importa `common.frame`, si mette un campo `FrameConstants* frame` nelle push constant e si legge `pushConstants.frame->clipFromWorld` (scheda [shader](shader.md#costanti-del-frame)). La struttura ha il layout scalar e misura 548 byte (412 fino a M6.3); la sua copia in C++ è `FrameConstants` in `engine/render/src/GpuTypes.h`, con gli `static_assert` su dimensione e offset. L'esposizione non è qui, perché quella automatica la decide la GPU e resta in un suo buffer ([più sotto](#lesposizione-e-il-tonemapping)).
+Il nome di una matrice dice da quale spazio a quale porta un punto: `viewFromWorld` lo porta dal mondo allo spazio della camera. Negli shader si importa `common.frame`, si mette un campo `FrameConstants* frame` nelle push constant e si legge `pushConstants.frame->clipFromWorld` (scheda [shader](shader.md#costanti-del-frame)). La struttura ha il layout scalar e misura 560 byte; la sua copia in C++ è `FrameConstants` in `engine/render/src/GpuTypes.h`, con gli `static_assert` su dimensione e offset. L'esposizione non è qui, perché quella automatica la decide la GPU e resta in un suo buffer ([più sotto](#lesposizione-e-il-tonemapping)).
 
 ## Mesh e materiali sulla GPU
 
@@ -912,10 +916,11 @@ const kay::render::GraphTexture image = taaPass->addPass(graph, params); // al p
 - **Il frame nuovo al centro del pixel.** Il jitter sposta l'immagine: il campione di ogni pixel cade in un punto diverso a ogni frame. I nove vicini pesano exp(−8 d²), con d la distanza in pixel tra dove il vicino è stato disegnato e il centro del pixel (`taaFilterWeights`, calcolati una volta per frame dalla CPU, `kFilterSharpness`). Con il solo campione del pixel l'immagine di una scena ferma tremava al ritmo degli 8 punti del jitter; un filtro più largo trema meno ma sfoca.
 - **I pesi.** Il frame nuovo conta `kCurrentWeight` (0,05): l'immagine è fatta più o meno degli ultimi venti frame. Con 0,1 la media degli 8 punti del jitter lasciava un'increspatura che faceva tremare i bordi. Dopo una ripartenza i primi frame si mediano alla pari (1/1, 1/2, 1/3...), così l'immagine si pulisce in pochi frame. Media, deviazione e fusione si fanno in YCoCg, dove il box segue meglio i colori, su colori compressi con 1/(1 + luminanza × esposizione): un pixel molto più luminoso degli altri, per esempio il riflesso di una lampada, non pesa più del suo posto. Per questo il pass chiede l'esposizione: il `Renderer` gli passa quella del frame prima, o quella della camera al primo frame.
 - **Le scie.** Dove un oggetto se ne va, la storia ha ancora il suo colore, ma i 3×3 pixel attorno mostrano solo lo sfondo: il box si stringe sullo sfondo e la storia vi viene riportata. Dove la storia cade fuori dall'immagine, o la velocity dice che il punto non era sullo schermo, il pixel mostra il frame nuovo così com'è.
-- **I dettagli più sottili di un pixel.** Il jitter vede un filo, una gamba di una sedia lontana o il bordo di una cornice solo in alcuni degli 8 punti. Negli altri frame nessuno dei nove vicini lo ha, il box non lo comprende e la storia lo perdeva, per ritrovarlo qualche frame dopo: tremava. Un pixel fermo (velocity 0) in cui il frame nuovo ha un dettaglio sottile, più chiaro o più scuro di entrambi i vicini in una delle quattro direzioni, blocca la sua storia: nei frame in cui il dettaglio manca la storia resta com'è, in quelli in cui c'è viene riportata nel box come sempre, così un cambio della luce la raggiunge. Il blocco dura 16 frame dall'ultima volta che il dettaglio si è visto, sparisce dove qualcosa si muove e sta nell'alfa della storia, che nessun altro legge. L'idea viene dai *lock* di AMD FidelityFX Super Resolution 2.
-- **La storia** sono due immagini `Rgba16Float` grandi come l'immagine 3D, create al primo frame e tenute tra un frame e l'altro: una si legge e l'altra si scrive, e si scambiano a ogni frame. Quella scritta è l'immagine che il frame mostra (`FrameResult::image`), e il pass la scrive come storage texture. Nel grafo entrano con `importTexture`, in `ShaderRead`. L'alfa porta il blocco dei dettagli sottili.
+- **I dettagli più sottili di un pixel.** Il jitter vede un filo, una gamba di una sedia lontana o il bordo di una cornice solo in alcuni degli 8 punti. Negli altri frame nessuno dei nove vicini lo ha, il box non lo comprende e la storia lo perdeva, per ritrovarlo qualche frame dopo: tremava. Un pixel fermo (velocity 0) in cui il frame nuovo ha un dettaglio sottile, più chiaro o più scuro di entrambi i vicini in una delle quattro direzioni, blocca la sua storia: nei frame in cui il dettaglio manca la storia resta com'è, in quelli in cui c'è viene riportata nel box come sempre, così un cambio della luce la raggiunge. Il blocco dura 15 frame dall'ultima volta che il dettaglio si è visto, sparisce dove qualcosa si muove e sta nell'alfa della storia, che nessun altro legge. Porta con sé la luminosità del dettaglio, e vale solo se la storia è a metà strada tra il dettaglio e ciò che il pixel mostra ora: anche il bordo di un'ombra che scorre su un pavimento fermo sembra per un frame un dettaglio sottile, e fino a M16.3 lasciava dietro di sé dei puntini per 16 frame. L'idea viene dai *lock* di AMD FidelityFX Super Resolution 2.
+- **Da un'immagine più piccola.** Con `TaaParams::outputSize` più grande di `size` il pass usa un altro entry point, `csUpscale`, e scrive un'immagine grande come lo schermo ([La risoluzione dinamica](#la-risoluzione-dinamica)).
+- **La storia** sono due immagini `Rgba16Float` grandi come lo schermo, create al primo frame e tenute tra un frame e l'altro: una si legge e l'altra si scrive, e si scambiano a ogni frame. Quella scritta è l'immagine che il frame mostra (`FrameResult::image`), e il pass la scrive come storage texture. Nel grafo entrano con `importTexture`, in `ShaderRead`. L'alfa porta il blocco dei dettagli sottili.
 - **I trasparenti** non hanno velocity: dove `TaaParams::reactive` dice che coprono il pixel, il frame nuovo pesa di più e la storia non si blocca ([I trasparenti](#i-trasparenti)).
-- **Quando riparte.** Con una dimensione nuova dell'immagine 3D (finestra o `resolutionScale`), con `resetHistory`, dopo `reset()` e dopo i frame senza il pass: senza TAA, con una vista del G-buffer. Il `Renderer` passa come `resetHistory` il campo `RenderView::cameraCut`, che il programma accende quando la camera salta altrove o cambia scena; quel frame deve lasciare vuoto `previousClipFromWorld`.
+- **Quando riparte.** Con una dimensione nuova dello schermo (o dell'immagine 3D, sopra il 100%), con `resetHistory`, dopo `reset()` e dopo i frame senza il pass: senza TAA, con una vista del G-buffer. Il `Renderer` passa come `resetHistory` il campo `RenderView::cameraCut`, che il programma accende quando la camera salta altrove o cambia scena; quel frame deve lasciare vuoto `previousClipFromWorld`.
 - **Lo sharpening.** La storia, ricampionata a ogni frame, ammorbidisce un po' le texture fini. Il pass "Tonemap" le rende nitide con `TaaSettings::sharpness` ([Lo sharpening](#lo-sharpening)), solo nei frame in cui la TAA ha girato.
 - **Si spegne** con `AntiAliasing::None`, dal pannello ("Antialiasing") o con `--aa none` nella sandbox: il frame torna identico, byte per byte, a quello senza TAA, senza jitter e senza velocity. Non ha una casella nella tabella dei pass, perché il selettore fa lo stesso.
 - **Limiti.** Le texture molto fini restano un po' più morbide che senza TAA anche con lo sharpening; un oggetto più sottile di un pixel, come i fili del lampadario, diventa continuo ma più chiaro; ciò che non scrive la velocity giusta (oggi tutto la scrive: mesh ferme, mosse e camera) lascerebbe scie. Pochi pixel di bordi molto luminosi e sottili, come l'orlo illuminato del paralume, cambiano ancora un po' tra un frame e l'altro; un dettaglio sottile che si muove trema come prima, perché il blocco vale solo dove tutto è fermo; dove un dettaglio sottile sparisce del tutto, per esempio una luce spenta che lo rende uguale allo sfondo, la storia lo tiene ancora per 16 frame. Le tecniche per ridurre il costo sono in [ottimizzazioni](../ottimizzazioni.md#taa).
@@ -935,6 +940,57 @@ Misurato sulla RTX 4060 (build release, la stanza dalla camera `1.5,1.6,2.0,41,-
 - Il pass legge per ogni pixel 9 colori, 9 profondità, una velocity e 5 volte la storia: a 1440p, con 4 volte i pixel, costa 4,6 volte quanto a 720p.
 - Sulla Radeon 610M (16 dicembre 2026, 1280×720, tre prove alternate): "TAA" 3,27–3,42 ms, "Tonemap" +0,27 ms per lo sharpening, "GBuffer" +0,8 ms per la velocity e il jitter; il frame della GPU passa da 11,5–11,9 a 16,2–16,3 ms (+4,5), con 18,8 MiB in più. Il pass costava lì 50 volte quanto sulla RTX 4060, mentre gli altri pass da 15 a 23 volte tanto. Lo stesso giorno è diventato un compute shader, con la correzione del tremolio: 2,26–2,28 ms a camera ferma e 2,59–2,60 con la camera che gira, contro 3,30–3,38 e 3,44–3,48 di prima (senza display, 600 frame); dettagli in [ottimizzazioni](../ottimizzazioni.md#il-pass-della-taa). Sulla RTX 4060 il pass nuovo è da misurare.
 - Come ridurlo è in [ottimizzazioni](../ottimizzazioni.md#taa).
+
+## La risoluzione dinamica
+
+Una scena pesante può chiedere alla GPU più di 16,7 ms, e il gioco scende sotto i 60 fps. La risoluzione dinamica disegna allora meno pixel: il movimento resta fluido, e l'immagine perde un po' di dettaglio. Il [`Renderer`](#il-frame-standard) fa tutto da solo.
+
+```cpp
+settings.dynamicResolution.enabled = true;         // il default
+settings.dynamicResolution.minScale = 0.5f;        // fin dove scende, in frazione di ogni lato
+settings.dynamicResolution.targetFrameRate = 60.0f; // da 20 a 360
+```
+
+- **Come decide** (`DynamicResolution`). Guarda la mediana dei tempi della GPU di 8 frame, così un frame lento da solo non conta.
+  - Sopra l'obiettivo scende subito, di quanto basta se il tempo segue il numero dei pixel, a passi del 5%.
+  - Sotto l'obiettivo risale di un passo per volta, e solo dopo tre finestre di fila in cui il frame più grande starebbe nel 90% dell'obiettivo. Per questo non oscilla.
+- **Nessuna immagine nuova.** Le texture del frame sono grandi quanto il massimo, e il frame ne usa l'angolo in alto a sinistra: cambiare scala non crea niente e non fa scatti. La memoria quindi non scende.
+- **Chi ingrandisce.** Con la TAA l'immagine torna grande come lo schermo dentro il pass "TAA": ogni frame vede punti diversi, e in qualche frame ogni pixel dello schermo ha avuto il suo campione. Le texture si leggono a un livello di mipmap più fine, per lo stesso motivo. Con gli altri antialiasing la stira "Tonemap", con un filtro bilineare.
+- **In movimento** il frame nuovo pesa 8 volte di più che da fermo: la storia si rifiltra a ogni frame, e con il peso di un pixel fermo si sfocava prima che i campioni nuovi la sostituissero.
+- **Quando non c'è.** Sopra il 100% ([SSAA](#ssaa)) e mentre una vista del G-buffer è mostrata. La spengono l'[editor](editor.md), dove si guardano i dettagli, le sonde di riflessione di `kay-bake`, e la sandbox con `--frames` o `--resolution`.
+- **`forcedScale`** mostra una scala fissa, per guardarla e per i test.
+- **La prova.** `tests/render/DynamicResolutionTests.cpp` simula GPU diverse e controlla che la scala si fermi senza oscillare; `RendererTests.cpp` che cambiare scala non crei texture; `TaaTests.cpp` che dal 50%, dal 67% e dal 90% l'immagine si avvicini a quella piena, e che la luce in movimento non lasci puntini.
+
+Quanto si allontana l'immagine dal riferimento, l'[SSAA](#ssaa) al 200%: la stanza a 1280×720, radice dell'errore quadratico medio su 255 gradini.
+
+| | 50% | 67% | 75% | TAA al 100% |
+| --- | --- | --- | --- | --- |
+| Camera ferma, stirata | 5,7 | 4,4 | 4,2 | |
+| Camera ferma, con la TAA | 2,5 | 1,9 | 1,9 | 1,6 |
+| Camera in movimento, stirata | 5,6 | 4,4 | 4,1 | |
+| Camera in movimento, con la TAA | 3,8 | 3,2 | 3,0 | 3,6 |
+
+### Costo della risoluzione dinamica
+
+Misurato sulla Radeon di workstation1 il 2 gennaio 2027, come [quello di FXAA](#costo-di-fxaa). Scale fisse, in ms:
+
+| | 100% | 75% | 67% | 50% |
+| --- | --- | --- | --- | --- |
+| Frame della GPU a 1280×720 | 8,5 | 7,2 | 6,5 | 5,5 |
+| Frame della GPU a 1920×1080 | 15,8 | 13,1 | 11,9 | 9,4 |
+| "TAA" a 1920×1080 | 2,9 | 2,8 | 2,8 | 2,8 |
+
+"TAA" e "Tonemap" lavorano sui pixel dello schermo, e non scendono. Scelta automatica, con N luci in più attorno alla camera:
+
+| | Spenta | Accesa | Immagine 3D |
+| --- | --- | --- | --- |
+| 1280×720, 64 luci | 20,8 | 15,0 | 1024×576 |
+| 1920×1080, senza luci in più | 16,0 | 15,7 | 1920×1080 |
+| 1920×1080, 32 luci | 28,2 | 14,2 | 1152×648 |
+| 1920×1080, 64 luci | 45,1 | 15,8 | 960×540 |
+
+- Accesa e al 100% non costa niente di misurabile, né alla GPU né alla CPU.
+- Una GPU che riposa abbassa la sua frequenza e sembra più lenta: con lo schermo spento, a 20 fps, la stanza a 1920×1080 scende all'80% anche se ce la farebbe.
 
 ## L'antialiasing a campioni multipli
 
@@ -1835,7 +1891,7 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Preset di qualità | M17.3 (v0.4) | Oggi ogni impostazione si sceglie da sola |
-| Filtro migliore per la risoluzione ridotta | Con la risoluzione dinamica (M16.4) e gli upscaler (M17) | Oggi l'immagine 3D si stira con un filtro bilineare: la TAA di M6.5 lavora alla risoluzione dell'immagine 3D e non la ingrandisce. La risoluzione dinamica della v0.4 vorrà un upscaling temporale |
+| Upscaler (FSR 3.1, SGSR 2) | M17 | Da M16.4 un'immagine 3D più piccola dello schermo la ingrandisce la TAA; senza la TAA si stira con un filtro bilineare |
 | Streaming delle lightmap e dei riflessi | Se un livello grande lo chiede | Oggi restano sulla GPU per intero: 27 MiB nella stanza |
 | Aliasing della memoria delle temporanee | Quando la memoria lo chiede | Due temporanee che non servono mai insieme potrebbero condividere la memoria; conta sulla Radeon 610M |
 | Riordino dei pass, async compute | Dopo la v0.1 | Oggi i pass girano nell'ordine di dichiarazione, su una sola coda |

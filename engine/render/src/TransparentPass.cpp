@@ -192,9 +192,10 @@ GraphTexture TransparentPass::addPass(RenderGraph& graph, const GBufferTargets& 
     GraphTexture mask;
     if (reactive)
     {
-        mask =
-            graph.createTexture(TransientTextureDesc{targets.size.width, targets.size.height, kReactiveFormat,
-                                                     rhi::TextureUsage::None, "Reactive mask", 1});
+        const platform::Extent2D reserved = graph.reservedSize(targets.hdr);
+        mask = graph.createTexture(TransientTextureDesc{targets.size.width, targets.size.height,
+                                                        kReactiveFormat, rhi::TextureUsage::None,
+                                                        "Reactive mask", 1, reserved.width, reserved.height});
         pass.colorAttachment(mask, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
     }
     ForwardPushConstants shared;

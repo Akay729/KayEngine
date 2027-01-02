@@ -53,6 +53,25 @@ public float4 sampleTexture(uint textureIndex, uint samplerIndex, float2 uv)
     return gTextures[NonUniformResourceIndex(textureIndex)].Sample(gSamplers[samplerIndex], uv);
 }
 
+// The same from a mip level `mipBias` levels coarser, or finer when it is negative.
+public float4 sampleTexture(uint textureIndex, uint samplerIndex, float2 uv, float mipBias)
+{
+    return gTextures[NonUniformResourceIndex(textureIndex)].SampleBias(gSamplers[samplerIndex], uv, mipBias);
+}
+
+// Samples, with a bilinear filter, the top-left part of texture `textureIndex`: `part` of each side
+// (RenderGraph::usedPart), 1 for all of it. `uv` goes from 0 to 1 within that part, and beyond its edge its last
+// texels are repeated, never the undefined ones outside. Mip level 0, so it works in any control flow.
+public float4 samplePart(uint textureIndex, float2 uv, float2 part)
+{
+    let texture = gTextures[NonUniformResourceIndex(textureIndex)];
+    uint width = 0;
+    uint height = 0;
+    texture.GetDimensions(width, height);
+    let last = part - 0.5 / float2(float(width), float(height));
+    return texture.SampleLevel(gSamplers[kSamplerLinearClamp], min(uv * part, last), 0.0);
+}
+
 // Sample `sampleIndex` of texel `texel` of texture `textureIndex`: in gTexturesMultisampled for a texture of
 // more than one sample (`multisampled`), otherwise in gTextures, where only sample 0 exists.
 public float4 loadSample(uint textureIndex, int2 texel, uint sampleIndex, bool multisampled)

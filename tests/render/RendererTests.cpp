@@ -706,6 +706,98 @@ TEST_CASE("render::Renderer: after some frames at 200% the video memory goes bac
     checkNoMessages(*fixture.device);
 }
 
+TEST_CASE("render::Renderer: the dynamic resolution uses a part of the images, and creates none")
+{
+    using kay::render::AntiAliasing;
+    AntiAliasing antiAliasing = AntiAliasing::None;
+    SUBCASE("without antialiasing") {}
+    SUBCASE("MSAA")
+    {
+        antiAliasing = AntiAliasing::Msaa;
+    }
+    SUBCASE("FXAA")
+    {
+        antiAliasing = AntiAliasing::Fxaa;
+    }
+    SUBCASE("SMAA")
+    {
+        antiAliasing = AntiAliasing::Smaa;
+    }
+    SUBCASE("TAA")
+    {
+        antiAliasing = AntiAliasing::Taa;
+    }
+    RendererFixture fixture;
+    fixture.settings.antiAliasing = antiAliasing;
+    fixture.settings.ambientLuminance = 0.5f; // so that the ambient occlusion shows
+    DebugDraw debugDraw;
+    fixture.debugDraw = &debugDraw;
+    TexturePool pool(*fixture.device);
+    FrameResult result;
+    const auto draw = [&]
+    {
+        debugDraw.line(Vec3(-1.0f, -0.4f, 0.0f), Vec3(1.0f, 0.6f, 0.3f), DebugColor{200, 100, 50});
+        RenderGraph graph;
+        const GraphTexture output =
+            graph.importTexture(fixture.output, TextureState::ColorAttachment, "test: output");
+        const std::optional<FrameResult> frame =
+            fixture.renderer->addFrame(graph, {output, {kSize, kSize}}, fixture.view, *fixture.assets,
+                                       fixture.settings, fixture.debugDraw);
+        REQUIRE(frame.has_value());
+        result = *frame;
+        CHECK((fixture.renderer->imageSize() == result.imageSize));
+        return execute(*fixture.device, graph, pool, fixture.output);
+    };
+    // White everywhere: what the smaller images leave outside is the worst there can be.
+    fixture.view.background = Vec3(1000.0f);
+    static_cast<void>(draw());
+    fixture.view.background = Vec3(kBackground[0], kBackground[1], kBackground[2]);
+    CHECK(result.imageSize.width == kSize);
+    const u32 textures = pool.textureCount();
+    const kay::u64 bytes = pool.pixelBytes();
+    std::vector<Pixels> dynamic;
+    constexpr std::array<f32, 3> kScales = {0.5f, 0.75f, 0.9f};
+    for (const f32 scale : kScales)
+    {
+        fixture.settings.dynamicResolution.forcedScale = scale;
+        fixture.view.cameraCut = true; // the TAA starts over
+        dynamic.push_back(draw());
+        CHECK(result.imageSize.width < kSize);
+        CHECK(result.imageSize.width % 2 == 0);
+        CHECK(result.shownSize.width == (antiAliasing == AntiAliasing::Taa ? kSize : result.imageSize.width));
+        CHECK(pool.textureCount() == textures);
+        CHECK(pool.pixelBytes() == bytes);
+    }
+    // The same images as with textures of just that size. The filter of the ambient occlusion repeats other
+    // pixels at the right and bottom edges, and the jitter of the TAA goes on.
+    fixture.settings.dynamicResolution.enabled = false;
+    for (usize i = 0; i < kScales.size() && antiAliasing != AntiAliasing::Taa; ++i)
+    {
+        CAPTURE(kScales[i]);
+        fixture.settings.resolutionScale =
+            static_cast<f32>(2 * std::lround(0.5f * kScales[i] * static_cast<f32>(kSize))) /
+            static_cast<f32>(kSize);
+        const Pixels fixed = draw();
+        u32 different = 0;
+        for (usize byte = 0; byte < fixed.size(); ++byte)
+        {
+            const int difference =
+                std::abs(std::to_integer<int>(fixed[byte]) - std::to_integer<int>(dynamic[i][byte]));
+            different += difference > 1 ? 1u : 0u;
+        }
+        CHECK(different == 0u);
+    }
+    for (const Pixels& pixels : dynamic)
+    {
+        checkPixel(pixels, 0, 0, kBackgroundBytes);
+        checkPixel(pixels, kSize - 1, 0, kBackgroundBytes);
+        checkPixel(pixels, 0, kSize - 1, kBackgroundBytes);
+        checkPixel(pixels, kSize - 1, kSize - 1, kBackgroundBytes);
+    }
+    fixture.debugDraw = nullptr;
+    checkNoMessages(*fixture.device);
+}
+
 TEST_CASE(
     "render::Renderer: the pass Lighting adds the reflected light, and turned off leaves the emitted one")
 {
@@ -1360,10 +1452,11 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA), the six of
     // "LightmapView", the three of "SMAA", the four of "Tonemap" (for the screen and for the image that
     // "FXAA" and "SMAA" filter, from a 3D image as large as the output at most or larger) and those of
-    // "LightClusters", "GBufferView", "FXAA", "DebugDraw" and "TAA": none has changed. Those of "GBuffer"
-    // with more samples, or with the lightmaps, come with the first frame that uses them.
+    // "LightClusters", "GBufferView", "FXAA", "DebugDraw" and "TAA" (two, for a 3D image as large as the
+    // output or smaller): none has changed. Those of "GBuffer" with more samples, or with the lightmaps, come
+    // with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 56);
+    CHECK(result.checked == 57);
     CHECK(result.reloaded == 0);
     // The shader of "GBufferView" changes into another one with the same entry points: that of "Tonemap".
     std::error_code error;
@@ -1371,7 +1464,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 56);
+    CHECK(result.checked == 57);
     CHECK(result.reloaded == 1);
     CHECK(result.failed == 0);
     checkNoMessages(*device);

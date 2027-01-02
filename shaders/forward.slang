@@ -33,8 +33,8 @@ float4 shade(VertexOutput input, bool isFrontFace)
     let lights = pushConstants.lights;
     let frame = draw.frame;
     let material = draw.materials[draw.material];
-    let baseColor = baseColorAt(material, input.uv);
-    let surface = surfaceAt(material, baseColor, input, isFrontFace, draw.flags);
+    let baseColor = baseColorAt(material, input.uv, frame->mipBias);
+    let surface = surfaceAt(material, baseColor, input, isFrontFace, draw.flags, frame->mipBias);
     LitSurface lit;
     lit.position = worldPosition(frame, input.position.xy, input.position.z);
     lit.normal = surface.normal;

@@ -104,7 +104,7 @@ float blockSurface(uint2 pixel, out float2 encodedNormal)
     let frame = pushConstants.frame;
     let size = float2(frame->sceneSize);
     let nearest = gSamplers[kSamplerNearestClamp];
-    let uv = (float2(pixel) + 1.0) / size;
+    let uv = (float2(pixel) + 1.0) / float2(frame->textureSize);
     let gathered = gTextures[pushConstants.depth].Gather(nearest, uv);
     let depths = float4(gathered.w, gathered.z, gathered.x, gathered.y);
     float2 encoded[4];
@@ -178,6 +178,20 @@ float blockSurface(uint2 pixel, out float2 encodedNormal)
 float2 imageSize()
 {
     return float2((pushConstants.frame->sceneSize + pushConstants.scale - 1) / pushConstants.scale);
+}
+
+// The size of the textures that hold such an image (FrameConstants::textureSize).
+float2 imageTextureSize()
+{
+    return float2((pushConstants.frame->textureSize + pushConstants.scale - 1) / pushConstants.scale);
+}
+
+// A corner between four texels of an image of `size` texels, for a gather: itself, unless a texel of the four is
+// outside the image but inside its texture, where it is undefined. Then it is the nearest corner that is all
+// inside. Past the edge of the texture the sampler repeats the last texels by itself.
+float2 cornerInside(float2 corner, float2 size, float2 textureSize)
+{
+    return select(size < textureSize, min(corner, size - 1.0), corner);
 }
 
 // The point psMain computes and the plane of its surface, for the points it looks at.
@@ -386,16 +400,16 @@ void addQuad(inout Window window, float4 visibility, float4 depth, float2 offset
     window.weights += dot(weight, float4(1.0));
 }
 
-// The depth at `texel` of the depth texture `texture`, `size` texels large, and how it changes from a texel to
-// the next on the surface there: on each axis, the smaller of the differences with the two neighbors, since
+// The depth at `texel` of the depth texture `texture`, of which the image takes `size` texels out of
+// `textureSize`, and how it changes from a texel to the next on the surface there: on each axis, the smaller of the differences with the two neighbors, since
 // across an edge the difference is large. The depth of a plane changes linearly across the image (it is the
 // inverse of a distance). At the edges of the image only one neighbor is inside. Two gathers: two blocks of
 // 2 x 2 texels that share the one of `texel`.
-float depthAndSlope(uint texture, float2 texel, float2 size, out float2 slope)
+float depthAndSlope(uint texture, float2 texel, float2 size, float2 textureSize, out float2 slope)
 {
     let nearest = gSamplers[kSamplerNearestClamp];
-    let before = gTextures[texture].Gather(nearest, texel / size);
-    let after = gTextures[texture].Gather(nearest, (texel + 1.0) / size);
+    let before = gTextures[texture].Gather(nearest, texel / textureSize);
+    let after = gTextures[texture].Gather(nearest, (texel + 1.0) / textureSize);
     let depth = before.y;
     static const float kNoNeighbor = 1e9;
     let left = texel.x > 0.0 ? depth - before.x : kNoNeighbor;
@@ -420,8 +434,9 @@ float psFilter(float4 position : SV_Position) : SV_Target0
     let nearest = gSamplers[kSamplerNearestClamp];
     let texel = floor(position.xy);
     let size = imageSize();
+    let textureSize = imageTextureSize();
     Window window;
-    window.depth = depthAndSlope(imageDepth(), texel, size, window.slope);
+    window.depth = depthAndSlope(imageDepth(), texel, size, textureSize, window.slope);
     if (window.depth == 0.0)
     {
         return 1.0; // nothing drawn here
@@ -430,8 +445,11 @@ float psFilter(float4 position : SV_Position) : SV_Target0
     window.weights = 0.0;
     for (int i = 0; i < 4; ++i)
     {
-        let corner = float2(float(i & 1), float(i >> 1)) * 2.0; // between the texels of the block
-        let uv = (texel + corner) / size;
+        // Between the texels of the block.
+        let middle = texel + float2(float(i & 1), float(i >> 1)) * 2.0;
+        let inside = cornerInside(middle, size, textureSize);
+        let corner = inside - texel;
+        let uv = inside / textureSize;
         addQuad(window, gTextures[pushConstants.source].GatherRed(nearest, uv),
                 gTextures[pushConstants.source].GatherGreen(nearest, uv), corner - 1.0);
     }
@@ -466,23 +484,25 @@ float psUpsample(float4 position : SV_Position) : SV_Target0
     let nearest = gSamplers[kSamplerNearestClamp];
     let texel = floor(position.xy);
     var slope: float2;
-    let depth = depthAndSlope(pushConstants.depth, texel, float2(pushConstants.frame->sceneSize), slope);
+    let depth = depthAndSlope(pushConstants.depth, texel, float2(pushConstants.frame->sceneSize),
+                              float2(pushConstants.frame->textureSize), slope);
     if (depth == 0.0)
     {
         return 1.0; // nothing drawn here
     }
     // The pixel of half resolution at the top-left of the pixel, and how far the pixel is from it toward the
     // next one: 0 or 0.5 on each axis.
-    let halfSize = imageSize();
-    let base = floor(texel * 0.5);
-    let between = texel * 0.5 - base;
-    let uv = (base + 1.0) / halfSize; // the corner the four share
+    let textureSize = imageTextureSize();
+    let corner = cornerInside(floor(texel * 0.5) + 1.0, imageSize(), textureSize); // that the four share
+    let base = corner - 1.0;
+    let between = texel * 0.5 - base; // at the edge of the image, up to 1.5: only the last texels count
+    let uv = corner / textureSize;
     let visibility = gTextures[pushConstants.source].GatherRed(nearest, uv);
     let halfDepth = gTextures[pushConstants.halfDepth].GatherRed(nearest, uv);
     // The gathers' texels come in the order (0, 1), (1, 1), (1, 0), (0, 0) from `base`.
     let x = float4(0.0, 1.0, 1.0, 0.0);
     let y = float4(1.0, 1.0, 0.0, 0.0);
-    let area = lerp(1.0 - x, x, between.x) * lerp(1.0 - y, y, between.y);
+    let area = lerp(1.0 - x, x, saturate(between.x)) * lerp(1.0 - y, y, saturate(between.y));
     // Each holds the depth, at the pixel of the G-buffer at twice its position, of the surface of its block.
     let expected = depth + slope.x * (2.0 * (x - between.x)) + slope.y * (2.0 * (y - between.y));
     let weight = area * saturate(1.0 - abs(halfDepth - expected) / (depth * kDepthTolerance));

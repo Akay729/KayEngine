@@ -174,8 +174,8 @@ struct TaaFixture
             }));
         REQUIRE(executed);
         Image image;
-        image.width = frame->imageSize.width;
-        image.height = frame->imageSize.height;
+        image.width = frame->shownSize.width;
+        image.height = frame->shownSize.height;
         const usize pixels = usize{image.width} * image.height;
         std::optional<std::vector<std::byte>> bytes = device->readTexture(graph.texture(frame->image), 0);
         REQUIRE(bytes.has_value());
@@ -266,9 +266,63 @@ TEST_CASE("render::Taa: a still scene converges to the average of the jittered f
     CHECK(antialiased.luminance[0] == doctest::Approx(0.0f));
 }
 
+TEST_CASE("render::Taa: from a smaller 3D image a still scene converges to the one at full resolution")
+{
+    TaaFixture fixture;
+    f32 scale = 0.5f;
+    SUBCASE("half of each side") {}
+    SUBCASE("two thirds")
+    {
+        scale = 0.67f;
+    }
+    SUBCASE("nine tenths")
+    {
+        scale = 0.9f;
+    }
+    // The reference: at full resolution, the average of the jittered frames.
+    fixture.settings.antiAliasing = AntiAliasing::None;
+    fixture.settings.jitter = true;
+    std::vector<f32> reference(usize{kSize} * kSize, 0.0f);
+    for (u32 frame = 0; frame < kay::render::kJitterSampleCount; ++frame)
+    {
+        const Image image = fixture.draw();
+        for (usize i = 0; i < reference.size(); ++i)
+        {
+            reference[i] += image.luminance[i] / static_cast<f32>(kay::render::kJitterSampleCount);
+        }
+    }
+    fixture.settings.jitter = false;
+    const f32 jaggedError = meanDifference(fixture.draw().luminance, reference);
+    fixture.settings.antiAliasing = AntiAliasing::Taa;
+    fixture.settings.resolutionScale = scale;
+    const Image first = fixture.draw(); // stretched: nothing to blend yet
+    REQUIRE(first.luminance.size() == reference.size());
+    const f32 stretchedError = meanDifference(first.luminance, reference);
+    Image upscaled;
+    for (u32 frame = 0; frame < 96; ++frame)
+    {
+        upscaled = fixture.draw();
+    }
+    const f32 upscaledError = meanDifference(upscaled.luminance, reference);
+    CAPTURE(scale);
+    CAPTURE(jaggedError);
+    CAPTURE(stretchedError);
+    CAPTURE(upscaledError);
+    CHECK(stretchedError > 1e-3f);
+    CHECK(upscaledError < 0.5f * stretchedError);
+    // Better than the full resolution without antialiasing.
+    CHECK(upscaledError < (scale > 0.5f ? 0.7f : 1.0f) * jaggedError);
+    CHECK(upscaled.luminance[0] == doctest::Approx(0.0f));
+}
+
 TEST_CASE("render::Taa: a cube that moves over a still background leaves no trail")
 {
     TaaFixture fixture;
+    SUBCASE("at full resolution") {}
+    SUBCASE("from half of it")
+    {
+        fixture.settings.resolutionScale = 0.5f;
+    }
     fixture.view.background = Vec3(0.2f);
     // A cube half a meter wide, square to the camera, moving right by 4 cm a frame: about 1.5 pixels.
     const f32 step = 0.04f;
@@ -316,6 +370,73 @@ TEST_CASE("render::Taa: a cube that moves over a still background leaves no trai
     CAPTURE(last);
     CAPTURE(worst);
     CHECK(worst < 0.05f * (cubeLight - background));
+}
+
+TEST_CASE("render::Taa: a light that moves over a still wall leaves no dots behind it")
+{
+    // The edge of a shadow, or of a light, looks for a frame like a detail thinner than a pixel where it
+    // makes a step. The lock kept the history of those pixels for 16 frames: dots behind the edge, as dark as
+    // the shadow or as bright as the light.
+    TaaFixture fixture;
+    SUBCASE("at full resolution") {}
+    SUBCASE("from two thirds of it")
+    {
+        fixture.settings.resolutionScale = 0.67f;
+    }
+    SUBCASE("from half of it")
+    {
+        fixture.settings.resolutionScale = 0.5f;
+    }
+    // The front of a large cube fills the image, and a spot without a soft edge draws a disk on it.
+    fixture.view.instances[0] =
+        kay::render::RenderInstance{fixture.cube, glm::scale(Mat4(1.0f), Vec3(8.0f, 8.0f, 0.1f))};
+    kay::render::RenderLight spot;
+    spot.type = kay::assets::LightType::Spot;
+    spot.position = Vec3(-0.6f, 0.0f, 3.0f);
+    spot.intensity = 100.0f;
+    spot.outerConeAngle = kay::math::radians(12.0f);
+    spot.innerConeAngle = kay::math::radians(11.9f);
+    fixture.view.lights.push_back(spot);
+    Image image;
+    for (u32 frame = 0; frame < 40; ++frame)
+    {
+        // About 1.5 pixels a frame, and a little up.
+        fixture.view.lights[0].position += Vec3(0.02f, 0.005f, 0.0f);
+        image = fixture.draw();
+    }
+    // The same place without a history: the disk as it is now.
+    fixture.view.cameraCut = true;
+    const Image reference = fixture.draw();
+    const auto [dark, bright] = std::ranges::minmax(reference.luminance);
+    CHECK(bright > 2.0f * dark);
+    // Away from the edge of the disk, which the two draw differently: no pixel with a light between the two.
+    const std::array<f32, 2> center =
+        fixture.pixelOf(fixture.view.lights[0].position * Vec3(1.0f, 1.0f, 0.0f));
+    const f32 radius = (3.0f - 0.05f) * std::tan(spot.outerConeAngle);
+    const f32 edge = fixture.pixelOf(fixture.view.lights[0].position * Vec3(1.0f, 1.0f, 0.0f) +
+                                     Vec3(radius, 0.0f, 0.05f))[0] -
+                     center[0];
+    u32 dots = 0;
+    u32 checked = 0;
+    for (u32 y = 0; y < kSize; ++y)
+    {
+        for (u32 x = 0; x < kSize; ++x)
+        {
+            const f32 distance =
+                std::hypot(static_cast<f32>(x) + 0.5f - center[0], static_cast<f32>(y) + 0.5f - center[1]);
+            if (std::abs(distance - edge) < 7.0f)
+            {
+                continue;
+            }
+            const usize i = usize{y} * kSize + x;
+            ++checked;
+            dots += std::abs(image.luminance[i] - reference.luminance[i]) > 0.25f * (bright - dark) ? 1u : 0u;
+        }
+    }
+    CAPTURE(edge);
+    CAPTURE(checked);
+    CHECK(checked > kSize * kSize / 2);
+    CHECK(dots == 0u);
 }
 
 TEST_CASE("render::Taa: a still cube seen from a camera that moves looks as a cube that moves the other way")
@@ -474,13 +595,22 @@ TEST_CASE("render::Taa: a new size, a cut, a view or the TAA turned off start th
     CHECK(frames() == 1u);
     CHECK(frames() == 2u);
     CHECK(frames() == 3u);
-    SUBCASE("a smaller 3D image")
+    SUBCASE("a larger 3D image")
     {
-        fixture.settings.resolutionScale = 0.5f;
+        fixture.settings.resolutionScale = 2.0f;
         CHECK(frames() == 1u);
         CHECK(frames() == 2u);
         fixture.settings.resolutionScale = 1.0f;
         CHECK(frames() == 1u);
+    }
+    SUBCASE("but not a smaller one, which the TAA brings to the same output")
+    {
+        fixture.settings.resolutionScale = 0.5f;
+        CHECK(frames() == 4u);
+        fixture.settings.resolutionScale = 0.7f;
+        CHECK(frames() == 5u);
+        fixture.settings.resolutionScale = 1.0f;
+        CHECK(frames() == 6u);
     }
     SUBCASE("a cut of the camera")
     {

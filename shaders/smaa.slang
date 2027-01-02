@@ -16,8 +16,8 @@
 
 import common.bindless;
 
-// Scalar layout, 52 bytes: areaTexture at 16, overlayTexture at 32, threshold at 36, maxSearchSteps at 40,
-// maxDiagonalSteps at 44, cornerRounding at 48. Mirrored by SmaaPushConstants in engine/render/src/GpuTypes.h.
+// Scalar layout, 60 bytes: areaTexture at 16, overlayTexture at 32, threshold at 36, maxSearchSteps at 40,
+// maxDiagonalSteps at 44, cornerRounding at 48, overlayPart at 52. Mirrored by SmaaPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
     float2 texelSize; // 1 / the size of the image
@@ -34,6 +34,7 @@ struct PushConstants
     int maxSearchSteps;    // along an edge, of two pixels each
     int maxDiagonalSteps;  // along a diagonal, of one pixel; 0: no search for the diagonals
     float cornerRounding;  // 0 keeps the corners as sharp as it can, 100 rounds them as any other edge
+    float2 overlayPart;    // as in tonemap.slang
 };
 
 [[vk::push_constant]]
@@ -165,7 +166,7 @@ float4 psBlend(BlendVertex input) : SV_Target0
             .rgb;
     if (pushConstants.overlayTexture != kNoTexture)
     {
-        let overlay = sampleLevelZero(pushConstants.overlayTexture, input.uv);
+        let overlay = samplePart(pushConstants.overlayTexture, input.uv, pushConstants.overlayPart);
         color = color * (1.0 - overlay.a) + overlay.rgb;
     }
     return float4(color, 1.0);

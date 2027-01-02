@@ -137,9 +137,11 @@ void TonemapPass::addPass(RenderGraph& graph, GraphTexture source, platform::Ext
              pipeline = larger ? m_reducePipeline : m_pipeline](rhi::CommandList& commands) mutable
             {
                 constants.sourceTexture = device->textureIndex(graph.texture(source));
+                constants.sourcePart = graph.usedPart(source);
                 if (overlay.isValid())
                 {
                     constants.overlayTexture = device->textureIndex(graph.texture(overlay));
+                    constants.overlayPart = graph.usedPart(overlay);
                 }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);

@@ -46,20 +46,20 @@ public struct Surface
 };
 
 // The base color of a material, with how opaque it is in alpha. On its own, because a material can discard a
-// fragment by its alpha, and the rest is then for nothing.
-public float4 baseColorAt(Material material, float2 uv)
+// fragment by its alpha, and the rest is then for nothing. `mipBias` is FrameConstants::mipBias.
+public float4 baseColorAt(Material material, float2 uv, float mipBias)
 {
     var baseColor = material.baseColorFactor;
     if (material.baseColorTexture != kNoTexture)
     {
-        baseColor *= sampleTexture(material.baseColorTexture, kSamplerLinearRepeat, uv);
+        baseColor *= sampleTexture(material.baseColorTexture, kSamplerLinearRepeat, uv, mipBias);
     }
     return baseColor;
 }
 
 // The surface of a fragment, whose base color is `baseColor`. `drawFlags` are DrawConstants::flags.
 public Surface surfaceAt(Material material, float4 baseColor, VertexOutput input, bool isFrontFace,
-                         uint drawFlags)
+                         uint drawFlags, float mipBias)
 {
     // A mirroring transform turns the winding: the faces the camera sees are clockwise, and the handedness
     // of the tangent space flips with it.
@@ -79,7 +79,7 @@ public Surface surfaceAt(Material material, float4 baseColor, VertexOutput input
         let bitangent = cross(normal, tangent) * handedness;
         // The cooked normal maps have x and y only (BC5): z follows from them, before the scale, which glTF
         // applies to x and y alone.
-        let xy = sampleTexture(material.normalTexture, kSamplerLinearRepeat, input.uv).xy * 2.0 - 1.0;
+        let xy = sampleTexture(material.normalTexture, kSamplerLinearRepeat, input.uv, mipBias).xy * 2.0 - 1.0;
         let z = sqrt(saturate(1.0 - dot(xy, xy)));
         let scaled = xy * material.normalScale;
         normal = normalize(tangent * scaled.x + bitangent * scaled.y + normal * z);
@@ -89,20 +89,20 @@ public Surface surfaceAt(Material material, float4 baseColor, VertexOutput input
     var metallic = material.metallicFactor;
     if (material.metallicRoughnessTexture != kNoTexture)
     {
-        let sample = sampleTexture(material.metallicRoughnessTexture, kSamplerLinearRepeat, input.uv);
+        let sample = sampleTexture(material.metallicRoughnessTexture, kSamplerLinearRepeat, input.uv, mipBias);
         roughness *= sample.g;
         metallic *= sample.b;
     }
     var occlusion = 1.0;
     if (material.occlusionTexture != kNoTexture)
     {
-        let sample = sampleTexture(material.occlusionTexture, kSamplerLinearRepeat, input.uv).r;
+        let sample = sampleTexture(material.occlusionTexture, kSamplerLinearRepeat, input.uv, mipBias).r;
         occlusion = lerp(1.0, sample, material.occlusionStrength);
     }
     var emissive = material.emissive;
     if (material.emissiveTexture != kNoTexture)
     {
-        emissive *= sampleTexture(material.emissiveTexture, kSamplerLinearRepeat, input.uv).rgb;
+        emissive *= sampleTexture(material.emissiveTexture, kSamplerLinearRepeat, input.uv, mipBias).rgb;
     }
 
     Surface surface;

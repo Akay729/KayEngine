@@ -136,7 +136,7 @@ GBufferOutput shade(MeshVertexOutput mesh, bool isFrontFace, uint sampleMask, ui
 {
     let input = mesh.surface;
     let material = pushConstants.draw.materials[pushConstants.draw.material];
-    let baseColor = baseColorAt(material, input.uv);
+    let baseColor = baseColorAt(material, input.uv, pushConstants.draw.frame->mipBias);
     coverage = 0xFFFFFFFF;
     if (cut == kCutDiscard && baseColor.a < material.alphaCutoff)
     {
@@ -151,7 +151,8 @@ GBufferOutput shade(MeshVertexOutput mesh, bool isFrontFace, uint sampleMask, ui
         }
     }
 
-    let surface = surfaceAt(material, baseColor, input, isFrontFace, pushConstants.draw.flags);
+    let surface = surfaceAt(material, baseColor, input, isFrontFace, pushConstants.draw.flags,
+                             pushConstants.draw.frame->mipBias);
     GBufferOutput output;
     output.albedo = float4(surface.baseColor, surface.occlusion);
     output.normal = octahedralEncode(surface.normal);

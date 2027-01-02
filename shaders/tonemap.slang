@@ -16,8 +16,9 @@ import common.bindless;
 import common.exposure;
 import common.tonemap;
 
-// Scalar layout, 52 bytes: automaticExposure at 0, sourceTexture at 8, exposure at 12, tonemapper at 16,
-// dithering at 20, overlayTexture at 24, sharpness at 28, storeLuma at 32, sourceSize at 36, outputSize at 44.
+// Scalar layout, 68 bytes: automaticExposure at 0, sourceTexture at 8, exposure at 12, tonemapper at 16,
+// dithering at 20, overlayTexture at 24, sharpness at 28, storeLuma at 32, sourceSize at 36, outputSize at 44,
+// sourcePart at 52, overlayPart at 60.
 // Mirrored by TonemapPushConstants in engine/render/src/GpuTypes.h.
 struct PushConstants
 {
@@ -35,6 +36,8 @@ struct PushConstants
     uint storeLuma;  // 1: the alpha gets the luma of the color, for the filters that look for edges
     float2 sourceSize; // in pixels
     float2 outputSize;
+    float2 sourcePart; // of the textures that hold them, what the images take (samplePart)
+    float2 overlayPart;
 };
 
 [[vk::push_constant]]
@@ -63,16 +66,22 @@ VertexOutput vsMain(uint vertexId : SV_VertexID)
     return output;
 }
 
+// The image to show, stretched with a bilinear filter.
+float3 sampleSource(float2 uv)
+{
+    return samplePart(pushConstants.sourceTexture, uv, pushConstants.sourcePart).rgb;
+}
+
 // Sharpens the image the TAA has blended (render::TonemapParams::sharpness): the color moves away from the
 // average of its four neighbors, one texel of the source away or one pixel of the output, the larger of the two,
 // but not beyond the darkest and the brightest of the five, which would draw halos along the edges.
 float3 sharpen(float3 center, float2 uv)
 {
     let texel = 1.0 / min(pushConstants.sourceSize, pushConstants.outputSize);
-    let north = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv - float2(0.0, texel.y)).rgb;
-    let south = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv + float2(0.0, texel.y)).rgb;
-    let west = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv - float2(texel.x, 0.0)).rgb;
-    let east = sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, uv + float2(texel.x, 0.0)).rgb;
+    let north = sampleSource(uv - float2(0.0, texel.y));
+    let south = sampleSource(uv + float2(0.0, texel.y));
+    let west = sampleSource(uv - float2(texel.x, 0.0));
+    let east = sampleSource(uv + float2(texel.x, 0.0));
     let lowest = min(center, min(min(north, south), min(west, east)));
     let highest = max(center, max(max(north, south), max(west, east)));
     let neighbors = 0.25 * (north + south + west + east);
@@ -155,7 +164,7 @@ float4 finish(float3 linearColor, VertexOutput input)
     // none, so its colors are already multiplied by their alpha, stretched too.
     if (pushConstants.overlayTexture != kNoTexture)
     {
-        let overlay = sampleTexture(pushConstants.overlayTexture, kSamplerLinearClamp, input.uv);
+        let overlay = samplePart(pushConstants.overlayTexture, input.uv, pushConstants.overlayPart);
         color = color * (1.0 - overlay.a) + overlay.rgb;
     }
     // The root is close to the curve of sRGB: equal steps of luma look about equally large.
@@ -168,7 +177,7 @@ float4 finish(float3 linearColor, VertexOutput input)
 [shader("fragment")]
 float4 psMain(VertexOutput input) : SV_Target0
 {
-    return finish(sampleTexture(pushConstants.sourceTexture, kSamplerLinearClamp, input.uv).rgb, input);
+    return finish(sampleSource(input.uv), input);
 }
 
 // The image is larger than the output.

@@ -205,8 +205,8 @@ constexpr const char* kUsage =
     "                   [--loading "
     "stream|wait]\n"
     "                   [--watch on|off] [--frames N]\n"
-    "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT] [--view "
-    "NAME]\n"
+    "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT]\n"
+    "                   [--dynamic-resolution on|off] [--view NAME]\n"
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
     "NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
@@ -255,8 +255,13 @@ constexpr const char* kUsage =
     "                  down, as KWin does while the screen is shared\n"
     "  --no-interface  start with the ImGui interface hidden, as after F1\n"
     "  --resolution PERCENT\n"
-    "                  draw the 3D image at PERCENT of each side of the window, from 25 to 100 (default\n"
-    "                  100); the debug panel changes it too\n"
+    "                  draw the 3D image at PERCENT of each side of the window, from 25 to 200 (default\n"
+    "                  100); above 100 every pixel is the average of more than one (SSAA). The debug\n"
+    "                  panel changes it too\n"
+    "  --dynamic-resolution on|off\n"
+    "                  make the 3D image smaller, down to half of each side, when the GPU does not draw\n"
+    "                  60 frames per second, and larger again when it does: on by default, off with\n"
+    "                  --frames and with --resolution, which is then the largest size\n"
     "  --view NAME     show a target of the G-buffer instead of the final image: final (default), albedo,\n"
     "                  map-occlusion, ambient-occlusion, normal, roughness, metallic, depth, shadow-map,\n"
     "                  velocity, msaa-edges (in red the pixels whose samples the MSAA computes one by one),\n"
@@ -449,7 +454,8 @@ struct Options
     // --loading: whether a cooked scene loads while the frames go on, or before the first. Without it, only
     // without --frames: a measurement or a capture is of the whole scene.
     std::optional<bool> streamScene;
-    std::optional<bool> watchContent; // --watch: without it, only without --frames
+    std::optional<bool> dynamicResolution; // --dynamic-resolution: without it, off with a fixed resolution
+    std::optional<bool> watchContent;      // --watch: without it, only without --frames
     std::optional<CameraStart> camera;
     std::optional<CameraMove> cameraMove;
     std::optional<PlayerView> player;       // --player
@@ -890,6 +896,17 @@ template <usize Size>
                 return std::nullopt;
             }
             options.streamScene = value == "stream";
+            continue;
+        }
+        if (argument == "--dynamic-resolution")
+        {
+            const std::string_view value = i + 1 < argc ? argv[++i] : "";
+            if (value != "on" && value != "off")
+            {
+                std::fputs("kay-sandbox: --dynamic-resolution needs 'on' or 'off'\n", stderr);
+                return std::nullopt;
+            }
+            options.dynamicResolution = value == "on";
             continue;
         }
         if (argument == "--watch")
@@ -1370,6 +1387,12 @@ void applyOptions(const Options& options, RenderSettings& settings)
     if (options.resolutionPercent)
     {
         settings.resolutionScale = static_cast<f32>(*options.resolutionPercent) / 100.0f;
+    }
+    // A program that ends by itself measures, or takes a capture: its images are always the same.
+    if (options.dynamicResolution || options.resolutionPercent ||
+        options.frameLimit != std::numeric_limits<u64>::max())
+    {
+        settings.dynamicResolution.enabled = options.dynamicResolution.value_or(false);
     }
     apply(options.view, settings.gbufferView);
     apply(options.exposureMode, settings.exposure.mode);
@@ -2034,7 +2057,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 imgui->beginFrame(input, {window->size(), window->pixelSize(),
                                           static_cast<f32>(imguiStopwatch.elapsedSeconds()), !mouseHeld});
                 imguiStopwatch.reset();
-                panel.draw(*device, settings, renderer->exposure());
+                panel.draw(*device, settings, renderer->exposure(), renderer->imageSize());
                 if (ImGui::Begin(DebugPanel::kWindowName))
                 {
                     ImGui::TextUnformatted(sceneLabel.c_str());
@@ -2351,6 +2374,12 @@ void applyOptions(const Options& options, RenderSettings& settings)
     if (settings.antiAliasing == AntiAliasing::Msaa)
     {
         kay::logInfo("MSAA: {} samples per pixel", renderer->msaaSamples());
+    }
+    if (settings.hasDynamicResolution())
+    {
+        const Extent2D size = renderer->imageSize();
+        kay::logInfo("Dynamic resolution: the last 3D image was {}x{}, for {} fps", size.width, size.height,
+                     settings.dynamicResolution.targetFrameRate);
     }
     device->waitIdle();
     // --capture: the image of the last frame, which the texture pool still holds.

@@ -140,11 +140,12 @@ GraphTexture LightmapViewPass::addPass(RenderGraph& graph, const FrameGeometry& 
     {
         geometry.partsInside(assets, params.frustum, params.detail, impl.visible, PartGroup::Opaque);
     }
-    const GraphTexture image = graph.createTexture(TransientTextureDesc{
-        params.size.width, params.size.height, kGBufferHdrFormat, params.extraUsage, "Lightmap view", 1});
-    const GraphTexture depth =
-        graph.createTexture(TransientTextureDesc{params.size.width, params.size.height, rhi::Format::D32Float,
-                                                 rhi::TextureUsage::None, "Lightmap view, depth", 1});
+    const GraphTexture image = graph.createTexture(
+        TransientTextureDesc{params.size.width, params.size.height, kGBufferHdrFormat, params.extraUsage,
+                             "Lightmap view", 1, params.reserved.width, params.reserved.height});
+    const GraphTexture depth = graph.createTexture(TransientTextureDesc{
+        params.size.width, params.size.height, rhi::Format::D32Float, rhi::TextureUsage::None,
+        "Lightmap view, depth", 1, params.reserved.width, params.reserved.height});
     PassBuilder pass = graph.addPass(kName);
     pass.colorAttachment(image, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 1.0f})
         .depthAttachment(depth, rhi::LoadOp::Clear);

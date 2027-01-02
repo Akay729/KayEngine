@@ -71,15 +71,19 @@ public:
     void setSystemMemory(std::span<const SystemMemoryPart> parts);
     // Draws the panel, after ImGuiRenderer::beginFrame and before addPass. Its controls write `settings`:
     // the code that builds the frame reads them, and applyDeviceSettings passes vsync and anisotropy on.
-    // `exposure` is the exposure value in use, shown next to its settings: Renderer::exposure.
+    // `exposure` is the exposure value in use, shown next to its settings: Renderer::exposure. `imageSize` is
+    // the size of the 3D image (Renderer::imageSize), which the dynamic resolution changes; without it, the
+    // one that the settings ask for.
     void draw(const rhi::Device& device, RenderSettings& settings,
-              const std::optional<ExposureReading>& exposure = std::nullopt);
+              const std::optional<ExposureReading>& exposure = std::nullopt,
+              platform::Extent2D imageSize = {});
 
 private:
     void drawFrameFigures();
     void drawFrameHistory();
     void drawPasses(RenderSettings& settings);
-    void drawSettings(const rhi::Device& device, RenderSettings& settings);
+    void drawSettings(const rhi::Device& device, RenderSettings& settings, platform::Extent2D imageSize);
+    void drawResolution(const rhi::Device& device, RenderSettings& settings, platform::Extent2D imageSize);
     void drawExposure(RenderSettings& settings, const std::optional<ExposureReading>& exposure);
     void drawMemory();
     void drawGpu(const rhi::Device& device);
@@ -94,6 +98,11 @@ private:
         u32 lateFor60Fps = 0;
         u32 lateFor30Fps = 0;
     };
+
+    // The height of the 3D image in the last frames drawn, in percent of the output's: a ring.
+    static constexpr u32 kScaleHistory = 240;
+    std::array<f32, kScaleHistory> m_scales{};
+    u32 m_nextScale = 0;
 
     TimingAverages m_averages;
     FrameFigures m_figures;

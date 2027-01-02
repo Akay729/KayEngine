@@ -111,6 +111,23 @@ TEST_CASE("render::RenderGraph: a read waits for the write before it, but not fo
     CHECK(named.atEnd().empty());
 }
 
+TEST_CASE("render::RenderGraph: a temporary texture may reserve more than it uses")
+{
+    RenderGraph graph;
+    const GraphTexture whole =
+        graph.createTexture(TransientTextureDesc{64, 32, Format::Rgba8Unorm, TextureUsage::None, "Whole", 1});
+    CHECK(graph.reservedSize(whole).width == 64u);
+    CHECK(graph.reservedSize(whole).height == 32u);
+    CHECK((graph.usedPart(whole) == std::array<kay::f32, 2>{1.0f, 1.0f}));
+    const GraphTexture part = graph.createTexture(
+        TransientTextureDesc{64, 32, Format::Rgba8Unorm, TextureUsage::None, "Part", 1, 128, 128});
+    CHECK(graph.reservedSize(part).width == 128u);
+    CHECK((graph.usedPart(part) == std::array<kay::f32, 2>{0.5f, 0.25f}));
+    const GraphTexture imported =
+        graph.importTexture(TextureHandle::fromParts(3, 1), TextureState::ShaderRead, "Imported");
+    CHECK((graph.usedPart(imported) == std::array<kay::f32, 2>{1.0f, 1.0f}));
+}
+
 TEST_CASE("render::RenderGraph: a write waits for the read and for the write before it")
 {
     NamedGraph named;

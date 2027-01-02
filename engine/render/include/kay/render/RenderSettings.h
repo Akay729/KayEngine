@@ -305,6 +305,26 @@ struct LightClusterSettings
     u32 maxLights = 64;
 };
 
+// The 3D image gets smaller when the GPU does not keep up, and larger again when it does
+// (render::DynamicResolution): what changes is how sharp the image is, and not how smoothly it moves. A value
+// outside its range is brought back into it.
+struct DynamicResolutionSettings
+{
+    static constexpr f32 kMinScale = 0.5f;
+    static constexpr f32 kMinFrameRate = 20.0f;
+    static constexpr f32 kMaxFrameRate = 360.0f;
+
+    // It works up to RenderSettings::resolutionScale: with a value above 1, which asks for supersampling, it
+    // stays off, as it does while a view of the G-buffer is shown.
+    bool enabled = true;
+    // How far down it goes, as a fraction of each side of the output, between kMinScale and 1.
+    f32 minScale = kMinScale;
+    // The frames per second that the GPU should be able to draw, between kMinFrameRate and kMaxFrameRate.
+    f32 targetFrameRate = 60.0f;
+    // To look at one scale and to test it: 0, or the scale in place of the one that the times ask for.
+    f32 forcedScale = 0.0f;
+};
+
 // The settings of the temporal antialiasing (AntiAliasing::Taa). A value outside its range is brought back
 // into it.
 struct TaaSettings
@@ -436,6 +456,7 @@ struct RenderSettings
     // the output. Above 1 it shades more, and the pass "Tonemap" averages them: it is supersampling, or SSAA,
     // the best image and the most expensive, which goes together with every value of antiAliasing.
     f32 resolutionScale = 1.0f;
+    DynamicResolutionSettings dynamicResolution;
     // The passes that can be turned off, in the order they were declared.
     std::vector<PassSwitch> passes;
     // Leaves out the parts of the meshes that are all outside the camera's view. The image is the same
@@ -510,6 +531,10 @@ struct RenderSettings
     // Size of the 3D image for an output of `output` pixels: each side times resolutionScale (clamped between
     // kMinResolutionScale and kMaxResolutionScale), rounded, and at least 1 pixel.
     [[nodiscard]] platform::Extent2D sceneExtent(platform::Extent2D output) const;
+
+    // Whether the size of the 3D image changes from frame to frame: then it is sceneExtent at most
+    // (Renderer::imageSize gives that of the last frame).
+    [[nodiscard]] bool hasDynamicResolution() const;
 
     // The frame-rate limit for rhi::Device::setFrameRateLimit, in frames per second; 0 for none.
     // `displayRefreshRate` is platform::Window::displayRefreshRate: 0 when unknown, and then Display gives no

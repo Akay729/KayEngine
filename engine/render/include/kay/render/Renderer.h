@@ -70,8 +70,13 @@ struct FrameResult
     // colors. A texture of the graph: RenderGraph::texture gives it after execute, for example to read it
     // back.
     GraphTexture image;
-    // The size of the 3D image and of the G-buffer: RenderSettings::sceneExtent of the output.
+    // The size of the 3D image and of the G-buffer: RenderSettings::sceneExtent of the output, or less when
+    // the resolution is dynamic (RenderSettings::hasDynamicResolution).
     platform::Extent2D imageSize;
+    // The size of `image`: imageSize, or that of the output when the TAA has brought a smaller 3D image to
+    // it. The textures of the graph may be larger than either, and hold them in their top-left corner
+    // (RenderGraph::usedPart).
+    platform::Extent2D shownSize;
     // With RendererDesc::capture, the final image as the pass "Tonemap" draws it onto the output: as large as
     // the output, in kCaptureFormat, and it can be read back. Invalid without.
     GraphTexture capture;
@@ -96,13 +101,13 @@ struct FrameResult
 // "GBuffer" has read, where a surface has one; "Transparent" draws the transparent
 // surfaces over it, with the same lights; "Exposure" measures hdr, when the
 // settings ask for the automatic exposure; "Tonemap" brings hdr onto the output with the exposure and the
-// tonemapping curve, stretching it when it is smaller. When the settings ask for a target of the G-buffer, or
-// for the ambient occlusion, "GBufferView" draws it and takes the place of "Exposure": "Tonemap" then shows
-// that image as it is. When the program gives a DebugDraw with lines, "DebugDraw" draws them before
-// "Tonemap", which lays them over the final image. "Shadow" draws the shadow map of a spot light before
-// "Lighting". The antialiasing is "TAA", between "Transparent" and "Exposure", or the MSAA: a G-buffer with
-// more samples per pixel, which "GBuffer" resolves and "Lighting" reads sample by sample on the edges.
-// Renderer::pick adds "Picking" and "PickingRead" to one frame.
+// tonemapping curve, stretching it when it is smaller and averaging it when it is larger. When the settings
+// ask for a target of the G-buffer, or for the ambient occlusion, "GBufferView" draws it and takes the place
+// of "Exposure": "Tonemap" then shows that image as it is. When the program gives a DebugDraw with lines,
+// "DebugDraw" draws them before "Tonemap", which lays them over the final image. "Shadow" draws the shadow
+// map of a spot light before "Lighting". The antialiasing is "TAA", between "Transparent" and "Exposure", or
+// the MSAA: a G-buffer with more samples per pixel, which "GBuffer" resolves and "Lighting" reads sample by
+// sample on the edges. Renderer::pick adds "Picking" and "PickingRead" to one frame.
 class Renderer
 {
 public:
@@ -149,6 +154,9 @@ public:
     // later. Another question before then takes the place of the one that is waiting for a frame. It adds the
     // passes "Picking" and "PickingRead" to that frame alone. With RendererDesc::picking only (assert).
     void pick(const math::Vec2& position);
+    // The size of the 3D image of the last addFrame (FrameResult::imageSize), which the dynamic resolution
+    // changes.
+    [[nodiscard]] platform::Extent2D imageSize() const;
     [[nodiscard]] std::optional<PickResult> takePick();
 
     // About the last addFrame: the draw calls of the pass "GBuffer", one for each part of a mesh; the parts

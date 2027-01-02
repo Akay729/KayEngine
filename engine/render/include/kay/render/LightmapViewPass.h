@@ -37,6 +37,7 @@ struct LightmapViewParams
 {
     math::Mat4 clipFromWorld{1.0f}; // the camera's view and projection, with reversed Z
     platform::Extent2D size;        // of the image
+    platform::Extent2D reserved;    // of its texture, when it is larger (TransientTextureDesc::reservedWidth)
     bool drawInstances = true;      // false: the image is black
     // As for GBufferPassParams: nullopt draws every part, and all of its triangles.
     std::optional<math::Frustum> frustum;

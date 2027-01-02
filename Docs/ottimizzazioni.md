@@ -73,6 +73,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Livelli di dettaglio](#livelli-di-dettaglio-delle-mesh) | "Shadow" | Fatti in M8.2; altri 0,25 ms con livelli apposta per la shadow map | Piccolo | Quando si vuole |
 | [Occlusione ambientale](#occlusione-ambientale) | I pass del GTAO | Le soluzioni 1 e 3 fatte in M7.0 (metà del costo a 1080p sulla 610M); restano la 2, la 5 e la 6 | Da piccolo a medio | Quando si vuole |
 | [Gli antialiasing dell'immagine finita e l'SSAA](#gli-antialiasing-dellimmagine-finita-e-lssaa) | "SmaaWeights", "SMAA", "Tonemap" con l'SSAA | Da misurare: fino a mezzo millisecondo con SMAA a 1280×720 | Medio | Deciso: dopo le tappe |
+| [La TAA in movimento](#la-taa-in-movimento) | La nitidezza dell'immagine mentre si cammina | Un quarto dell'errore in meno, a costo zero | Piccolo | Da decidere |
 | [Il pass della TAA](#il-pass-della-taa) | "TAA", soprattutto sulla 610M | Una parte dei 2,3–2,6 ms che il pass costa sulla 610M dopo il passaggio al compute | Medio | Quando si vuole |
 | [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 2,6–2,8 ms sulla 610M, 0,19 sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.5 |
 | [Texture compresse](#texture-compresse) | Memoria video, banda | Fatte in M8.3: le texture della stanza da 144 a 88 MiB, con quattro volte i pixel | Piccolo: i preset | M17.3 |
@@ -423,6 +424,21 @@ Misurato senza display, 600 frame, mediana di due prove, dalla camera rivolta al
 **Guadagno.** Da misurare: la prima soluzione può dimezzare i calcoli dei colori. **Come controllarlo:** i test di `render::Taa` passano con le stesse soglie, la cattura della stanza con la TAA cambia di pochissimo (la differenza media sotto 1 su 255) e il tremolio, misurato come in [Il tremolio della TAA](#il-tremolio-della-taa), non cresce.
 
 **Lo sharpening in "Tonemap".** Sulla 610M a 1920×1080 (16 dicembre 2026, a batteria) "Tonemap" costa 1,55 ms con la TAA e 0,69 senza: lo sharpening ne vale circa 0,87, per le sue 4 letture `Rgba16Float` in più per pixel, con la 610M limitata dalle letture delle texture. Leggere con il campionamento nearest invece del bilineare non cambia nulla (1,61 ms). Le strade possibili: lo sharpening sulla sola luminanza, con un'immagine `R16Float` della luminanza scritta dalla TAA e due `Gather` (stimato: metà del costo, ma l'immagine cambia un poco), oppure uno sharpening più debole o spento nel preset delle GPU deboli (M17.3).
+
+### La TAA in movimento
+
+**Proposta, da decidere.** Il progetto ha lasciato la TAA fuori dalle ottimizzazioni degli antialiasing (1º gennaio 2027), quindi qui non è cambiato niente. Scrivendo la [risoluzione dinamica](Moduli/render.md#la-risoluzione-dinamica) è venuto fuori che in movimento l'immagine piena è più lontana dal riferimento di quella ingrandita dal 67%.
+
+La causa è il peso del frame nuovo, 5%: in movimento la storia si rifiltra a ogni frame e si sfoca prima che i campioni nuovi la sostituiscano. Pesandolo di più solo dove qualcosa si muove (`currentWeight` in `csMain`), con la stanza a 1280×720 e la camera che cammina, contro l'SSAA al 200%:
+
+| Peso in movimento | Errore, su 255 gradini | Tremolio tra due frame |
+| --- | --- | --- |
+| 5%, oggi | 3,63 | 3,67 |
+| 10% | 3,09 | 3,38 |
+| 20% | 2,66 | 3,14 |
+| 40% | 2,54 | 3,29 |
+
+**Guadagno:** con il 20% un quarto dell'errore in meno e meno tremolio, a costo zero; da fermi non cambia niente. **Lavoro:** una riga dello shader, poi le prove di `tests/render/TaaTests.cpp` e uno sguardo in movimento.
 
 ### Il tremolio della TAA
 

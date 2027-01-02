@@ -111,6 +111,7 @@ add_executable(kay-tests
     render/DebugDrawTests.cpp
     render/DebugPanelTests.cpp
     render/DfgTableTests.cpp
+    render/DynamicResolutionTests.cpp
     render/ExposureTests.cpp
     render/FrameAllocationTests.cpp
     render/FrameGeometryTests.cpp

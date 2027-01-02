@@ -278,6 +278,16 @@ u32 checkVelocityOnPlane(const VelocityFixture& fixture, const DrawnFrame& frame
 
 } // namespace
 
+TEST_CASE("render::jitterSampleCount: as many positions for each pixel of the output")
+{
+    using kay::render::jitterSampleCount;
+    CHECK(jitterSampleCount({1280, 720}, {1280, 720}) == 8u);
+    CHECK(jitterSampleCount({640, 360}, {1280, 720}) == 32u);
+    CHECK(jitterSampleCount({900, 506}, {1280, 720}) == 24u); // 2.02 pixels
+    CHECK(jitterSampleCount({2560, 1440}, {1280, 720}) == 8u);
+    CHECK(jitterSampleCount({0, 0}, {1280, 720}) == 128u);
+}
+
 TEST_CASE("render::jitterOffset: eight positions inside the pixel, around its center, then again")
 {
     using kay::render::jitterOffset;
@@ -302,6 +312,8 @@ TEST_CASE("render::jitterOffset: eight positions inside the pixel, around its ce
         }
         CHECK(jitterOffset(frame + kJitterSampleCount) == offset);
         CHECK(jitterOffset(frame + 100 * kJitterSampleCount) == offset);
+        CHECK(jitterOffset(frame, 32) == offset); // more positions begin with the same
+        CHECK(jitterOffset(frame + 32, 32) == offset);
         sum += offset;
     }
     // Spread around the center of the pixel.

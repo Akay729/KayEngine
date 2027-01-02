@@ -4,7 +4,7 @@
 // the pointer: `import common.frame;`, then `pushConstants.frame->clipFromWorld`.
 module frame;
 
-// Scalar layout, 548 bytes: the offsets are in the comments. Mirrored by FrameConstants in
+// Scalar layout, 560 bytes: the offsets are in the comments. Mirrored by FrameConstants in
 // engine/render/src/GpuTypes.h. The names say which space a matrix goes from and to: viewFromWorld takes a
 // point from world space to the camera's (mul(viewFromWorld, p)).
 public struct FrameConstants
@@ -25,6 +25,13 @@ public struct FrameConstants
     public float4x4 unjitteredClipFromWorld;
     public float4x4 previousClipFromWorld; // 476: the frame before's, without the jitter
     public float2 jitter; // 540: how far the projection moves the image, in pixels (x right, y down)
+    // 548: the size of the textures that hold the image: sceneSize, or more when the image changes size from
+    // frame to frame (RenderSettings::dynamicResolution) and uses their top-left corner. To be used in place of
+    // sceneSize only to turn texels into the coordinates of a texture; what is outside sceneSize is undefined.
+    public uint2 textureSize;
+    // 556: added to the mip level of the materials' textures. Below 0 when the TAA brings the image to a larger
+    // output: it finds the detail of the output in them, over some frames.
+    public float mipBias;
 };
 
 // The world-space point of the pixel whose center is `pixel` (SV_Position) at reversed-Z depth `depth`: the

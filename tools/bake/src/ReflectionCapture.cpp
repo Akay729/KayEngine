@@ -37,6 +37,7 @@ constexpr rhi::Format kOutputFormat = rhi::Format::Rgba8Srgb;
     render::Renderer::declarePasses(settings);
     settings.antiAliasing = render::AntiAliasing::None; // the supersampling does it
     settings.exposure.mode = render::ExposureMode::Manual;
+    settings.dynamicResolution.enabled = false; // a picture, however long it takes
     settings.levelsOfDetail = false;
     settings.ambientOcclusion.quality = render::AmbientOcclusionQuality::High;
     settings.ambientOcclusion.halfResolution = false;

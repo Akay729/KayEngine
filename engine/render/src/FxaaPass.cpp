@@ -114,6 +114,7 @@ void FxaaPass::addPass(RenderGraph& graph, GraphTexture source, platform::Extent
                 if (overlay.isValid())
                 {
                     constants.overlayTexture = device->textureIndex(graph.texture(overlay));
+                    constants.overlayPart = graph.usedPart(overlay);
                 }
                 commands.bindPipeline(pipeline);
                 commands.pushConstants(constants);

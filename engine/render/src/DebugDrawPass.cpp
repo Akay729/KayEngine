@@ -103,8 +103,10 @@ GraphTexture DebugDrawPass::addPass(RenderGraph& graph, GraphTexture depth, plat
     DebugDrawPushConstants constants;
     constants.frame = frameConstants;
     constants.lines = impl.device->bufferAddress(buffer);
-    const GraphTexture image = graph.createTexture(TransientTextureDesc{
-        size.width, size.height, kDebugDrawFormat, rhi::TextureUsage::None, "Debug drawing", 1});
+    const platform::Extent2D reserved = graph.reservedSize(depth);
+    const GraphTexture image = graph.createTexture(
+        TransientTextureDesc{size.width, size.height, kDebugDrawFormat, rhi::TextureUsage::None,
+                             "Debug drawing", 1, reserved.width, reserved.height});
     graph.addPass(kName)
         .colorAttachment(image, rhi::LoadOp::Clear, {0.0f, 0.0f, 0.0f, 0.0f})
         .depthAttachment(depth, rhi::LoadOp::Load)

@@ -151,11 +151,30 @@ GraphTexture RenderGraph::createTexture(const TransientTextureDesc& desc)
     transient.name = m_arena.copy(desc.debugName);
     transient.width = desc.width;
     transient.height = desc.height;
+    transient.reservedWidth = std::max(desc.width, desc.reservedWidth);
+    transient.reservedHeight = std::max(desc.height, desc.reservedHeight);
     transient.format = desc.format;
     transient.samples = desc.samples;
     transient.extraUsage = desc.extraUsage;
     m_compiled = false;
     return GraphTexture::fromParts(static_cast<u32>(m_textures.size() - 1), m_generation);
+}
+
+platform::Extent2D RenderGraph::reservedSize(GraphTexture texture) const
+{
+    const TextureEntry& used = entry(texture);
+    return {used.reservedWidth, used.reservedHeight};
+}
+
+std::array<f32, 2> RenderGraph::usedPart(GraphTexture texture) const
+{
+    const TextureEntry& used = entry(texture);
+    if (used.imported.isValid())
+    {
+        return {1.0f, 1.0f};
+    }
+    return {static_cast<f32>(used.width) / static_cast<f32>(used.reservedWidth),
+            static_cast<f32>(used.height) / static_cast<f32>(used.reservedHeight)};
 }
 
 PassBuilder RenderGraph::addPass(std::string_view name)
@@ -402,12 +421,12 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands, const G
         {
             continue;
         }
-        texture.physical = pool.acquire(texture.width, texture.height, texture.format, texture.samples,
-                                        texture.usage, texture.name);
+        texture.physical = pool.acquire(texture.reservedWidth, texture.reservedHeight, texture.format,
+                                        texture.samples, texture.usage, texture.name);
         if (!texture.physical.isValid())
         {
             logError("RenderGraph: the temporary texture {} ({}x{}) cannot be created", texture.name,
-                     texture.width, texture.height);
+                     texture.reservedWidth, texture.reservedHeight);
             pool.endExecution();
             return false;
         }
@@ -429,15 +448,27 @@ bool RenderGraph::execute(TexturePool& pool, rhi::CommandList& commands, const G
         if (rendering)
         {
             rhi::RenderingDesc desc;
+            // Of temporary textures larger than what the frame uses, the part it uses: the same for all the
+            // attachments of a pass.
+            const auto use = [&desc](const TextureEntry& target)
+            {
+                if (target.reservedWidth != target.width || target.reservedHeight != target.height)
+                {
+                    desc.width = target.width;
+                    desc.height = target.height;
+                }
+            };
             for (u32 i = 0; i < pass.colorCount; ++i)
             {
                 const ColorAttachmentUse& color = pass.colors[i];
+                use(entry(color.texture));
                 desc.colorTargets[i] = {entry(color.texture).physical, color.load, color.clearColor,
                                         color.resolve.isValid() ? entry(color.resolve).physical
                                                                 : rhi::TextureHandle{}};
             }
             if (pass.depth.texture.isValid())
             {
+                use(entry(pass.depth.texture));
                 desc.depthTarget = {
                     entry(pass.depth.texture).physical, pass.depth.load, pass.depth.clearDepth,
                     pass.depth.resolve.isValid() ? entry(pass.depth.resolve).physical : rhi::TextureHandle{}};

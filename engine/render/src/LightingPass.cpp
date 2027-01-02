@@ -329,8 +329,10 @@ FrameLights LightingPass::addPass(RenderGraph& graph, const GBufferTargets& targ
     }
     // With MSAA the first pass writes all of hdr, with the emitted light and the background of
     // multisampledHdr, and every pixel of the mask of the edges; the second draws over the edges.
-    const GraphTexture edges = graph.createTexture(TransientTextureDesc{
-        targets.size.width, targets.size.height, kEdgeMaskFormat, rhi::TextureUsage::None, "MSAA edges", 1});
+    const platform::Extent2D reserved = graph.reservedSize(targets.hdr);
+    const GraphTexture edges = graph.createTexture(
+        TransientTextureDesc{targets.size.width, targets.size.height, kEdgeMaskFormat,
+                             rhi::TextureUsage::None, "MSAA edges", 1, reserved.width, reserved.height});
     pass.colorAttachment(targets.hdr, rhi::LoadOp::DontCare)
         .depthAttachment(edges, rhi::LoadOp::DontCare)
         .execute([draw, pipeline = impl.multisampledPipeline](rhi::CommandList& commands)

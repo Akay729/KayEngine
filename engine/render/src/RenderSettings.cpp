@@ -283,6 +283,11 @@ platform::Extent2D RenderSettings::sceneExtent(platform::Extent2D output) const
     return {scaled(output.width), scaled(output.height)};
 }
 
+bool RenderSettings::hasDynamicResolution() const
+{
+    return dynamicResolution.enabled && resolutionScale <= 1.0f && gbufferView == GBufferView::Final;
+}
+
 f64 RenderSettings::frameRateLimitFor(f32 displayRefreshRate) const
 {
     switch (frameRateLimit)

@@ -287,6 +287,72 @@ TEST_CASE("rhi::CommandList: a part starts with the whole targets, whatever the 
     checkNoMessages(*device);
 }
 
+TEST_CASE("rhi::CommandList: a rendering into the corner of its target leaves the rest as it is")
+{
+    std::optional<Device> device = createTestDevice();
+    REQUIRE(device.has_value());
+    const PipelineHandle pipeline = createRectPipeline(*device, Format::Rgba8Unorm);
+    constexpr u32 kWidth = kSize / 2;
+    constexpr u32 kHeight = kSize / 4;
+    for (const u32 parts : {0u, 2u})
+    {
+        CAPTURE(parts);
+        const std::vector<std::byte> pixels =
+            pixelsOf(*device,
+                     [pipeline, parts](CommandList& commands, TextureHandle target)
+                     {
+                         RenderingDesc whole = renderingInto(target, 0);
+                         whole.colorTargets[0].clearColor = {0.0f, 0.0f, 1.0f, 1.0f};
+                         commands.beginRendering(whole);
+                         commands.endRendering();
+                         commands.transition(target, TextureState::ColorAttachment);
+                         // Clears the corner to red, and draws green over its left half: the viewport is the
+                         // corner too.
+                         RenderingDesc corner = renderingInto(target, parts);
+                         corner.colorTargets[0].clearColor = {1.0f, 0.0f, 0.0f, 1.0f};
+                         corner.width = kWidth;
+                         corner.height = kHeight;
+                         const auto draw = [pipeline](CommandList& list)
+                         {
+                             RectConstants constants;
+                             constants.color = {0.0f, 1.0f, 0.0f, 1.0f};
+                             constants.rect = {-1.0f, -1.0f, 0.0f, 1.0f};
+                             list.bindPipeline(pipeline);
+                             list.pushConstants(constants);
+                             list.draw(6);
+                         };
+                         commands.beginRendering(corner);
+                         if (parts == 0)
+                         {
+                             draw(commands);
+                         }
+                         for (u32 part = 0; part < parts; ++part)
+                         {
+                             CommandList list = commands.beginPart(part);
+                             draw(list);
+                             list.endPart();
+                         }
+                         commands.endRendering();
+                     });
+        u32 wrong = 0;
+        for (u32 y = 0; y < kSize; ++y)
+        {
+            for (u32 x = 0; x < kSize; ++x)
+            {
+                // The channel that is full: red, green or blue.
+                const kay::usize expected = x >= kWidth || y >= kHeight ? 2 : (x < kWidth / 2 ? 1 : 0);
+                for (kay::usize channel = 0; channel < 3; ++channel)
+                {
+                    const std::byte value = pixels[(kay::usize{y} * kSize + x) * 4 + channel];
+                    wrong += value == std::byte{channel == expected ? kay::u8{255} : kay::u8{0}} ? 0u : 1u;
+                }
+            }
+        }
+        CHECK(wrong == 0u);
+    }
+    checkNoMessages(*device);
+}
+
 TEST_CASE("rhi::CommandList: a part draws into multisampled targets with depth and a resolve")
 {
     std::optional<Device> device = createTestDevice();

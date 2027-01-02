@@ -16,11 +16,14 @@ namespace kay::render
 
 // The jitter of the projection, for the TAA: one position a frame among these many, then again.
 inline constexpr u32 kJitterSampleCount = 8;
+// The positions for an image of `size` pixels that the TAA brings to `output` pixels: kJitterSampleCount for
+// each pixel of the output that a pixel of the image covers, so that every one gets as many.
+[[nodiscard]] u32 jitterSampleCount(platform::Extent2D size, platform::Extent2D output);
 
-// Where the jitter moves the image in frame `frameNumber`: point frameNumber % kJitterSampleCount + 1 of the
+// Where the jitter moves the image in frame `frameNumber`: point frameNumber % sampleCount + 1 of the
 // Halton sequences in bases 2 and 3, centered on the pixel. In pixels, x right and y down, each in
 // [-0.5, 0.5). The first is (0, -1/6).
-[[nodiscard]] math::Vec2 jitterOffset(u32 frameNumber);
+[[nodiscard]] math::Vec2 jitterOffset(u32 frameNumber, u32 sampleCount = kJitterSampleCount);
 
 // `projection` moved so that, in an image of `size` pixels, every point lands `offset` pixels further right
 // and down.
@@ -50,9 +53,12 @@ public:
     // draws, the G-buffer's; `frameNumber` counts the frames; `jitter` moves the projection by that many
     // pixels (jitterOffset), or not at all. Call it once per frame, before executing the graph: the buffers
     // rotate over rhi::kFramesInFlight frames, and the one written now was last read by the frame that
-    // finished kFramesInFlight frames ago.
+    // finished kFramesInFlight frames ago. `textureSize` is the size of the textures that hold the image,
+    // when they reserve more than it uses (TransientTextureDesc::reservedWidth). `mipBias` is added to the
+    // mip level of the materials' textures.
     [[nodiscard]] u64 write(const RenderCamera& camera, platform::Extent2D sceneSize, u32 frameNumber,
-                            math::Vec2 jitter = math::Vec2(0.0f));
+                            math::Vec2 jitter = math::Vec2(0.0f), platform::Extent2D textureSize = {},
+                            f32 mipBias = 0.0f);
 
 private:
     FrameConstantsBuffer(rhi::Device& device,

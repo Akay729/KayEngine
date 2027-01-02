@@ -165,8 +165,10 @@ GraphTexture AmbientOcclusionPass::addPasses(RenderGraph& graph, const GBufferTa
     const GraphTexture depth = settings.halfResolution ? half.depth : targets.depth;
     const GraphTexture normal = settings.halfResolution ? half.normal : targets.normal;
     constants.normalSamples = settings.halfResolution ? 1 : targets.samples;
-    const GraphTexture noisy = graph.createTexture(TransientTextureDesc{
-        size.width, size.height, kNoisyFormat, rhi::TextureUsage::None, "Ambient occlusion (noisy)", 1});
+    const platform::Extent2D reserved = scaledSize(graph.reservedSize(targets.depth), constants.scale);
+    const GraphTexture noisy = graph.createTexture(
+        TransientTextureDesc{size.width, size.height, kNoisyFormat, rhi::TextureUsage::None,
+                             "Ambient occlusion (noisy)", 1, reserved.width, reserved.height});
     // It draws every pixel: the old contents are not needed.
     graph.addPass(kName)
         .read(normal)
@@ -205,13 +207,14 @@ AmbientOcclusionPass::HalfTargets AmbientOcclusionPass::addDepthPass(RenderGraph
                                                                      u64 frameConstants) const
 {
     const platform::Extent2D halfSize = scaledSize(size, 2);
+    const platform::Extent2D reserved = scaledSize(graph.reservedSize(depth), 2);
     HalfTargets half;
-    half.depth =
-        graph.createTexture(TransientTextureDesc{halfSize.width, halfSize.height, kHalfDepthFormat,
-                                                 rhi::TextureUsage::None, "Ambient occlusion depth", 1});
-    half.normal =
-        graph.createTexture(TransientTextureDesc{halfSize.width, halfSize.height, kGBufferNormalFormat,
-                                                 rhi::TextureUsage::None, "Ambient occlusion normal", 1});
+    half.depth = graph.createTexture(TransientTextureDesc{halfSize.width, halfSize.height, kHalfDepthFormat,
+                                                          rhi::TextureUsage::None, "Ambient occlusion depth",
+                                                          1, reserved.width, reserved.height});
+    half.normal = graph.createTexture(
+        TransientTextureDesc{halfSize.width, halfSize.height, kGBufferNormalFormat, rhi::TextureUsage::None,
+                             "Ambient occlusion normal", 1, reserved.width, reserved.height});
     AmbientOcclusionPushConstants constants;
     constants.frame = frameConstants;
     constants.scale = 2;
@@ -241,8 +244,10 @@ GraphTexture AmbientOcclusionPass::addFilterAndUpsample(RenderGraph& graph, Grap
                                                         rhi::TextureUsage extraUsage) const
 {
     AmbientOcclusionPushConstants constants = constantsOf(frameConstants, settings, 1);
-    const GraphTexture filtered = graph.createTexture(TransientTextureDesc{
-        size.width, size.height, kAmbientOcclusionFormat, extraUsage, "Ambient occlusion", 1});
+    const platform::Extent2D reserved = graph.reservedSize(depth);
+    const GraphTexture filtered =
+        graph.createTexture(TransientTextureDesc{size.width, size.height, kAmbientOcclusionFormat, extraUsage,
+                                                 "Ambient occlusion", 1, reserved.width, reserved.height});
     if (!settings.halfResolution)
     {
         graph.addPass(kFilterName)
@@ -267,7 +272,8 @@ GraphTexture AmbientOcclusionPass::addFilterAndUpsample(RenderGraph& graph, Grap
     const platform::Extent2D halfSize = scaledSize(size, 2);
     const GraphTexture halfFiltered = graph.createTexture(
         TransientTextureDesc{halfSize.width, halfSize.height, kHalfFilteredFormat, rhi::TextureUsage::None,
-                             "Ambient occlusion (half resolution)", 1});
+                             "Ambient occlusion (half resolution)", 1, scaledSize(reserved, 2).width,
+                             scaledSize(reserved, 2).height});
     AmbientOcclusionPushConstants filterConstants = constants;
     filterConstants.intensity = 1.0f;
     graph.addPass(kFilterName)

@@ -75,11 +75,14 @@ struct GBufferTargets
 // Declares the G-buffer as temporary textures of `graph`, `size` pixels each, with the velocity target if
 // `velocity`, and `samples` samples per pixel (1, or a count of msaaSampleCounts). `extraUsage` is added to
 // every target of one sample, for example CopySource to read them back in a test. With `indirect`, the format
-// of gbufferIndirectFormat, there is the target for the light of the lightmaps too.
+// of gbufferIndirectFormat, there is the target for the light of the lightmaps too. The textures have
+// `reserved` pixels when that is more (TransientTextureDesc::reservedWidth), and so do those of the passes
+// that draw into images as large as the G-buffer.
 [[nodiscard]] GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size,
                                                   rhi::TextureUsage extraUsage = rhi::TextureUsage::None,
                                                   bool velocity = false, u32 samples = 1,
-                                                  rhi::Format indirect = rhi::Format::Undefined);
+                                                  rhi::Format indirect = rhi::Format::Undefined,
+                                                  platform::Extent2D reserved = {});
 
 // The samples per pixel that every target of the G-buffer supports on `device`, as
 // rhi::Device::supportedSampleCounts gives them: a mask in which each count is its own bit (1, 2, 4, 8).

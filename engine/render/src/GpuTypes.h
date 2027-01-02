@@ -30,8 +30,10 @@ struct FrameConstants
     math::Mat4 unjitteredClipFromWorld{1.0f}; // clipFromWorld without the jitter
     math::Mat4 previousClipFromWorld{1.0f};   // the frame before's, without the jitter
     math::Vec2 jitter{0.0f};                  // how far the projection moves the image, in pixels
+    std::array<u32, 2> textureSize = {0, 0};  // of the textures that hold the image: at least sceneSize
+    f32 mipBias = 0.0f;                       // added to the mip level of the materials' textures
 };
-static_assert(sizeof(FrameConstants) == 548, "must match FrameConstants in shaders/common/frame.slang");
+static_assert(sizeof(FrameConstants) == 560, "must match FrameConstants in shaders/common/frame.slang");
 static_assert(offsetof(FrameConstants, clipFromWorld) == 128 &&
                   offsetof(FrameConstants, worldFromClip) == 320 &&
                   offsetof(FrameConstants, cameraPosition) == 384 &&
@@ -39,7 +41,8 @@ static_assert(offsetof(FrameConstants, clipFromWorld) == 128 &&
                   offsetof(FrameConstants, frameNumber) == 408 &&
                   offsetof(FrameConstants, unjitteredClipFromWorld) == 412 &&
                   offsetof(FrameConstants, previousClipFromWorld) == 476 &&
-                  offsetof(FrameConstants, jitter) == 540,
+                  offsetof(FrameConstants, jitter) == 540 && offsetof(FrameConstants, textureSize) == 548 &&
+                  offsetof(FrameConstants, mipBias) == 556,
               "must match FrameConstants in shaders/common/frame.slang");
 
 // common/gbuffer.slang: the largest value the passes write into hdr, half of the largest of its format: the
@@ -501,7 +504,7 @@ inline constexpr u32 kTonemapperPbrNeutral = 0;
 inline constexpr u32 kTonemapperAces = 1;
 inline constexpr u32 kTonemapperNone = 2;
 
-// PushConstants in tonemap.slang: 52 bytes, and 4 more that the alignment of the u64 adds here.
+// PushConstants in tonemap.slang: 68 bytes, and 4 more that the alignment of the u64 adds here.
 struct TonemapPushConstants
 {
     u64 automaticExposure = 0; // Device::bufferAddress of a GpuExposureState, never 0
@@ -514,9 +517,11 @@ struct TonemapPushConstants
     u32 storeLuma = 0;               // 1: TonemapParams::storeLuma
     std::array<f32, 2> sourceSize{}; // in pixels
     std::array<f32, 2> outputSize{};
+    std::array<f32, 2> sourcePart = {1.0f, 1.0f}; // RenderGraph::usedPart
+    std::array<f32, 2> overlayPart = {1.0f, 1.0f};
     u32 padding = 0;
 };
-static_assert(sizeof(TonemapPushConstants) == 56, "must match PushConstants in shaders/tonemap.slang");
+static_assert(sizeof(TonemapPushConstants) == 72, "must match PushConstants in shaders/tonemap.slang");
 static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, tonemapper) == 16 &&
                   offsetof(TonemapPushConstants, dithering) == 20 &&
@@ -524,10 +529,12 @@ static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, sharpness) == 28 &&
                   offsetof(TonemapPushConstants, storeLuma) == 32 &&
                   offsetof(TonemapPushConstants, sourceSize) == 36 &&
-                  offsetof(TonemapPushConstants, outputSize) == 44,
+                  offsetof(TonemapPushConstants, outputSize) == 44 &&
+                  offsetof(TonemapPushConstants, sourcePart) == 52 &&
+                  offsetof(TonemapPushConstants, overlayPart) == 60,
               "must match PushConstants in shaders/tonemap.slang");
 
-// PushConstants in shaders/smaa.slang: 52 bytes.
+// PushConstants in shaders/smaa.slang: 60 bytes.
 struct SmaaPushConstants
 {
     std::array<f32, 2> texelSize{}; // 1 / the size of the image
@@ -541,13 +548,15 @@ struct SmaaPushConstants
     i32 maxSearchSteps = 0;          // along an edge, of two pixels each
     i32 maxDiagonalSteps = 0;        // along a diagonal, of one pixel; 0: no search for the diagonals
     f32 cornerRounding = 0.0f;       // from 0 to 100
+    std::array<f32, 2> overlayPart = {1.0f, 1.0f};
 };
-static_assert(sizeof(SmaaPushConstants) == 52 && offsetof(SmaaPushConstants, areaTexture) == 16 &&
+static_assert(sizeof(SmaaPushConstants) == 60 && offsetof(SmaaPushConstants, areaTexture) == 16 &&
                   offsetof(SmaaPushConstants, overlayTexture) == 32 &&
-                  offsetof(SmaaPushConstants, cornerRounding) == 48,
+                  offsetof(SmaaPushConstants, cornerRounding) == 48 &&
+                  offsetof(SmaaPushConstants, overlayPart) == 52,
               "must match PushConstants in shaders/smaa.slang");
 
-// PushConstants in shaders/fxaa.slang: 32 bytes.
+// PushConstants in shaders/fxaa.slang: 40 bytes.
 struct FxaaPushConstants
 {
     u32 sourceTexture = 0;           // Device::textureIndex of the image, with its luma in the alpha
@@ -557,10 +566,12 @@ struct FxaaPushConstants
     f32 minEdgeThreshold = 0.0f;     // and at least this
     f32 subpixel = 0.0f;             // how much a pixel unlike its neighbors moves toward them
     u32 quality = 0;                 // the index of a FxaaQuality
+    std::array<f32, 2> overlayPart = {1.0f, 1.0f};
 };
-static_assert(sizeof(FxaaPushConstants) == 32 && offsetof(FxaaPushConstants, texelSize) == 8 &&
+static_assert(sizeof(FxaaPushConstants) == 40 && offsetof(FxaaPushConstants, texelSize) == 8 &&
                   offsetof(FxaaPushConstants, edgeThreshold) == 16 &&
-                  offsetof(FxaaPushConstants, quality) == 28,
+                  offsetof(FxaaPushConstants, quality) == 28 &&
+                  offsetof(FxaaPushConstants, overlayPart) == 32,
               "must match PushConstants in shaders/fxaa.slang");
 
 // PushConstants in shaders/taa.slang: 128 bytes.

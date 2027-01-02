@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. Tocca a M16. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. Tocca a M17. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -109,7 +109,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M16 | M16.1 FXAA | fatta il 2 gennaio 2027 |
 | | M16.2 SMAA | fatta il 2 gennaio 2027 |
 | | M16.3 SSAA | fatta il 2 gennaio 2027 |
-| | M16.4 Risoluzione dinamica | da fare |
+| | M16.4 Risoluzione dinamica | fatta il 2 gennaio 2027 |
 | M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | da fare |
 | | M17.2 SGSR 2 per le GPU deboli | da fare |
 | | M17.3 Preset di qualità e riconoscimento dell'hardware | da fare |
@@ -6416,7 +6416,7 @@ Cosa hanno detto le prove:
 
 ### M16.4 · Risoluzione dinamica (chiude M16)
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** La risoluzione dell'immagine 3D cambia da sola per restare nel budget della GPU. La TAA sale alla risoluzione dello schermo, e l'interfaccia resta nitida.
 
@@ -6432,9 +6432,9 @@ Cosa hanno detto le prove:
 
 **Lavoro**
 
-- [ ] `render`: zona usata variabile in tutti i pass, controllo della scala.
-- [ ] TAA con la salita di risoluzione e il bias delle mipmap.
-- [ ] Pannello: scala corrente e storico.
+- [x] `render`: zona usata variabile in tutti i pass, controllo della scala.
+- [x] TAA con la salita di risoluzione e il bias delle mipmap.
+- [x] Pannello: scala corrente e storico.
 
 **Test**
 
@@ -6453,7 +6453,25 @@ Cosa hanno detto le prove:
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- L'obiettivo è 60 fps, da 20 a 360 nel pannello, e la scala non scende sotto il 50%. Scende subito e risale un passo alla volta, dopo tre finestre calme.
+- È spenta nell'editor, nelle viste del G-buffer, sopra il 100% e nelle sonde di riflessione di `kay-bake`.
+- `--resolution` la spegne, e `--dynamic-resolution on` la riaccende sotto quella misura.
+- In movimento il frame nuovo pesa 8 volte di più che da fermo, solo quando si ingrandisce. Senza, l'immagine ingrandita era peggio di quella stirata.
+
+Cosa hanno detto le prove, sulla Radeon di workstation1:
+
+- Con 32 luci in più a 1920×1080 il frame della GPU scende da 28,2 a 14,2 ms, con 64 da 45,1 a 15,8. Accesa e al 100% non costa niente di misurabile. Le tabelle sono in `render.md`.
+- **Un difetto della TAA trovato e corretto, lì da M6.5.** Un'ombra che si muove su una superficie ferma lasciava puntini per 16 frame: il blocco dei dettagli sottili prendeva il bordo dell'ombra per un dettaglio. Ora il blocco ricorda quanto era luminoso ciò che protegge. Cambia anche l'immagine al 100%: circa 4 pixel su 10.000 di più di 3 gradini. Un test nuovo fallisce con lo shader vecchio.
+- **Da decidere:** la stessa correzione del peso in movimento gioverebbe alla TAA a piena risoluzione, che il progetto ha escluso dalle ottimizzazioni. I numeri sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#la-taa-in-movimento).
+- Suite complete in debug e release, sulla Radeon e su llvmpipe: 1062 casi su 1062, e 19 voci di ctest su 19.
+
+Cosa resta da provare:
+
+- **La 610M a 30 fps:** non si può, il portatile è guasto. Il criterio resta aperto.
+- **Con lo schermo acceso:** di notte la finestra vera va a 20 fps, la GPU abbassa la frequenza e la scala scende all'80% senza che serva. Con lo schermo acceso non dovrebbe succedere.
+- **RTX 4060:** dal 6 gennaio.
 
 ---
 

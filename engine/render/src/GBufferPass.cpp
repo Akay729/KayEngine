@@ -203,13 +203,15 @@ rhi::Format gbufferIndirectFormat(const rhi::Device& device)
 }
 
 GBufferTargets createGBufferTargets(RenderGraph& graph, platform::Extent2D size, rhi::TextureUsage extraUsage,
-                                    bool velocity, u32 samples, rhi::Format indirect)
+                                    bool velocity, u32 samples, rhi::Format indirect,
+                                    platform::Extent2D reserved)
 {
     KAY_ASSERT_MSG(samples == 1 || samples == 2 || samples == 4 || samples == 8, "{} samples", samples);
     const auto target = [&](rhi::Format format, const char* name, u32 count)
     {
-        return graph.createTexture(TransientTextureDesc{
-            size.width, size.height, format, count == 1 ? extraUsage : rhi::TextureUsage::None, name, count});
+        return graph.createTexture(TransientTextureDesc{size.width, size.height, format,
+                                                        count == 1 ? extraUsage : rhi::TextureUsage::None,
+                                                        name, count, reserved.width, reserved.height});
     };
     const bool multisampled = samples > 1;
     GBufferTargets targets;

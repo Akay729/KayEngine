@@ -25,6 +25,7 @@
 #include "kay/render/AmbientOcclusionPass.h"
 #include "kay/render/DebugDraw.h"
 #include "kay/render/DebugDrawPass.h"
+#include "kay/render/DynamicResolution.h"
 #include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/FrameGeometry.h"
@@ -74,6 +75,8 @@ struct Renderer::Impl
     std::optional<DebugDrawPass> debugDrawPass;
     std::optional<ShadowPass> shadowPass;
     std::optional<TaaPass> taaPass;
+    DynamicResolution dynamicResolution;
+    platform::Extent2D imageSize{0, 0};     // of the last frame
     std::optional<PickingPass> pickingPass; // with RendererDesc::picking
     std::optional<math::Vec2> pickPosition; // for the next addFrame
     u32 frameNumber = 0;
@@ -288,7 +291,20 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     KAY_ASSERT_MSG(m_impl != nullptr, "Renderer::addFrame on a moved-from renderer");
     Impl& impl = *m_impl;
     FrameResult result;
-    result.imageSize = settings.sceneExtent(output.size);
+    // With the dynamic resolution the images are as large as they may ever be, and the frame uses a part.
+    const platform::Extent2D largestSize = settings.sceneExtent(output.size);
+    result.imageSize = largestSize;
+    if (settings.hasDynamicResolution())
+    {
+        const f32 largestScale = std::max(settings.resolutionScale, RenderSettings::kMinResolutionScale);
+        impl.dynamicResolution.update(settings.dynamicResolution, largestScale, impl.device->frameTimings());
+        result.imageSize = dynamicExtent(output.size, impl.dynamicResolution.scale(), largestSize);
+    }
+    else
+    {
+        impl.dynamicResolution.reset();
+    }
+    impl.imageSize = result.imageSize;
     // The jitter moves the image by a fraction of a pixel every frame, for the TAA; a view of the G-buffer
     // stays still, without the TAA, and so does the MSAA, which needs neither. The velocity is computed with
     // the jitter, and for its own view.
@@ -328,13 +344,24 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         std::ranges::remove_copy_if(lights, std::back_inserter(impl.lightsWithoutBaked), isBaked);
         lights = impl.lightsWithoutBaked;
     }
-    result.jitter = jitter ? jitterOffset(impl.frameNumber) : math::Vec2(0.0f);
+    // A 3D image smaller than the output: the TAA brings it there, from the detail that successive frames
+    // see.
+    const bool upscales = taa && result.imageSize.width <= output.size.width &&
+                          result.imageSize.height <= output.size.height && result.imageSize != output.size;
+    result.shownSize = upscales ? output.size : result.imageSize;
+    result.jitter =
+        jitter ? jitterOffset(impl.frameNumber, jitterSampleCount(result.imageSize, result.shownSize))
+               : math::Vec2(0.0f);
+    // The textures as sharp as the output can show them.
+    const f32 mipBias =
+        upscales ? std::log2(static_cast<f32>(result.imageSize.height) / static_cast<f32>(output.size.height))
+                 : 0.0f;
     // The projection the frame is drawn with: the camera's, moved by the jitter.
     const math::Mat4 projection =
         jitter ? jitterProjection(view.camera.projection, result.jitter, result.imageSize)
                : view.camera.projection;
-    const u64 frameConstants =
-        impl.frameConstants->write(view.camera, result.imageSize, impl.frameNumber, result.jitter);
+    const u64 frameConstants = impl.frameConstants->write(view.camera, result.imageSize, impl.frameNumber,
+                                                          result.jitter, largestSize, mipBias);
     ++impl.frameNumber;
 
     // The G-buffer is made of temporary textures of the graph: the pool that executes it keeps them between
@@ -342,7 +369,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     // clears them: "Tonemap" still reads hdr, which then holds the background.
     const GBufferTargets gbuffer =
         createGBufferTargets(graph, result.imageSize, impl.extraUsage, velocity, impl.samples,
-                             impl.lightmapsShown ? impl.indirectFormat : rhi::Format::Undefined);
+                             impl.lightmapsShown ? impl.indirectFormat : rhi::Format::Undefined, largestSize);
     const bool lighting = settings.isPassEnabled(LightingPass::kName);
     result.velocity = gbuffer.velocity;
     const Stopwatch cullingStopwatch;
@@ -508,6 +535,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         taaParams.depth = gbuffer.depth;
         taaParams.reactive = reactive;
         taaParams.size = result.imageSize;
+        taaParams.outputSize = result.shownSize;
         taaParams.frameConstants = frameConstants;
         taaParams.jitter = result.jitter;
         // The camera has moved: what stands still has a velocity, which the TAA computes from the depth with
@@ -524,6 +552,10 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         {
             result.image = image;
             antialiased = true;
+        }
+        else
+        {
+            result.shownSize = result.imageSize;
         }
     }
     else
@@ -543,6 +575,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         LightmapViewParams viewParams;
         viewParams.clipFromWorld = projection * view.camera.view;
         viewParams.size = result.imageSize;
+        viewParams.reserved = largestSize;
         viewParams.drawInstances = gbufferParams.drawInstances;
         viewParams.frustum = gbufferParams.frustum;
         viewParams.detail = gbufferParams.detail;
@@ -582,7 +615,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         if (exposure.mode == ExposureMode::Automatic)
         {
             tonemapParams.automaticExposure = impl.exposurePass->addPass(
-                graph, result.image, result.imageSize, exposure, view.deltaSeconds);
+                graph, result.image, result.shownSize, exposure, view.deltaSeconds);
             impl.exposure = impl.exposurePass->reading();
         }
         else
@@ -634,7 +667,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         image =
             graph.createTexture(TransientTextureDesc{output.size.width, output.size.height, kCaptureFormat,
                                                      rhi::TextureUsage::None, "Tonemapped image", 1});
-        impl.tonemapImagePass->addPass(graph, result.image, result.imageSize, image, output.size,
+        impl.tonemapImagePass->addPass(graph, result.image, result.shownSize, image, output.size,
                                        tonemapParams);
     }
     if (fxaa)
@@ -648,7 +681,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     }
     else
     {
-        impl.tonemapPass->addPass(graph, result.image, result.imageSize, output.texture, output.size,
+        impl.tonemapPass->addPass(graph, result.image, result.shownSize, output.texture, output.size,
                                   tonemapParams);
     }
     if (impl.capture)
@@ -668,11 +701,17 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         }
         else
         {
-            impl.tonemapImagePass->addPass(graph, result.image, result.imageSize, result.capture, output.size,
+            impl.tonemapImagePass->addPass(graph, result.image, result.shownSize, result.capture, output.size,
                                            tonemapParams, kCapturePassName);
         }
     }
     return result;
+}
+
+platform::Extent2D Renderer::imageSize() const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    return m_impl->imageSize;
 }
 
 void Renderer::pick(const math::Vec2& position)
