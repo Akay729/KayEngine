@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Il 2 gennaio ha deciso quelle della rete: la tappa MR viene prima di M20, e con MR.1 due programmi si collegano e si mandano messaggi. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Il 2 gennaio ha deciso quelle della rete: la tappa MR viene prima di M20, con MR.1 due programmi si collegano e si mandano messaggi, e con MR.2 due sandbox si trovano in rete locale e hanno gli stessi giocatori. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -121,7 +121,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M19.2 Test a immagini di riferimento | fatta il 2 gennaio 2027 |
 | | M19.3 Chiusura della fase 1 e v0.4 | da fare |
 | MR | MR.1 Modulo net e trasporto | fatta il 2 gennaio 2027; resta la prova tra due computer |
-| | MR.2 Partite: chi ospita, chi entra, rete locale | da fare |
+| | MR.2 Partite: chi ospita, chi entra, rete locale | fatta il 2 gennaio 2027; resta la prova tra due computer |
 | | MR.3 Il mondo condiviso | da fare |
 | | MR.4 Movimento senza ritardo | da fare |
 | | MR.5 Quando chi ospita esce | da fare |
@@ -6986,7 +6986,7 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 
 ### MR.2 · Partite: chi ospita, chi entra, rete locale
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027; resta la prova tra due computer
 
 **Obiettivo.** Una partita ha un elenco di giocatori. Chi ospita la apre, gli altri la trovano nell'elenco della rete locale o con un indirizzo IP, entrano ed escono.
 
@@ -7001,9 +7001,9 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 
 **Lavoro**
 
-- [ ] `net::Session`: ospitare, entrare, uscire, allontanare qualcuno; giocatori con nome e numero, due per computer al massimo.
-- [ ] Ricerca in rete locale.
-- [ ] Nella sandbox `--host`, `--join INDIRIZZO`, e la sezione "Network" del pannello: partite trovate, giocatori, ritardo, perdita, byte al secondo, rete simulata.
+- [x] `net::Session`: ospitare, entrare, uscire, allontanare qualcuno; giocatori con nome e numero, due per computer al massimo.
+- [x] Ricerca in rete locale.
+- [x] Nella sandbox `--host [PORTA]`, `--join INDIRIZZO|lan`, e la sezione "Network" del pannello: partite trovate, giocatori, ritardo, perdita, byte al secondo, rete simulata.
 
 **Test:** entrare, uscire e rientrare; partita piena; versione e contenuti diversi; due ricerche nello stesso momento.
 
@@ -7012,6 +7012,17 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 **Documenti:** schede `net.md` e `sandbox.md`, CLAUDE.md (opzioni).
 
 **Commit:** `MR.2: partite e rete locale`
+
+**Note di lavoro (2 gennaio 2027)**
+
+- **Una strada sola.** `net::Session` è la partita, anche per chi gioca da solo: in quel caso ospita su un trasporto in memoria, con la porta chiusa. Aprirla agli altri cambia il trasporto, non il codice del gioco.
+- **Computer e giocatori sono due cose:** `PeerId` è un computer, `PlayerId` una persona, `slot` il suo posto, da 0 a 3, che resta suo finché non esce. Un computer porta uno o due giocatori, pronti per lo schermo diviso di MR.6.
+- **Chi si blocca.** Ogni computer manda qualcosa almeno 5 volte al secondo, e dopo 10 secondi di silenzio la sessione lo mette fuori. Una pausa più breve, per esempio un caricamento, non fa uscire nessuno.
+- **Rete locale.** La domanda va a ogni rete del computer e anche ai programmi dello stesso computer. Risponde solo chi riceve una domanda ben fatta, e mai con più byte di quanti ne ha ricevuti: così nessuno può usare una partita aperta per inondare un altro computer. Su Windows la domanda va solo alla rete preferita, finché M18 non aggiunge `GetAdaptersAddresses`.
+- **Chi può entrare nella sandbox.** Stessa versione e stessa scena, con `sandbox::sceneHash`: il nome della scena, e di ogni nodo il posto, il padre, la massa e la mesh. I livelli danno lo stesso valore dai sorgenti, dalla cartella cotta e dal pacchetto. Un glTF dato con `--scene` no: gli oggetti che si possono muovere glieli dà il `.meta` quando si cuoce, quindi sono due scene diverse, ed è giusto che si rifiutino.
+- **Un difetto di MR.1, corretto qui.** Quando si chiude un collegamento senza dire perché, GameNetworkingSockets mette una frase sua, in inglese, che arrivava fino al giocatore. Il trasporto segna le frasi nostre e scarta le altre; c'è un test sui due trasporti.
+- **Provato** con due sandbox su questo computer: si trovano in circa un decimo di secondo, e quando chi ospita esce l'altra lo sa in meno di 100 ms e continua da sola.
+- **Non provato:** due computer diversi (non prima del 6 gennaio) e Windows.
 
 ### MR.3 · Il mondo condiviso
 

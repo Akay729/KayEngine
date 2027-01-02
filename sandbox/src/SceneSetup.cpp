@@ -6,6 +6,7 @@
 #include <cmath>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -23,6 +24,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/File.h"
 #include "kay/core/Guid.h"
+#include "kay/core/Hash.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
@@ -585,6 +587,24 @@ std::optional<SceneSetup> setUpLevel(std::string_view argument, const SceneFolde
     setup.lightsSavePaths.push_back(path);
     chooseStart(setup);
     return setup;
+}
+
+u64 sceneHash(const SceneSetup& setup)
+{
+    std::vector<std::byte> bytes;
+    const auto add = [&bytes](std::span<const std::byte> part)
+    {
+        bytes.insert(bytes.end(), part.begin(), part.end());
+    };
+    add(std::as_bytes(std::span(setup.name)));
+    for (const assets::Node& node : setup.asset.nodes)
+    {
+        add(std::as_bytes(std::span(&node.parent, 1)));
+        add(std::as_bytes(std::span(node.worldTransform)));
+        add(std::as_bytes(std::span(&node.mass, 1)));
+        add(std::as_bytes(std::span(&node.mesh, 1)));
+    }
+    return hash64(bytes);
 }
 
 } // namespace kay::sandbox

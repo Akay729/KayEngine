@@ -5,18 +5,28 @@ add_library(kay::net ALIAS kay-net)
 target_sources(kay-net
     PRIVATE
         src/Address.cpp
+        src/BitStream.cpp
+        src/LocalGames.cpp
         src/MemoryNetwork.cpp
         src/NetworkLibrary.cpp
+        src/Session.cpp
         src/Sockets.h
         src/Steam.h
+        src/Text.cpp
+        src/Text.h
         src/Transport.cpp
+        src/UdpSocket.cpp
+        src/UdpSocket.h
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
         FILES
             include/kay/net/Address.h
+            include/kay/net/BitStream.h
+            include/kay/net/LocalGames.h
             include/kay/net/MemoryNetwork.h
             include/kay/net/NetworkLibrary.h
+            include/kay/net/Session.h
             include/kay/net/Transport.h)
 
 # Its public headers do not include those of GameNetworkingSockets.

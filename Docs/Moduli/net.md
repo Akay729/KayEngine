@@ -1,6 +1,6 @@
 # net
 
-> **Stato: parziale.** C'è il trasporto (MR.1): due programmi si collegano e si mandano messaggi, in memoria o sulla rete. Le partite, con i giocatori e l'elenco in rete locale, arrivano in MR.2; il mondo condiviso in MR.3.
+> **Stato: parziale.** Ci sono le partite (MR.2): si ospita, si entra con un indirizzo o dall'elenco della rete locale, tutti vedono gli stessi giocatori e ci si mandano messaggi. Il mondo condiviso arriva in MR.3.
 
 | | |
 | --- | --- |
@@ -13,14 +13,118 @@
 
 Collega i programmi di chi gioca insieme e porta messaggi tra loro. È pensato per partite tra poche persone, in cui uno ospita e gli altri entrano.
 
-Ci sono due modi di viaggiare, con la stessa interfaccia, `Transport`:
+Di solito un gioco usa tre cose:
+
+- **`Session`**, la partita: chi la ospita, chi entra, chi c'è e perché qualcuno è uscito.
+- **`LocalGameAnnouncer`** e **`LocalGameSearch`**, per trovarsi in rete locale senza scrivere indirizzi.
+- **`BitWriter`** e **`BitReader`**, per scrivere messaggi corti e leggerli senza fidarsi di chi li manda.
+
+Sotto ci sono due modi di viaggiare, con la stessa interfaccia, `Transport`:
 
 - **`MemoryNetwork`**, dentro il programma. Serve a chi gioca da solo, così il codice del gioco è lo stesso con e senza rete, e ai test.
 - **`NetworkLibrary`**, sulla rete vera, in UDP, con la libreria di Valve. È la stessa interfaccia dell'SDK di Steam.
 
 Il resto dell'engine vede solo `Transport`. Una versione nostra, o quella di un negozio, ne può prendere il posto.
 
-## Come si usa
+## Una partita
+
+```cpp
+#include "kay/net/NetworkLibrary.h"
+#include "kay/net/Session.h"
+
+using namespace kay::net;
+
+const std::unique_ptr<NetworkLibrary> library = NetworkLibrary::create(); // una per programma
+if (!library) { /* il log dice perché */ }
+
+SessionDesc desc;
+desc.version = "My game 1.0";  // entra solo chi ha la stessa versione
+desc.contentHash = levelHash;  // e gli stessi file: un numero che il gioco calcola come vuole
+desc.players = {"Anna"};       // due nomi se due persone dividono lo schermo
+Session session(library->createTransport(), desc);
+
+session.host();                                                       // comincia, da soli
+if (!session.open(Address::everyNetwork(kDefaultPort))) { /* porta occupata */ }
+// oppure, su un altro computer:
+if (!session.join(*Address::parse("192.168.1.7"))) { /* non c'è rete */ }
+
+// A ogni frame:
+session.update(seconds);
+while (const SessionEvent* event = session.next())
+{
+    switch (event->kind)
+    {
+    case SessionEvent::Kind::PlayerEntered: // anche i propri, e anche da soli
+        spawnCharacter(event->player); // id, slot, name, peer: il computer dove sta
+        break;
+    case SessionEvent::Kind::PlayerLeft: // event->reason dice perché
+        removeCharacter(event->player.id);
+        break;
+    case SessionEvent::Kind::Message: // event->peer, event->channel, event->bytes
+        break;
+    case SessionEvent::Kind::Ended: // la partita è finita, o non ci hanno fatto entrare
+        showMessage(toString(event->reason), event->text);
+        break;
+    default:
+        break;
+    }
+}
+session.sendToAll(kMyChannel, Delivery::Unreliable, Lane::Urgent, bytes);
+session.flush(); // dopo l'ultimo messaggio del frame
+```
+
+- **Chi gioca da solo ospita anche lui**, senza `open`: il gioco si scrive una volta sola. Per non accendere la rete, il trasporto può essere quello di una `MemoryNetwork`.
+- **Il giro dei messaggi:** ogni ospite parla solo con chi ospita (`PeerId::Host`). Chi ospita parla con tutti quelli di `peers()`.
+- **`Channel`** è un numero scelto dal gioco, da 0 a 199: ogni sistema legge solo i messaggi con il suo.
+- **`slot`** è il posto del giocatore, da 0 a 3 con quattro giocatori: serve per il colore o il punto di partenza. Chi entra dopo può prendere il posto di chi è uscito. `id` invece non si ripete mai.
+- **Chi non entra sa perché** (`EndReason`): partita piena, chiusa, versione o file diversi, nessuno a quell'indirizzo.
+- **`remove`** mette fuori un computer, **`shut`** non fa più entrare nessuno, **`leave`** esce. Se esce chi ospita, la partita finisce per tutti (fino a MR.5).
+- **Chi si blocca:** ogni computer manda qualcosa almeno 5 volte al secondo. Dopo 10 secondi di silenzio (`SessionDesc::timeoutSeconds`) è fuori. Un caricamento che ferma il programma deve durare meno, o chiamare `update` e `flush` ogni tanto.
+- **I nomi** arrivano puliti: al massimo 24 lettere, senza caratteri invisibili, e chi ha il nome di un altro diventa `Anna (2)`.
+
+### Trovarsi in rete locale
+
+```cpp
+#include "kay/net/LocalGames.h"
+
+// Chi ospita, a ogni frame, finché si può entrare:
+std::optional<LocalGameAnnouncer> announcer = LocalGameAnnouncer::start();
+announcer->update(info); // GameInfo: nome, livello, giocatori, versione, porta
+
+// Chi cerca, a ogni frame, mentre il giocatore guarda l'elenco:
+std::optional<LocalGameSearch> search = LocalGameSearch::start();
+search->update();
+for (const LocalGameSearch::Game& game : search->games())
+{
+    // game.info per la riga dell'elenco, game.address per session.join
+}
+```
+
+Chi cerca manda una domanda al secondo a tutta la rete, sulla porta 27183 UDP, e chi ospita risponde. Si vedono anche le partite dello stesso computer, utili per provare. Una partita che tace da 4 secondi sparisce dall'elenco. La domanda non passa i router: via internet, e nelle reti private come Tailscale, si entra con l'indirizzo.
+
+### Scrivere e leggere un messaggio
+
+```cpp
+#include "kay/net/BitStream.h"
+
+BitWriter writer(buffer);             // un std::vector<std::byte> da riusare
+writer.boolean(isCrouched);           // 1 bit
+writer.ranged(health, 0, 100);        // 7 bit
+writer.quantized(height, 0, 10, 12);  // 12 bit, a meno di 1,3 mm
+writer.text(name);
+session.send(peer, kMyChannel, Delivery::Reliable, Lane::Urgent, writer.finish());
+
+BitReader reader(event->bytes);
+const bool crouched = reader.boolean(); // le stesse chiamate, nello stesso ordine
+// ...
+if (!reader.isDone()) { return; }       // non era un messaggio così: non si usa niente
+```
+
+Una lettura oltre la fine, o un valore fuori dai limiti, non fa danni: da lì in poi il lettore dà zeri, e `isDone` dice di no.
+
+## Il trasporto
+
+Serve a chi non usa `Session`, o scrive un altro modo di viaggiare.
 
 ```cpp
 #include "kay/net/NetworkLibrary.h"
@@ -76,8 +180,8 @@ Un messaggio arriva fino a 512 KiB (`kMaxMessageBytes`). Uno non affidabile più
 
 - **Ciò che arriva non è mai fidato.** Chiunque può mandare byte qualsiasi: chi legge un messaggio ne controlla lunghezza e valori.
 - **È cifrato, ma non dice chi c'è dall'altra parte.** Chi sta in mezzo non può leggere. Per essere sicuri di chi è l'altro serve un servizio che conosca i giocatori, come quelli dei negozi.
-- **Via internet** chi ospita deve aprire la porta 27182 UDP sul suo router verso il suo computer. In rete locale non serve, ma il firewall del sistema deve lasciarla passare.
-- **Chi sparisce senza salutare** si scopre dopo `TransportDesc::timeoutSeconds`, 10 secondi di partenza, contati dalla prima domanda rimasta senza risposta. Sulla rete vera la libreria fa quella domanda ogni 5–7 secondi, quindi in tutto ne possono passare 18.
+- **Via internet** chi ospita deve aprire la porta 27182 UDP sul suo router verso il suo computer. In rete locale non serve, ma il firewall del sistema deve lasciar passare quella e la 27183, con cui ci si trova. Fedora Workstation le lascia passare già.
+- **Chi sparisce senza salutare**, per chi usa `Transport` da solo, si scopre dopo `TransportDesc::timeoutSeconds`, 10 secondi di partenza, contati dalla prima domanda rimasta senza risposta. Sulla rete vera la libreria fa quella domanda ogni 5–7 secondi, quindi in tutto ne possono passare 18.
 - **`send` dice di no** quando più di 4 MiB aspettano già di partire. La libreria manda al massimo 256 KiB al secondo verso ogni collegamento: 512 KiB arrivano in 2 secondi.
 - **`close`** non perde i messaggi affidabili già mandati. Chi chiude non riceve più niente da quel collegamento, chi sta dall'altra parte riceve `Disconnected` con il motivo.
 - **Un thread alla volta.** La libreria ha un thread suo, che non si vede.
@@ -95,7 +199,9 @@ Vale per tutte e due le reti, per ciò che si manda da quel momento. Il ritardo 
 
 ## Cosa manca
 
-- Le partite, con giocatori, nomi e ricerca in rete locale (MR.2).
+- Il mondo condiviso: oggi ogni gioco manda da sé ciò che cambia (MR.3).
+- Un secondo giocatore che si aggiunge a metà partita sullo stesso computer (MR.6).
+- La ricerca in rete locale con indirizzi IPv6.
 - I nomi dei computer al posto dell'indirizzo, come `pc-di-marco.local`.
 - I servizi dei negozi (MR.7): `Address` oggi è solo un indirizzo IP.
 - La prova tra due computer veri, che aspetta il desktop con la RTX 4060.

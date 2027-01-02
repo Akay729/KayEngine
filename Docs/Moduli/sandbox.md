@@ -5,7 +5,7 @@
 | | |
 | --- | --- |
 | Eseguibile | `build/<preset>/bin/kay-sandbox` |
-| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` o `--level` chiedono, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo, i volumi e gli eventi, ed è la sezione "Audio"; `SceneSounds.cpp` dà un suono al portatile della stanza e alle macchine del livello; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
+| Sorgente | In `sandbox/src/`: `main.cpp`; `SceneSetup.cpp` prepara ciò che `--scene` o `--level` chiedono, con le sue luci e la vista iniziale; `SceneLoader.cpp` la carica mentre i frame vanno avanti; `ContentReloader.cpp` ricarica ciò che si salva in `content/`; `GameAudio.cpp` è il [suono](audio.md): il mixer, il dispositivo, i volumi e gli eventi, ed è la sezione "Audio"; `SceneSounds.cpp` dà un suono al portatile della stanza e alle macchine del livello; `GameEvents.cpp` raccoglie i passi e gli urti, ed è la sezione "Events"; `GameLoop.cpp` fa avanzare il gioco, cioè gli oggetti di `--spin` e la fisica, ed è la sezione "Game" del pannello; `PhysicsScene.cpp` è la scena della fisica; `ScenePhysics.cpp` prepara le forme della [fisica](fisica.md), ed è la sezione "Physics"; `PlayerInput.cpp` traduce tasti, mouse e gamepad nelle azioni della camera e della scena della fisica, ed è la sezione "Input"; `Multiplayer.cpp` ospita una [partita](net.md) o ci entra, ed è la sezione "Network"; `SceneLights.cpp` aggiunge le luci, le sposta e le salva; `SceneWindow.cpp` è la finestra "Scene" |
 | Usa | `core`, `math`, `platform`, `io`, `rhi`, `assets`, `scene`, `render`, `physics`, `audio`, `game`, `import`, gli shader compilati e i file di `content/` |
 
 ## Cosa fa
@@ -116,6 +116,8 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | `--record-path FILE` | All'uscita scrive in FILE la strada che ha fatto la camera |
 | `--csv FILE` | Con `--frames` o `--camera-path`: all'uscita scrive in FILE i [numeri della prova](#un-percorso-della-camera), tempi, memoria e GPU |
 | `--player first` o `--player third` | Parte camminando, in prima o in terza persona, come con P. Esce con codice 1 se sotto la camera nessuno può stare in piedi |
+| `--host [PORTA]` | Apre la partita agli altri, sulla porta 27182 UDP o su quella data (0: una libera). Entra chi mostra la stessa scena con la stessa versione della sandbox, fino a 4 giocatori. Un glTF di `--scene` letto dal sorgente e quello cotto sono due scene diverse, perché gli oggetti che si muovono li aggiunge la cottura. Vedi [la sezione "Network"](#la-sezione-network) |
+| `--join INDIRIZZO` | Entra nella partita di un'altra sandbox: `--join 192.168.1.7`, `--join 192.168.1.7:5000`, o `--join lan` per la prima che si trova in rete locale |
 | `--spin GRADI` | Fa girare ogni oggetto della scena su sé stesso, di quei gradi al secondo (da −3600 a 3600; positivi a sinistra, visti dall'alto), attorno alla verticale che passa per il centro del suo box. Gira a [passo fisso](game.md), quindi la sezione ["Game"](#la-sezione-game) lo ferma e lo rallenta. Con `--copies 20000` misura quanto costano gli oggetti in movimento. Con `--capture` o `--camera-path` ogni frame vale un passo, qualunque sia la sua durata, così due catture si confrontano |
 | `--window LARGHEZZAxALTEZZA` | Apre la finestra di quella dimensione, in coordinate della finestra, ogni lato da 320 a 7680 (di default `1280x720`): per esempio `--window 2560x1440` per le misure sulla RTX 4060. Il sistema delle finestre può darne una più piccola: KWin, sul monitor 2560×1440 con il pannello di Plasma, la ferma a 2560×1366. In una [sessione virtuale](#misurare-senza-disturbare-il-desktop) più grande la dà intera |
 | `--threads N` | I thread del job system, compreso il principale, da 1 a 256; di default uno per thread hardware. Decodificano le immagini di una scena (M7.2) e registrano i [pass con molti disegni](render.md#disegni-su-più-thread) (M7.7): con 1 fa tutto il thread principale, per confrontare i tempi. Il log dice quanti sono |
@@ -254,6 +256,23 @@ La musica non parte da sola: `--sound Test.Music`, o "Play" qui sopra.
 | `Test.Music` | Quattro accordi lenti con qualche nota, 32 secondi che si ripetono | La [musica](audio.md#la-musica) decodificata mentre suona, sul suo bus |
 
 I suoni li genera `python3 content/sounds/make_sounds.py`; con `--vorbis` rifà anche la musica e la ventola, e allora serve `oggenc` (su Fedora `sudo dnf install vorbis-tools`).
+
+### La sezione "Network"
+
+Qui si gioca insieme, con il modulo [net](net.md). Per ora si condivide l'elenco dei giocatori; gli oggetti e i personaggi arrivano con MR.3 e MR.4.
+
+- **Da soli**: il proprio nome, il pulsante "Host a session", un indirizzo in cui entrare, e l'elenco delle partite trovate in rete locale. Quelle con un'altra scena o un'altra versione si vedono ma non si possono scegliere: passandoci sopra si legge il perché.
+- **In una partita**: la porta aperta, per chi ospita; i giocatori con ritardo, pacchetti persi e KiB al secondo; "Put out" per allontanare qualcuno; "Close the session" o "Leave" per tornare da soli.
+- **"Simulate a bad network"**: ritardo, variazione del ritardo, pacchetti persi e fuori ordine, per vedere il gioco come lo vede chi ha una rete peggiore. Sono anche le variabili `net.simulated.delay`, `net.simulated.jitter`, `net.simulated.loss` e `net.simulated.reordered`.
+
+Il nome è la variabile `net.playerName`, e si ricorda tra una volta e l'altra.
+
+Per provare con due sandbox sullo stesso computer, in due terminali:
+
+```sh
+./build/release/bin/kay-sandbox --level room --host
+./build/release/bin/kay-sandbox --level room --join lan --set net.playerName=Bruno
+```
 
 ### La sezione "Input"
 

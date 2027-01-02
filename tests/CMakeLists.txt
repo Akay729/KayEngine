@@ -100,8 +100,11 @@ add_executable(kay-tests
     physics/PhysicsFixture.h
     physics/PhysicsWorldTests.cpp
     net/AddressTests.cpp
+    net/BitStreamTests.cpp
+    net/LocalGamesTests.cpp
     net/NetFixture.h
     net/ProcessTests.cpp
+    net/SessionTests.cpp
     net/TransportTests.cpp
     platform/FileDialogTests.cpp
     platform/FileWatcherTests.cpp
@@ -186,6 +189,7 @@ add_executable(kay-tests
     sandbox/FrameStatisticsTests.cpp
     sandbox/GameAudioTests.cpp
     sandbox/GameEventsTests.cpp
+    sandbox/MultiplayerTests.cpp
     sandbox/PlayerTests.cpp
     sandbox/SceneLightsTests.cpp
     sandbox/SceneLoaderTests.cpp
@@ -224,6 +228,7 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/CameraPath.c
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/FrameStatistics.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameAudio.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameLoop.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/Multiplayer.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/PhysicsScene.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/GameEvents.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/Player.cpp"

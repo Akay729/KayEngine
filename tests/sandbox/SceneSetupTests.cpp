@@ -319,3 +319,30 @@ TEST_CASE("sandbox::setUpScene: the cube without a name, the sphere grid with it
     CHECK_FALSE(kay::sandbox::setUpScene("", {scratch.path() / "missing", scratch.path()}).has_value());
     CHECK_FALSE(kay::sandbox::setUpScene("missing.glb", {scratch.path(), scratch.path()}).has_value());
 }
+
+TEST_CASE("sandbox::sceneHash: the same for the same scene, and another one for any change that matters")
+{
+    const kay::tests::ScratchDirectory scratch;
+    const auto setUp = [&scratch](u32 copies)
+    {
+        return kay::sandbox::setUpScene("spheres", {scratch.path(), scratch.path()}, nullptr, copies);
+    };
+    std::optional<SceneSetup> one = setUp(1);
+    const std::optional<SceneSetup> same = setUp(1);
+    const std::optional<SceneSetup> more = setUp(2);
+    REQUIRE((one.has_value() && same.has_value() && more.has_value()));
+    const kay::u64 hash = kay::sandbox::sceneHash(*one);
+    CHECK(kay::sandbox::sceneHash(*same) == hash);
+    CHECK(kay::sandbox::sceneHash(*more) != hash);
+
+    // What nobody shares may be different.
+    one->asset.nodes.front().name = "another name";
+    one->lightsSavePaths.emplace_back("elsewhere.gltf");
+    CHECK(kay::sandbox::sceneHash(*one) == hash);
+    one->asset.nodes.front().worldTransform[12] += 0.5f;
+    CHECK(kay::sandbox::sceneHash(*one) != hash);
+    one->asset.nodes.front().worldTransform = same->asset.nodes.front().worldTransform;
+    CHECK(kay::sandbox::sceneHash(*one) == hash);
+    one->asset.nodes.back().mass = 3.0f;
+    CHECK(kay::sandbox::sceneHash(*one) != hash);
+}

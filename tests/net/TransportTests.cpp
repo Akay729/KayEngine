@@ -155,6 +155,17 @@ TEST_CASE("net::Transport: the host can say no, and why")
     CHECK_FALSE(host->accept(request.event.connection));
 }
 
+TEST_CASE("net::Transport: who closes without a word is not given any")
+{
+    TestNetwork network(eachNetwork());
+    TestConnection ends = connectTwo(network);
+    ends.host->close(ends.atHost, 2);
+    const SeenEvent seen = waitForEvent(network, *ends.guest);
+    CHECK((seen.event.kind == EventKind::Disconnected));
+    CHECK(seen.event.code == 2);
+    CHECK((seen.text == ""));
+}
+
 TEST_CASE("net::Transport: what was sent before the end arrives before it")
 {
     TestNetwork network(eachNetwork());

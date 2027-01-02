@@ -126,6 +126,12 @@ struct SceneSetup
     std::vector<std::filesystem::path> lightsSavePaths;
 };
 
+// The same for two sandboxes that have set up the same scene: its name, and its nodes, where they are and
+// what the physics can move. Who shares a session must agree on them, for the nodes are known by their
+// number. The source of a glTF is not the same scene as its cooked file, to which its .meta adds the objects
+// that move.
+[[nodiscard]] u64 sceneHash(const SceneSetup& setup);
+
 // The name that --scene gives to the sphere grid (assets::makeSphereGrid).
 inline constexpr std::string_view kSphereGridName = "spheres";
 

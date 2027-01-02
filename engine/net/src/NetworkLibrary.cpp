@@ -25,6 +25,10 @@ namespace
 // More than this waiting to leave on a connection, and send refuses.
 constexpr int32 kMaxWaitingBytes = 4 * 1024 * 1024;
 
+// Comes first in the words said at the end of a connection: where there are none the library puts its own, in
+// English and of no use to a player.
+constexpr char kOurText = ':';
+
 // The library calls it from its own thread too. What ends a connection reaches the game as an event, with its
 // reason: the log of the library is for what no event tells.
 void writeToLog(ESteamNetworkingSocketsDebugOutputType type, const char* message)
@@ -206,7 +210,7 @@ public:
         const int reason =
             k_ESteamNetConnectionEnd_App_Min +
             std::min<int>(code, k_ESteamNetConnectionEnd_App_Max - k_ESteamNetConnectionEnd_App_Min);
-        const std::string terminated(text.substr(0, 100));
+        const std::string terminated = kOurText + std::string(text.substr(0, 100));
         m_sockets->CloseConnection(link->handle, reason, terminated.c_str(), true);
         m_connections.remove(connection);
     }
@@ -387,7 +391,8 @@ private:
             reason >= k_ESteamNetConnectionEnd_App_Min && reason <= k_ESteamNetConnectionEnd_App_Max)
         {
             event.shown.code = static_cast<u16>(reason - k_ESteamNetConnectionEnd_App_Min);
-            event.text = info.m_szEndDebug;
+            const std::string_view sent = info.m_szEndDebug;
+            event.text = sent.starts_with(kOurText) ? sent.substr(1) : std::string_view();
         }
         else if (reason == k_ESteamNetConnectionEnd_Misc_Timeout ||
                  reason == k_ESteamNetConnectionEnd_Remote_Timeout)

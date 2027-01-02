@@ -54,6 +54,7 @@
 #include "GameAudio.h"
 #include "GameEvents.h"
 #include "GameLoop.h"
+#include "Multiplayer.h"
 #include "PhysicsScene.h"
 #include "Player.h"
 #include "PlayerInput.h"
@@ -135,6 +136,7 @@ namespace
 
 using kay::f32;
 using kay::f64;
+using kay::u16;
 using kay::u32;
 using kay::u64;
 using kay::usize;
@@ -185,6 +187,7 @@ using kay::sandbox::ContentReloader;
 using kay::sandbox::FrameStatistics;
 using kay::sandbox::GameAudio;
 using kay::sandbox::GameLoop;
+using kay::sandbox::Multiplayer;
 using kay::sandbox::PassTimes;
 using kay::sandbox::PhysicsPlayground;
 using kay::sandbox::Player;
@@ -220,7 +223,7 @@ constexpr const char* kUsage =
     "NAME] [--aa NAME]\n"
     "                   [--no-culling] [--camera X,Y,Z[,YAW,PITCH]] [--camera-move X,Y,Z[,YAW]]\n"
     "                   [--camera-path FILE] [--record-path FILE] [--csv FILE]\n"
-    "                   [--player first|third] [--spin DEGREES]\n"
+    "                   [--player first|third] [--spin DEGREES] [--host [PORT] | --join ADDRESS|lan]\n"
     "                   [--debug-draw LIST] [--shadow NAME] [--shadow-map SIZE] [--window WIDTHxHEIGHT]\n"
     "                   [--audio on|off] [--sound EVENT]\n"
     "                   [--threads N] [--copies N] [--set NAME=VALUE]... [--settings on|off]\n"
@@ -335,6 +338,13 @@ constexpr const char* kUsage =
     "                  start walking on the floor under the camera, in first or in third person, as the key "
     "P\n"
     "                  does. Exit code 1 if nobody can stand there\n"
+    "  --host [PORT]   let others enter this session, at PORT (default 27182, UDP; 0: one that is free). "
+    "Who\n"
+    "                  plays the same scene with the same version of the sandbox can, up to 4 in all\n"
+    "  --join ADDRESS|lan\n"
+    "                  enter the session of another sandbox: at an address, such as 192.168.1.7 or\n"
+    "                  192.168.1.7:5000, or the first one found on the local network. The section Network\n"
+    "                  of the panel does both too, and shows the players\n"
     "  --spin DEGREES  turn every object of the scene on itself, by DEGREES every second (up to 3600; below "
     "0\n"
     "                  to the right): something that moves in the fixed steps of the game, which the "
@@ -491,6 +501,8 @@ struct Options
     std::optional<bool> audio;              // --audio: without it, only without --frames
     std::string sound;                      // --sound: an event, empty for none
     f32 spin = 0.0f;                        // --spin, in degrees per second: 0 without it
+    std::optional<u16> hostPort;            // --host
+    std::string join;                       // --join: an address or "lan", empty for none
     kay::sandbox::DebugShapes debugShapes;  // --debug-draw
     std::optional<std::string> shadowLight; // --shadow: the name of the spot light that casts the shadow
     u32 circleLights = 0;                   // --lights: 0 for none
@@ -813,6 +825,43 @@ template <usize Size>
                 return std::nullopt;
             }
             options.spin = *degrees;
+            continue;
+        }
+        if (argument == "--host")
+        {
+            options.hostPort = kay::net::kDefaultPort;
+            // The port is the next argument, unless that is another option.
+            if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--"))
+            {
+                ++i;
+                const std::optional<u64> port = parseCount(argv[i]);
+                if (!port || *port > std::numeric_limits<u16>::max())
+                {
+                    std::fprintf(stderr, "kay-sandbox: invalid port '%s': give a number from 0 to 65535\n",
+                                 argv[i]);
+                    return std::nullopt;
+                }
+                options.hostPort = static_cast<u16>(*port);
+            }
+            continue;
+        }
+        if (argument == "--join")
+        {
+            if (i + 1 >= argc)
+            {
+                std::fputs("kay-sandbox: --join needs an address, or 'lan'\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            options.join = argv[i];
+            if (options.join != Multiplayer::kAnyLocalGame && !kay::net::Address::parse(options.join))
+            {
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid address '%s': give one such as 192.168.1.7 or "
+                             "192.168.1.7:5000, or 'lan' for the local network\n",
+                             argv[i]);
+                return std::nullopt;
+            }
             continue;
         }
         if (argument == "--fps-limit")
@@ -1523,6 +1572,8 @@ void applyOptions(const Options& options, RenderSettings& settings)
     playerInput.registerCVars(variables);
     GameAudio audio;
     audio.registerCVars(variables);
+    Multiplayer multiplayer;
+    multiplayer.registerCVars(variables);
     // The variables that the user changed in the runs before; the options come after, for this run only.
     SettingsFile settingsFile(files, variables, {"user:/settings.json", kSettingsVersion, {}});
     // The quality preset gives the variables their defaults, so it comes first: the one of the runs before,
@@ -1619,6 +1670,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         return 1; // both have already logged why
     }
+    const u64 sharedSceneHash = kay::sandbox::sceneHash(*setup); // before anything is added to it
     if (setup->level)
     {
         kay::scene::applySettings(*setup->level, variables);
@@ -1910,6 +1962,19 @@ void applyOptions(const Options& options, RenderSettings& settings)
     SceneWindow sceneWindow(std::move(saveLights));
     const std::string sceneLabel =
         std::format("{}: {}", options.level.empty() ? "Scene" : "Level", setup->name);
+    Multiplayer::Desc multiplayerDesc;
+    multiplayerDesc.version = std::format("KayEngine sandbox {}", kay::versionString());
+    multiplayerDesc.contentHash = sharedSceneHash;
+    multiplayerDesc.place = setup->name;
+    multiplayer.start(std::move(multiplayerDesc));
+    if (options.hostPort && !multiplayer.host(*options.hostPort))
+    {
+        return 1; // already logged why
+    }
+    if (!options.join.empty() && !multiplayer.join(options.join))
+    {
+        return 1; // already logged why
+    }
     setup.reset();
     // What the big systems hold of the memory of the process, for the panel and the log at exit. The assets
     // hold none any more.
@@ -2017,6 +2082,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
             mouseHeld = !mouseHeld;
             window->setRelativeMouseMode(mouseHeld); // logs on failure; the mouse then still turns the camera
         }
+        multiplayer.update(static_cast<f64>(frameNanoseconds) * 1e-9);
         player.beginFrame();
         // The game advances by whole steps, and what moves is placed between the last two.
         game.update(gameNanoseconds);
@@ -2191,6 +2257,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     player.drawPanelSection();
                     gameEvents.drawPanelSection(scene.world());
                     audio.drawPanelSection();
+                    multiplayer.drawPanelSection();
                     playerInput.drawPanelSection(input, *platform);
                     kay::sandbox::drawDebugShapesSection(debugShapes);
                 }
