@@ -396,7 +396,7 @@ TEST_CASE("render::GpuAssets: an image and the materials of an asset that is the
     update();
     CHECK(assets.loadingProgress().ready == total);
     checkBytes(drawMiddlePixel(fixture, viewOf(mesh), params).albedo, {0, 255, 0, 255});
-    CHECK((assets.materialBuffer() == table));
+    CHECK_FALSE((assets.materialBuffer() == table)); // with the new texture
     CHECK(assets.textureCount() == 1);
     const u64 textures = device.memoryStats().liveTextures;
 

@@ -89,8 +89,10 @@ public:
 
     // `size` bytes from `offset`, which are inside `file` (assert): only the blocks they are in are read.
     [[nodiscard]] std::optional<std::vector<std::byte>> read(const File& file, u64 offset, usize size) const;
-    // The whole file, to be unpacked. `name` is what the log calls it.
-    [[nodiscard]] std::optional<StoredFile> readStored(const File& file, std::string name) const;
+    // The file, to be unpacked: whole, or only the blocks with its first `startBytes`, when they are not 0.
+    // `name` is what the log calls it.
+    [[nodiscard]] std::optional<StoredFile> readStored(const File& file, std::string name,
+                                                       u64 startBytes = 0) const;
 
 private:
     struct Block

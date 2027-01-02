@@ -200,7 +200,8 @@ kay::import::optimizeMesh(mesh); // una assets::SceneMesh
 I triangoli e i loro vertici restano gli stessi. Cambiano l'ordine degli indici (prima per la cache dei vertici, poi per l'overdraw) e quello dei vertici, e i vertici uguali fino all'ultimo bit diventano uno. In più, ogni parte riceve:
 
 - **fino a 4 livelli di dettaglio**, ognuno con circa il 40% dei triangoli di quello prima e con il suo errore in metri. L'errore conta anche quanto cambiano le normali, perché una luce che scorre male si vede prima di un bordo spostato. Una parte con meno di 160 triangoli non ne ha;
-- **`closed`**, se è la superficie di uno o più solidi con le facce davanti all'esterno (`isClosedPart`): ogni spigolo appartiene a due triangoli che lo percorrono in versi opposti, e ogni pezzo racchiude un volume positivo.
+- **`closed`**, se è la superficie di uno o più solidi con le facce davanti all'esterno (`isClosedPart`): ogni spigolo appartiene a due triangoli che lo percorrono in versi opposti, e ogni pezzo racchiude un volume positivo;
+- **`uvDensity`**, quanto fitta è stesa la texture (`measureUvDensity`): per ogni triangolo il rapporto tra il lato nella texture e quello nello spazio, e per la parte il valore sotto cui sta solo il 5% della superficie. Così pochi triangoli stirati non chiedono da soli la texture intera.
 
 Una mesh con il layout delle lightmap lo conserva: due vertici che solo il layout distingue restano due. I livelli di dettaglio tolgono qualche triangolo in meno, perché i tagli sono bordi da rispettare.
 

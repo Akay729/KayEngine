@@ -40,6 +40,10 @@ struct MeshPart
     // The cooker found that the part is the whole surface of solid objects, with its front faces outside:
     // from outside, its back faces are always hidden, even when the material is double-sided.
     bool closed = false;
+    // How many times its textures repeat along a meter of it, in the space of the mesh: where they are most
+    // stretched, leaving out a few triangles. With the size on the screen it gives the level of a texture
+    // that the part needs. 0: nobody has measured it, or the whole part is of the color of one texel.
+    f32 uvDensity = 0.0f;
     // The levels of detail that the cooker made, each with fewer triangles and a larger error than the one
     // before; none for a part that is not cooked. Only the first `lodCount` count.
     u32 lodCount = 0;

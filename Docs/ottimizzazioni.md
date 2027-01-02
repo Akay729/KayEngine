@@ -469,7 +469,7 @@ La stanza usa 206 MiB di memoria video a 1280×720 e 288 a 2560×1440 (misurato 
 
 | Cosa | Oggi | Possibile |
 | --- | --- | --- |
-| Texture (31, con le mipmap) | 88 MiB in BC7 con il lato fino a 2048 (M8.3); erano 144 in RGBA8 fino a 1024 | 38 MiB con `r.textureMaxSize=1024` |
+| Texture (31, con le mipmap) | circa 12 MiB dalla vista iniziale, a 1280×720, con lo streaming (M15.3); erano 88 in BC7 con il lato fino a 2048 (M8.3), e 144 in RGBA8 fino a 1024 | vedi [Lo streaming delle texture](#lo-streaming-delle-texture) |
 | Vertici (860.000) | 39 MiB | 13–16 MiB |
 | Indici | 13 MiB | 8 MiB, o meno con i livelli di dettaglio |
 | Target a 1280×720, occlusione compresa | 26 MiB | vedi [Memoria delle temporanee](#memoria-delle-temporanee) |
@@ -480,10 +480,19 @@ La stanza usa 206 MiB di memoria video a 1280×720 e 288 a 2560×1440 (misurato 
 
 **Cosa resta.**
 
-1. **`r.textureMaxSize` a 1024 nel preset delle GPU deboli** (M17.3): 38 MiB invece di 88, con la stessa nitidezza di prima di M8.3. Sulla 610M la banda risparmiata va misurata, se tornerà disponibile.
-2. **Streaming per livello di mipmap** (M15.3): in memoria solo i livelli che si vedono.
-3. **Meno disco** con `textureReduction` nel `.meta`: a 0,25 l'8% in meno per 0,8 dB. Conviene solo se il disco o il download pesano.
-4. **Cottura più veloce:** 9,3 s per la stanza, sei dei quali per la BC7. Un encoder vettoriale (ISPC, `bc7e`) la farebbe in una frazione del tempo, ma è una dipendenza e un compilatore in più. Se ne riparla quando i contenuti saranno molti: oggi si ricuoce solo ciò che cambia.
+1. **Un budget nel preset delle GPU deboli** (M17.3): `r.textureBudgetMiB`, al posto di `r.textureMaxSize` a 1024 come si pensava prima di M15.3. Il budget toglie nitidezza solo quando serve.
+2. **Meno disco** con `textureReduction` nel `.meta`: a 0,25 l'8% in meno per 0,8 dB. Conviene solo se il disco o il download pesano.
+3. **Cottura più veloce:** 9,3 s per la stanza, sei dei quali per la BC7. Un encoder vettoriale (ISPC, `bc7e`) la farebbe in una frazione del tempo, ma è una dipendenza e un compilatore in più. Se ne riparla quando i contenuti saranno molti: oggi si ricuoce solo ciò che cambia.
+
+### Lo streaming delle texture
+
+**Oggi.** Fatto in M15.3. Quando una texture cambia livello si rilegge dal disco tutto ciò che deve restare, anche i livelli che sulla GPU ci sono già, e si crea un'immagine nuova. Nella stanza, sul Ryzen 3 5300U, costa 7 µs per frame in media sul thread principale; il frame peggiore, mentre la scena si carica, 2 ms (2 gennaio 2027).
+
+**Soluzioni**, se un livello grande lo chiederà:
+
+1. **Copiare da GPU a GPU i livelli che ci sono già:** crescendo di un livello si rilegge un quarto dei byte che si avevano, e rimpicciolendo si rilegge tutto ciò che resta. Con la copia, rimpicciolire non leggerebbe niente. Serve in `rhi` una copia tra texture dentro un caricamento asincrono.
+2. **Leggere dal file solo i livelli nuovi:** oggi si legge dall'inizio, perché i livelli piccoli stanno davanti. Ha senso solo insieme alla prima.
+3. **Meno tabelle dei materiali:** ogni gruppo di texture che arriva ne fa una nuova, intera. Con 31 texture non si misura; con migliaia di materiali converrebbe cambiare solo le righe toccate.
 
 ### Vertici e indici più piccoli
 
@@ -649,7 +658,7 @@ Il caricamento sulla GPU costa solo 63–73 ms. Sul portatile con la Radeon 610M
 2. **Copiare in un lavoro** del job system, che finisce prima della sottomissione. Più semplice, ma il frame lo aspetta comunque se è breve.
 3. **Meno MiB per frame** (`r.uploadMiBPerFrame`): con 4 il caricamento dura 250–260 ms invece di 200, e il frame più lungo non cambia. Con 16 dura 127 ms, con un frame da 17–19 ms.
 
-**Quando.** Con lo streaming delle texture (M15.3), che copierà di continuo e non solo all'avvio.
+**Quando.** Se le misure lo chiedono. Con lo streaming delle texture (M15.3) si copia anche durante il gioco, ma poco: camminando nel livello di prova il frame peggiore spende 0,5 ms.
 
 ### I lavori lunghi che capitano dentro un frame
 

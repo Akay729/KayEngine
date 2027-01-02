@@ -347,6 +347,8 @@ struct RenderSettings
     static constexpr f32 kMaxDetailError = 50.0f;
     // The values of textureMaxSize: the last is the largest side of a cooked texture.
     static constexpr std::array<u32, 4> kTextureSizes = {256, 512, 1024, 2048};
+    // Largest textureBudgetMiB.
+    static constexpr u32 kMaxTextureBudgetMiB = 65536;
     // Largest uploadMiBPerFrame.
     static constexpr u32 kMaxUploadMiBPerFrame = 256;
     // Largest ambientLuminance, in cd/m²: a bright overcast sky.
@@ -361,6 +363,13 @@ struct RenderSettings
     // up to the program that loads the files, which gives them to GpuAssets: when the size changes, it can
     // load the images again and put them in place of those that are there (GpuAssets::addImage).
     u32 textureMaxSize = kTextureSizes.back();
+    // Keeps on the GPU only the levels of the textures that the image needs, and reads the others when the
+    // camera comes near (game::TextureStreamer). Off: all of them. It too is up to the program that loads
+    // the files.
+    bool textureStreaming = true;
+    // The video memory for those textures, in MiB: past it everything loses a level, and then another. 0:
+    // what the GPU has, less what the rest of the engine takes and some room.
+    u32 textureBudgetMiB = 0;
     // The most MiB that each frame copies to the GPU while a scene loads
     // (rhi::Device::setUploadBytesPerFrame): more makes the loading shorter and its frames longer.
     u32 uploadMiBPerFrame = 8;

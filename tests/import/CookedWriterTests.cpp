@@ -89,6 +89,7 @@ constexpr Hash128 kKey{0x1111222233334444ull, 0x5555666677778888ull};
     REQUIRE((kay::import::unwrapLightmap(mesh, {24.0f}) == kay::import::LightmapLayoutSource::Computed));
     kay::import::optimizeMesh(mesh);
     REQUIRE(mesh.parts[0].lodCount > 0);
+    REQUIRE(mesh.parts[0].uvDensity > 0.0f);
     return mesh;
 }
 
@@ -161,6 +162,7 @@ void checkSameParts(const SceneMesh& actual, const SceneMesh& expected)
         CHECK(a.indexCount == b.indexCount);
         CHECK(a.material == b.material);
         CHECK(a.closed == b.closed);
+        CHECK(a.uvDensity == b.uvDensity);
         CHECK((a.bounds == b.bounds));
         REQUIRE(a.lodCount == b.lodCount);
         for (u32 lod = 0; lod < a.lodCount; ++lod)
@@ -599,6 +601,33 @@ TEST_CASE("assets::readKtx2: the image that was written, in every format")
             }
         }
 
+        // From the start of the file alone, each level and the smaller ones.
+        const std::span<const std::byte> begin =
+            std::span(file).first(std::min<usize>(file.size(), kay::assets::kCookedKeyBytes));
+        const std::optional<kay::assets::Ktx2Layout> layout = kay::assets::readKtx2Layout(begin, "test");
+        REQUIRE(layout.has_value());
+        CHECK(layout->width == 13);
+        CHECK(layout->height == 70);
+        CHECK((layout->format == image.format));
+        CHECK((layout->colorSpace == image.colorSpace));
+        REQUIRE(layout->ends.size() == image.levels.size());
+        CHECK(layout->ends.front() == file.size());
+        for (u32 level = 0; level < image.levels.size(); ++level)
+        {
+            CAPTURE(level);
+            const std::span<const std::byte> enough =
+                std::span(file).first(static_cast<usize>(layout->ends[level]));
+            const std::optional<Image> levels = kay::assets::readKtx2Levels(enough, "test", level);
+            REQUIRE(levels.has_value());
+            CHECK(levels->width == image.levels[level].width);
+            CHECK(levels->levels.size() == image.levels.size() - level);
+            CHECK(std::ranges::equal(levels->pixels,
+                                     std::span(image.pixels).subspan(image.levels[level].offset)));
+            const ExpectedErrors expectedErrors;
+            CHECK_FALSE(
+                kay::assets::readKtx2Levels(enough.first(enough.size() - 1), "test", level).has_value());
+        }
+
         // What it was made from is in its first bytes.
         const std::span<const std::byte> start =
             std::span(file).first(std::min<usize>(file.size(), kay::assets::kCookedKeyBytes));
@@ -617,6 +646,26 @@ TEST_CASE("assets::readKtx2: the image that was written, in every format")
     const Bytes file = ktx2Of(line);
     CHECK((kay::assets::ktx2Key(
                std::span(file).first(std::min<usize>(file.size(), kay::assets::kCookedKeyBytes))) == kKey));
+}
+
+TEST_CASE("assets::readKtx2Levels: a start that is not one of an image")
+{
+    const Bytes file = ktx2Of(smallImage());
+    const ExpectedErrors expectedErrors;
+    CHECK_FALSE(kay::assets::readKtx2Levels(file, "test", 4).has_value()); // it has four
+    CHECK_FALSE(kay::assets::readKtx2Layout(std::span(file).first(50), "test").has_value());
+    CHECK_FALSE(kay::assets::readKtx2Layout(std::span(file).first(100), "test").has_value());
+    // A change in every byte of the header and of the table: refused, or read without going outside.
+    for (usize i = 0; i < sizeof(kay::assets::Ktx2Header) + 4 * sizeof(kay::assets::Ktx2Level); ++i)
+    {
+        Bytes damaged = file;
+        damaged[i] = ~damaged[i];
+        static_cast<void>(kay::assets::readKtx2Layout(damaged, "test"));
+        for (u32 level = 0; level < 4; ++level)
+        {
+            static_cast<void>(kay::assets::readKtx2Levels(damaged, "test", level));
+        }
+    }
 }
 
 TEST_CASE("assets::loadCookedScene: the same scene as the glTF file")

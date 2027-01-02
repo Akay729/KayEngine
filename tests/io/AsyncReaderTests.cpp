@@ -167,6 +167,34 @@ TEST_CASE("io::AsyncReader: many files at once, the same bytes from a folder and
     }
 }
 
+TEST_CASE("io::AsyncReader: the start of a file alone")
+{
+    Fixture fixture(2);
+    AsyncReader reader(fixture.files, *fixture.jobs);
+    u32 finished = 0;
+    for (const std::string_view mount : {"folder:/", "package:/"})
+    {
+        for (const u32 file : {1u, 29u}) // 1,000 bytes and 841,000
+        {
+            const Bytes expected = Fixture::content(file);
+            ReadRequest one = request(
+                std::format("{}{}", mount, file),
+                [&finished, expected](const ReadResult& result)
+                {
+                    ++finished;
+                    CHECK(result.succeeded);
+                    CHECK(result.bytes.size() >= std::min<usize>(expected.size(), 5000));
+                    CHECK(result.bytes.size() <= 256 * 1024); // a block of the package
+                    CHECK(std::ranges::equal(result.bytes, std::span(expected).first(result.bytes.size())));
+                });
+            one.startBytes = 5000;
+            reader.read(std::move(one));
+        }
+    }
+    reader.waitForAll();
+    CHECK(finished == 4);
+}
+
 TEST_CASE("io::AsyncReader: the priorities decide the order, and the memory in flight has a limit")
 {
     Fixture fixture;

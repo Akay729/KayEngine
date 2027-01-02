@@ -278,9 +278,10 @@ std::optional<std::vector<std::byte>> Package::read(const File& file, u64 offset
     return bytes;
 }
 
-std::optional<StoredFile> Package::readStored(const File& file, std::string name) const
+std::optional<StoredFile> Package::readStored(const File& file, std::string name, u64 startBytes) const
 {
-    const auto blockCount = static_cast<usize>(packageBlockCount(file.size));
+    const bool isWhole = startBytes == 0 || startBytes >= file.size;
+    const auto blockCount = static_cast<usize>(packageBlockCount(isWhole ? file.size : startBytes));
     const std::span<const Block> blocks = std::span(m_blocks).subspan(file.firstBlock, blockCount);
     std::vector<StoredFile::Block> stored;
     stored.reserve(blockCount);
@@ -295,8 +296,9 @@ std::optional<StoredFile> Package::readStored(const File& file, std::string name
     {
         return std::nullopt; // logged
     }
+    const u64 size = std::min(file.size, u64{blockCount} * kPackageBlockSize);
     return StoredFile(std::move(name), std::move(bytes), storedSize, std::move(stored),
-                      static_cast<usize>(file.size));
+                      static_cast<usize>(size));
 }
 
 } // namespace kay::io

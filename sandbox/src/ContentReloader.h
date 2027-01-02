@@ -30,6 +30,11 @@ namespace kay
 class JobSystem;
 } // namespace kay
 
+namespace kay::game
+{
+class TextureStreamer;
+} // namespace kay::game
+
 namespace kay::sandbox
 {
 
@@ -60,6 +65,9 @@ public:
     // lightmaps and probes, they take its place. After start, for a level of the content; `light` must
     // outlive this.
     void followLight(game::LevelLight& light);
+    // The images are those of `textures`, which gets the new ones and the new materials, and decides their
+    // size: `maxImageSize` says nothing any more. After start; `textures` must outlive this.
+    void followTextures(game::TextureStreamer& textures) { m_textures = &textures; }
     // Starts to watch the sources. False, after logging why, when they cannot be: then nothing is made again.
     bool watch(ContentSources sources);
     [[nodiscard]] bool isWatching() const { return m_watcher.has_value(); }
@@ -101,7 +109,8 @@ private:
 
     const io::FileSystem& m_files;
     render::GpuAssets& m_assets;
-    game::LevelLight* m_light = nullptr; // with followLight
+    game::LevelLight* m_light = nullptr;         // with followLight
+    game::TextureStreamer* m_textures = nullptr; // with followTextures
 
     std::string m_folder;
     CookedContent m_content;
@@ -121,7 +130,8 @@ private:
     bool m_filesChanged = false;   // the cooked ones, perhaps: loadChanges looks
     bool m_loading = false;
     u32 m_loadedImages = 0;
-    u32 m_failedImages = 0; // of those
+    u32 m_failedImages = 0;  // of those
+    u32 m_awaitedImages = 0; // that m_textures is reading
     bool m_loadedMaterials = false;
     bool m_loadedLight = false;
     Stopwatch m_stopwatch; // since the change that is being made or loaded

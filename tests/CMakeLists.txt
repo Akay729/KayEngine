@@ -67,6 +67,7 @@ add_executable(kay-tests
     game/SceneBodiesTests.cpp
     game/SceneViewTests.cpp
     game/SoundEmitterTests.cpp
+    game/TextureStreamerTests.cpp
     import/CellsTests.cpp
     import/CollisionBuilderTests.cpp
     import/CollisionNodesTests.cpp
@@ -133,6 +134,7 @@ add_executable(kay-tests
     render/VelocityTests.cpp
     render/RenderSettingsTests.cpp
     render/SphereGridTests.cpp
+    render/TextureResidencyTests.cpp
     render/TimingAveragesTests.cpp
     render/TonemapReference.h
     render/TonemapTests.cpp
@@ -216,7 +218,8 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloa
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/ScenePhysics.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSounds.cpp"
-                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp")
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/TextureSection.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # And everything of kay-cook but its command line (tests/cook/).
 target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/tools/cook/src/AssetMeta.cpp"

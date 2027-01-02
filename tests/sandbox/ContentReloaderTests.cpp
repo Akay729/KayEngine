@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -23,6 +24,7 @@
 #include "kay/core/JobSystem.h"
 #include "kay/core/Time.h"
 #include "kay/core/Types.h"
+#include "kay/game/TextureStreamer.h"
 #include "kay/io/FileSystem.h"
 #include "kay/physics/PhysicsLibrary.h"
 #include "kay/render/GpuAssets.h"
@@ -52,6 +54,13 @@ constexpr f64 kTimeoutSeconds = 60.0;
     return std::filesystem::path(KAY_TEST_DATA_DIR) / ".." / "content" / "textures" / "checker.png";
 }
 
+struct FixtureOptions
+{
+    bool largeImage = false; // in place of a small one
+    bool package = false;
+    bool streaming = false; // a TextureStreamer has the images
+};
+
 // A content folder with the scene, cooked and on the GPU, and what follows its changes.
 struct Fixture
 {
@@ -61,11 +70,12 @@ struct Fixture
     kay::io::FileSystem files;
     std::optional<kay::rhi::Device> device;
     std::optional<GpuAssets> assets;
+    std::optional<kay::game::TextureStreamer> textures; // with FixtureOptions::streaming
     std::optional<ContentReloader> reloader;
     u32 firstMesh = 0;
     u32 imageCount = 0;
 
-    explicit Fixture(bool withLargeImage = false, bool fromPackage = false)
+    explicit Fixture(const FixtureOptions& wanted = {})
     {
         std::error_code error;
         std::filesystem::create_directories(scratch.path() / "scenes", error);
@@ -73,7 +83,7 @@ struct Fixture
         {
             copy(testFile(name), name);
         }
-        if (withLargeImage)
+        if (wanted.largeImage)
         {
             copy(largeImage(), "rgba_2x2.png");
         }
@@ -85,7 +95,7 @@ struct Fixture
         options.contentFolder = scratch.path();
         options.cookedFolder = cookedFolder();
         const std::filesystem::path package = cookedFolder() / "content.kpak";
-        if (fromPackage)
+        if (wanted.package)
         {
             options.package = package;
         }
@@ -93,8 +103,8 @@ struct Fixture
             const kay::physics::PhysicsLibrary physics; // the shapes for the collisions need it
             REQUIRE(kay::cook::cookContent(options, *jobs).has_value());
         }
-        REQUIRE(
-            (fromPackage ? files.mountPackage("content", package) : files.mount("content", scratch.path())));
+        REQUIRE((wanted.package ? files.mountPackage("content", package)
+                                : files.mount("content", scratch.path())));
 
         kay::sandbox::SceneFolders folders;
         folders.content = scratch.path();
@@ -113,10 +123,26 @@ struct Fixture
         assets.emplace(*device);
         // Another one before it, so that not every number is the first.
         REQUIRE(assets->addAsset(setup->asset).has_value());
-        const std::optional<u32> first = assets->addAsset(setup->asset);
-        REQUIRE(first.has_value());
-        firstMesh = *first;
         reloader.emplace(files, *jobs, *assets);
+        if (wanted.streaming)
+        {
+            const kay::render::LoadingAsset loading = assets->beginAsset(setup->asset);
+            firstMesh = loading.firstMesh;
+            for (u32 i = 0; i < setup->asset.meshes.size(); ++i)
+            {
+                assets->addMesh(loading.id, i,
+                                std::make_shared<const kay::assets::SceneMesh>(setup->asset.meshes[i]));
+            }
+            textures.emplace(*device, files, *jobs, *assets);
+            textures->addScene(kay::sandbox::kCookedPath, setup->cooked->parts, loading);
+            reloader->followTextures(*textures);
+        }
+        else
+        {
+            const std::optional<u32> first = assets->addAsset(setup->asset);
+            REQUIRE(first.has_value());
+            firstMesh = *first;
+        }
         reloader->start(kay::sandbox::kCookedPath, std::move(*setup->cooked), assets->assetOf(firstMesh),
                         kay::assets::kAnyImageSize);
     }
@@ -155,6 +181,10 @@ struct Fixture
         {
             device->updateUploads(); // beginFrame, on a device with a window
             reloader->update(maxImageSize);
+            if (textures)
+            {
+                textures->update();
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         REQUIRE(done());
@@ -165,10 +195,18 @@ struct Fixture
 
 TEST_CASE("sandbox::ContentReloader: what is saved is cooked and takes the place of what was there")
 {
-    Fixture fixture;
+    FixtureOptions options;
+    SUBCASE("textures that are there whole") {}
+    SUBCASE("textures that a TextureStreamer has")
+    {
+        options.streaming = true;
+    }
+    Fixture fixture(options);
     ContentReloader& reloader = *fixture.reloader;
     REQUIRE(reloader.watch({fixture.scratch.path(), fixture.cookedFolder(), KAY_COOK_COMMAND}));
+    fixture.runUntil([&] { return fixture.assets->loadingProgress().isDone(); });
     const u32 textures = fixture.device->memoryStats().liveTextures;
+    const u32 pieces = fixture.assets->loadingProgress().total;
     CHECK(reloader.isIdle());
 
     // An image, used once for each color space: the two textures change, the others do not.
@@ -178,7 +216,7 @@ TEST_CASE("sandbox::ContentReloader: what is saved is cooked and takes the place
     CHECK(reloader.status().find(" image") != std::string::npos);
     CHECK(reloader.status().find("materials") == std::string::npos);
     CHECK(fixture.device->memoryStats().liveTextures == textures);
-    CHECK(fixture.assets->loadingProgress().total < fixture.imageCount);
+    CHECK(fixture.assets->loadingProgress().total - pieces < fixture.imageCount);
     CHECK(fixture.assets->loadingProgress().failed == 0);
     fixture.runUntil([&] { return reloader.isIdle(); });
 
@@ -214,13 +252,14 @@ TEST_CASE("sandbox::ContentReloader: what needs a new start is said")
 
 TEST_CASE("sandbox::ContentReloader: the images follow the largest size of the textures")
 {
-    bool fromPackage = false;
+    FixtureOptions options;
+    options.largeImage = true;
     SUBCASE("of a folder") {}
     SUBCASE("of a package")
     {
-        fromPackage = true;
+        options.package = true;
     }
-    Fixture fixture(true, fromPackage);
+    Fixture fixture(options);
     ContentReloader& reloader = *fixture.reloader;
     const auto memory = [&]
     {

@@ -43,6 +43,7 @@ std::optional<kay::assets::SceneAsset> scene =
 - **Le sonde di riflessione** (`kay/assets/ReflectionProbes.h`) si leggono con `openCookedReflections`: per ognuna il punto, la scatola e il GUID della sua immagine, sei facce una sotto l'altra, da dare a `loadCookedImage` o a `streamCookedImage`.
 - `readCookedCollision` legge le forme di una mesh per la fisica: ogni mesh cotta ha un file con le sue, il cui GUID è `cookedCollisionGuid(guid della mesh)`. Qui sono solo byte, con la versione del loro formato: li capisce [physics](fisica.md#le-forme). `loadCookedScene` e `streamCookedScene` non li leggono, perché chi disegna soltanto non ne ha bisogno.
 - L'ultimo parametro di `loadCookedScene` e di `loadCookedImage` è il lato massimo delle immagini: i livelli più grandi restano nel file, senza nemmeno decomprimerli. Serve alle GPU con poca memoria (`r.textureMaxSize` in [render](render.md)).
+- **Un'immagine a pezzi:** `streamCookedImageStart` legge solo l'inizio del file, 32 KiB, e dà i livelli fino a 128 × 128 con la descrizione dell'immagine intera (`Ktx2Layout`: dimensioni, formato e dove finisce ogni livello). `streamCookedImageLevels` legge poi dal livello che si vuole in giù. Le usa [`game::TextureStreamer`](game.md#le-texture-che-servono). Di un file letto a metà non si può controllare l'hash del contenuto: un [pacchetto](cook.md#il-pacchetto) controlla i suoi blocchi, e per un file sciolto restano i controlli di zstd e delle dimensioni.
 - `readKtx2` (`kay/assets/Ktx2.h`) legge un'immagine cotta già in memoria. Accetta solo i KTX2 di [kay-cook](cook.md): texture 2D nei formati di `PixelFormat`, con i livelli compressi da zstd e con l'hash del contenuto. Gli altri li rifiuta.
 
 ### L'immagine in memoria
@@ -115,9 +116,10 @@ Unità e assi sono quelli del glTF, gli stessi dell'engine: metri, sistema destr
 Le mesh cotte hanno per ogni parte (`MeshPart`):
 
 - `lods`, i primi `lodCount` validi: versioni sempre più semplici della parte, ognuna con il suo intervallo di indici (`firstIndex`, `indexCount`) e il suo errore in metri (`error`), che cresce da un livello al successivo. Usano gli stessi vertici della parte intera, e i loro indici vengono dopo quelli di tutte le parti. Quale disegnare lo sceglie [render](render.md) a ogni frame;
-- `closed`: la parte è la superficie di un solido, e da fuori le sue facce interne non si vedono mai.
+- `closed`: la parte è la superficie di un solido, e da fuori le sue facce interne non si vedono mai;
+- `uvDensity`: quante volte una texture intera entra in un metro della superficie, dove è stesa più larga. Serve a sapere quanti pixel copre una texture, e quindi [quali livelli tenere](render.md#i-livelli-che-servono). Con 0, che vuol dire che nessuno l'ha misurata, le sue texture si tengono intere.
 
-Una mesh letta direttamente dal sorgente non ha né gli uni né l'altro, a meno di passarla a [`import::optimizeMesh`](import.md#ottimizzare-una-mesh).
+Una mesh letta direttamente dal sorgente non ha niente di tutto questo, a meno di passarla a [`import::optimizeMesh`](import.md#ottimizzare-una-mesh).
 
 ### Mesh
 

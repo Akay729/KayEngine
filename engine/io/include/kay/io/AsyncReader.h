@@ -41,6 +41,9 @@ struct ReadRequest
 {
     std::string path; // of the FileSystem, such as "content:/.cooked/0123.kmesh"
     ReadPriority priority = ReadPriority::Normal;
+    // 0: the whole file. Otherwise at least its first `startBytes`, or all it has when they are fewer
+    // (FileSystem::readStored).
+    u64 startBytes = 0;
     // What takes time to do with the bytes: called on a thread of the job system, once, like a Job. False
     // when they are not what they should be. Can be empty.
     std::function<bool(std::span<const std::byte> bytes)> decode;

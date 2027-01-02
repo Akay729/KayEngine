@@ -23,6 +23,7 @@ using kay::assets::MeshPart;
 using kay::assets::MeshVertex;
 using kay::assets::SceneMesh;
 using kay::import::isClosedPart;
+using kay::import::measureUvDensity;
 using kay::import::optimizeMesh;
 
 namespace
@@ -255,6 +256,57 @@ TEST_CASE("import::optimizeMesh: levels of detail with fewer triangles and a tru
     CHECK(plain.parts[0].lodCount == 0);
     CHECK(plain.indices.size() == plain.parts[0].indexCount);
     CHECK_FALSE(plain.parts[0].closed);
+}
+
+TEST_CASE("import::measureUvDensity: how many times the image repeats along a meter")
+{
+    // The image is whole on each face of a cube of half a meter.
+    SceneMesh mesh = sceneMesh(kay::assets::makeCube(0.5f));
+    CHECK(measureUvDensity(mesh, mesh.parts[0]) == doctest::Approx(2.0f));
+    for (MeshVertex& vertex : mesh.vertices)
+    {
+        vertex.uv = {vertex.uv[0] * 3.0f, vertex.uv[1] * 3.0f};
+    }
+    CHECK(measureUvDensity(mesh, mesh.parts[0]) == doctest::Approx(6.0f));
+
+    // The face where it is most stretched decides, when it is large enough.
+    const usize faces = mesh.vertices.size() / 4;
+    REQUIRE(faces == 6);
+    for (usize i = 0; i < 4; ++i)
+    {
+        mesh.vertices[i].uv = {mesh.vertices[i].uv[0] / 3.0f, mesh.vertices[i].uv[1] / 3.0f};
+    }
+    CHECK(measureUvDensity(mesh, mesh.parts[0]) == doctest::Approx(2.0f));
+    // And not when it is one in a hundred of the area.
+    SceneMesh many = sceneMesh(kay::assets::makeCube(0.5f));
+    for (u32 i = 0; i < 20; ++i)
+    {
+        append(many, kay::assets::makeCube(0.5f), 0, {static_cast<f32>(i), 0.0f, 0.0f});
+    }
+    many.parts.resize(1);
+    many.parts[0].indexCount = static_cast<u32>(many.indices.size());
+    for (usize i = 0; i < 4; ++i)
+    {
+        many.vertices[i].uv = {many.vertices[i].uv[0] / 3.0f, many.vertices[i].uv[1] / 3.0f};
+    }
+    CHECK(measureUvDensity(many, many.parts[0]) == doctest::Approx(2.0f));
+
+    // A face on a single point of the image does not count, and a mesh of them has no density.
+    for (usize i = 0; i < 4; ++i)
+    {
+        mesh.vertices[i].uv = {0.25f, 0.5f};
+    }
+    CHECK(measureUvDensity(mesh, mesh.parts[0]) == doctest::Approx(6.0f));
+    for (MeshVertex& vertex : mesh.vertices)
+    {
+        vertex.uv = {0.25f, 0.5f};
+    }
+    CHECK(measureUvDensity(mesh, mesh.parts[0]) == 0.0f);
+
+    // optimizeMesh writes it.
+    SceneMesh cube = sceneMesh(kay::assets::makeCube(0.5f));
+    optimizeMesh(cube);
+    CHECK(cube.parts[0].uvDensity == doctest::Approx(2.0f));
 }
 
 TEST_CASE("import::isClosedPart: solids seen from outside, and nothing else")

@@ -175,6 +175,15 @@ TEST_CASE("io::Package: what the writer adds is read back, whole, in parts and u
         CHECK(file->size == bytes.size());
         CHECK((package->read(*file, 0, bytes.size()) == bytes));
         CHECK((unpack(package->readStored(*file, name)) == bytes));
+        // The start alone: the blocks that it is in.
+        for (const usize start : {usize{1}, kBlock - 1, kBlock, kBlock + 1, 10 * kBlock})
+        {
+            CAPTURE(start);
+            const auto part = unpack(package->readStored(*file, name, start));
+            REQUIRE(part.has_value());
+            CHECK(part->size() == std::min(bytes.size(), (start + kBlock - 1) / kBlock * kBlock));
+            CHECK(std::ranges::equal(*part, std::span(bytes).first(part->size())));
+        }
         // Parts that start and end inside a block, on its edges, and over several.
         for (const usize offset : {usize{0}, usize{1}, kBlock - 3, kBlock, 2 * kBlock - 1})
         {
@@ -300,6 +309,13 @@ TEST_CASE("io::FileSystem: a package reads like the folder it was made of")
             both([&](const std::string& mount) { return unpack(system.readStored(mount + name)); });
         CHECK((stored == bytes));
         CHECK((packedStored == bytes));
+        const auto [start, packedStart] =
+            both([&](const std::string& mount) { return unpack(system.readStored(mount + name, 5)); });
+        REQUIRE(start.has_value());
+        REQUIRE(packedStart.has_value());
+        CHECK(start->size() == std::min<usize>(bytes.size(), 5));
+        CHECK(packedStart->size() >= start->size());
+        CHECK(std::ranges::equal(*start, std::span(*packedStart).first(start->size())));
         const auto [info, packedInfo] =
             both([&](const std::string& mount) { return system.info(mount + name); });
         REQUIRE(info.has_value());

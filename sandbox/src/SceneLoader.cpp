@@ -11,6 +11,7 @@
 
 #include "kay/core/Log.h"
 #include "kay/game/LevelLight.h"
+#include "kay/game/TextureStreamer.h"
 
 namespace kay::sandbox
 {
@@ -20,7 +21,8 @@ SceneLoader::SceneLoader(const io::FileSystem& files, JobSystem& jobs, render::G
 {
 }
 
-u32 SceneLoader::start(std::string_view folder, const assets::CookedScene& scene, u32 maxImageSize)
+u32 SceneLoader::start(std::string_view folder, const assets::CookedScene& scene, u32 maxImageSize,
+                       game::TextureStreamer* textures)
 {
     m_stopwatch.reset();
     m_frameTimes.reserve(1024);
@@ -30,10 +32,18 @@ u32 SceneLoader::start(std::string_view folder, const assets::CookedScene& scene
     {
         m_assets.addMesh(asset, index, std::move(mesh));
     };
-    receiver.image = [this, asset = loading.id](u32 index, std::shared_ptr<const assets::SceneImage> image)
+    if (textures != nullptr)
     {
-        m_assets.addImage(asset, index, std::move(image));
-    };
+        textures->addScene(folder, scene, loading);
+    }
+    else
+    {
+        receiver.image =
+            [this, asset = loading.id](u32 index, std::shared_ptr<const assets::SceneImage> image)
+        {
+            m_assets.addImage(asset, index, std::move(image));
+        };
+    }
     assets::streamCookedScene(m_reader, folder, scene, std::move(receiver), maxImageSize);
     return loading.firstMesh;
 }

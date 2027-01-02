@@ -83,6 +83,7 @@ struct CookedScene
 struct CookedSceneReceiver
 {
     std::function<void(u32 index, std::shared_ptr<const SceneMesh> mesh)> mesh;
+    // Empty: the images are not read, for who streams them (streamCookedImageStart).
     std::function<void(u32 index, std::shared_ptr<const SceneImage> image)> image;
 };
 
@@ -121,6 +122,29 @@ void streamCookedImage(io::AsyncReader& reader, std::string_view folder, const G
                                                         CookedScene scene, std::string_view name,
                                                         JobSystem* jobs = nullptr,
                                                         u32 maxImageSize = kAnyImageSize);
+
+// The largest side of a level that CookedImageStart brings.
+inline constexpr u32 kImageStartSide = 128;
+
+// The small levels of an image, and what its file has.
+struct CookedImageStart
+{
+    Ktx2Layout layout;
+    u32 level = 0; // of the file: the largest that `image` has
+    SceneImage image;
+};
+
+// Asks `reader` for the small levels alone of the image `guid` of `folder`, which are at the start of its
+// file: those with no side longer than kImageStartSide, or fewer when they take more than usual. `receive` as
+// for streamCookedImage.
+void streamCookedImageStart(io::AsyncReader& reader, std::string_view folder, const Guid& guid,
+                            const std::string& name,
+                            std::function<void(std::shared_ptr<const CookedImageStart>)> receive);
+// Then for the levels from `level` on, without reading the larger ones. nullptr also when the file is not the
+// one of `layout` any more.
+void streamCookedImageLevels(io::AsyncReader& reader, std::string_view folder, const Guid& guid,
+                             const std::string& name, const Ktx2Layout& layout, u32 level,
+                             std::function<void(std::shared_ptr<const SceneImage>)> receive);
 
 // Reads the image `guid` from `folder`; `maxImageSize` as for loadCookedScene.
 [[nodiscard]] std::optional<Image> loadCookedImage(const io::FileSystem& files, std::string_view folder,

@@ -31,6 +31,7 @@
 - **`SoundEmitter`:** il componente di ciò che suona, con il sistema `updateSounds`.
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
 - **`LevelLight`:** la [luce calcolata](bake.md) di un livello, cioè le lightmap sulla GPU, le sonde per chi non ne ha e quelle per i riflessi.
+- **`TextureStreamer`:** tiene sulla GPU solo i livelli delle texture che l'immagine usa, e legge gli altri quando la camera si avvicina.
 - **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
 
 ## Come si usa
@@ -404,6 +405,33 @@ kay::game::addProbeSpheres(view, debugDraw, luce.probes(), *sfera); // dopo ligh
 
 Allo stesso modo `makeMirrorSphere` e `addReflectionSpheres` mostrano le sonde di riflessione: una sfera a specchio, 20 cm di raggio, nel punto da cui ognuna è stata fatta, e la sua scatola in azzurro (`--debug-draw reflections`, `Window > Reflection probes`).
 
+### Le texture che servono
+
+```cpp
+#include "kay/game/TextureStreamer.h"
+
+kay::game::TextureStreamer texture(*device, files, jobs, gpuAssets); // distrutto prima di gpuAssets
+
+// La scena si apre con assets::openCookedScene, e le mesh arrivano come al solito.
+const kay::render::LoadingAsset caricamento = gpuAssets.beginAsset(scena.asset);
+texture.addScene("content:/.cooked", scena, caricamento); // le immagini le legge lui
+
+// A ogni frame, dopo Device::beginFrame.
+texture.update();
+kay::game::fillRenderView(scene, aspect, view, &visibili);
+texture.follow(scene, view.camera, altezzaImmagine3D, settings, &visibili);
+```
+
+`TextureStreamer` mette insieme tre cose: la scena, che dice dove sono gli oggetti; [`render::TextureResidency`](render.md#i-livelli-che-servono), che decide quali livelli tenere; e i [file cotti](assets.md#leggere-i-file-cotti), da cui li legge.
+
+- **All'inizio arrivano i livelli piccoli** di ogni immagine, con una lettura di 32 KiB per file: la scena compare subito, un po' sfocata. Gli altri seguono in una frazione di secondo.
+- **`follow` guarda 512 oggetti per frame**, e ricomincia dal primo al massimo dieci volte al secondo. Per ogni oggetto calcola quanti pixel copre una sua texture, dalla distanza del punto più vicino e da quanto la texture è stesa fitta (`MeshPart::uvDensity`, che misura il [cooker](import.md#ottimizzare-una-mesh)).
+- **Chi non si vede** conta lo stesso, alla sua distanza, ma viene dopo: così, girandosi, di solito la texture c'è già.
+- **Il budget** è quello di [`r.textureBudgetMiB`](render.md#le-impostazioni). Con 0 segue la memoria della GPU, e lascia libero almeno un decimo, e mai meno di 64 MiB. Con `r.textureStreaming` spento i livelli ci sono tutti.
+- **`reloadImage` e `setMaterials`** servono a chi [ricarica i contenuti](sandbox.md#la-ricarica-dei-contenuti) mentre si lavora.
+- **`isSettled`** dice che non c'è più niente da leggere, `stats` e `residentLevel` a che punto sono le texture.
+- **Un file che non si legge** lascia la texture che c'è, e il log dice quale. Dopo che un file è cambiato, i livelli nuovi si leggono solo passando da `reloadImage`: quelli di un file diverso da quello aperto si rifiutano.
+
 ## Regole
 
 - `registerComponents` si chiama una volta, prima di aggiungere un `Motion`.
@@ -433,6 +461,15 @@ I suoni (Ryzen 3 5300U, `release`, tempi per frame):
 | Camminare | 0,7 µs | 11 µs, lo 0,07% di un core |
 | Camminare in mezzo a 41 entità che suonano | 4 µs | 31 µs, lo 0,2% di un core |
 | 200 casse che cadono insieme | 5 µs | 80 µs, lo 0,5% di un core |
+
+Le texture in streaming (Ryzen 3 5300U, `release`, 1280×720, tempi del thread principale per frame, 2 gennaio 2027):
+
+| Caso | In media | Il frame peggiore |
+| --- | --- | --- |
+| La stanza, 31 texture, camera ferma o che gira | 7 µs | 2 ms, mentre le texture arrivano all'inizio |
+| Il livello di prova, 841 oggetti, camminando | 8 µs | 0,5 ms |
+
+Nella stanza le texture passano da 98,9 a 23,5 MiB di memoria video. Sono al livello giusto 0,3 s dopo l'avvio.
 
 ## Cosa manca
 

@@ -127,6 +127,7 @@ std::vector<std::byte> writeCookedMesh(const assets::SceneMesh& mesh, const Hash
         record.lodCount = part.lodCount;
         record.boundsMin = {part.bounds.min.x, part.bounds.min.y, part.bounds.min.z};
         record.boundsMax = {part.bounds.max.x, part.bounds.max.y, part.bounds.max.z};
+        record.uvDensity = part.uvDensity;
         for (u32 i = 0; i < part.lodCount; ++i)
         {
             lods.push_back({part.lods[i].firstIndex, part.lods[i].indexCount, part.lods[i].error});

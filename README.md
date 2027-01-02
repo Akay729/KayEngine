@@ -111,7 +111,7 @@ L'editor e la luce precalcolata: livelli salvati in un formato nostro, un editor
 - [x] M12: reflection, serializzazione, formato dei livelli
 - [x] M13: editor minimo, con gizmo, annulla e ripeti, ispettore, gioca nell'editor
 - [x] M14: baker delle lightmap
-- [ ] M15: sonde di irradianza e di riflessione, streaming delle texture: **v0.3**
+- [x] M15: sonde di irradianza e di riflessione, streaming delle texture: **v0.3**
 
 ### Quarta release (v0.4)
 

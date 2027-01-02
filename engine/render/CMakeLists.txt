@@ -35,6 +35,7 @@ target_sources(kay-render
         src/PickingPass.cpp
         src/ShadowPass.cpp
         src/TaaPass.cpp
+        src/TextureResidency.cpp
         src/TexturePool.cpp
         src/TimingAverages.cpp
         src/TonemapPass.cpp
@@ -71,6 +72,7 @@ target_sources(kay-render
             include/kay/render/PickingPass.h
             include/kay/render/ShadowPass.h
             include/kay/render/TaaPass.h
+            include/kay/render/TextureResidency.h
             include/kay/render/TexturePool.h
             include/kay/render/TimingAverages.h
             include/kay/render/TonemapPass.h

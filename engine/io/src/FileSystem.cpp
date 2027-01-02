@@ -193,7 +193,7 @@ std::optional<std::string> FileSystem::readText(std::string_view path) const
                  : std::nullopt;
 }
 
-std::optional<StoredFile> FileSystem::readStored(std::string_view path) const
+std::optional<StoredFile> FileSystem::readStored(std::string_view path, u64 startBytes) const
 {
     const std::optional<Location> location = locate(path);
     if (!location)
@@ -203,15 +203,16 @@ std::optional<StoredFile> FileSystem::readStored(std::string_view path) const
     if (location->mount->package)
     {
         const Package::File* const packaged = findPackaged(*location, path);
-        return packaged != nullptr ? location->mount->package->readStored(*packaged, std::string(path))
-                                   : std::nullopt;
+        return packaged != nullptr
+                   ? location->mount->package->readStored(*packaged, std::string(path), startBytes)
+                   : std::nullopt;
     }
     const std::optional<ReadOnlyFile> file = ReadOnlyFile::open(location->path);
     if (!file)
     {
         return std::nullopt; // open has logged why
     }
-    const auto size = static_cast<usize>(file->size());
+    const auto size = static_cast<usize>(startBytes > 0 ? std::min(startBytes, file->size()) : file->size());
     auto bytes = std::make_unique_for_overwrite<std::byte[]>(size);
     if (!file->read(0, std::span(bytes.get(), size)))
     {

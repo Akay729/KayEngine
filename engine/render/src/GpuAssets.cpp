@@ -58,6 +58,7 @@ struct AssetImage
     // that beginAsset waits for, which have not been given.
     u32 pieces = 0;
     bool given = true;
+    bool isStreaming = false; // streamImage has given one that is not in use yet
 };
 
 // An asset, from beginAsset or addAsset on.
@@ -75,6 +76,7 @@ struct ImageId
 {
     u32 asset = 0;
     u32 index = 0;
+    bool streamed = false; // from streamImage: LoadingProgress does not count it
 };
 
 // A mesh or an image that addMesh or addImage gave: the one that is not null.
@@ -85,6 +87,7 @@ struct ArrivedPiece
     std::shared_ptr<const assets::SceneMesh> mesh;
     std::shared_ptr<const assets::SceneImage> image;
     u64 bytes = 0;
+    bool streamed = false; // ImageId::streamed
 };
 
 // The same, once its copy to the GPU has been asked for.
@@ -94,6 +97,7 @@ struct UploadingPiece
     u32 index = 0;
     GpuMesh mesh;
     rhi::TextureHandle texture; // valid for an image
+    bool streamed = false;      // ImageId::streamed
     rhi::UploadTicket ticket;   // the last one: they complete in order
 };
 
@@ -102,7 +106,8 @@ struct UploadingPiece
 struct GpuAssets::Impl
 {
     rhi::Device* device = nullptr;
-    bool rayGeometry = false; // GpuAssetsDesc::rayGeometry
+    bool rayGeometry = false;                                    // GpuAssetsDesc::rayGeometry
+    rhi::TextureUsage textureUsage = rhi::TextureUsage::Sampled; // with GpuAssetsDesc::extraUsage
     std::vector<GpuMesh> meshes;
     std::vector<GpuMaterial> materials; // the table's contents, kept to rewrite it when assets arrive
     std::vector<GpuMaterialInfo> infos; // one for each material
@@ -123,6 +128,9 @@ struct GpuAssets::Impl
     // table to be made, and those that the next one names.
     std::vector<ImageId> unnamedTextures;
     std::vector<ImageId> nextTextures;
+    // Those that others have replaced, and that the table in use still names: the same two lists.
+    std::vector<rhi::TextureHandle> oldTextures;
+    std::vector<rhi::TextureHandle> nextOldTextures;
     rhi::BufferHandle nextMaterialBuffer;
     u32 nextMaterialCount = 0;
     rhi::UploadTicket nextMaterialTicket;
@@ -153,6 +161,8 @@ struct GpuAssets::Impl
     void endImage(ImageId id, bool succeeded);
     // endImage for each of a list, which it empties.
     void endTextures(std::vector<ImageId>& images, bool succeeded);
+    // Destroys the textures of a list, which it empties: the GPU may still be reading them.
+    void destroyTextures(std::vector<rhi::TextureHandle>& old);
     // Creates the resources of a piece and asks for their copies. False (logged) when it cannot.
     [[nodiscard]] bool startPiece(const ArrivedPiece& piece);
     // startPiece for the first pieces that have arrived; `limited` as update does, or all of them.
@@ -224,6 +234,7 @@ struct Created
         gpuPart.material = part.material < materialCount ? firstMaterial + part.material : 0;
         gpuPart.bounds = part.bounds;
         gpuPart.closed = part.closed;
+        gpuPart.uvDensity = part.uvDensity;
         gpuPart.lodCount = part.lodCount;
         gpuPart.lods = part.lods;
     }
@@ -254,23 +265,23 @@ struct Created
     return rhi::Format::Undefined;
 }
 
-[[nodiscard]] rhi::TextureDesc textureDesc(const assets::SceneImage& image)
+[[nodiscard]] rhi::TextureDesc textureDesc(const assets::SceneImage& image, rhi::TextureUsage usage)
 {
     rhi::TextureDesc desc;
     desc.width = image.image.width;
     desc.height = image.image.height;
     desc.mipLevels = static_cast<u32>(image.image.levels.size());
     desc.format = textureFormat(image.image);
-    desc.usage = rhi::TextureUsage::Sampled;
+    desc.usage = usage;
     desc.debugName = image.name;
     return desc;
 }
 
 // A sampled texture with every mip level of `image` uploaded; invalid (logged) on failure.
 [[nodiscard]] rhi::TextureHandle createTextureWith(rhi::Device& device, const assets::SceneImage& image,
-                                                   Created& created)
+                                                   rhi::TextureUsage usage, Created& created)
 {
-    const rhi::TextureDesc desc = textureDesc(image);
+    const rhi::TextureDesc desc = textureDesc(image, usage);
     const rhi::TextureHandle texture = device.createTexture(desc);
     if (!texture)
     {
@@ -396,15 +407,13 @@ void GpuAssets::Impl::destroyAll()
     {
         destroyBuffers(*device, mesh);
     }
-    for (const rhi::TextureHandle texture : textures)
-    {
-        device->destroyTexture(texture);
-    }
+    destroyTextures(textures);
+    destroyTextures(oldTextures);
+    destroyTextures(nextOldTextures);
     device->destroyBuffer(materialBuffer);
     device->destroyBuffer(nextMaterialBuffer);
     uploading.clear();
     meshes.clear();
-    textures.clear();
     materialBuffer = {};
     nextMaterialBuffer = {};
 }
@@ -449,9 +458,23 @@ void GpuAssets::Impl::endPiece(u32 asset, bool succeeded)
     }
 }
 
+void GpuAssets::Impl::destroyTextures(std::vector<rhi::TextureHandle>& old)
+{
+    for (const rhi::TextureHandle texture : old)
+    {
+        device->destroyTexture(texture);
+    }
+    old.clear();
+}
+
 void GpuAssets::Impl::endImage(ImageId id, bool succeeded)
 {
     AssetImage& image = state(id.asset).images[id.index];
+    if (id.streamed)
+    {
+        image.isStreaming = false;
+        return;
+    }
     KAY_ASSERT(image.pieces > 0);
     if (--image.pieces == 0)
     {
@@ -474,10 +497,11 @@ bool GpuAssets::Impl::startPiece(const ArrivedPiece& piece)
     UploadingPiece upload;
     upload.asset = piece.asset;
     upload.index = piece.index;
+    upload.streamed = piece.streamed;
     if (piece.image != nullptr)
     {
         const assets::Image& image = piece.image->image;
-        upload.texture = device->createTexture(textureDesc(*piece.image));
+        upload.texture = device->createTexture(textureDesc(*piece.image, textureUsage));
         if (!upload.texture)
         {
             return false; // logged
@@ -559,7 +583,7 @@ void GpuAssets::Impl::startPieces(bool limited)
             }
             else // the one that was there, if any, stays
             {
-                endImage({piece.asset, piece.index},
+                endImage({piece.asset, piece.index, piece.streamed},
                          state(piece.asset).images[piece.index].texture.isValid());
             }
         }
@@ -575,6 +599,7 @@ void GpuAssets::Impl::finishPieces()
         materialBuffer = std::exchange(nextMaterialBuffer, {});
         materialsInBuffer = nextMaterialCount;
         endTextures(nextTextures, true);
+        destroyTextures(nextOldTextures);
     }
     while (!uploading.empty() && device->isUploadComplete(uploading.front().ticket))
     {
@@ -582,23 +607,19 @@ void GpuAssets::Impl::finishPieces()
         AssetState& asset = state(piece.asset);
         if (piece.texture)
         {
-            const ImageId id{piece.asset, piece.index};
             rhi::TextureHandle& texture = asset.images[piece.index].texture;
             if (!texture)
             {
-                texture = piece.texture;
-                textures.push_back(texture);
-                convertMaterials(asset);
-                unnamedTextures.push_back(id); // ready with the table that names it
+                textures.push_back(piece.texture);
             }
-            else // the table names it already
+            else // the table in use names the old one until the next takes its place
             {
-                if (!device->replaceTexture(texture, piece.texture))
-                {
-                    device->destroyTexture(piece.texture); // the GPU is lost: the device has logged it
-                }
-                endImage(id, true);
+                oldTextures.push_back(texture);
+                std::ranges::replace(textures, texture, piece.texture);
             }
+            texture = piece.texture;
+            convertMaterials(asset);
+            unnamedTextures.push_back({piece.asset, piece.index, piece.streamed}); // ready with that table
             uploading.pop_front();
         }
         else
@@ -641,6 +662,9 @@ void GpuAssets::Impl::startMaterials()
         nextMaterialCount = static_cast<u32>(copy->size());
     }
     nextTextures.swap(unnamedTextures); // empty until now
+    // Empty too, but for those that a table which could not be made has left here.
+    nextOldTextures.insert(nextOldTextures.end(), oldTextures.begin(), oldTextures.end());
+    oldTextures.clear();
     if (!nextMaterialBuffer || !nextMaterialTicket.isValid())
     {
         // Out of memory. The frames go on with the table they have; the next change tries again.
@@ -655,6 +679,7 @@ GpuAssets::GpuAssets(rhi::Device& device, const GpuAssetsDesc& desc) : m_impl(st
 {
     m_impl->device = &device;
     m_impl->rayGeometry = desc.rayGeometry;
+    m_impl->textureUsage = rhi::TextureUsage::Sampled | desc.extraUsage;
     // Material 0: glTF's default material, for the parts that name none.
     m_impl->materials.emplace_back();
     m_impl->infos.emplace_back();
@@ -702,7 +727,7 @@ std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
     textures.reserve(asset.images.size());
     for (const assets::SceneImage& image : asset.images)
     {
-        const rhi::TextureHandle texture = createTextureWith(device, image, created);
+        const rhi::TextureHandle texture = createTextureWith(device, image, impl.textureUsage, created);
         if (!texture)
         {
             return fail();
@@ -791,6 +816,8 @@ std::optional<u32> GpuAssets::addAsset(const assets::SceneAsset& asset)
     }
     impl.endTextures(impl.nextTextures, true);
     impl.endTextures(impl.unnamedTextures, true);
+    impl.destroyTextures(impl.nextOldTextures);
+    impl.destroyTextures(impl.oldTextures);
     logDebug("On the GPU: meshes {} to {}, {} materials, {} textures", firstMesh, impl.meshes.size(),
              impl.materials.size(), impl.textures.size());
     return firstMesh;
@@ -813,7 +840,7 @@ LoadingAsset GpuAssets::beginAsset(const assets::SceneAsset& asset)
     addInfos(asset, impl.infos);
     impl.convertMaterials(state);
     impl.progress.total += state.awaited;
-    return LoadingAsset{static_cast<u32>(impl.assets.size()), state.firstMesh};
+    return LoadingAsset{static_cast<u32>(impl.assets.size()), state.firstMesh, state.firstMaterial};
 }
 
 void GpuAssets::addMesh(u32 asset, u32 index, std::shared_ptr<const assets::SceneMesh> mesh)
@@ -827,7 +854,7 @@ void GpuAssets::addMesh(u32 asset, u32 index, std::shared_ptr<const assets::Scen
         return;
     }
     const u64 bytes = geometryBytes(*mesh);
-    m_impl->addPiece(ArrivedPiece{asset, index, std::move(mesh), nullptr, bytes});
+    m_impl->addPiece(ArrivedPiece{asset, index, std::move(mesh), nullptr, bytes, false});
 }
 
 void GpuAssets::addImage(u32 asset, u32 index, std::shared_ptr<const assets::SceneImage> image)
@@ -852,7 +879,36 @@ void GpuAssets::addImage(u32 asset, u32 index, std::shared_ptr<const assets::Sce
         return;
     }
     const u64 bytes = image->image.pixels.size();
-    m_impl->addPiece(ArrivedPiece{asset, index, nullptr, std::move(image), bytes});
+    m_impl->addPiece(ArrivedPiece{asset, index, nullptr, std::move(image), bytes, false});
+}
+
+void GpuAssets::streamImage(u32 asset, u32 index, std::shared_ptr<const assets::SceneImage> image)
+{
+    KAY_ASSERT(m_impl != nullptr);
+    AssetState& state = m_impl->state(asset);
+    KAY_ASSERT_MSG(index < state.images.size(), "GpuAssets::streamImage: the asset has no such image");
+    KAY_ASSERT_MSG(image != nullptr && !isImageArriving(asset, index),
+                   "GpuAssets::streamImage: no image, or one before it has not arrived yet");
+    state.images[index].isStreaming = true;
+    const u64 bytes = image->image.pixels.size();
+    m_impl->addPiece(ArrivedPiece{asset, index, nullptr, std::move(image), bytes, true});
+}
+
+bool GpuAssets::isImageArriving(u32 asset, u32 index) const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    const AssetState& state = m_impl->state(asset);
+    KAY_ASSERT_MSG(index < state.images.size(), "GpuAssets::isImageArriving: the asset has no such image");
+    const AssetImage& image = state.images[index];
+    return image.isStreaming || (image.given && image.pieces > 0);
+}
+
+rhi::TextureHandle GpuAssets::imageTexture(u32 asset, u32 index) const
+{
+    KAY_ASSERT(m_impl != nullptr);
+    const AssetState& state = m_impl->state(asset);
+    KAY_ASSERT_MSG(index < state.images.size(), "GpuAssets::imageTexture: the asset has no such image");
+    return state.images[index].texture;
 }
 
 u32 GpuAssets::assetOf(u32 mesh) const

@@ -61,6 +61,7 @@
 #include "SceneSetup.h"
 #include "SceneSounds.h"
 #include "SceneWindow.h"
+#include "TextureSection.h"
 #include "kay/assets/CookedIndex.h"
 #include "kay/core/CVar.h"
 #include "kay/core/CrashHandler.h"
@@ -82,6 +83,7 @@
 #include "kay/game/ProbeSpheres.h"
 #include "kay/game/SceneBodies.h"
 #include "kay/game/SceneView.h"
+#include "kay/game/TextureStreamer.h"
 #include "kay/import/LightsFile.h"
 #include "kay/io/FileSystem.h"
 #include "kay/io/SettingsFile.h"
@@ -1624,13 +1626,17 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::game::LevelLight levelLight(*device);
     const std::optional<kay::Guid> levelGuid = setup->cooked ? setup->cooked->levelGuid : std::nullopt;
     std::optional<u32> firstMesh;
+    // Keeps on the GPU the levels of the textures that the image needs, for a scene that comes a piece at a
+    // time.
+    std::optional<kay::game::TextureStreamer> textures;
     // Brings the meshes and the images of a cooked scene while the frames go on.
     std::optional<SceneLoader> sceneLoader;
     if (setup->toLoad)
     {
         sceneLoader.emplace(files, *jobs, gpuAssets);
-        firstMesh =
-            sceneLoader->start(kay::sandbox::kCookedPath, setup->cooked->parts, settings.textureMaxSize);
+        textures.emplace(*device, files, *jobs, gpuAssets);
+        firstMesh = sceneLoader->start(kay::sandbox::kCookedPath, setup->cooked->parts,
+                                       settings.textureMaxSize, &*textures);
         if (levelGuid)
         {
             sceneLoader->startLight(kay::sandbox::kCookedPath, *levelGuid, levelLight);
@@ -1663,6 +1669,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
         contentReloader.emplace(files, *jobs, gpuAssets);
         contentReloader->start(kay::sandbox::kCookedPath, std::move(*setup->cooked),
                                gpuAssets.assetOf(*firstMesh), settings.textureMaxSize);
+        if (textures)
+        {
+            contentReloader->followTextures(*textures);
+        }
         if (levelGuid)
         {
             contentReloader->followLight(levelLight);
@@ -2005,6 +2015,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
         {
             contentReloader->update(settings.textureMaxSize);
         }
+        if (textures)
+        {
+            textures->update();
+        }
         if (drawing)
         {
             // The interface of this frame, first, so that the settings it changes apply to this frame; the
@@ -2073,6 +2087,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     {
                         contentReloader->drawPanelSection();
                     }
+                    kay::sandbox::drawTexturesSection(textures ? &*textures : nullptr, settings);
                     game.drawPanelSection();
                     kay::sandbox::drawPhysicsSection(scene, physicsWorld, physicsLibrary,
                                                      game.shownPhysicsMilliseconds(),
@@ -2105,6 +2120,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
                 visibleCells.update(scene.cells(), camera.position, visibleClipFromWorld);
             }
             hidden = kay::game::fillRenderView(scene, aspect, renderView, &visibleCells);
+            if (textures)
+            {
+                textures->follow(scene, renderView.camera, settings.sceneExtent(outputSize).height, settings,
+                                 &visibleCells);
+            }
             if (settings.lightmaps && settings.lightProbes)
             {
                 levelLight.lightInstances(renderView, gpuAssets);
@@ -2305,6 +2325,19 @@ void applyOptions(const Options& options, RenderSettings& settings)
         kay::logInfo("Lights: {} shaded; in a cluster {:.1f}, at most {}, {} clusters with some left out",
                      renderer->shadedLightCount(), clusters->averageLights, clusters->most,
                      clusters->overflowed);
+    }
+    if (textures)
+    {
+        const kay::render::TextureResidencyStats stats = textures->stats();
+        const std::string budget =
+            settings.textureStreaming
+                ? std::format("of {:.0f} MiB", static_cast<f64>(stats.budgetBytes) / kBytesPerMiB)
+                : std::string("streaming off");
+        kay::logInfo("Textures: {} of the scene, {:.1f} MiB on the GPU; the image needs {:.1f}, {}; {} "
+                     "loading, {} blurred",
+                     stats.textures, static_cast<f64>(stats.residentBytes) / kBytesPerMiB,
+                     static_cast<f64>(stats.wantedBytes) / kBytesPerMiB, budget, stats.loading,
+                     stats.blurred);
     }
     const kay::audio::MixerStatistics mixing = audio.mixer().statistics();
     kay::logInfo("Audio: {} voices; mixing takes {:.3f}% of a core, at worst {:.3f}%; {} frames of streamed "

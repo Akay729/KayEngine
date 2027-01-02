@@ -49,7 +49,7 @@ bool scritto = files.writeTextAtomic("user:/appunti.txt", "ciao");
 | `info` | Se c'è, se è una cartella, la dimensione e la data di modifica. Se non c'è nulla dà `nullopt` senza un errore nel log: è il modo di chiedere se un file esiste |
 | `listDirectory` | Ciò che c'è in una cartella, in ordine di nome, senza scendere nelle sottocartelle |
 | `writeFileAtomic`, `writeTextAtomic` | Scrive un file, creando le cartelle che servono |
-| `readStored` | Il file com'è sul disco, da decomprimere dopo: per chi legge su un thread e decomprime sugli altri |
+| `readStored` | Il file com'è sul disco, da decomprimere dopo: per chi legge su un thread e decomprime sugli altri. Con il secondo parametro ne legge solo i primi byte |
 | `nativePath` | Il percorso vero sul disco, per le librerie che ne vogliono uno. Un file di un pacchetto non ce l'ha, ed è un errore |
 
 - **Percorsi:** il nome del punto di montaggio, `:/`, poi le cartelle separate da `/`, in UTF-8. `.` e `..` valgono, ma un `..` che uscirebbe dal punto di montaggio viene rifiutato, come le barre rovesciate e i due punti. Un collegamento simbolico dentro la cartella montata si segue ovunque porti.
@@ -114,6 +114,7 @@ while (inCorso)
 ```
 
 - **Le funzioni del lettore sono del thread principale.** Solo `decode` gira altrove, e segue le regole dei [lavori](core.md#job-system). `decode` si può omettere: allora i byte arrivano a `finished`, e valgono solo finché non ritorna. Con un `decode` in `finished` i byte sono vuoti: il lavoro che li ha letti li ha già liberati, perché liberare un file grande costa tempo che non deve pagare il thread principale.
+- **`startBytes`**, se non è 0, legge solo i primi byte del file, o tutto se è più corto: serve ai file che hanno davanti ciò che si usa per primo, come le [immagini cotte](assets.md#leggere-i-file-cotti), con i livelli piccoli prima dei grandi. Da un pacchetto si leggono blocchi interi, da 256 KiB l'uno, e a `decode` arrivano comunque i byte chiesti.
 - **L'ordine:** prima le richieste `High`, poi `Normal`, poi `Low`; a pari priorità, prima chi ha chiesto prima.
 - **`cancel(biglietto)`** rinuncia: quando ritorna, nessuna delle due funzioni della richiesta gira, né girerà. Quindi dopo si può distruggere ciò che usano. Aspetta solo se `decode` sta girando in quel momento. Distruggere il lettore rinuncia a tutto.
 - **Un file che non si legge, è rovinato o che `decode` rifiuta** arriva a `finished` con `succeeded` falso, e il log dice perché.

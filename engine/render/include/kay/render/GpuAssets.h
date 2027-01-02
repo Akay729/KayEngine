@@ -25,6 +25,7 @@ struct GpuMeshPart
     math::Aabb bounds; // of the asset's part (assets::MeshPart::bounds), in the mesh's space
     // The surface of a solid (assets::MeshPart::closed): from outside, its back faces are never seen.
     bool closed = false;
+    f32 uvDensity = 0.0f; // assets::MeshPart::uvDensity
     // Simpler versions of the part, from the finest: ranges of the same indices (assets::MeshPart::lods).
     u32 lodCount = 0;
     std::array<assets::MeshLod, assets::kMaxMeshLods> lods{};
@@ -65,6 +66,8 @@ struct LoadingAsset
     // The number of its first mesh, for scene::AssetPlacement::firstMesh: its meshes have their numbers from
     // the start, and until one is on the GPU it has no parts, so nothing of it is drawn.
     u32 firstMesh = 0;
+    // The number of its first material, which GpuMeshPart::material counts from.
+    u32 firstMaterial = 0;
 };
 
 // How far the assets of beginAsset have got.
@@ -84,6 +87,8 @@ struct GpuAssetsDesc
     // The vertices and the indices of the meshes can be the rhi::RayGeometry of an acceleration structure:
     // for the tools, on a device with rhi::Device::rayQueriesSupported.
     bool rayGeometry = false;
+    // Added to the usages of the textures, for example CopySource to read them back (Device::readTexture).
+    rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
 };
 
 // The meshes, materials and images of SceneAssets on the GPU, for the passes that draw them:
@@ -136,9 +141,18 @@ public:
     // that could not be read. It goes to the GPU in the next updates, and stays in memory until then. A mesh
     // comes once. An image that has already come, or that addAsset brought, takes the place of the one that
     // was there, which is drawn until then and stays when the new one is nullptr: the size and the format can
-    // be others, the bindless index is the same (Device::replaceTexture).
+    // be others.
     void addMesh(u32 asset, u32 index, std::shared_ptr<const assets::SceneMesh> mesh);
     void addImage(u32 asset, u32 index, std::shared_ptr<const assets::SceneImage> image);
+    // The same image with other levels, in place of the one that is there, for who keeps on the GPU only
+    // those that it needs: loadingProgress does not count it. Never nullptr. One at a time for each image:
+    // see isImageArriving.
+    void streamImage(u32 asset, u32 index, std::shared_ptr<const assets::SceneImage> image);
+    // Something given to addImage or streamImage is not in use yet.
+    [[nodiscard]] bool isImageArriving(u32 asset, u32 index) const;
+    // The texture of an image, the one in use; invalid until the first is there. Another handle means
+    // another image: when nothing is arriving any more and it is the same as before, the GPU had no room.
+    [[nodiscard]] rhi::TextureHandle imageTexture(u32 asset, u32 index) const;
     // The asset, for addImage and setMaterials, that has the mesh number `mesh` < meshCount().
     [[nodiscard]] u32 assetOf(u32 mesh) const;
     // Gives the materials of an asset other values, in the same places: as many as they were, with textures

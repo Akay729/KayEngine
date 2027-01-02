@@ -18,6 +18,7 @@
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
 #include "kay/game/LevelLight.h"
+#include "kay/game/TextureStreamer.h"
 
 namespace kay::sandbox
 {
@@ -130,7 +131,7 @@ void ContentReloader::update(u32 maxImageSize)
     }
     if (!m_loading)
     {
-        if (maxImageSize != m_maxImageSize)
+        if (maxImageSize != m_maxImageSize && m_textures == nullptr)
         {
             m_maxImageSize = maxImageSize;
             std::ranges::fill(m_imageTimes, std::nullopt); // no file is the one in use
@@ -258,6 +259,10 @@ void ContentReloader::loadScene()
     if (sameLists && scene->asset.materials != old.asset.materials)
     {
         m_assets.setMaterials(m_asset, scene->asset.materials);
+        if (m_textures != nullptr)
+        {
+            m_textures->setMaterials(m_asset, scene->asset.materials);
+        }
         old.asset.materials = std::move(scene->asset.materials);
         m_loadedMaterials = true;
     }
@@ -266,6 +271,16 @@ void ContentReloader::loadScene()
 void ContentReloader::loadImage(u32 index)
 {
     ++m_loadedImages;
+    if (m_textures != nullptr && m_textures->reloadImage(m_asset, index,
+                                                         [this](bool succeeded)
+                                                         {
+                                                             --m_awaitedImages;
+                                                             m_failedImages += succeeded ? 0 : 1;
+                                                         }))
+    {
+        ++m_awaitedImages;
+        return;
+    }
     // Nothing, when it cannot be read: the one that is there stays.
     assets::streamCookedImage(
         m_reader, m_folder, m_content.parts.images[index], m_content.parts.asset.images[index].name,
@@ -282,7 +297,7 @@ void ContentReloader::loadImage(u32 index)
 
 void ContentReloader::finishLoading()
 {
-    if (m_reader.pendingCount() > 0 || !m_assets.loadingProgress().isDone() ||
+    if (m_awaitedImages > 0 || m_reader.pendingCount() > 0 || !m_assets.loadingProgress().isDone() ||
         (m_light != nullptr && m_light->isLoading()))
     {
         return;

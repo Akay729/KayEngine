@@ -23,6 +23,7 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i grafici degli ultimi 600 frame, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, gli ultimi frame li tiene `FrameHistory`: logica pura, provata senza GPU.
 - **Variabili e console** (`registerCVars`, `Console`): ogni impostazione ha un nome, come `r.resolutionScale`; una finestra ImGui con le ultime righe del log le legge e le cambia (M7.5).
 - **Mesh e materiali sulla GPU** (`GpuAssets`): le mesh, i materiali e le immagini di una `assets::SceneAsset` in buffer e texture della GPU, con le mesh numerate come le istanze della scena.
+- **Solo i livelli di mipmap che servono** (`TextureResidency`): decide quali livelli di ogni texture tenere sulla GPU, da quanto sono grandi gli oggetti nell'immagine e da quanta memoria c'è. Chi guarda la scena e legge i file è [game](game.md#le-texture-che-servono).
 - **Lightmap sulla GPU** (`GpuLightmaps`): le pagine delle [lightmap](bake.md) di un livello, e dove ogni oggetto ha la sua. Arrivano mentre i frame vanno avanti, e si possono cambiare con altre.
 - **Cosa si disegna** (`FrameGeometry`): l'elenco di ciò che un frame può disegnare, una parte di mesh alla volta, con il suo box nel mondo, e il frustum culling, che lascia fuori le parti che la camera non può vedere.
 - **G-buffer** (`GBufferPass`): il pass "GBuffer" disegna le parti visibili nei cinque target di ARCHITECTURE.md §5, con i materiali PBR metallic-roughness: texture, normal map, alpha mask, materiali a doppia faccia, istanze specchiate. Quando serve scrive anche la velocity, quanto si è mosso ogni pixel dal frame prima, per la camera e per gli oggetti.
@@ -318,7 +319,9 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | --- | --- | --- |
 | `vsync` | `true` | `rhi::Device::setVsync` |
 | `anisotropy` | `8` | `rhi::Device::setAnisotropy`: 1 la spegne, il limite della GPU la ferma |
-| `textureMaxSize` | `2048` | Il lato massimo delle texture: 256, 512, 1024 o 2048 (`kTextureSizes`). I livelli più grandi restano su disco. Lo applica il programma, che lo passa a chi legge i file ([assets](assets.md#leggere-i-file-cotti)). La sandbox, quando cambia, [rilegge subito le immagini](sandbox.md#la-ricarica-dei-contenuti); un programma che non lo fa le cambia alla scena dopo |
+| `textureMaxSize` | `2048` | Il lato massimo delle texture: 256, 512, 1024 o 2048 (`kTextureSizes`). I livelli più grandi restano su disco. Lo applica il programma, che lo passa a chi legge i file ([assets](assets.md#leggere-i-file-cotti)). Con le [texture in streaming](#i-livelli-che-servono) vale subito. Senza, la sandbox [rilegge le immagini](sandbox.md#la-ricarica-dei-contenuti); un programma che non lo fa le cambia alla scena dopo |
+| `textureStreaming` | `true` | Tiene sulla GPU solo i [livelli che l'immagine usa](#i-livelli-che-servono); spento, tutti. Lo applica `game::TextureStreamer`, dove il programma ne ha uno |
+| `textureBudgetMiB` | `0` | Quanta memoria video possono occupare le texture in streaming, in MiB. Con 0 il limite è automatico: ciò che la GPU ha, meno ciò che usa il resto dell'engine e un margine |
 | `uploadMiBPerFrame` | `8` | Quanti MiB al massimo ogni frame copia sulla GPU mentre una scena si carica, da 1 a 256: di più accorcia il caricamento e allunga i suoi frame ([un pezzo alla volta](#un-pezzo-alla-volta)) |
 | `frameRateLimit` | `FrameRateLimit::Off` | Il limite agli fps: `Off`, nessuno; `Display`, la frequenza del monitor su cui sta la finestra; `Custom`, il valore di `customFrameRate` |
 | `customFrameRate` | `60` | Fps per `Custom`, da `kMinFrameRate` (10) a `kMaxFrameRate` (1000) |
@@ -410,7 +413,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 
 | Variabili | Flag |
 | --- | --- |
-| `r.vsync`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy`, `r.textureMaxSize` | `Saved` |
+| `r.vsync`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy`, `r.textureMaxSize`, `r.textureStreaming`, `r.textureBudgetMiB` | `Saved` |
 | `r.antiAliasing`, `r.taa.sharpness`, `r.msaa.samples` | `Saved` |
 | `r.ambientOcclusion.quality`, `.halfResolution`, `.multipleBounces`, `.radius`, `.intensity`; `r.pass.AmbientOcclusion` | `Saved` |
 | `r.shadow.resolution`, `.filter`; `r.pass.Shadow` | `Saved` |
@@ -642,7 +645,7 @@ scene.addAsset(*asset, placement);
 
 `addAsset` porta sulla GPU tutto ciò che serve per disegnare una `SceneAsset`:
 
-- `GpuAssets(device, desc)` prende anche un `GpuAssetsDesc`: con `rayGeometry` i vertici e gli indici servono pure alle [ray query](rhi.md#ray-query). È per gli strumenti, come il path tracer di [bake](bake.md#calcolare-la-luce); il gioco non lo chiede.
+- `GpuAssets(device, desc)` prende anche un `GpuAssetsDesc`: con `rayGeometry` i vertici e gli indici servono pure alle [ray query](rhi.md#ray-query). È per gli strumenti, come il path tracer di [bake](bake.md#calcolare-la-luce); il gioco non lo chiede. `extraUsage` aggiunge un uso alle texture, per esempio `CopySource` per rileggerle in un test.
 - **mesh:** per ognuna un buffer dei vertici (`assets::MeshVertex`, letti dagli shader tramite l'indirizzo) e uno degli indici a 32 bit, con le sue parti (`GpuMeshPart`: intervallo di indici, materiale e box). Le mesh si numerano da 0 nell'ordine in cui arrivano; `addAsset` restituisce il numero della prima, da dare alla scena come `firstMesh`. Una mesh senza triangoli non ha buffer. Quelle con il layout delle lightmap hanno un terzo buffer, con 4 byte per vertice (`GpuMesh::lightmapUvs`);
 - **immagini:** texture campionate del set bindless, con tutte le mipmap, nel formato e nello spazio colore dell'immagine: BC7, BC5 e BC4 per quelle cotte, `Rgba8Srgb` o `Rgba8Unorm` per le altre;
 - **materiali:** una tabella in un buffer della GPU (`Material` in `shaders/common/gbuffer.slang`), con i fattori e gli indici bindless delle texture. Il materiale 0 è quello di default del glTF, per le parti che non ne nominano uno. La tabella si riscrive intera a ogni `addAsset`, e la vecchia se ne va quando i frame in volo hanno finito di leggerla.
@@ -673,9 +676,41 @@ gpuAssets.update();
 - **Una texture che manca non ferma il suo materiale.** Il colore di base si scurisce a un quinto del suo fattore, l'emissivo si spegne, e per il resto valgono i fattori da soli. Quando la texture arriva, la tabella dei materiali la nomina, dal frame dopo.
 - **`update`** dà al device ciò che si copia in un paio di frame e non di più, e crea buffer e texture per al massimo 1 ms a frame. Il resto aspetta in memoria. Quanto si copia a frame lo dice `r.uploadMiBPerFrame`, 8 MiB di default ([rhi](rhi.md#caricamenti-che-non-aspettano)).
 - **`loadingProgress`** conta i pezzi: quanti in tutto, quanti in uso, quanti falliti, e quanti byte aspettano. Chi legge i file lo guarda per non leggerne troppi. `waitForUploads` aspetta tutto ciò che è stato dato.
-- **Un'immagine si può dare un'altra volta**, anche quella di un asset di `addAsset`: la nuova prende il posto della vecchia, che si vede fino ad allora, con lo stesso indice bindless ([rhi](rhi.md#texture)). Se arriva `nullptr`, resta la vecchia. Una mesh invece si dà una volta sola.
+- **Un'immagine si può dare un'altra volta**, anche quella di un asset di `addAsset`: la nuova prende il posto della vecchia, che si vede fino ad allora. È una texture nuova, con un altro indice bindless: la tabella dei materiali che la nomina arriva insieme a lei, e la vecchia se ne va quando nessun frame la legge più. La GPU non si ferma mai. Se arriva `nullptr`, resta la vecchia. Una mesh invece si dà una volta sola.
+- **`streamImage(asset, indice, immagine)`** fa lo stesso per chi cambia di continuo i livelli di un'immagine: `loadingProgress` non la conta. Una alla volta per ogni immagine, e `isImageArriving` dice se è ancora in viaggio. `imageTexture` dà la texture in uso: se alla fine è quella di prima, la GPU non aveva posto.
 - **`setMaterials(asset, materiali)`** cambia i valori dei materiali di un asset, che restano nello stesso ordine e nello stesso numero. `assetOf(mesh)` dice di quale asset è una mesh. Insieme servono a [ricaricare i contenuti](sandbox.md#la-ricarica-dei-contenuti) su cui qualcuno sta lavorando.
 - La sandbox lo usa in `sandbox/src/SceneLoader.cpp`, che è anche l'esempio completo ([sandbox](sandbox.md#il-caricamento-della-scena)).
+
+### I livelli che servono
+
+Una texture di 2048 × 2048 pixel, su un oggetto che nell'immagine ne occupa 200, non si legge mai per intero: la GPU usa le mipmap più piccole. `TextureResidency` (`kay/render/TextureResidency.h`) decide quali livelli tenere. È logica pura: non conosce né la GPU né i file, e si prova senza di loro.
+
+```cpp
+#include "kay/render/TextureResidency.h"
+
+kay::render::TextureResidency residenza;
+const u32 legno = residenza.add({2048, 2048, 12, assets::PixelFormat::Bc7, 4}); // il livello 4 c'è sempre
+
+// Più volte al secondo, per ogni oggetto che la usa: quanti pixel dell'immagine coprirebbe, intera.
+residenza.want(legno, 310.0f, true); // true: l'oggetto è nell'inquadratura
+kay::render::TextureLimits limiti;
+limiti.budgetBytes = u64{256} * 1024 * 1024;
+for (const kay::render::TextureChange& cambio : residenza.plan(limiti, secondi))
+{
+    // Leggere la texture `cambio.texture` dal livello `cambio.level` in poi, portarla sulla GPU, e:
+    residenza.finished(cambio.texture, kay::render::TextureLoad::Done);
+}
+```
+
+- **Il livello giusto** è il più piccolo che ha ancora un texel per ogni pixel dell'immagine.
+- **I livelli fino a 128 × 128** ci sono sempre: un oggetto non resta mai senza le sue texture, e al massimo è sfocato per un attimo.
+- **Chi non serve più resta**, finché c'è posto: voltarsi e tornare a guardare non rilegge niente. Quando il posto finisce, se ne va per primo ciò che non serve da più tempo.
+- **Se il budget non basta** perdono un livello prima le texture degli oggetti fuori dall'inquadratura, poi quelle di tutti, nella stessa misura: l'immagine perde un po' di nitidezza ovunque, e non tutta in un punto.
+- **Un livello di meno** si accetta solo dopo 2 secondi, così un oggetto sul confine tra due livelli non li fa cambiare di continuo.
+- **Viaggiano insieme al massimo 32 MiB**, e prima ciò che libera posto, poi ciò che si vede, dal più sfocato. Se la GPU rifiuta una texture, nessun'altra cresce per 10 secondi.
+- `stats` dice quante sono, quanto occupano, quanto servirebbe e quante sono sfocate. Le dimensioni sono quelle dei pixel: il driver ne aggiunge un po' di suo, circa un quinto nella stanza.
+
+Le lightmap e le immagini delle sonde di riflessione restano intere.
 
 ## Cosa si disegna
 
@@ -1677,6 +1712,7 @@ Oggi esistono il pass 1, "Shadow" (M6.3, nel grafo subito dopo il pass 2), il pa
 | --- | --- | --- |
 | Preset di qualità | M17.3 (v0.4) | Oggi ogni impostazione si sceglie da sola |
 | Filtro migliore per la risoluzione ridotta | Con la risoluzione dinamica (M16.4) e gli upscaler (M17) | Oggi l'immagine 3D si stira con un filtro bilineare: la TAA di M6.5 lavora alla risoluzione dell'immagine 3D e non la ingrandisce. La risoluzione dinamica della v0.4 vorrà un upscaling temporale |
+| Streaming delle lightmap e dei riflessi | Se un livello grande lo chiede | Oggi restano sulla GPU per intero: 27 MiB nella stanza |
 | Aliasing della memoria delle temporanee | Quando la memoria lo chiede | Due temporanee che non servono mai insieme potrebbero condividere la memoria; conta sulla Radeon 610M |
 | Riordino dei pass, async compute | Dopo la v0.1 | Oggi i pass girano nell'ordine di dichiarazione, su una sola coda |
 | Texture temporanee con mipmap, buffer temporanei | Quando un pass li chiede | Oggi le temporanee sono texture 2D con un livello; i buffer si creano fuori dal grafo |
@@ -1708,6 +1744,6 @@ Cosa si potrebbe rendere più veloce, con le misure e le soluzioni possibili, è
 | M5 | `Renderer` e costanti del frame (M5.1), illuminazione con la BRDF di glTF (M5.2), occlusione ambientale (GTAO, M5.3), esposizione e tonemapping (M5.4), griglia di sfere e luci della stanza (M5.5) | fatto |
 | M6 | Frustum culling (M6.1, fatto), disegno di debug (M6.2, fatto), ombra spot (M6.3, fatta), jitter e velocity (M6.4, fatti), antialiasing (TAA in M6.5 e MSAA in M6.6, fatti) | Da un clone pulito si compila e si esplora la stanza: v0.1 |
 | M9 | Celle e portali (M9.1 e M9.2, in [scene](scene.md)), luci per cluster (M9.3) e pass dei trasparenti (M9.4) | fatto |
-| v0.3 | Livelli (M12, fatti), lightmap (M14) e sonde (M15), calcolate da [bake](bake.md); streaming delle texture (M15.3) | |
+| v0.3 | Livelli (M12), lightmap (M14) e sonde (M15), calcolate da [bake](bake.md); streaming delle texture (M15.3) | fatto |
 | v0.4 | FXAA, SMAA, SSAA e risoluzione dinamica (M16), upscaler e preset (M17), test di prestazioni e a immagini (M19) | La stanza gira a 60 fps a 1440p su una RTX 4060 |
 | v0.5–v1.0 *(proposta)* | Fase 2: culling sulla GPU (M24), ombre in cache e di contatto, subsurface scattering (M28), GTAO completo, SSR e luci ad area (M32), nebbia volumetrica e post-processing (M33). Fase 3: particelle GPU (M36) | Un livello intero a 1440p nativi sta nel budget |

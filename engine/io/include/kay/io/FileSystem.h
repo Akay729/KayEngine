@@ -67,8 +67,10 @@ public:
     // `size` bytes from `offset`. Fewer than that in the file is a failure.
     [[nodiscard]] std::optional<std::vector<std::byte>> readRange(std::string_view path, u64 offset,
                                                                   usize size) const;
-    // The whole file as it is on the disk: for a thread that only reads, while others unpack (AsyncReader).
-    [[nodiscard]] std::optional<StoredFile> readStored(std::string_view path) const;
+    // The file as it is on the disk: for a thread that only reads, while others unpack (AsyncReader). Whole,
+    // or, when `startBytes` is not 0, at least that many bytes from its start, or all when it has fewer: of
+    // a package, whole blocks.
+    [[nodiscard]] std::optional<StoredFile> readStored(std::string_view path, u64 startBytes = 0) const;
     // nullopt when there is nothing at `path`, which is not logged: this is how to ask whether a file exists.
     [[nodiscard]] std::optional<FileInfo> info(std::string_view path) const;
     // What a folder holds, sorted by name; not what its folders hold.

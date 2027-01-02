@@ -123,7 +123,8 @@ void AsyncReader::Impl::readFiles()
         std::optional<StoredFile> file;
         {
             KAY_PROFILE_ZONE("Read file");
-            file = files.readStored(pending->request.path); // logs why it cannot
+            // It logs why it cannot.
+            file = files.readStored(pending->request.path, pending->request.startBytes);
         }
         const u64 nanoseconds = monotonicNanoseconds() - start;
 

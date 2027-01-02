@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. M15 è in corso sul branch `m15`: con M15.1, che è fatta, ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, e con M15.2, fatta il 2 gennaio, ciò che è lucido riflette la sua stanza; tocca a M15.3, lo streaming delle texture. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. Tocca a M16. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -105,7 +105,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M14.4 Lightmap a runtime e calcolo dall'editor | fatto, tranne la prova sulla RTX 4060 |
 | M15 | M15.1 Sonde di irradianza | fatta il 1º gennaio 2027 |
 | | M15.2 Sonde di riflessione | fatta il 2 gennaio 2027 |
-| | M15.3 Streaming delle texture per mip | da fare |
+| | M15.3 Streaming delle texture per mip | fatta il 2 gennaio 2027 |
 | M16 | M16.1 FXAA | da fare |
 | | M16.2 SMAA | da fare |
 | | M16.3 SSAA | da fare |
@@ -6176,7 +6176,7 @@ I dettagli, decisi da chi ha scritto la sotto-tappa:
 
 ### M15.3 · Streaming delle texture per mip (chiude M15 e la v0.3)
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Nella memoria video restano solo i livelli di mipmap che servono, entro un budget. Si caricano in anticipo, quando la camera si avvicina, e si liberano quando si allontana.
 
@@ -6192,9 +6192,9 @@ I dettagli, decisi da chi ha scritto la sotto-tappa:
 
 **Lavoro**
 
-- [ ] `render`: gestore della residenza, budget, statistiche nel pannello.
-- [ ] Cooker: densità delle UV per istanza.
-- [ ] Test con il budget simulato.
+- [x] `render`: gestore della residenza, budget, statistiche nel pannello.
+- [x] Cooker: densità delle UV, per ogni parte di mesh. La scala dell'istanza la aggiunge il gioco.
+- [x] Test con il budget simulato.
 
 **Test**
 
@@ -6214,7 +6214,18 @@ I dettagli, decisi da chi ha scritto la sotto-tappa:
 
 **Note di lavoro**
 
-—
+Dettagli decisi da chi scrive, come chiesto dal progetto la sera del 1º gennaio 2027. Da rivedere se non convincono.
+
+- **Tre pezzi:** `render::TextureResidency` sceglie i livelli, ed è solo logica; `game::TextureStreamer` guarda la scena, legge i file e dà le texture a `GpuAssets`; il cooker misura `MeshPart::uvDensity`.
+- **Il "primo mip" sempre residente** sono i livelli fino a 128 × 128. Stanno nei primi 32 KiB di ogni file, perché il KTX2 mette i piccoli davanti, e una lettura sola li porta tutti.
+- **I livelli si rileggono dal disco** e non si copiano sulla GPU, diversamente dalla raccomandazione: una strada sola per crescere e per rimpicciolire, e un quarto di byte letti in più.
+- **Niente `replaceTexture`:** aspettava che la GPU finisse tutto. Ora una texture che cambia è nuova, con un altro indice, e la tabella dei materiali cambia con lei. Vale anche per la ricarica a caldo. La funzione resta in `rhi`, provata.
+- **Con il budget stretto** cedono prima gli oggetti fuori dall'inquadratura, poi tutti insieme, un livello alla volta.
+- **L'hash di un file letto a metà** non si può controllare. Un pacchetto controlla i suoi blocchi; per un file sciolto, che c'è solo durante lo sviluppo, restano i controlli di zstd e delle dimensioni.
+- **Dove non c'è:** con `--loading wait`, quindi con `--frames`, e nell'editor le texture si caricano intere. Le lightmap e i riflessi restano interi ovunque.
+- **Corretto scrivendo i test:** una scena senza texture leggibili non risultava mai pronta (`isSettled`).
+- **Verifiche nella stanza**, 1280×720, `release`, Radeon del Ryzen 3 5300U: la memoria delle texture passa da 98,9 a 23,5 MiB; con `KAY_VRAM_BUDGET_MB=1024` ne usa 143 in tutto, e con 200 ne riserva 155; con 1, 4 e 7 MiB di budget la nitidezza cala ovunque nella stessa misura. Nessun messaggio di validation camminando nella stanza e nel livello di prova, con il budget largo e con 8 MiB, su llvmpipe e con `KAY_TRANSFER_QUEUE=0`.
+- **Da provare:** la RTX 4060, non prima del 6 gennaio 2027. La 610M è guasta: il criterio dei suoi 1,5 GiB è verificato solo con la memoria simulata.
 
 ---
 

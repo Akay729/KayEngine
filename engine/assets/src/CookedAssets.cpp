@@ -18,6 +18,7 @@
 #include "kay/assets/CookedRecords.h"
 #include "kay/assets/Ktx2.h"
 #include "kay/assets/Mesh.h"
+#include "kay/core/Assert.h"
 #include "kay/core/JobSystem.h"
 #include "kay/core/Log.h"
 #include "kay/core/Profile.h"
@@ -312,17 +313,18 @@ struct MeshPlace
 }
 
 // Asks `reader` for one file of a scene. `read` turns its bytes into a T, on a thread of the job system, and
-// `receive` gets it on the main thread; nullptr when it could not.
+// `receive` gets it on the main thread; nullptr when it could not. `startBytes` as in io::ReadRequest.
 template <typename T>
 void streamFile(io::AsyncReader& reader, std::string path, io::ReadPriority priority,
                 std::function<std::optional<T>(std::span<const std::byte>)> read,
-                std::function<void(std::shared_ptr<const T>)> receive)
+                std::function<void(std::shared_ptr<const T>)> receive, u64 startBytes = 0)
 {
     // Written by the job, then read by the main thread.
     const auto value = std::make_shared<std::shared_ptr<const T>>();
     io::ReadRequest request;
     request.path = std::move(path);
     request.priority = priority;
+    request.startBytes = startBytes;
     request.decode = [value, read = std::move(read)](std::span<const std::byte> bytes)
     {
         std::optional<T> decoded = read(bytes);
@@ -393,6 +395,7 @@ std::optional<SceneMesh> readCookedMesh(std::span<const std::byte> file, std::st
         part.closed = record.closed != 0;
         part.bounds.min = {record.boundsMin[0], record.boundsMin[1], record.boundsMin[2]};
         part.bounds.max = {record.boundsMax[0], record.boundsMax[1], record.boundsMax[2]};
+        part.uvDensity = record.uvDensity;
         part.lodCount = record.lodCount;
         for (u32 i = 0; i < record.lodCount; ++i)
         {
@@ -534,7 +537,7 @@ void streamCookedScene(io::AsyncReader& reader, std::string_view folder, const C
             { return readSceneMesh(bytes, place); },
             [shared, i](std::shared_ptr<const SceneMesh> mesh) { shared->mesh(i, std::move(mesh)); });
     }
-    for (u32 i = 0; i < scene.images.size(); ++i)
+    for (u32 i = 0; i < scene.images.size() && shared->image; ++i)
     {
         streamCookedImage(
             reader, folder, scene.images[i], scene.asset.images[i].name,
@@ -551,6 +554,71 @@ void streamCookedImage(io::AsyncReader& reader, std::string_view folder, const G
     streamFile<SceneImage>(
         reader, path, io::ReadPriority::Normal, [path, name, maxImageSize](std::span<const std::byte> bytes)
         { return readSceneImage(bytes, path, name, maxImageSize); }, std::move(receive));
+}
+
+void streamCookedImageStart(io::AsyncReader& reader, std::string_view folder, const Guid& guid,
+                            const std::string& name,
+                            std::function<void(std::shared_ptr<const CookedImageStart>)> receive)
+{
+    // 128 x 128 in BC7 and the smaller ones are 22 KiB before the compression, and the rest less than one.
+    constexpr u64 kStartBytes = 32 * 1024;
+    const std::string path = cookedPath(folder, guid, CookedKind::Image);
+    streamFile<CookedImageStart>(
+        reader, path, io::ReadPriority::Normal,
+        [path, name](std::span<const std::byte> bytes) -> std::optional<CookedImageStart>
+        {
+            const std::string description = describe(name, path);
+            std::optional<Ktx2Layout> layout = readKtx2Layout(bytes, description);
+            if (!layout)
+            {
+                return std::nullopt;
+            }
+            u32 level = 0;
+            while (level + 1 < layout->ends.size() &&
+                   (std::max(layout->width >> level, layout->height >> level) > kImageStartSide ||
+                    layout->ends[level] > bytes.size()))
+            {
+                ++level;
+            }
+            std::optional<Image> image = readKtx2Levels(bytes, description, level);
+            if (!image)
+            {
+                return std::nullopt;
+            }
+            return CookedImageStart{std::move(*layout), level, SceneImage{name, std::move(*image)}};
+        },
+        std::move(receive), kStartBytes);
+}
+
+void streamCookedImageLevels(io::AsyncReader& reader, std::string_view folder, const Guid& guid,
+                             const std::string& name, const Ktx2Layout& layout, u32 level,
+                             std::function<void(std::shared_ptr<const SceneImage>)> receive)
+{
+    KAY_ASSERT_MSG(level < layout.ends.size(), "streamCookedImageLevels: the image has no such level");
+    const std::string path = cookedPath(folder, guid, CookedKind::Image);
+    streamFile<SceneImage>(
+        reader, path, io::ReadPriority::Normal,
+        [path, name, layout, level](std::span<const std::byte> bytes) -> std::optional<SceneImage>
+        {
+            const std::string description = describe(name, path);
+            const std::optional<Ktx2Layout> now = readKtx2Layout(bytes, description);
+            if (!now)
+            {
+                return std::nullopt;
+            }
+            if (*now != layout)
+            {
+                logWarn("{} has changed since its start was read", description);
+                return std::nullopt;
+            }
+            std::optional<Image> image = readKtx2Levels(bytes, description, level);
+            if (!image)
+            {
+                return std::nullopt;
+            }
+            return SceneImage{name, std::move(*image)};
+        },
+        std::move(receive), layout.ends[level]);
 }
 
 bool streamCookedLightProbes(io::AsyncReader& reader, const io::FileSystem& files, std::string_view folder,

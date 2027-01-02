@@ -15,6 +15,7 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 #include "kay/assets/Image.h"
 #include "kay/core/Hash.h"
@@ -75,6 +76,29 @@ inline constexpr u32 kAnyImageSize = 0xFFFF'FFFFu;
 // file that is damaged, or a KTX2 of another kind.
 [[nodiscard]] std::optional<Image> readKtx2(std::span<const std::byte> file, std::string_view name,
                                             u32 maxSize = kAnyImageSize);
+
+// What a file has, from its first bytes: for who reads only some of its levels.
+struct Ktx2Layout
+{
+    u32 width = 0;
+    u32 height = 0;
+    PixelFormat format = PixelFormat::Rgba8;
+    ColorSpace colorSpace = ColorSpace::Srgb;
+    // Where each level ends in the file, from the largest. The smaller ones come before it: the first
+    // ends[level] bytes of the file hold the level and all of them.
+    std::vector<u64> ends;
+
+    [[nodiscard]] bool operator==(const Ktx2Layout& other) const = default;
+};
+
+// The layout of a file made by kay::import::writeKtx2, from its `start`: the first kilobyte is enough.
+// Without the whole file its hash cannot be checked, here and in readKtx2Levels; a package checks its own
+// blocks (io::Package). nullopt, after logging why with `name`, as readKtx2.
+[[nodiscard]] std::optional<Ktx2Layout> readKtx2Layout(std::span<const std::byte> start,
+                                                       std::string_view name);
+// The image from `level` on, from a `start` that has the level.
+[[nodiscard]] std::optional<Image> readKtx2Levels(std::span<const std::byte> start, std::string_view name,
+                                                  u32 level);
 
 // What the file was made from (kKtx2SourceKey), from its first bytes, without checking the rest. nullopt when
 // it is not there.

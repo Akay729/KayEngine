@@ -43,8 +43,9 @@ struct CookedMeshPart
     u32 lodCount = 0;
     std::array<f32, 3> boundsMin{};
     std::array<f32, 3> boundsMax{};
+    f32 uvDensity = 0.0f; // MeshPart::uvDensity
 };
-static_assert(sizeof(CookedMeshPart) == 48);
+static_assert(sizeof(CookedMeshPart) == 52);
 
 struct CookedMeshLod
 {

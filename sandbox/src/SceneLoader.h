@@ -27,6 +27,11 @@ namespace kay::io
 class FileSystem;
 } // namespace kay::io
 
+namespace kay::game
+{
+class TextureStreamer;
+} // namespace kay::game
+
 namespace kay::sandbox
 {
 
@@ -56,9 +61,11 @@ public:
     SceneLoader(const io::FileSystem& files, JobSystem& jobs, render::GpuAssets& assets);
 
     // Asks for the meshes and the images of `scene`, in `folder`, and returns at once the number of its first
-    // mesh (scene::AssetPlacement::firstMesh). Once.
+    // mesh (scene::AssetPlacement::firstMesh). Once. With `textures` the images are its own (addScene), and
+    // the program calls its update too: the loading ends when their small levels are there.
     [[nodiscard]] u32 start(std::string_view folder, const assets::CookedScene& scene,
-                            u32 maxImageSize = assets::kAnyImageSize);
+                            u32 maxImageSize = assets::kAnyImageSize,
+                            game::TextureStreamer* textures = nullptr);
     // Asks for the light of the level whose Guid is `level` too (game::LevelLight::stream): `light`, which
     // must outlive this, gets it during the same updates. After start.
     void startLight(std::string_view folder, const Guid& level, game::LevelLight& light);

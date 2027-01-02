@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <numeric>
 #include <span>
@@ -14,6 +15,7 @@
 #include "kay/core/Assert.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Types.h"
+#include "kay/math/Math.h"
 
 namespace kay::import
 {
@@ -244,6 +246,58 @@ bool isClosedPart(const SceneMesh& mesh, const MeshPart& part)
                                [&](const Edge& edge) { return volumes[pieces.find(edge.from)] > 0.0; });
 }
 
+f32 measureUvDensity(const SceneMesh& mesh, const MeshPart& part)
+{
+    // Below this, in m⁻², the uvs of a triangle are one point.
+    constexpr f64 kOnePoint = 1e-12;
+    // How much of the surface may be more stretched than the answer says.
+    constexpr f64 kLeftOut = 0.05;
+    struct Piece
+    {
+        f64 squared = 0.0; // the density, squared
+        f64 area = 0.0;
+    };
+    std::vector<Piece> pieces;
+    pieces.reserve(part.indexCount / 3);
+    f64 total = 0.0;
+    for (u32 i = part.firstIndex; i + 2 < part.firstIndex + part.indexCount; i += 3)
+    {
+        const std::array<const assets::MeshVertex*, 3> corners = {&mesh.vertices[mesh.indices[i]],
+                                                                  &mesh.vertices[mesh.indices[i + 1]],
+                                                                  &mesh.vertices[mesh.indices[i + 2]]};
+        const auto position = [&corners](usize corner)
+        {
+            const std::array<f32, 3>& p = corners[corner]->position;
+            return glm::dvec3(p[0], p[1], p[2]);
+        };
+        const auto uv = [&corners](usize corner)
+        {
+            return glm::dvec2(corners[corner]->uv[0], corners[corner]->uv[1]);
+        };
+        const f64 area = 0.5 * glm::length(glm::cross(position(1) - position(0), position(2) - position(0)));
+        const glm::dvec2 a = uv(1) - uv(0);
+        const glm::dvec2 b = uv(2) - uv(0);
+        const f64 uvArea = 0.5 * std::abs(a.x * b.y - a.y * b.x);
+        if (area > 0.0 && uvArea > area * kOnePoint)
+        {
+            pieces.push_back({uvArea / area, area});
+            total += area;
+        }
+    }
+    std::ranges::sort(pieces, [](const Piece& a, const Piece& b)
+                      { return a.squared != b.squared ? a.squared < b.squared : a.area < b.area; });
+    f64 passed = 0.0;
+    for (const Piece& piece : pieces)
+    {
+        passed += piece.area;
+        if (passed >= total * kLeftOut)
+        {
+            return static_cast<f32>(std::sqrt(piece.squared));
+        }
+    }
+    return 0.0f; // no piece at all
+}
+
 void optimizeMesh(SceneMesh& mesh, const MeshOptimizerOptions& options)
 {
     KAY_PROFILE_ZONE("Optimize mesh");
@@ -278,6 +332,7 @@ void optimizeMesh(SceneMesh& mesh, const MeshOptimizerOptions& options)
     for (MeshPart& part : mesh.parts)
     {
         part.closed = options.closedParts && isClosedPart(mesh, part);
+        part.uvDensity = measureUvDensity(mesh, part);
         orderTriangles(mesh, indicesOf(mesh, part));
     }
     if (options.levelsOfDetail)

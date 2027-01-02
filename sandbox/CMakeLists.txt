@@ -28,7 +28,9 @@ add_executable(kay-sandbox
     src/SceneSounds.cpp
     src/SceneSounds.h
     src/SceneWindow.cpp
-    src/SceneWindow.h)
+    src/SceneWindow.h
+    src/TextureSection.cpp
+    src/TextureSection.h)
 target_link_libraries(kay-sandbox
     PRIVATE kay::core kay::math kay::platform kay::io kay::rhi kay::assets kay::scene kay::render
             kay::physics kay::audio kay::game kay::import kay-engine-options)

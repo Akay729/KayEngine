@@ -21,6 +21,7 @@ target_sources(kay-game
         src/SceneBodies.cpp
         src/SceneView.cpp
         src/SoundEmitter.cpp
+        src/TextureStreamer.cpp
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS include
@@ -42,7 +43,8 @@ target_sources(kay-game
             include/kay/game/ProbeSpheres.h
             include/kay/game/SceneBodies.h
             include/kay/game/SceneView.h
-            include/kay/game/SoundEmitter.h)
+            include/kay/game/SoundEmitter.h
+            include/kay/game/TextureStreamer.h)
 
 # game is where the modules that do not know each other meet (ARCHITECTURE.md §3): it moves the entities of
 # scene, copies them into the RenderView of render, ties them to the bodies of physics, and gives them the sounds of

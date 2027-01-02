@@ -496,12 +496,22 @@ cmake --build --preset release                                     # lo cuoce
 
 ### Il caricamento della scena
 
-Una scena cotta si carica mentre i frame vanno avanti: la sandbox legge solo il file della scena, mette nodi, luci e camera al loro posto e disegna subito. Le mesh compaiono man mano che arrivano sulla GPU, prima loro e poi le texture; un materiale a cui manca una texture resta più scuro finché non c'è. I file li legge `io::AsyncReader`, li decodifica il job system e li porta sulla GPU `render::GpuAssets` ([un pezzo alla volta](render.md#un-pezzo-alla-volta)).
+Una scena cotta si carica mentre i frame vanno avanti: la sandbox legge solo il file della scena, mette nodi, luci e camera al loro posto e disegna subito. Le mesh compaiono man mano che arrivano sulla GPU. Delle texture arrivano prima i livelli piccoli, poi solo [quelli che l'immagine usa](game.md#le-texture-che-servono), che cambiano mentre ci si muove; un materiale a cui manca una texture resta più scuro finché non c'è. I file li legge `io::AsyncReader`, li decodifica il job system e li porta sulla GPU `render::GpuAssets` ([un pezzo alla volta](render.md#un-pezzo-alla-volta)).
 
-- **Quanto dura:** la stanza, 95 file, ci mette circa 200 ms (Ryzen 3 5300U con la Radeon "Lucienne", `release`, 1280×720, senza vsync, 31 dicembre 2026). Nei 23–25 frame che disegna intanto, il più lungo dura 10–13 ms contro una mediana di 7–8. Il log lo scrive a ogni caricamento: "Scene loaded in N ms, ... longest X ms".
+- **Quanto dura:** la stanza, 95 file, ci mette circa 100 ms, e le texture sono al livello giusto dopo 300 (Ryzen 3 5300U con la Radeon "Lucienne", `release`, 1280×720, senza vsync, 2 gennaio 2027). Negli 11 frame che disegna intanto, il più lungo dura 9–11 ms contro una mediana di 7,5. Il log lo scrive a ogni caricamento: "Scene loaded in N ms, ... longest X ms".
 - **Se un pezzo non si legge** il resto si carica comunque, il log dice quale, e all'uscita il codice è 1.
-- **Con `--frames`** la scena si carica tutta prima del primo frame, così misure e catture partono sempre uguali. `--loading stream` e `--loading wait` scelgono a mano.
+- **Con `--frames`** la scena si carica tutta prima del primo frame, così misure e catture partono sempre uguali. `--loading stream` e `--loading wait` scelgono a mano. Con `wait` le texture sono intere, e lo streaming non c'è.
 - **Le scene lette dal sorgente**, il cubo e le sfere si caricano sempre tutte insieme, prima del primo frame.
+
+### La sezione "Textures"
+
+Nel pannello, per una scena che si è caricata con `--loading stream`:
+
+- la casella "Stream the textures" (`r.textureStreaming`): spenta, ogni texture si legge intera;
+- il budget in MiB (`r.textureBudgetMiB`), dove 0 è automatico;
+- quanto occupano le texture, quanto ne chiede l'immagine, quante si stanno caricando e quante sono sfocate. Se il budget non basta, di quanti livelli si è sceso.
+
+All'uscita il log scrive gli stessi numeri, nella riga "Textures:". Per vedere cosa succede con poca memoria: `--level room --set r.textureBudgetMiB=1`.
 
 ### La ricarica dei contenuti
 
@@ -509,12 +519,12 @@ Una scena cotta si carica mentre i frame vanno avanti: la sandbox legge solo il 
 
 1. `platform::FileWatcher` osserva `content/` e le sue sottocartelle, e aspetta che il salvataggio sia finito ([platform](platform.md#sapere-quando-un-file-cambia)).
 2. La sandbox lancia [`kay-cook`](cook.md#mentre-la-sandbox-gira), che rifà solo ciò che è cambiato, mentre i frame continuano.
-3. Le immagini e i materiali cambiati prendono il posto dei vecchi sulla GPU, sotto gli stessi handle ([render](render.md#un-pezzo-alla-volta)). Il log e la sezione "Content" del pannello dicono cosa si è ricaricato, e in quanto.
+3. Le immagini e i materiali cambiati prendono il posto dei vecchi sulla GPU, mentre i frame continuano ([render](render.md#un-pezzo-alla-volta)). Il log e la sezione "Content" del pannello dicono cosa si è ricaricato, e in quanto.
 
 - **Quanto dura:** da quando si salva una texture 2048×2048 della stanza a quando si vede, 1,6–1,8 s in `release` e 2,2 in `debug` (Ryzen 3 5300U con la Radeon "Lucienne", 31 dicembre 2026). Quasi tutto è `kay-cook`, che comprime. Il frame più lungo, intanto, dura 22,5 ms contro i 17,3 di una prova senza ricariche, con il limite a 60 fps.
 - **Cosa si ricarica:** il contenuto delle immagini, i valori dei materiali e le [lightmap](render.md#le-lightmap) del livello: quando `kay-bake` finisce, si vedono. Se cambiano le mesh, i nodi o le luci del file, oppure se si aggiungono o si tolgono materiali e immagini, il log e il pannello dicono di riavviare la sandbox.
 - **Se `kay-cook` fallisce**, per esempio per un'immagine rovinata, resta tutto com'era e il pannello mostra il suo errore. Corretto il file, la ricarica riparte da sola.
-- **`r.textureMaxSize`**, cambiata dalla console, fa rileggere subito tutte le immagini, anche dal pacchetto.
+- **`r.textureMaxSize`**, cambiata dalla console, vale subito, anche con il pacchetto: con lo streaming si rileggono le texture che cambiano livello, senza si rileggono tutte.
 - **Quando è attiva:** con `--content cooked`, il default in `debug` e `profile`, se la sandbox trova i sorgenti e `kay-cook` dove è stata compilata, e senza `--frames`. In `release` si aggiunge `--content cooked`. `--watch on` e `--watch off` scelgono a mano. Il cubo ricarica la sua scacchiera. Le sfere non hanno file, e una scena data per percorso viene dal sorgente: lì non c'è nulla da ricaricare.
 
 ### La vista iniziale
