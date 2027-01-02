@@ -501,7 +501,7 @@ inline constexpr u32 kTonemapperPbrNeutral = 0;
 inline constexpr u32 kTonemapperAces = 1;
 inline constexpr u32 kTonemapperNone = 2;
 
-// PushConstants in tonemap.slang: 28 bytes, and 4 more that the alignment of the u64 adds here.
+// PushConstants in tonemap.slang: 36 bytes, and 4 more that the alignment of the u64 adds here.
 struct TonemapPushConstants
 {
     u64 automaticExposure = 0; // Device::bufferAddress of a GpuExposureState, never 0
@@ -511,14 +511,33 @@ struct TonemapPushConstants
     u32 dithering = 0;               // 1: on
     u32 overlayTexture = kNoTexture; // of the image of the debug drawing, laid over the result
     f32 sharpness = 0.0f;            // TonemapParams::sharpness: 0 for none
+    u32 storeLuma = 0;               // 1: TonemapParams::storeLuma
+    u32 padding = 0;
 };
-static_assert(sizeof(TonemapPushConstants) == 32, "must match PushConstants in shaders/tonemap.slang");
+static_assert(sizeof(TonemapPushConstants) == 40, "must match PushConstants in shaders/tonemap.slang");
 static_assert(offsetof(TonemapPushConstants, sourceTexture) == 8 &&
                   offsetof(TonemapPushConstants, tonemapper) == 16 &&
                   offsetof(TonemapPushConstants, dithering) == 20 &&
                   offsetof(TonemapPushConstants, overlayTexture) == 24 &&
-                  offsetof(TonemapPushConstants, sharpness) == 28,
+                  offsetof(TonemapPushConstants, sharpness) == 28 &&
+                  offsetof(TonemapPushConstants, storeLuma) == 32,
               "must match PushConstants in shaders/tonemap.slang");
+
+// PushConstants in shaders/fxaa.slang: 32 bytes.
+struct FxaaPushConstants
+{
+    u32 sourceTexture = 0;           // Device::textureIndex of the image, with its luma in the alpha
+    u32 overlayTexture = kNoTexture; // as in TonemapPushConstants
+    std::array<f32, 2> texelSize{};  // 1 / the size of the image
+    f32 edgeThreshold = 0.0f;        // the contrast of an edge, as a fraction of the brightest luma
+    f32 minEdgeThreshold = 0.0f;     // and at least this
+    f32 subpixel = 0.0f;             // how much a pixel unlike its neighbors moves toward them
+    u32 quality = 0;                 // the index of a FxaaQuality
+};
+static_assert(sizeof(FxaaPushConstants) == 32 && offsetof(FxaaPushConstants, texelSize) == 8 &&
+                  offsetof(FxaaPushConstants, edgeThreshold) == 16 &&
+                  offsetof(FxaaPushConstants, quality) == 28,
+              "must match PushConstants in shaders/fxaa.slang");
 
 // PushConstants in shaders/taa.slang: 128 bytes.
 struct TaaPushConstants

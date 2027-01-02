@@ -107,6 +107,7 @@ void TonemapPass::addPass(RenderGraph& graph, GraphTexture source, GraphTexture 
     constants.exposure = params.exposure;
     constants.tonemapper = gpuTonemapper(params.tonemapper);
     constants.dithering = params.dithering ? 1 : 0;
+    constants.storeLuma = params.storeLuma ? 1 : 0;
     constants.sharpness = std::clamp(params.sharpness, 0.0f, TaaSettings::kMaxSharpness);
     // Every pixel of the output is written: its old contents are not needed.
     PassBuilder pass = graph.addPass(name);

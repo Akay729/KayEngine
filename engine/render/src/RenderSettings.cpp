@@ -197,6 +197,23 @@ std::string_view toString(AntiAliasing antiAliasing)
             return "TAA";
         case AntiAliasing::Msaa:
             return "MSAA";
+        case AntiAliasing::Fxaa:
+            return "FXAA";
+    }
+    KAY_UNREACHABLE();
+    return "Unknown";
+}
+
+std::string_view toString(FxaaQuality quality)
+{
+    switch (quality)
+    {
+        case FxaaQuality::Low:
+            return "Low";
+        case FxaaQuality::Medium:
+            return "Medium";
+        case FxaaQuality::High:
+            return "High";
     }
     KAY_UNREACHABLE();
     return "Unknown";

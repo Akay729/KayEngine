@@ -115,6 +115,7 @@ add_executable(kay-tests
     render/FrameAllocationTests.cpp
     render/FrameGeometryTests.cpp
     render/FrameHistoryTests.cpp
+    render/FxaaTests.cpp
     render/GBufferTests.cpp
     render/GBufferViewTests.cpp
     render/ImGuiRendererTests.cpp

@@ -43,6 +43,9 @@ struct TonemapParams
     // each color moves away from the average of its four neighbors, but not beyond the darkest and the
     // brightest of the five. For the image the TAA has blended.
     f32 sharpness = 0.0f;
+    // The alpha of the output gets how bright each color looks (the root of its luminance) in place of 1: for
+    // a filter that looks for the edges of the finished image, such as FxaaPass.
+    bool storeLuma = false;
     // The image of the pass "DebugDraw" (DebugDrawPass::addPass), laid over the result as it is, after the
     // curve and the dithering, and stretched like `source`. Invalid for none.
     GraphTexture overlay;

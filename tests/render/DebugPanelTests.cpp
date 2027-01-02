@@ -305,6 +305,10 @@ TEST_CASE("render::DebugPanel: its boxes and lists change the settings they name
     {
         panel.choose("Antialiasing", "None");
         CHECK((settings.antiAliasing == kay::render::AntiAliasing::None));
+        panel.choose("Antialiasing", "FXAA");
+        CHECK((settings.antiAliasing == kay::render::AntiAliasing::Fxaa));
+        panel.choose("Quality##fxaa", "Low");
+        CHECK((settings.fxaa.quality == kay::render::FxaaQuality::Low));
         panel.choose("Antialiasing", "TAA");
         CHECK((settings.antiAliasing == kay::render::AntiAliasing::Taa));
     }

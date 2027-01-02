@@ -1129,6 +1129,46 @@ TEST_CASE("render::Renderer: the capture holds the same pixels as the output")
     checkNoMessages(*fixture.device);
 }
 
+TEST_CASE("render::Renderer: FXAA smooths the finished image, and the lines of the debug drawing stay sharp")
+{
+    using kay::render::AntiAliasing;
+    RendererFixture fixture(true);
+    fixture.settings.antiAliasing = AntiAliasing::None;
+    std::vector<std::string> passes;
+    Pixels capture;
+    const Pixels jagged = drawFrame(fixture, nullptr, nullptr, &passes, &capture);
+    CHECK(std::ranges::count(passes, "FXAA") == 0);
+    fixture.settings.antiAliasing = AntiAliasing::Fxaa;
+    const Pixels smooth = drawFrame(fixture, nullptr, nullptr, &passes, &capture);
+    REQUIRE(passes.size() > 3);
+    CHECK(passes[passes.size() - 3] == "Tonemap");
+    CHECK(passes[passes.size() - 2] == "FXAA");
+    CHECK(passes.back() == "Capture");
+    CHECK(capture == smooth);
+    CHECK(smooth != jagged);
+    checkPixel(smooth, kSize / 2, kSize / 2, kCubeBytes); // the middle of the cube is as it was
+
+    // Over an empty background the lines are the only edges there are: their pixels are those without FXAA.
+    DebugDraw debugDraw;
+    fixture.debugDraw = &debugDraw;
+    fixture.view.instances.clear();
+    fixture.view.background = Vec3(0.2f);
+    debugDraw.line(Vec3(-1.0f, -0.4f, 0.0f), Vec3(1.0f, 0.6f, 0.3f), DebugColor{200, 100, 50});
+    const Pixels sharp = drawFrame(fixture);
+    fixture.settings.antiAliasing = AntiAliasing::None;
+    debugDraw.line(Vec3(-1.0f, -0.4f, 0.0f), Vec3(1.0f, 0.6f, 0.3f), DebugColor{200, 100, 50});
+    CHECK(drawFrame(fixture) == sharp);
+    fixture.debugDraw = nullptr;
+    CHECK(drawFrame(fixture) != sharp);
+
+    // A view of the G-buffer shows exact values.
+    fixture.settings.antiAliasing = AntiAliasing::Fxaa;
+    fixture.settings.gbufferView = kay::render::GBufferView::Normal;
+    static_cast<void>(drawFrame(fixture, nullptr, nullptr, &passes));
+    CHECK(std::ranges::count(passes, "FXAA") == 0);
+    checkNoMessages(*fixture.device);
+}
+
 TEST_CASE("render::Renderer: a frame recorded by several threads has the pixels of one recorded by one")
 {
     RendererFixture fixture;
@@ -1201,7 +1241,7 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     for (const char* name :
          {"gbuffer.spv", "gbuffer_lightmaps.spv", "ambient_occlusion.spv", "light_clusters.spv",
           "lighting.spv", "lighting_vertex.spv", "forward.spv", "gbuffer_view.spv", "lightmap_view.spv",
-          "exposure.spv", "tonemap.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
+          "exposure.spv", "tonemap.spv", "fxaa.spv", "debug_draw.spv", "shadow.spv", "taa.spv"})
     {
         std::error_code error;
         std::filesystem::copy_file(std::filesystem::path(KAY_SHADER_DIR) / name, scratch.path() / name,
@@ -1221,11 +1261,11 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
     // occlusion (the first pass, the filter at full and at half resolution, the copy of the depth and the
     // upsampling), the two of "Exposure", the three of "Lighting" (one sample, and the two passes of the
     // MSAA), the four of "Transparent" (each side, with and without the mask for the TAA), the six of
-    // "LightmapView" and those of "LightClusters", "GBufferView", "Tonemap", "DebugDraw" and "TAA": none has
-    // changed. Those of "GBuffer" with more samples, or with the lightmaps, come with the first frame that
-    // uses them.
+    // "LightmapView" and those of "LightClusters", "GBufferView", "Tonemap" (for the screen, and for the
+    // image that "FXAA" filters), "FXAA", "DebugDraw" and "TAA": none has changed. Those of "GBuffer" with
+    // more samples, or with the lightmaps, come with the first frame that uses them.
     kay::rhi::ShaderReloadResult result = device->reloadShaders();
-    CHECK(result.checked == 49);
+    CHECK(result.checked == 51);
     CHECK(result.reloaded == 0);
     // The shader of "Tonemap" changes into another one with the same entry points: the view's.
     std::error_code error;
@@ -1233,8 +1273,8 @@ TEST_CASE("render::Renderer: its pipelines remember their shader files and F5 re
                                std::filesystem::copy_options::overwrite_existing, error);
     REQUIRE_FALSE(error);
     result = device->reloadShaders();
-    CHECK(result.checked == 49);
-    CHECK(result.reloaded == 1);
+    CHECK(result.checked == 51);
+    CHECK(result.reloaded == 2); // for the screen, and for the image of "FXAA"
     CHECK(result.failed == 0);
     checkNoMessages(*device);
 }

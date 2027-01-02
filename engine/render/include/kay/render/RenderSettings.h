@@ -251,7 +251,7 @@ inline constexpr std::array kTonemappers = {Tonemapper::PbrNeutral, Tonemapper::
 // command line ("pbr-neutral"); nullopt for any other text.
 [[nodiscard]] std::optional<Tonemapper> tonemapperFromString(std::string_view name);
 
-// How the frame smooths the jagged edges of what it draws. M16 adds FXAA and SMAA.
+// How the frame smooths the jagged edges of what it draws. M16 adds SMAA.
 enum class AntiAliasing : u8
 {
     None, // one sample per pixel and no filter: for debugging and for the tests that compare exact pixels
@@ -261,12 +261,16 @@ enum class AntiAliasing : u8
     // computes each sample of the pixels on the edges. Sharp edges without history or trails, for memory and
     // bandwidth; without jitter and velocity.
     Msaa,
+    // A filter over the finished image (FxaaPass): the cheapest, without history or trails, but it only
+    // guesses what was between the pixels: thin lines stay broken, and crawl when the camera moves.
+    Fxaa,
 };
 
 // Every AntiAliasing, in the order of the enum: for menus and for parsing.
-inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa, AntiAliasing::Msaa};
+inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa, AntiAliasing::Msaa,
+                                              AntiAliasing::Fxaa};
 
-// "None", "TAA", "MSAA".
+// "None", "TAA", "MSAA", "FXAA".
 [[nodiscard]] std::string_view toString(AntiAliasing antiAliasing);
 // The antialiasing whose toString is `name`, ignoring case ("taa"); nullopt for any other text.
 [[nodiscard]] std::optional<AntiAliasing> antiAliasingFromString(std::string_view name);
@@ -307,6 +311,27 @@ struct TaaSettings
     // How much the pass "Tonemap" sharpens the image the TAA has blended, from 0 (not at all) to
     // kMaxSharpness: it gives back some of the detail that blending the frames softens.
     f32 sharpness = 0.25f;
+};
+
+// How much work FXAA does for each edge: the contrast from which a pixel is on one, and how far it looks for
+// its ends. Where the edges are nearly horizontal or vertical the ends are far apart.
+enum class FxaaQuality : u8
+{
+    Low,    // only strong edges, and the ends up to 20 pixels away in 5 steps
+    Medium, // 8 steps
+    High,   // the fainter edges too, in 12 steps that skip nothing of the first 5 pixels
+};
+
+// Every FxaaQuality, in the order of the enum: for menus.
+inline constexpr std::array kFxaaQualities = {FxaaQuality::Low, FxaaQuality::Medium, FxaaQuality::High};
+
+// "Low", "Medium", "High".
+[[nodiscard]] std::string_view toString(FxaaQuality quality);
+
+// The settings of FXAA (AntiAliasing::Fxaa).
+struct FxaaSettings
+{
+    FxaaQuality quality = FxaaQuality::High;
 };
 
 // How the CPU records the passes with many draws; the image does not change. The program that executes the
@@ -398,11 +423,12 @@ struct RenderSettings
     // Between kMinDetailError and kMaxDetailError, in pixels of the 3D image. Large values make the levels
     // easy to see, to check them.
     f32 maxDetailError = 1.0f;
-    // How the frame smooths the jagged edges. The TAA is the default; it is off while a view of the G-buffer
-    // is shown, the MSAA stays.
+    // How the frame smooths the jagged edges. The TAA is the default; while a view of the G-buffer is shown
+    // only the MSAA stays.
     AntiAliasing antiAliasing = AntiAliasing::Taa;
     TaaSettings taa;
     MsaaSettings msaa;
+    FxaaSettings fxaa;
     // Moves the projection by a fraction of a pixel every frame (jitterOffset in FrameConstantsBuffer.h) and
     // computes the velocity, even without the TAA, which does both by itself: without it the image shakes,
     // and the tests use it to see the frames the TAA blends. Ignored while a view of the G-buffer is shown,

@@ -8,6 +8,7 @@ kay_add_shaders(kay-shaders
         debug_draw.slang
         exposure.slang
         forward.slang
+        fxaa.slang
         gbuffer.slang
         gbuffer_lightmaps.slang
         gbuffer_view.slang

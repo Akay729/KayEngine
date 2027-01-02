@@ -439,6 +439,23 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
         ImGui::SliderFloat("Sharpness", &settings.taa.sharpness, 0.0f, TaaSettings::kMaxSharpness, "%.2f",
                            ImGuiSliderFlags_AlwaysClamp);
     }
+    if (settings.antiAliasing == AntiAliasing::Fxaa &&
+        ImGui::BeginCombo("Quality##fxaa", toString(settings.fxaa.quality).data()))
+    {
+        for (const FxaaQuality quality : kFxaaQualities)
+        {
+            const bool selected = quality == settings.fxaa.quality;
+            if (ImGui::Selectable(toString(quality).data(), selected))
+            {
+                settings.fxaa.quality = quality;
+            }
+            if (selected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
     if (settings.antiAliasing == AntiAliasing::Msaa)
     {
         // Only the counts that every target of the G-buffer supports on this GPU; the preview shows the one

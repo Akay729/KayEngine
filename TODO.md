@@ -106,7 +106,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M15 | M15.1 Sonde di irradianza | fatta il 1º gennaio 2027 |
 | | M15.2 Sonde di riflessione | fatta il 2 gennaio 2027 |
 | | M15.3 Streaming delle texture per mip | fatta il 2 gennaio 2027 |
-| M16 | M16.1 FXAA | da fare |
+| M16 | M16.1 FXAA | fatta il 2 gennaio 2027 |
 | | M16.2 SMAA | da fare |
 | | M16.3 SSAA | da fare |
 | | M16.4 Risoluzione dinamica | da fare |
@@ -6240,7 +6240,7 @@ Prima di cominciare va approvato SMAA (tabella delle dipendenze).
 
 ### M16.1 · FXAA
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** FXAA (*Fast Approximate Anti-Aliasing*, Lottes 2011): un solo pass dopo il tonemapping, che trova i bordi nella luminanza dell'immagine e li ammorbidisce. È l'antialiasing più economico, utile sulle GPU deboli e dove la TAA lascia scie.
 
@@ -6263,9 +6263,9 @@ Prima di cominciare va approvato SMAA (tabella delle dipendenze).
 
 **Lavoro**
 
-- [ ] `shaders/fxaa.slang` e il pass "FXAA".
-- [ ] "Tonemap" scrive l'immagine intermedia quando FXAA o SMAA sono scelti; altrimenti scrive la swapchain, come prima.
-- [ ] `Fxaa` nel selettore; `--aa fxaa`.
+- [x] `shaders/fxaa.slang` e il pass "FXAA".
+- [x] "Tonemap" scrive l'immagine intermedia quando FXAA o SMAA sono scelti; altrimenti scrive la swapchain, come prima.
+- [x] `Fxaa` nel selettore; `--aa fxaa`.
 
 **Test**
 
@@ -6285,7 +6285,18 @@ Prima di cominciare va approvato SMAA (tabella delle dipendenze).
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- La luminanza nell'alpha è la radice di quella lineare: un'approssimazione economica della percezione, fatta una volta sola da "Tonemap" invece che a ogni lettura.
+- Le soglie delle tre qualità sono quelle che il commento di FXAA 3.11 consiglia: 0,25 e 0,0833, 0,166 e 0,0625, 0,125 e 0,0312. Il default è Alta: costa 0,1 ms in più di Media a 1280×720.
+- Con FXAA lo sharpening non c'è: serve a compensare la storia della TAA, che qui non esiste.
+
+Cosa hanno detto le prove:
+
+- **I test misurano l'errore al quadrato**, non la media degli scarti. FXAA sposta di poco molti pixel accanto al bordo e di molto i pochi che fanno lo scalino: la media degli scarti li conta allo stesso modo, e a 20° diceva che l'immagine migliorava del 7% appena. Il filtro simulato in Python dà gli stessi numeri della GPU, quindi lo shader fa ciò che l'algoritmo prescrive. Al quadrato l'errore scende del 95% a 6°, dell'80% a 20° e del 25–35% a 45°, dove gli scalini sono lunghi un pixel: lì serve SMAA.
+- Nella stanza cambiano solo i bordi: lampadario, libri, gambe delle sedie, cornici. Pavimento, tappeto e quadri restano identici.
+- Costo sulla Radeon di workstation1, a 1280×720: 0,32, 0,35 e 0,46 ms per le tre qualità; a 1920×1080 0,65, 0,74 e 0,93. Sulla RTX 4060 è da misurare, dal 6 gennaio.
+- La seconda pipeline di "Tonemap" nasce all'avvio anche senza FXAA: F5 ne ricostruisce quindi due.
 
 ### M16.2 · SMAA
 

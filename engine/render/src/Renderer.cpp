@@ -28,6 +28,7 @@
 #include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/FrameGeometry.h"
+#include "kay/render/FxaaPass.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
 #include "kay/render/LightingPass.h"
@@ -43,7 +44,7 @@ namespace kay::render
 namespace
 {
 
-// The second use of TonemapPass, which draws FrameResult::capture.
+// The second use of TonemapPass, or of the filter after it, which draws FrameResult::capture.
 constexpr std::string_view kCapturePassName = "Capture";
 
 } // namespace
@@ -63,7 +64,11 @@ struct Renderer::Impl
     std::optional<LightmapViewPass> lightmapViewPass;
     std::optional<ExposurePass> exposurePass;
     std::optional<TonemapPass> tonemapPass;
-    std::optional<TonemapPass> capturePass; // with RendererDesc::capture: the same for kCaptureFormat
+    // The same for kCaptureFormat: FrameResult::capture, and the image that the filters after it read.
+    std::optional<TonemapPass> tonemapImagePass;
+    std::optional<FxaaPass> fxaaPass;
+    std::optional<FxaaPass> fxaaCapturePass; // with RendererDesc::capture
+    bool capture = false;                    // RendererDesc::capture
     std::optional<DebugDrawPass> debugDrawPass;
     std::optional<ShadowPass> shadowPass;
     std::optional<TaaPass> taaPass;
@@ -118,6 +123,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::filesystem::path debugDrawPath = desc.shaderFolder / "debug_draw.spv";
     const std::filesystem::path shadowPath = desc.shaderFolder / "shadow.spv";
     const std::filesystem::path taaPath = desc.shaderFolder / "taa.spv";
+    const std::filesystem::path fxaaPath = desc.shaderFolder / "fxaa.spv";
     const std::optional<std::vector<std::byte>> gbufferShader = readBinaryFile(gbufferPath);
     const std::optional<std::vector<std::byte>> gbufferLightmapsShader = readBinaryFile(gbufferLightmapsPath);
     const std::optional<std::vector<std::byte>> ambientOcclusionShader = readBinaryFile(ambientOcclusionPath);
@@ -132,10 +138,11 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     const std::optional<std::vector<std::byte>> debugDrawShader = readBinaryFile(debugDrawPath);
     const std::optional<std::vector<std::byte>> shadowShader = readBinaryFile(shadowPath);
     const std::optional<std::vector<std::byte>> taaShader = readBinaryFile(taaPath);
+    const std::optional<std::vector<std::byte>> fxaaShader = readBinaryFile(fxaaPath);
     if (!gbufferShader || !gbufferLightmapsShader || !ambientOcclusionShader || !lightClustersShader ||
         !lightingShader || !lightingVertexShader || !forwardShader || !gbufferViewShader ||
         !lightmapViewShader || !exposureShader || !tonemapShader || !debugDrawShader || !shadowShader ||
-        !taaShader)
+        !taaShader || !fxaaShader)
     {
         return std::nullopt; // readBinaryFile has logged why
     }
@@ -189,10 +196,18 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     tonemapDesc.shaderPath = tonemapPath;
     tonemapDesc.outputFormat = desc.outputFormat;
     impl->tonemapPass = TonemapPass::create(device, tonemapDesc);
+    tonemapDesc.outputFormat = kCaptureFormat;
+    impl->tonemapImagePass = TonemapPass::create(device, tonemapDesc);
+    FxaaPassDesc fxaaDesc;
+    fxaaDesc.shader = *fxaaShader;
+    fxaaDesc.shaderPath = fxaaPath;
+    fxaaDesc.outputFormat = desc.outputFormat;
+    impl->fxaaPass = FxaaPass::create(device, fxaaDesc);
+    impl->capture = desc.capture;
     if (desc.capture)
     {
-        tonemapDesc.outputFormat = kCaptureFormat;
-        impl->capturePass = TonemapPass::create(device, tonemapDesc);
+        fxaaDesc.outputFormat = kCaptureFormat;
+        impl->fxaaCapturePass = FxaaPass::create(device, fxaaDesc);
     }
     DebugDrawPassDesc debugDrawDesc;
     debugDrawDesc.shader = *debugDrawShader;
@@ -223,9 +238,9 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     impl->indirectFormat = gbufferIndirectFormat(device);
     if (!impl->frameConstants || !impl->gbufferPass || !impl->ambientOcclusionPass ||
         !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
-        !impl->lightmapViewPass || !impl->exposurePass || !impl->tonemapPass ||
-        (desc.capture && !impl->capturePass) || !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass ||
-        (desc.picking && !impl->pickingPass))
+        !impl->lightmapViewPass || !impl->exposurePass || !impl->tonemapPass || !impl->tonemapImagePass ||
+        !impl->fxaaPass || (desc.capture && !impl->fxaaCapturePass) || !impl->debugDrawPass ||
+        !impl->shadowPass || !impl->taaPass || (desc.picking && !impl->pickingPass))
     {
         return std::nullopt; // the device has logged why
     }
@@ -267,6 +282,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
     const bool viewShown = settings.gbufferView != GBufferView::Final;
     const bool taa = settings.antiAliasing == AntiAliasing::Taa && !viewShown;
     const bool msaa = settings.antiAliasing == AntiAliasing::Msaa;
+    const bool fxaa = settings.antiAliasing == AntiAliasing::Fxaa && !viewShown;
     const bool jitter = (settings.jitter || taa) && !viewShown && !msaa;
     const bool velocity = jitter || settings.gbufferView == GBufferView::Velocity;
     impl.samples = 1;
@@ -580,8 +596,8 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.exposurePass->reset();
     }
 
-    // The lines of the debug drawing, hidden by the depth of the scene, in an image that "Tonemap" lays over
-    // the final one. Without lines there is neither the pass nor its image.
+    // The lines of the debug drawing, hidden by the depth of the scene, in an image that the last pass lays
+    // over the final one. Without lines there is neither the pass nor its image.
     if (debugDraw != nullptr)
     {
         debugDraw->beginFrame(view.deltaSeconds);
@@ -592,13 +608,39 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         }
     }
 
-    impl.tonemapPass->addPass(graph, result.image, output.texture, tonemapParams);
-    if (impl.capturePass)
+    // FXAA looks at the finished image: "Tonemap" draws it into one of its own, and FXAA onto the output. The
+    // lines of the debug drawing go over its result: they stay as sharp as they are.
+    const GraphTexture overlay = tonemapParams.overlay;
+    GraphTexture image;
+    if (fxaa)
+    {
+        tonemapParams.overlay = {};
+        tonemapParams.storeLuma = true;
+        image =
+            graph.createTexture(TransientTextureDesc{output.size.width, output.size.height, kCaptureFormat,
+                                                     rhi::TextureUsage::None, "Tonemapped image", 1});
+        impl.tonemapImagePass->addPass(graph, result.image, image, tonemapParams);
+        impl.fxaaPass->addPass(graph, image, output.size, output.texture, settings.fxaa, overlay);
+    }
+    else
+    {
+        impl.tonemapPass->addPass(graph, result.image, output.texture, tonemapParams);
+    }
+    if (impl.capture)
     {
         result.capture =
             graph.createTexture(TransientTextureDesc{output.size.width, output.size.height, kCaptureFormat,
                                                      rhi::TextureUsage::CopySource, "Capture", 1});
-        impl.capturePass->addPass(graph, result.image, result.capture, tonemapParams, kCapturePassName);
+        if (fxaa)
+        {
+            impl.fxaaCapturePass->addPass(graph, image, output.size, result.capture, settings.fxaa, overlay,
+                                          kCapturePassName);
+        }
+        else
+        {
+            impl.tonemapImagePass->addPass(graph, result.image, result.capture, tonemapParams,
+                                           kCapturePassName);
+        }
     }
     return result;
 }

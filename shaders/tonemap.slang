@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The pass "Tonemap" of render::Renderer (render::TonemapPass), the last one that draws the 3D image: it brings
-// hdr, or the image of the G-buffer view, onto the output (the backbuffer), stretching it when the 3D image is
-// smaller. On the way it applies the exposure and the tonemapping curve, and dithers the result; last, it lays
+// The pass "Tonemap" of render::Renderer (render::TonemapPass): it brings hdr, or the image of the G-buffer
+// view, onto the output (the backbuffer, or the image that the pass "FXAA" reads), stretching it when the 3D
+// image is smaller. On the way it applies the exposure and the tonemapping curve, and dithers the result; last, it lays
 // the image of the debug drawing over it, when there is one.
 //
 // Conventions for every KayEngine shader (compiler flags in cmake/KayShaders.cmake):
@@ -15,8 +15,8 @@ import common.bindless;
 import common.exposure;
 import common.tonemap;
 
-// Scalar layout, 32 bytes: automaticExposure at 0, sourceTexture at 8, exposure at 12, tonemapper at 16,
-// dithering at 20, overlayTexture at 24, sharpness at 28. Mirrored by TonemapPushConstants in
+// Scalar layout, 36 bytes: automaticExposure at 0, sourceTexture at 8, exposure at 12, tonemapper at 16,
+// dithering at 20, overlayTexture at 24, sharpness at 28, storeLuma at 32. Mirrored by TonemapPushConstants in
 // engine/render/src/GpuTypes.h.
 struct PushConstants
 {
@@ -31,6 +31,7 @@ struct PushConstants
     // or kNoTexture.
     uint overlayTexture;
     float sharpness; // render::TonemapParams::sharpness: 0 for none
+    uint storeLuma;  // 1: the alpha gets the luma of the color, for the filters that look for edges
 };
 
 [[vk::push_constant]]
@@ -100,5 +101,7 @@ float4 psMain(VertexOutput input) : SV_Target0
         let overlay = sampleTexture(pushConstants.overlayTexture, kSamplerLinearClamp, input.uv);
         color = color * (1.0 - overlay.a) + overlay.rgb;
     }
-    return float4(color, 1.0);
+    // The root is close to the curve of sRGB: equal steps of luma look about equally large.
+    let luma = sqrt(saturate(dot(color, float3(0.2126, 0.7152, 0.0722))));
+    return float4(color, pushConstants.storeLuma != 0 ? luma : 1.0);
 }

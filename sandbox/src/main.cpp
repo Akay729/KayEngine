@@ -283,8 +283,8 @@ constexpr const char* kUsage =
     "                  (default), aces or none; the debug panel changes it too\n"
     "  --aa NAME       the antialiasing: taa (default), the temporal one, which blends each frame with\n"
     "                  the ones before; msaa, with 4 samples per pixel, or msaa2, msaa4, msaa8 (the\n"
-    "                  nearest count the GPU supports); or none, for the raw image; the debug panel\n"
-    "                  changes it too\n"
+    "                  nearest count the GPU supports); fxaa, a filter over the finished image, the\n"
+    "                  cheapest; or none, for the raw image; the debug panel changes it too\n"
     "  --no-culling    draw what is outside the view of the camera, and in the rooms it does not see, too,\n"
     "                  to measure what leaving it out saves: the image is the same; the debug panel\n"
     "                  changes it too\n"
@@ -1023,10 +1023,10 @@ template <usize Size>
             const std::optional<AntiAliasing> antiAliasing = kay::render::antiAliasingFromString(value);
             if (!antiAliasing)
             {
-                std::fprintf(
-                    stderr,
-                    "kay-sandbox: invalid antialiasing '%s': give taa, msaa, msaa2, msaa4, msaa8 or none\n",
-                    argv[i]);
+                std::fprintf(stderr,
+                             "kay-sandbox: invalid antialiasing '%s': give taa, msaa, msaa2, msaa4, msaa8, "
+                             "fxaa or none\n",
+                             argv[i]);
                 return std::nullopt;
             }
             options.antiAliasing = *antiAliasing;

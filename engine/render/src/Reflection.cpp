@@ -93,7 +93,13 @@ KAY_REFLECT_ENUM(Tonemapper, "render.Tonemapper", KAY_ENUM_VALUE(PbrNeutral, "pb
                  KAY_ENUM_VALUE(Aces, "aces"), KAY_ENUM_VALUE(None, "none"))
 
 KAY_REFLECT_ENUM(AntiAliasing, "render.AntiAliasing", KAY_ENUM_VALUE(None, "none"),
-                 KAY_ENUM_VALUE(Taa, "taa"), KAY_ENUM_VALUE(Msaa, "msaa"))
+                 KAY_ENUM_VALUE(Taa, "taa"), KAY_ENUM_VALUE(Msaa, "msaa"), KAY_ENUM_VALUE(Fxaa, "fxaa"))
+
+KAY_REFLECT_ENUM(FxaaQuality, "render.FxaaQuality", KAY_ENUM_VALUE(Low, "low"),
+                 KAY_ENUM_VALUE(Medium, "medium"), KAY_ENUM_VALUE(High, "high"))
+
+KAY_REFLECT(FxaaSettings, "render.FxaaSettings", 1,
+            KAY_FIELD(quality, .description = "How much work FXAA does for each edge", .flags = kSaved))
 
 KAY_REFLECT(MsaaSettings, "render.MsaaSettings", 1,
             KAY_FIELD(samples,
@@ -152,7 +158,7 @@ KAY_REFLECT(
         .description = "How far from its place a simpler surface may be drawn, in pixels of the 3D image",
         .unit = "px", .min = Self::kMinDetailError, .max = Self::kMaxDetailError, .flags = kDevelopment),
     KAY_FIELD(antiAliasing, .description = "How the jagged edges are smoothed", .flags = kSaved),
-    KAY_FIELD(taa), KAY_FIELD(msaa),
+    KAY_FIELD(taa), KAY_FIELD(msaa), KAY_FIELD(fxaa),
     KAY_FIELD(jitter, .description = "Moves the image by a fraction of a pixel even without the TAA",
               .flags = kDevelopment),
     KAY_FIELD(gbufferView, .description = "What the window shows: the image or what a pass wrote",
