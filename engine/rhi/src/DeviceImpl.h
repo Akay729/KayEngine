@@ -395,6 +395,26 @@ struct Device::Impl
     // must have finished the frame.
     void readFrameTimings(FrameSlot& slot);
 
+    // Waits until the GPU has finished the last frame of `slot`, whose resources are then free.
+    void waitForSlot(const FrameSlot& slot) const;
+    // The wait of the frame-rate limit (Device::setFrameRateLimit).
+    void waitForFrameRateLimit();
+    // DevicePresent.cpp. Enables what tells when a frame is on the screen, where the driver has it.
+    [[nodiscard]] static bool enablePresentWait(vkb::PhysicalDevice& gpu);
+    // Waits until the frame presented with `id` is on the screen, for at most `timeoutNs`. True when it is.
+    [[nodiscard]] bool waitForPresent(u64 id, u64 timeoutNs);
+    // A frame presented with lastPresentId is on its way to the screen.
+    void addPresent();
+    // Takes the oldest `count` out of pendingPresents.
+    void removePresents(usize count);
+    // Takes out of pendingPresents the frames that are on the screen by now, without waiting.
+    void lookForPresents();
+    // The wait of the low latency, before the input is read.
+    void waitForScreen();
+    // Sets queuedFrames from the times of the last finished frame and the milliseconds between two refreshes
+    // of the display, 0 when they are not known.
+    void chooseQueuedFrames(f64 period);
+
     // DeviceMarkers.cpp
     // Creates the buffer the GPU writes its markers into, when markerMethod needs one.
     [[nodiscard]] bool createMarkerResources();
@@ -618,8 +638,31 @@ struct Device::Impl
     f64 frameRateLimit = 0.0;       // frames per second; 0 = no limit
     u64 frameIntervalNs = 0;        // the time between two frame starts; 0 = no limit
     u64 limitedFrameStartNs = 0;    // monotonicNanoseconds at which the latest limited frame began
-    bool frameRateWaitDone = false; // waitForFrameRateLimit already ran for the coming frame
+    bool frameRateWaitDone = false; // waitForNextFrame already ran for the coming frame
     u64 frameRateWaitNs = 0;        // how long it waited, taken out of the frame's CPU time
+
+    // Presentation: when the frames get to the screen (DevicePresent.cpp).
+    struct PendingPresent
+    {
+        u64 id = 0;      // VkPresentIdKHR
+        u64 inputNs = 0; // monotonicNanoseconds when the input of the frame could be read
+    };
+    bool presentWait = false; // VK_KHR_present_id and VK_KHR_present_wait are enabled
+    bool lowLatency = false;
+    // Presented on the current swapchain and not yet seen on the screen, from the oldest. No more than this,
+    // for when nothing tells that they arrive: the oldest leave their place.
+    static constexpr usize kMaxPendingPresents = 8;
+    std::array<PendingPresent, kMaxPendingPresents> pendingPresents{};
+    usize pendingPresentCount = 0;
+    u64 lastPresentId = 0;
+    u64 inputNs = 0;            // PendingPresent::inputNs of the coming frame
+    u32 queuedFrames = 2;       // how many may be on their way to the screen when the next begins: 0, 1, or 2
+                                // for any number
+    f64 workMilliseconds = 0.0; // of the CPU and the GPU for a frame, on average over the latest
+    i32 steadyFrames = 0;       // how many in a row would do with one less
+    bool inStepWithScreen = false; // the last wait ended because a frame got to the screen
+    bool latencyAvailable = false; // FrameTimings::latencyAvailable and latencyMilliseconds
+    f64 latencyMilliseconds = 0.0;
 
     // Memory (DeviceMemory.cpp).
     VmaAllocator allocator = VK_NULL_HANDLE;

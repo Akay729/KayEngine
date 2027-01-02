@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Presentation tests, with the window of PresentFixture.h.
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -212,9 +213,9 @@ TEST_CASE("rhi::Device: the frame-rate limit spaces the frames and its wait is n
         CAPTURE(frame);
         if (waitFirst)
         {
-            device.waitForFrameRateLimit();
+            device.waitForNextFrame();
             const kay::Stopwatch again;
-            device.waitForFrameRateLimit();
+            device.waitForNextFrame();
             CHECK(again.elapsedSeconds() < kIntervalSeconds / 2.0);
         }
         REQUIRE(fixture.renderFrame(0.5f));
@@ -234,6 +235,50 @@ TEST_CASE("rhi::Device: the frame-rate limit spaces the frames and its wait is n
     device.setFrameRateLimit(0.0);
     CHECK(device.frameRateLimit() == 0.0);
     REQUIRE(fixture.renderFrame(0.5f));
+    device.waitIdle();
+    CHECK(device.validationMessageCount() == 0u);
+    CHECK(device.loaderMessageCount() == 0u);
+}
+
+TEST_CASE("rhi::Device: the low latency waits for the screen")
+{
+    PresentFixture fixture;
+    REQUIRE(fixture.create(true));
+    Device& device = *fixture.device;
+    CHECK_FALSE(device.lowLatency());
+    device.setLowLatency(true);
+    CHECK(device.lowLatency());
+
+    // Enough frames for the wait to go from the frame before the last to the last, and for a new swapchain in
+    // between, which starts without frames to wait for.
+    u32 seen = 0;
+    f64 longest = 0.0;
+    for (int frame = 0; frame < 90; ++frame)
+    {
+        CAPTURE(frame);
+        if (frame == 60)
+        {
+            device.setVsync(false); // no wait
+        }
+        else if (frame == 70)
+        {
+            device.setVsync(true);
+        }
+        device.waitForNextFrame();
+        device.waitForNextFrame(); // only once per frame
+        REQUIRE(fixture.renderFrame(0.5f));
+        const kay::rhi::FrameTimings& timings = device.frameTimings();
+        if (timings.latencyAvailable)
+        {
+            ++seen;
+            longest = std::max(longest, timings.latencyMilliseconds);
+            CHECK(timings.latencyMilliseconds > 0.0);
+        }
+    }
+    MESSAGE("present wait: ", device.presentWaitSupported(), ", frames seen: ", seen,
+            ", longest latency: ", longest, " ms");
+    // Without the extensions the loop goes on as before, and says nothing of the screen.
+    CHECK((seen > 0) == device.presentWaitSupported());
     device.waitIdle();
     CHECK(device.validationMessageCount() == 0u);
     CHECK(device.loaderMessageCount() == 0u);

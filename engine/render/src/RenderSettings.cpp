@@ -311,6 +311,7 @@ f64 RenderSettings::frameRateLimitFor(f32 displayRefreshRate) const
 void applyDeviceSettings(rhi::Device& device, const RenderSettings& settings, f32 displayRefreshRate)
 {
     device.setVsync(settings.vsync);
+    device.setLowLatency(settings.lowLatency);
     device.setAnisotropy(settings.anisotropy);
     device.setUploadBytesPerFrame(u64{settings.uploadMiBPerFrame} * 1024 * 1024);
     device.setFrameRateLimit(settings.frameRateLimitFor(displayRefreshRate));

@@ -22,6 +22,11 @@ void TimingAverages::addFrameTimings(const rhi::FrameTimings& timings)
     m_lastFrame = timings.frameNumber;
     ++m_timedFrames;
     m_cpuMilliseconds += timings.cpuMilliseconds;
+    if (timings.latencyAvailable)
+    {
+        ++m_shownFrames;
+        m_latencyMilliseconds += timings.latencyMilliseconds;
+    }
     if (!timings.gpuTimesAvailable)
     {
         return;
@@ -80,6 +85,11 @@ FrameFigures TimingAverages::takeAverages(f64 seconds)
         figures.hasGpuTime = true;
         figures.gpuMilliseconds = m_gpuMilliseconds / static_cast<f64>(m_gpuFrames);
     }
+    if (m_shownFrames > 0)
+    {
+        figures.hasLatency = true;
+        figures.latencyMilliseconds = m_latencyMilliseconds / static_cast<f64>(m_shownFrames);
+    }
     const f64 slowest = std::max(figures.cpuMilliseconds, figures.gpuMilliseconds);
     figures.possibleFramesPerSecond = slowest > 0.0 ? 1000.0 / slowest : 0.0;
     figures.limitedByGpu = figures.gpuMilliseconds > figures.cpuMilliseconds;
@@ -111,6 +121,8 @@ FrameFigures TimingAverages::takeAverages(f64 seconds)
     m_cpuMilliseconds = 0.0;
     m_gpuFrames = 0;
     m_gpuMilliseconds = 0.0;
+    m_shownFrames = 0;
+    m_latencyMilliseconds = 0.0;
     m_drawnFrames = 0;
     return figures;
 }

@@ -1355,13 +1355,14 @@ struct PassTimes
 // The times collected with --frames, kept for the statistics at exit.
 struct FrameStatistics
 {
-    std::vector<f64> frameTimes;      // milliseconds between consecutive drawn frames
-    std::vector<f64> cpuTimes;        // FrameTimings::cpuMilliseconds
-    std::vector<f64> gpuTimes;        // FrameTimings::gpuMilliseconds, when the GPU can time its work
-    std::vector<f64> gameTimes;       // the steps of the game and the interpolation, on the CPU
-    std::vector<f64> physicsTimes;    // of which the physics
-    std::vector<f64> cullingTimes;    // Renderer::cullingMilliseconds
-    std::vector<f64> viewTimes;       // the visible cells and the copy of the scene, on the CPU
+    std::vector<f64> frameTimes;   // milliseconds between consecutive drawn frames
+    std::vector<f64> cpuTimes;     // FrameTimings::cpuMilliseconds
+    std::vector<f64> gpuTimes;     // FrameTimings::gpuMilliseconds, when the GPU can time its work
+    std::vector<f64> latencies;    // FrameTimings::latencyMilliseconds, when a frame was seen on the screen
+    std::vector<f64> gameTimes;    // the steps of the game and the interpolation, on the CPU
+    std::vector<f64> physicsTimes; // of which the physics
+    std::vector<f64> cullingTimes; // Renderer::cullingMilliseconds
+    std::vector<f64> viewTimes;    // the visible cells and the copy of the scene, on the CPU
     std::vector<PassTimes> passTimes; // the passes, in order of appearance
 
     [[nodiscard]] PassTimes& pass(std::string_view name)
@@ -1386,6 +1387,7 @@ void logFrameStatistics(FrameStatistics statistics, bool vsync, f64 frameRateLim
     const f64 frameMean = logTimeStatistics("Frame time", std::move(statistics.frameTimes), pacing);
     const f64 cpuMean = logTimeStatistics("CPU time", std::move(statistics.cpuTimes));
     const f64 gpuMean = logTimeStatistics("GPU time", std::move(statistics.gpuTimes));
+    logTimeStatistics("Time from the input to the screen", std::move(statistics.latencies));
     logTimeStatistics("CPU time of the game", std::move(statistics.gameTimes));
     logTimeStatistics("CPU time of the physics", std::move(statistics.physicsTimes));
     logTimeStatistics("CPU time of the visible cells and the copy of the scene",
@@ -1706,6 +1708,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     deviceDesc.applicationName = "KayEngine Sandbox";
     deviceDesc.window = &*window;
     deviceDesc.vsync = settings.vsync;
+    deviceDesc.lowLatency = settings.lowLatency;
     deviceDesc.gpuMarkers = gpuMarkers;
     deviceDesc.anisotropy = settings.anisotropy;
     deviceDesc.frameRateLimit = settings.frameRateLimitFor(window->displayRefreshRate());
@@ -2013,6 +2016,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         statistics.frameTimes.reserve(capacity);
         statistics.cpuTimes.reserve(capacity);
         statistics.gpuTimes.reserve(capacity);
+        statistics.latencies.reserve(capacity);
         statistics.gameTimes.reserve(capacity);
         statistics.physicsTimes.reserve(capacity);
         statistics.cullingTimes.reserve(capacity);
@@ -2022,7 +2026,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     while (!window->shouldClose() && frameCount < options.frameLimit)
     {
         // The frame-rate limit's wait comes before the input is read, so it does not make the input older.
-        device->waitForFrameRateLimit();
+        device->waitForNextFrame();
         platform->pumpEvents(*window, input);
         // F1 works even while ImGui has the keyboard, so the interface can always be hidden.
         if (input.wasKeyPressed(Key::F1))
@@ -2424,6 +2428,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
             if (collectStatistics && timings.frameNumber > 1 && statistics.cpuTimes.size() < kMaxFrameTimes)
             {
                 statistics.cpuTimes.push_back(timings.cpuMilliseconds);
+                if (timings.latencyAvailable)
+                {
+                    statistics.latencies.push_back(timings.latencyMilliseconds);
+                }
                 if (timings.gpuTimesAvailable)
                 {
                     statistics.gpuTimes.push_back(timings.gpuMilliseconds);

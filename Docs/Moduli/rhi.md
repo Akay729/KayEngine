@@ -61,6 +61,7 @@ kay::logInfo("GPU: {}", device->gpuInfo().name);
 | `applicationName` | `"KayEngine"` | Nome comunicato al driver |
 | `window` | `nullptr` | Finestra su cui presentare; deve vivere più a lungo del device |
 | `vsync` | `true` | Acceso: un frame per ogni refresh dello schermo (FIFO). Spento: il modo con meno latenza offerto dal sistema (mailbox, altrimenti immediate). Si cambia poi con `setVsync` |
+| `lowLatency` | `false` | Meno tempo tra l'input e l'immagine (vedi [Latenza](#latenza)). Si cambia poi con `setLowLatency` |
 | `anisotropy` | `8` | Anisotropia del sampler `kSamplerLinearRepeat`, quello delle superfici: 1 la spegne, il limite della GPU (16 su tutte quelle supportate) la ferma. Si cambia poi con `setAnisotropy` |
 | `frameRateLimit` | `0` | Fps al massimo: i frame cominciano al più così spesso. 0 è nessun limite. Si cambia poi con `setFrameRateLimit` (vedi [Limite agli fps](#limite-agli-fps)) |
 | `uploadBytesPerFrame` | 8 MiB | Quanto copiano al massimo, a ogni frame, i [caricamenti che non aspettano](#caricamenti-che-non-aspettano). Si cambia poi con `setUploadBytesPerFrame` |
@@ -74,7 +75,7 @@ kay::logInfo("GPU: {}", device->gpuInfo().name);
 ```cpp
 while (!window->shouldClose())
 {
-    device->waitForFrameRateLimit(); // solo se c'è un limite agli fps; prima di leggere l'input
+    device->waitForNextFrame(); // prima di leggere l'input: vedi Latenza
     platform->pumpEvents(*window, input);
 
     if (device->beginFrame(window->pixelSize()))
@@ -121,7 +122,7 @@ device->setFrameRateLimit(window->displayRefreshRate()); // per esempio 143,86; 
 
 while (!window->shouldClose())
 {
-    device->waitForFrameRateLimit(); // aspetta qui, prima di leggere l'input
+    device->waitForNextFrame(); // aspetta qui, prima di leggere l'input
     platform->pumpEvents(*window, input);
     // ... beginFrame, il frame, endFrame ...
 }
@@ -130,9 +131,51 @@ while (!window->shouldClose())
 - `setFrameRateLimit(fps)` fa cominciare i frame al più `fps` volte al secondo; `frameRateLimit()` dice il limite in uso. 0, un valore negativo o non valido tolgono il limite; sotto 1 vale 1. Il nuovo limite vale dall'attesa successiva, e richiamarlo con lo stesso valore non fa nulla.
 - Senza vsync evita alla GPU di disegnare migliaia di frame che lo schermo non mostra. Con il vsync spento e il limite alla frequenza del monitor (`platform::Window::displayRefreshRate`) i frame seguono il monitor anche dove il sistema delle finestre rallenta il vsync. Succede su KWin mentre lo schermo è catturato, per esempio da una condivisione dello schermo ([ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-stato)). Senza vsync, però, i frame non sono agganciati al refresh: a 144 su un monitor a 143,86 Hz qualche frame resta sullo schermo per due refresh.
 - Con il vsync un limite sopra la frequenza del monitor non cambia nulla; uno sotto dà frame irregolari, per esempio 60 su un monitor a 144 Hz. Un divisore della frequenza, come 72 su 144, resta regolare.
-- `waitForFrameRateLimit()` aspetta che il frame successivo possa cominciare. Va chiamata all'inizio del giro, prima di leggere l'input, perché l'attesa non invecchi l'input; se il programma non la chiama, aspetta `beginFrame`. Aspetta una volta per frame: fino al `beginFrame` successivo le altre chiamate tornano subito. Non va chiamata tra `beginFrame` ed `endFrame` (assert).
+- `waitForNextFrame()` aspetta che il frame successivo possa cominciare: il limite, e con la [latenza bassa](#latenza) anche la GPU e lo schermo. Va chiamata all'inizio del giro, prima di leggere l'input, perché l'attesa non invecchi l'input; se il programma non la chiama, aspetta `beginFrame`. Aspetta una volta per frame: fino al `beginFrame` successivo le altre chiamate tornano subito. Non va chiamata tra `beginFrame` ed `endFrame` (assert).
 - La scadenza avanza di un periodo alla volta, così l'imprecisione dell'attesa, circa 0,1 ms su Linux, non sposta il ritmo. Un frame in ritardo di più di un periodo fa ripartire il conto da adesso, invece di recuperare con una raffica di frame veloci.
 - L'attesa non conta nel [tempo della CPU](#tempi-della-cpu-e-della-gpu): sulla RTX 4060 la sandbox limitata a 144 fps lavora 0,78 ms per frame, e gli fps possibili restano una misura del lavoro.
+
+### Latenza
+
+```cpp
+device->setLowLatency(true);
+
+while (!window->shouldClose())
+{
+    device->waitForNextFrame(); // tutte le attese stanno qui...
+    platform->pumpEvents(*window, input); // ...così l'input è fresco
+    // ... beginFrame, il frame, endFrame ...
+}
+```
+
+Di suo il ciclo legge l'input e poi aspetta. Aspetta che la GPU liberi un frame, e con il vsync prepara immagini più in fretta di quanto lo schermo le mostri: la coda si riempie, e ogni immagine arriva quando è già vecchia. `setLowLatency` sposta quelle attese prima dell'input e tiene corta la coda.
+
+- **La GPU:** `waitForNextFrame` aspetta che si liberi il frame, cosa che altrimenti farebbe `beginFrame`. Vale sempre, anche senza vsync, e non costa fps.
+- **Lo schermo**, solo con il vsync: lascia in strada meno frame possibile, secondo quanto durano CPU e GPU insieme rispetto al tempo tra due refresh.
+
+| CPU e GPU insieme | Frame ancora in strada quando comincia il successivo |
+| --- | --- |
+| Meno di metà del tempo tra due refresh | nessuno |
+| Fino a quasi tutto | uno |
+| Di più | nessun limite: il ritmo lo dà la GPU, e la coda non si forma |
+
+- **Il passaggio da un livello all'altro** chiede 30 frame regolari, e la coda si accorcia un poco alla volta: nessun frame dura più di 1,2 refresh per colpa dell'attesa. Se con zero frame in strada uno arriva tardi, si torna a uno per 20 secondi.
+- **Le estensioni:** `VK_KHR_present_id` e `VK_KHR_present_wait`, facoltative. `presentWaitSupported()` dice se ci sono; senza, come su llvmpipe, resta l'attesa della GPU.
+- **La misura:** `FrameTimings::latencyMilliseconds` va da quando il programma ha potuto leggere l'input a quando il frame è sullo schermo, per l'ultimo che ci è arrivato. `latencyAvailable` è falso quando nessuno è arrivato, o il driver non lo dice. Ciò che passa tra la mano e il programma, e tra l'immagine e la luce del monitor, resta fuori.
+
+Misurato il 2 gennaio 2027 sulla Radeon di workstation1, livello `room`, schermo virtuale a 60 Hz ([come si rifà](sandbox.md#misurare-la-latenza)), mediane in ms:
+
+| | GPU | Prima | Con la latenza bassa |
+| --- | --- | --- | --- |
+| 1280×720, preset Low | 5 | 83 | 17–33 |
+| 1280×720, preset High | 9,3 | 83 | 33 |
+| 1920×1080, preset Medium | 12,8 | 83 | 33 |
+| 1920×1080, preset High, con la risoluzione dinamica | 15,1 | 83 | 33 |
+| 1920×1080, preset High | 16,7 | 85 | 70 |
+| 1920×1080, preset Ultra | 30,4 | 154 | 125 |
+| 1920×1080, preset High, senza vsync | 16,9 | 69 | 69, con il 95° percentile da 87–101 a 86–88 |
+
+Gli fps non cambiano. Nei primi due casi 33 ms sono due refresh: uno per preparare il frame, uno per mostrarlo.
 
 ### Buffer
 
@@ -618,7 +661,7 @@ for (const kay::rhi::GpuTimerResult& timer : timings.timers)
 - I risultati arrivano dopo, perché la GPU lavora un paio di frame dietro la CPU. `beginFrame` li legge quando lo slot del frame torna libero, quindi senza aspettare la GPU. `frameTimings()` restituisce i tempi dell'ultimo frame finito, di solito di due frame prima; `frameNumber` dice di quale frame sono, contando da 1, ed è 0 finché nessun frame è finito. I tempi di ogni frame arrivano una volta sola e in ordine: per raccoglierli tutti basta guardare quando `frameNumber` cambia.
 - Il tempo della GPU del frame (`gpuMilliseconds`) va dal suo primo comando all'ultimo. L'attesa dell'immagine della swapchain non conta, perché il frame aspetta l'immagine prima di cominciare.
 - Ogni timestamp aspetta la fine di tutto il lavoro registrato prima: due timer consecutivi non si sovrappongono, e un timer non supera mai quello che lo contiene né il frame. Il lavoro che la GPU esegue in parallelo a cavallo tra due timer conta nel primo.
-- Il tempo della CPU (`cpuMilliseconds`) va dalla fine dell'`endFrame` precedente all'invio del frame, meno le attese: quella del [limite agli fps](#limite-agli-fps) e quelle di `beginFrame`, che uno slot si liberi e che arrivi l'immagine della swapchain. Conta quindi anche il lavoro dell'applicazione tra un frame e l'altro, come eventi e aggiornamento della scena, ma non i tempi morti del vsync. La presentazione resta fuori: con il vsync alcuni driver aspettano il monitor proprio lì (Mesa con Wayland), e su NVIDIA costa meno di 0,1 ms. Dopo un frame saltato il conteggio riparte da `beginFrame`, così la pausa del ciclo non conta. Una pausa in cui il programma non chiama affatto `beginFrame`, invece, finisce nel tempo del frame successivo: per questo `beginFrame` va chiamato a ogni giro, anche con la finestra ridotta a icona.
+- Il tempo della CPU (`cpuMilliseconds`) va dalla fine dell'`endFrame` precedente all'invio del frame, meno le attese: quelle di `waitForNextFrame` e quelle di `beginFrame`, che uno slot si liberi e che arrivi l'immagine della swapchain. Conta quindi anche il lavoro dell'applicazione tra un frame e l'altro, come eventi e aggiornamento della scena, ma non i tempi morti del vsync. La presentazione resta fuori: con il vsync alcuni driver aspettano il monitor proprio lì (Mesa con Wayland), e su NVIDIA costa meno di 0,1 ms. Dopo un frame saltato il conteggio riparte da `beginFrame`, così la pausa del ciclo non conta. Una pausa in cui il programma non chiama affatto `beginFrame`, invece, finisce nel tempo del frame successivo: per questo `beginFrame` va chiamato a ogni giro, anche con la finestra ridotta a icona.
 - L'intervallo tra i frame (`intervalMilliseconds`) va dalla fine dell'`endFrame` precedente alla fine di quello del frame, con tutto il lavoro e tutte le attese: è il ritmo del ciclo, dove si vedono gli scatti. Manca, e `intervalAvailable` è `false`, per il primo frame e per quello dopo un frame saltato, perché la pausa in mezzo non è un frame lento.
 - Gli **fps possibili**, cioè quanti frame la macchina saprebbe preparare senza il vsync, si stimano come `1000 / max(ms CPU, ms GPU)`. La stima è un po' ottimista, perché lascia fuori la presentazione e le attese di `beginFrame`, che anche senza vsync non sono zero: sulla RTX 4060 valgono insieme circa 0,15 ms per frame in `debug` e 0,06 ms in `release`. Con il cubo, che costa 0,26 ms di CPU in `debug`, la stima dice circa 3800 fps contro i 2300 reali senza vsync; con frame più pesanti la differenza pesa sempre meno.
 - Con il vsync la GPU resta quasi sempre ferma e lavora a frequenze più basse, quindi i suoi tempi crescono: con il cubo, sulla RTX 4060, da 0,01 ms fino a circa 0,2 ms.
@@ -736,7 +779,7 @@ Se la validation è richiesta ma il pacchetto dei validation layer manca, `Devic
 - Le funzioni dei buffer, delle texture e delle pipeline vogliono un handle vivo: un handle non valido o scaduto fa scattare un assert, tranne in `destroyBuffer`, `destroyTexture`, `destroyPipeline` e `isAlive`, che lo accettano. Anche usare una texture per ciò che i suoi usi non permettono è un assert: `uploadTexture` senza `Sampled`, `readTexture` senza `CopySource`, `textureIndex` senza `Sampled` né `Storage`, una barriera verso uno stato senza l'uso corrispondente.
 - Un buffer o una texture non si usa, non si rilegge e non si carica con le funzioni che aspettano finché il suo caricamento asincrono non è completo: lo controllano `uploadBuffer`, `uploadTexture`, `readBuffer` e `readTexture`, e i validation layer per i comandi.
 - La CPU non scrive nella memoria `Upload` che un frame in volo sta leggendo.
-- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate`, `updateUploads` o `waitForUploads` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer, un marcatore o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` o `reloadShaders` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForFrameRateLimit` dentro un frame.
+- Le chiamate fuori ordine fanno scattare un assert: `beginFrame` due volte di seguito, `clearBackbuffer` o `commandList` fuori da un frame, `submitImmediate`, `updateUploads` o `waitForUploads` dentro un frame, il ciclo dei frame su un device senza finestra, `endFrame` con un rendering, un timer, un marcatore o un'etichetta di debug ancora aperti, la fine di `submitImmediate` con un rendering o un'etichetta aperti, `setAnisotropy` o `reloadShaders` mentre si registrano comandi (in un frame o dentro `submitImmediate`), `waitForNextFrame` dentro un frame.
 - Anche i timer della GPU hanno i loro assert: più di 64 timer in un frame, `endTimer` senza un timer aperto. Lo stesso per i marcatori, che inoltre non si annidano, e per `endDebugLabel` senza un'etichetta aperta.
 - Anche gli errori nei comandi sono assert: disegnare o chiamare `setScissor` fuori da un rendering, disegnare senza pipeline, con una pipeline creata per formati diversi da quelli dei target, `drawIndexed` senza index buffer, barriere o `dispatch` dentro un rendering, la stessa texture due volte in una chiamata a `barriers`, push constant oltre i 128 byte.
 - L'immagine della swapchain appartiene al device: `destroyTexture` la rifiuta.

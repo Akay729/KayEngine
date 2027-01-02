@@ -176,7 +176,7 @@ struct FrameTimings
     u64 frameNumber = 0;
     // CPU time of the frame: from the end of the previous endFrame to the submission of this frame, minus
     // the time beginFrame waited for a free frame slot and for the swapchain image, and minus the wait of the
-    // frame-rate limit (Device::waitForFrameRateLimit). It covers what the
+    // frame-rate limit (Device::waitForNextFrame). It covers what the
     // application does between two frames (events, updates) as well as recording, but not the present, where
     // some drivers wait for the display. After a skipped frame (beginFrame returned false) it starts at
     // beginFrame, so the pause before the next attempt does not count. A pause in which the application does
@@ -187,6 +187,13 @@ struct FrameTimings
     // frame to measure from: for the first frame, and after a skipped one, whose pause is not a slow frame.
     bool intervalAvailable = false;
     f64 intervalMilliseconds = 0.0;
+    // From when the program could read its input (the end of Device::waitForNextFrame) to when the frame
+    // drawn from it was on the screen, for the newest frame that got there, which is not this one: the
+    // display comes later. False when no other frame has got there since the last timings, or the driver does
+    // not tell (Device::presentWaitSupported). When nobody waited for that frame it is a little too long: the
+    // time at which the device looked.
+    bool latencyAvailable = false;
+    f64 latencyMilliseconds = 0.0;
     // False when the GPU cannot time its work (Device::gpuTimersSupported): the GPU time is zero and there
     // are no timers.
     bool gpuTimesAvailable = false;
@@ -222,9 +229,13 @@ struct DeviceDesc
     // On: present in step with the display (FIFO). Off: the lowest-latency mode the window system offers.
     // Changed later with Device::setVsync.
     bool vsync = true;
-    // Frames per second at most: frames begin no more often (Device::waitForFrameRateLimit). 0 means no
+    // Frames per second at most: frames begin no more often (Device::waitForNextFrame). 0 means no
     // limit. Changed later with Device::setFrameRateLimit.
     f64 frameRateLimit = 0.0;
+    // Device::waitForNextFrame also waits for the GPU and, with vsync, for the frames that are still on their
+    // way to the screen: less time passes between the input and the image. Changed later with
+    // Device::setLowLatency.
+    bool lowLatency = false;
     // Anisotropy of the sampler kSamplerLinearRepeat (Bindless.h), the one for surfaces: 1 turns it off;
     // higher values keep textures seen at a grazing angle sharp, at a cost in texture reads. Lowered to the
     // GPU's limit (Device::maxAnisotropy). Changed later with Device::setAnisotropy.
@@ -495,12 +506,27 @@ public:
     void setFrameRateLimit(f64 framesPerSecond);
     // The limit in use, in frames per second; 0 without one.
     [[nodiscard]] f64 frameRateLimit() const;
-    // Waits until the frame-rate limit lets the next frame begin; returns at once without a limit, or when
-    // the frame is already late. Call it at the start of an iteration, before reading input, so that the
+    // True when the driver tells when a frame is on the screen (VK_KHR_present_wait and VK_KHR_present_id):
+    // without it the low latency does not wait for the screen, and there is no
+    // FrameTimings::latencyMilliseconds.
+    [[nodiscard]] bool presentWaitSupported() const;
+    // Turns the low latency on or off (DeviceDesc::lowLatency), from the next wait. Without it the program
+    // reads the input, and then beginFrame waits for the GPU to be free; and with vsync the frames that are
+    // ready early queue up for the display. The input gets old in both places.
+    //
+    // With it, waitForNextFrame does those waits before. It leaves no more frames on their way to the screen
+    // than it takes to lose none: none when the CPU and the GPU make a frame in half the time between two
+    // refreshes of the display, one when they stay within the whole of it. When they take longer, without
+    // vsync, or without presentWaitSupported, it only waits for the GPU.
+    void setLowLatency(bool enabled);
+    [[nodiscard]] bool lowLatency() const;
+    // Waits until the next frame should begin: for the screen, with the low latency, then for the frame-rate
+    // limit. Returns at once without either, or when the frame is already late. Call it at the start of an
+    // iteration, before reading input, so that the
     // wait does not make the input older; otherwise beginFrame waits by itself. It waits once per frame:
     // until the next beginFrame, further calls return at once. Not between beginFrame and endFrame. The wait
     // is not CPU time (FrameTimings::cpuMilliseconds).
-    void waitForFrameRateLimit();
+    void waitForNextFrame();
 
     // The times of the most recent frame the GPU has finished (see FrameTimings). beginFrame reads them when
     // the frame's slot comes round again, usually two frames after the frame was submitted: reading them then

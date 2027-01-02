@@ -723,6 +723,10 @@ bool Device::Impl::createDevice()
     fault.deviceFault = VK_TRUE;
     deviceFaultInfo = selected.enable_extension_if_present(VK_EXT_DEVICE_FAULT_EXTENSION_NAME) &&
                       selected.enable_extension_features_if_present(fault);
+    if (surface != VK_NULL_HANDLE)
+    {
+        presentWait = enablePresentWait(selected);
+    }
     if (rayQueriesWanted)
     {
         rayQueries = enableRayQueries(selected, scratchAlignment);
@@ -985,6 +989,7 @@ bool Device::Impl::rebuildSwapchain(platform::Extent2D drawableSize)
         return false;
     }
     swapchain = built.value();
+    pendingPresentCount = 0; // they were of the old one
 
     vkb::Result<std::vector<VkImage>> images = swapchain.get_images();
     vkb::Result<std::vector<VkImageView>> views = swapchain.get_image_views();
@@ -1094,6 +1099,7 @@ std::optional<Device> Device::create(const DeviceDesc& desc)
 
     auto impl = std::make_unique<Impl>();
     impl->vsync = desc.vsync;
+    impl->lowLatency = desc.lowLatency;
     impl->anisotropy = desc.anisotropy; // clamped by createBindlessResources
     impl->gpuMarkersWanted = desc.gpuMarkers;
     impl->rayQueriesWanted = desc.rayQueries;
@@ -1193,7 +1199,7 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
     KAY_ASSERT_MSG(!impl.frameInProgress, "beginFrame called again before endFrame");
 
     // The frame-rate limit, unless the application has waited for it already.
-    waitForFrameRateLimit();
+    waitForNextFrame();
     // The frame's CPU time runs from the end of the previous endFrame, or from here after a skipped frame
     // (FrameTimings::cpuMilliseconds); the waits are taken out of it. After a skipped frame the limit's wait
     // came before the start, so it is not taken out.
@@ -1234,23 +1240,9 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
 
     // The slot's command pool and semaphore are free again once its previous frame has finished on the GPU.
     Impl::FrameSlot& slot = impl.frames[impl.frameSlot];
-    if (slot.completionValue > 0)
-    {
-        VkSemaphoreWaitInfo waitInfo{};
-        waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
-        waitInfo.semaphoreCount = 1;
-        waitInfo.pSemaphores = &impl.frameTimeline;
-        waitInfo.pValues = &slot.completionValue;
-        KAY_PROFILE_ZONE("Wait for GPU");
-        const u64 waitStart = monotonicNanoseconds();
-        const VkResult waited =
-            vkWaitSemaphores(impl.device.device, &waitInfo, std::numeric_limits<u64>::max());
-        if (waited != VK_SUCCESS)
-        {
-            impl.failed(std::format("Waiting for frame {}", slot.completionValue), waited);
-        }
-        impl.cpuFrameWaitNs += monotonicNanoseconds() - waitStart;
-    }
+    const u64 slotStart = monotonicNanoseconds();
+    impl.waitForSlot(slot);
+    impl.cpuFrameWaitNs += monotonicNanoseconds() - slotStart;
     // The GPU has finished the slot's previous frame: its timestamps are ready.
     impl.readFrameTimings(slot);
     // Objects released during earlier frames that the GPU has now finished with.
@@ -1266,6 +1258,9 @@ bool Device::beginFrame(platform::Extent2D drawableSize)
                                          slot.imageAcquired, VK_NULL_HANDLE, &impl.imageIndex);
     }
     impl.cpuFrameWaitNs += monotonicNanoseconds() - acquireStart;
+    // With vsync the image comes free when the display changes frame: a good moment to see which one it
+    // shows.
+    impl.lookForPresents();
     switch (acquired)
     {
         case VK_SUCCESS:
@@ -1450,6 +1445,15 @@ void Device::endFrame()
     present.swapchainCount = 1;
     present.pSwapchains = &impl.swapchain.swapchain;
     present.pImageIndices = &impl.imageIndex;
+    VkPresentIdKHR presentId{};
+    if (impl.presentWait)
+    {
+        ++impl.lastPresentId;
+        presentId.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR;
+        presentId.swapchainCount = 1;
+        presentId.pPresentIds = &impl.lastPresentId;
+        present.pNext = &presentId;
+    }
     VkResult presented = VK_SUCCESS;
     {
         KAY_PROFILE_ZONE("Present");
@@ -1464,6 +1468,11 @@ void Device::endFrame()
     else if (presented != VK_SUCCESS)
     {
         impl.failed("vkQueuePresentKHR", presented);
+    }
+    // After VK_ERROR_OUT_OF_DATE_KHR nothing was queued for the display: there is nothing to wait for.
+    if (impl.presentWait && presented != VK_ERROR_OUT_OF_DATE_KHR)
+    {
+        impl.addPresent();
     }
 
     impl.frameSlot = (impl.frameSlot + 1) % kFramesInFlight;
@@ -1495,6 +1504,8 @@ void Device::Impl::readFrameTimings(FrameSlot& slot)
     frameTimings.cpuMilliseconds = slot.cpuMilliseconds;
     frameTimings.intervalAvailable = slot.intervalAvailable;
     frameTimings.intervalMilliseconds = slot.intervalMilliseconds;
+    frameTimings.latencyAvailable = std::exchange(latencyAvailable, false);
+    frameTimings.latencyMilliseconds = latencyMilliseconds;
     frameTimings.gpuTimesAvailable = false;
     frameTimings.gpuMilliseconds = 0.0;
     if (!gpuTimers)
@@ -1607,32 +1618,66 @@ f64 Device::frameRateLimit() const
     return m_impl->frameRateLimit;
 }
 
-void Device::waitForFrameRateLimit()
+void Device::waitForNextFrame()
 {
     KAY_ASSERT(m_impl != nullptr);
     Impl& impl = *m_impl;
-    KAY_ASSERT_MSG(!impl.frameInProgress, "waitForFrameRateLimit called between beginFrame and endFrame");
-    if (std::exchange(impl.frameRateWaitDone, true) || impl.frameIntervalNs == 0)
+    KAY_ASSERT_MSG(!impl.frameInProgress, "waitForNextFrame called between beginFrame and endFrame");
+    if (std::exchange(impl.frameRateWaitDone, true))
     {
         return;
     }
-    const u64 interval = impl.frameIntervalNs;
-    const u64 target = impl.limitedFrameStartNs + interval;
+    const u64 waitStart = monotonicNanoseconds();
+    if (impl.lowLatency)
+    {
+        // beginFrame would wait for the GPU anyway, but with the input already read.
+        impl.waitForSlot(impl.frames[impl.frameSlot]);
+    }
+    impl.waitForScreen();
+    impl.waitForFrameRateLimit();
+    impl.inputNs = monotonicNanoseconds();
+    impl.frameRateWaitNs += impl.inputNs - waitStart;
+}
+
+void Device::Impl::waitForSlot(const FrameSlot& slot) const
+{
+    if (slot.completionValue == 0)
+    {
+        return;
+    }
+    VkSemaphoreWaitInfo waitInfo{};
+    waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+    waitInfo.semaphoreCount = 1;
+    waitInfo.pSemaphores = &frameTimeline;
+    waitInfo.pValues = &slot.completionValue;
+    KAY_PROFILE_ZONE("Wait for GPU");
+    const VkResult waited = vkWaitSemaphores(device.device, &waitInfo, std::numeric_limits<u64>::max());
+    if (waited != VK_SUCCESS)
+    {
+        failed(std::format("Waiting for frame {}", slot.completionValue), waited);
+    }
+}
+
+void Device::Impl::waitForFrameRateLimit()
+{
+    if (frameIntervalNs == 0)
+    {
+        return;
+    }
+    const u64 target = limitedFrameStartNs + frameIntervalNs;
     u64 now = monotonicNanoseconds();
     if (now < target)
     {
         KAY_PROFILE_ZONE("Frame-rate limit");
-        const u64 waitStart = now;
         // The sleep ends late by a fraction of a millisecond on Linux: precise enough for a frame rate.
         std::this_thread::sleep_for(
-            std::chrono::nanoseconds(static_cast<std::chrono::nanoseconds::rep>(target - waitStart)));
+            std::chrono::nanoseconds(static_cast<std::chrono::nanoseconds::rep>(target - now)));
         now = monotonicNanoseconds();
-        impl.frameRateWaitNs += now - waitStart;
     }
     // The frame counts as begun at the target, so the sleep's lateness does not shift the rhythm. A frame
     // late by a whole interval or more starts the count again from now, instead of catching up with a burst
     // of frames.
-    impl.limitedFrameStartNs = now >= target + interval ? now : target;
+    limitedFrameStartNs = now >= target + frameIntervalNs ? now : target;
 }
 
 const FrameTimings& Device::frameTimings() const

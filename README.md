@@ -118,7 +118,7 @@ L'editor e la luce precalcolata: livelli salvati in un formato nostro, un editor
 Chiude la fase 1: tutti gli antialiasing, risoluzione che si adatta, un preset per ogni GPU, Windows, e i test che misurano il criterio della fase.
 
 - [x] M16: FXAA, SMAA, SSAA, risoluzione dinamica
-- [ ] M17: upscaler (FSR 3.1, SGSR 2), preset di qualità, latenza
+- [x] M17: upscaler (FSR 3.1, SGSR 2), preset di qualità, latenza
 - [ ] M18: port Windows
 - [ ] M19: test di prestazioni e a immagini di riferimento: **v0.4**, fine della fase 1
 

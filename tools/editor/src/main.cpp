@@ -321,7 +321,7 @@ template <typename Number>
     u64 drawnFrames = 0;
     while (!editor->wantsToQuit() && frameCount < options.frameLimit)
     {
-        device->waitForFrameRateLimit();
+        device->waitForNextFrame();
         platform->pumpEvents(*window, input);
         const u64 frameNanoseconds = stopwatch.elapsedNanoseconds();
         stopwatch.reset();

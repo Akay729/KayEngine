@@ -9,6 +9,7 @@ target_sources(kay-rhi
         src/DeviceImpl.h
         src/DeviceMarkers.cpp
         src/DeviceMemory.cpp
+        src/DevicePresent.cpp
         src/DevicePipeline.cpp
         src/DeviceRayTracing.cpp
         src/DeviceTexture.cpp

@@ -197,6 +197,10 @@ void DebugPanel::drawFrameFigures()
     {
         text("CPU {:.3f} ms per frame, GPU time not available", figures.cpuMilliseconds);
     }
+    if (figures.hasLatency)
+    {
+        text("{:.1f} ms from the input to the screen", figures.latencyMilliseconds);
+    }
 }
 
 void DebugPanel::drawFrameHistory()
@@ -391,6 +395,11 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
     ImGui::SameLine();
     const std::optional<rhi::PresentMode> presentMode = device.presentMode();
     text("(present mode: {})", presentMode ? rhi::toString(*presentMode) : std::string_view("none"));
+    ImGui::Checkbox("Low latency", &settings.lowLatency);
+    ImGui::SetItemTooltip("%s", device.presentWaitSupported()
+                                    ? "Waits for the GPU and the screen before reading the input, not after"
+                                    : "Waits for the GPU before reading the input, not after. This driver "
+                                      "does not tell when a frame is on the screen");
 
     // Off, the display's refresh rate or a few common rates; a rate chosen elsewhere (the sandbox's
     // --fps-limit) shows in the preview. Beside it, the limit the device uses, which applyDeviceSettings sets

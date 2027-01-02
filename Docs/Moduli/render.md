@@ -292,12 +292,13 @@ La memoria video usata cresce di 0,7 MiB: i due buffer dei vertici, da 256 KiB l
 kay::render::RenderSettings settings;
 settings.declarePass("Cube"); // un pass che il pannello può spegnere
 deviceDesc.vsync = settings.vsync;
+deviceDesc.lowLatency = settings.lowLatency;
 deviceDesc.anisotropy = settings.anisotropy;
 deviceDesc.frameRateLimit = settings.frameRateLimitFor(window->displayRefreshRate());
 kay::render::DebugPanel panel;
 
 // A ogni giro del ciclo:
-device->waitForFrameRateLimit(); // prima di leggere l'input
+device->waitForNextFrame(); // prima di leggere l'input
 platform->pumpEvents(*window, input);
 // vsync, anisotropia e limite agli fps, se sono cambiati
 kay::render::applyDeviceSettings(*device, settings, window->displayRefreshRate());
@@ -323,6 +324,7 @@ if (panel.update(*device, drawing ? &graph : nullptr))
 | Campo | Default | Significato |
 | --- | --- | --- |
 | `vsync` | `true` | `rhi::Device::setVsync` |
+| `lowLatency` | `true` | `rhi::Device::setLowLatency`: [meno tempo tra l'input e l'immagine](rhi.md#latenza) |
 | `anisotropy` | `8` | `rhi::Device::setAnisotropy`: 1 la spegne, il limite della GPU la ferma |
 | `textureMaxSize` | `2048` | Il lato massimo delle texture: 256, 512, 1024 o 2048 (`kTextureSizes`). I livelli più grandi restano su disco. Lo applica il programma, che lo passa a chi legge i file ([assets](assets.md#leggere-i-file-cotti)). Con le [texture in streaming](#i-livelli-che-servono) vale subito. Senza, la sandbox [rilegge le immagini](sandbox.md#la-ricarica-dei-contenuti); un programma che non lo fa le cambia alla scena dopo |
 | `textureStreaming` | `true` | Tiene sulla GPU solo i [livelli che l'immagine usa](#i-livelli-che-servono); spento, tutti. Lo applica `game::TextureStreamer`, dove il programma ne ha uno |
@@ -393,7 +395,7 @@ I campi di `TaaSettings`:
 | --- | --- | --- |
 | `sharpness` | `0.25` | Quanto il pass "Tonemap" rende di nuovo nitida l'immagine della TAA, da 0 (niente) a `kMaxSharpness` (1); il valore viene riportato nell'intervallo. Senza la TAA non conta |
 
-- `applyDeviceSettings(device, settings, frequenzaDelMonitor)` passa vsync, anisotropia e limite agli fps al device; la frequenza è quella di `platform::Window::displayRefreshRate`, chiesta a ogni giro perché la finestra può cambiare monitor. Se nulla è cambiato non fa nulla, quindi si chiama a ogni giro, prima di `beginFrame`: un cambio di vsync vale da quel `beginFrame`, un limite nuovo dall'attesa successiva, un cambio di anisotropia aspetta prima che la GPU finisca.
+- `applyDeviceSettings(device, settings, frequenzaDelMonitor)` passa vsync, latenza bassa, anisotropia e limite agli fps al device; la frequenza è quella di `platform::Window::displayRefreshRate`, chiesta a ogni giro perché la finestra può cambiare monitor. Se nulla è cambiato non fa nulla, quindi si chiama a ogni giro, prima di `beginFrame`: un cambio di vsync vale da quel `beginFrame`, un limite nuovo dall'attesa successiva, un cambio di anisotropia aspetta prima che la GPU finisca.
 - `frameRateLimitFor(frequenzaDelMonitor)` dà il limite da passare a `rhi::Device::setFrameRateLimit`: 0 con `Off`, e anche con `Display` se la frequenza non si conosce (0); `customFrameRate` portato tra 10 e 1000 con `Custom`. Il default è `Off`, così senza vsync gli fps dicono quanto può la macchina. Con il vsync spento e `Display` i frame seguono il monitor anche dove il sistema delle finestre rallenta il vsync, come KWin mentre cattura lo schermo ([rhi](rhi.md#limite-agli-fps)).
 - `sceneExtent(uscita)` dà la dimensione dell'immagine 3D: ogni lato per `resolutionScale` (portato tra 0,25 e 2), arrotondato, almeno 1 pixel. Sotto 1 la GPU colora meno pixel e l'immagine si stira sull'uscita con un filtro bilineare; sopra 1 ne colora di più, e "Tonemap" ne fa la media ([SSAA](#ssaa)).
 - `declarePass(nome)` aggiunge un pass che si può spegnere, acceso; dichiararlo di nuovo non cambia nulla. `isPassEnabled(nome)` è falso solo per un pass dichiarato e spento: un pass mai dichiarato è sempre acceso. `setPassEnabled(nome, acceso)` lo cambia; con un nome mai dichiarato è un assert.
@@ -420,7 +422,7 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 
 | Variabili | Flag |
 | --- | --- |
-| `r.vsync`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy`, `r.textureMaxSize`, `r.textureStreaming`, `r.textureBudgetMiB` | `Saved` |
+| `r.vsync`, `r.lowLatency`, `r.frameRateLimit`, `r.customFrameRate`, `r.resolutionScale`, `r.anisotropy`, `r.textureMaxSize`, `r.textureStreaming`, `r.textureBudgetMiB` | `Saved` |
 | `r.dynamicResolution.enabled`, `.minScale`, `.targetFrameRate` | `Saved` |
 | `r.antiAliasing`, `r.taa.sharpness`, `r.msaa.samples`, `r.fxaa.quality`, `r.smaa.quality` | `Saved` |
 | `r.ambientOcclusion.quality`, `.halfResolution`, `.multipleBounces`, `.radius`, `.intensity`; `r.pass.AmbientOcclusion` | `Saved` |

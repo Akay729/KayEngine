@@ -443,7 +443,9 @@ struct RenderSettings
     // Largest emissiveScale.
     static constexpr f32 kMaxEmissiveScale = 10000.0f;
 
-    bool vsync = true;  // rhi::Device::setVsync
+    bool vsync = true; // rhi::Device::setVsync
+    // Less time between the input and the image (rhi::Device::setLowLatency).
+    bool lowLatency = true;
     u32 anisotropy = 8; // rhi::Device::setAnisotropy: 1 turns it off, the GPU's limit caps it
     // Largest side of the textures, in pixels, one of kTextureSizes: the levels larger than this are left on
     // the disk. Each step down takes a quarter of the video memory, for the GPUs that have little. It is

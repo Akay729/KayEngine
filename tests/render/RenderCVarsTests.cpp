@@ -73,6 +73,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     Program program;
     RenderSettings& settings = program.settings;
     for (const std::string_view line : {"r.vsync off",
+                                        "r.lowLatency off",
                                         "r.frameRateLimit custom",
                                         "r.customFrameRate 72",
                                         "r.resolutionScale 0.5",
@@ -131,6 +132,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
         CHECK(program.registry.execute(line).succeeded);
     }
     CHECK_FALSE(settings.vsync);
+    CHECK_FALSE(settings.lowLatency);
     CHECK((settings.frameRateLimit == kay::render::FrameRateLimit::Custom));
     CHECK(settings.customFrameRate == 72u);
     CHECK(settings.resolutionScale == 0.5f);
@@ -180,7 +182,7 @@ TEST_CASE("render::registerCVars: changing the variables changes the settings")
     REQUIRE(settings.passes.size() == 7u);
     CHECK(std::ranges::none_of(settings.passes, &kay::render::PassSwitch::enabled));
     // The lines above name every variable there is.
-    CHECK(program.registry.variables().size() == 62u);
+    CHECK(program.registry.variables().size() == 63u);
 }
 
 TEST_CASE("render::registerCVars: changing the settings changes the variables")

@@ -142,6 +142,30 @@ TEST_CASE(
     CHECK_FALSE(next.passes[2].hasGpuTime);
 }
 
+TEST_CASE("render::TimingAverages: the latency is that of the frames seen on the screen")
+{
+    TimingAverages averages;
+    FrameTimings timings;
+    timings.frameNumber = 1;
+    averages.addFrameTimings(timings);
+    CHECK_FALSE(averages.takeAverages(1.0).hasLatency);
+
+    timings.frameNumber = 2;
+    timings.latencyAvailable = true;
+    timings.latencyMilliseconds = 30.0;
+    averages.addFrameTimings(timings);
+    timings.frameNumber = 3;
+    timings.latencyMilliseconds = 20.0;
+    averages.addFrameTimings(timings);
+    timings.frameNumber = 4;
+    timings.latencyAvailable = false;
+    averages.addFrameTimings(timings);
+    const kay::render::FrameFigures figures = averages.takeAverages(1.0);
+    CHECK(figures.hasLatency);
+    CHECK(figures.latencyMilliseconds == doctest::Approx(25.0));
+    CHECK_FALSE(averages.takeAverages(1.0).hasLatency);
+}
+
 TEST_CASE("render::TimingAverages: a timer seen twice in a frame adds up, and nested timers keep their depth")
 {
     TimingAverages averages;

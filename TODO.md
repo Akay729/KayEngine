@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. Tocca a M17. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Tocca alle parti di M19 che non chiedono la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -113,7 +113,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | fatta il 2 gennaio 2027 |
 | | M17.2 SGSR 2 per le GPU deboli | fatta il 2 gennaio 2027 |
 | | M17.3 Preset di qualità e riconoscimento dell'hardware | fatta il 2 gennaio 2027 |
-| | M17.4 Attesa della presentazione e latenza | da fare |
+| | M17.4 Attesa della presentazione e latenza | fatta il 2 gennaio 2027 |
 | M18 | M18.1 Compilazione con MSVC e CI | da fare |
 | | M18.2 Piattaforma Windows | da fare |
 | | M18.3 Test, sandbox e misure su Windows | da fare |
@@ -6470,7 +6470,7 @@ Cosa hanno detto le prove, sulla Radeon di workstation1:
 Cosa resta da provare:
 
 - **La 610M a 30 fps:** non si può, il portatile è guasto. Il criterio resta aperto.
-- **Con lo schermo acceso:** di notte la finestra vera va a 20 fps, la GPU abbassa la frequenza e la scala scende all'80% senza che serva. Con lo schermo acceso non dovrebbe succedere.
+- **Con lo schermo acceso:** di notte la finestra vera va a 20 fps, la GPU abbassa la frequenza e la scala scende all'80% senza che serva. Provato poi in M17.4 su uno schermo virtuale a 60 Hz: resta al 100%.
 - **RTX 4060:** dal 6 gennaio.
 
 ---
@@ -6638,7 +6638,7 @@ Cosa resta da provare: la RTX 4060, dal 6 gennaio. Non è nell'elenco, perché n
 
 ### M17.4 · Attesa della presentazione e latenza (chiude M17)
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Con `VK_KHR_present_wait` e `VK_KHR_present_id`, la CPU aspetta che il frame precedente sia davvero sullo schermo prima di leggere l'input: con il vsync la latenza scende. La latenza dall'input allo schermo è misurata nel pannello.
 
@@ -6653,8 +6653,8 @@ Cosa resta da provare: la RTX 4060, dal 6 gennaio. Non è nell'elenco, perché n
 
 **Lavoro**
 
-- [ ] `rhi`: id e attesa della presentazione.
-- [ ] Ciclo del frame: attesa prima dell'input; misura della latenza.
+- [x] `rhi`: id e attesa della presentazione.
+- [x] Ciclo del frame: attesa prima dell'input; misura della latenza.
 
 **Test**
 
@@ -6669,7 +6669,25 @@ Cosa resta da provare: la RTX 4060, dal 6 gennaio. Non è nell'elenco, perché n
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- **La latenza bassa è accesa di default** (`r.lowLatency`, e la casella "Low latency" nel pannello): non costa fps.
+- **Il limite agli fps resta accanto all'attesa dello schermo**, invece di esserne sostituito come diceva il piano: con il vsync a 60 Hz e il limite a 30 servono tutti e due.
+- **`waitForFrameRateLimit` ora si chiama `waitForNextFrame`**, perché non aspetta più solo il limite.
+
+Cosa hanno detto le prove, sulla Radeon di workstation1 con uno schermo virtuale a 60 Hz:
+
+- **A 60 fps la latenza passa da 83 a 33 ms**, e a 17 quando il frame è molto leggero. Con la GPU al limite passa da 85 a 70, con Ultra a 1920×1080 da 154 a 125. Gli fps sono gli stessi. La tabella è in `rhi.md`.
+- **Tre difetti trovati misurando**, tutti della prima versione:
+  - aspettava sempre l'ultimo frame, e a 10 ms di GPU ne perdeva il 2%;
+  - con la GPU più lenta dello schermo i frame partivano a coppie, e il movimento sarebbe andato a scatti;
+  - con lo schermo spento dimezzava gli fps.
+- **Le prove di latenza non hanno bisogno dello schermo acceso:** un KWin virtuale, separato dalla sessione, dà numeri che si ripetono. Il comando è in `sandbox.md`.
+- **Con la risoluzione dinamica** i frame stanno al 93% del refresh, e con la prima soglia la coda si formava lo stesso: 82 ms. Ora sono 33.
+- **La prova aperta di M16.4 è chiusa:** con uno schermo a 60 Hz la scala resta al 100%, e scende solo quando serve.
+- Chiusura di M17: suite complete in debug, release, `profile`, ASan e ThreadSanitizer, sulla Radeon e su llvmpipe, 1082 casi su 1082, e 19 voci di ctest su 19. Le undici viste di confronto sono identiche a prima della tappa.
+
+Cosa resta da provare: la RTX 4060, dal 6 gennaio, per vedere se il suo driver ha le due estensioni e come va con i monitor a 75 e 144 Hz; e una finestra vera con lo schermo acceso, anche a mano, con il mouse.
 
 ---
 

@@ -32,11 +32,13 @@ struct PassFigures
 // The figures of an interval of the frame loop (TimingAverages::takeAverages).
 struct FrameFigures
 {
-    f64 framesPerSecond = 0.0; // frames drawn per second
-    u32 timedFrames = 0;       // finished frames whose times went into the averages below
-    f64 cpuMilliseconds = 0.0; // average of rhi::FrameTimings::cpuMilliseconds
-    bool hasGpuTime = false;   // the GPU timed at least one of those frames
-    f64 gpuMilliseconds = 0.0; // average of rhi::FrameTimings::gpuMilliseconds over the frames it timed
+    f64 framesPerSecond = 0.0;     // frames drawn per second
+    u32 timedFrames = 0;           // finished frames whose times went into the averages below
+    f64 cpuMilliseconds = 0.0;     // average of rhi::FrameTimings::cpuMilliseconds
+    bool hasGpuTime = false;       // the GPU timed at least one of those frames
+    f64 gpuMilliseconds = 0.0;     // average of rhi::FrameTimings::gpuMilliseconds over the frames it timed
+    bool hasLatency = false;       // a frame of the interval was seen on the screen
+    f64 latencyMilliseconds = 0.0; // average of rhi::FrameTimings::latencyMilliseconds over those frames
     // Frames per second the machine could reach without waiting for the display: the slower of the CPU and
     // the GPU sets the pace. 0 without timed frames.
     f64 possibleFramesPerSecond = 0.0;
@@ -94,6 +96,8 @@ private:
     f64 m_cpuMilliseconds = 0.0;
     u32 m_gpuFrames = 0;
     f64 m_gpuMilliseconds = 0.0;
+    u32 m_shownFrames = 0;
+    f64 m_latencyMilliseconds = 0.0;
     u32 m_drawnFrames = 0;
     u64 m_cpuFrameCount = 0; // calls of addPassCpuTimes
 };

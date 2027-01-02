@@ -396,7 +396,7 @@ TEST_CASE("render::RenderSettings: every described field is a variable and a val
     CVarRegistry registry;
     render::registerCVars(registry, settings); // no passes declared: only the fields
     CHECK(registry.variables().size() == leafCount(typeOf<render::RenderSettings>()));
-    CHECK(registry.variables().size() == 55);
+    CHECK(registry.variables().size() == 56);
     CHECK(findInvalid(typeOf<render::RenderSettings>(), &settings).empty());
 }
 
