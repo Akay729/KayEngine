@@ -94,7 +94,7 @@ KAY_REFLECT_ENUM(Tonemapper, "render.Tonemapper", KAY_ENUM_VALUE(PbrNeutral, "pb
 
 KAY_REFLECT_ENUM(AntiAliasing, "render.AntiAliasing", KAY_ENUM_VALUE(None, "none"),
                  KAY_ENUM_VALUE(Taa, "taa"), KAY_ENUM_VALUE(Msaa, "msaa"), KAY_ENUM_VALUE(Fxaa, "fxaa"),
-                 KAY_ENUM_VALUE(Smaa, "smaa"))
+                 KAY_ENUM_VALUE(Smaa, "smaa"), KAY_ENUM_VALUE(Fsr3, "fsr3"))
 
 KAY_REFLECT_ENUM(FxaaQuality, "render.FxaaQuality", KAY_ENUM_VALUE(Low, "low"),
                  KAY_ENUM_VALUE(Medium, "medium"), KAY_ENUM_VALUE(High, "high"))

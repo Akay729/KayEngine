@@ -12,6 +12,7 @@
 #include "kay/math/Math.h"
 #include "kay/platform/Window.h"
 #include "kay/render/RenderGraph.h"
+#include "kay/render/Upscaler.h"
 #include "kay/rhi/Device.h"
 #include "kay/rhi/Pipeline.h"
 #include "kay/rhi/Texture.h"
@@ -30,36 +31,6 @@ struct TaaPassDesc
     rhi::TextureUsage extraUsage = rhi::TextureUsage::None;
 };
 
-// What one frame of the pass reads.
-struct TaaParams
-{
-    GraphTexture current;  // hdr of this frame, drawn with the jitter
-    GraphTexture velocity; // GBufferTargets::velocity
-    GraphTexture depth;    // GBufferTargets::depth
-    // How much of each pixel the transparent surfaces cover, from 0 to 1 (TransparentPass::addPass): they
-    // have no velocity, so the more they cover, the less the history counts. Invalid, the default: nowhere.
-    GraphTexture reactive;
-    platform::Extent2D size; // the size of them all, that of the 3D image
-    // The size of the image the pass writes, and of its history: larger than `size` on both sides, or as
-    // large. {0, 0}: `size`. Larger, the pass also brings the image to that size: over the frames the jitter
-    // puts the pixels of the 3D image on all those of the output.
-    platform::Extent2D outputSize;
-    u64 frameConstants = 0; // FrameConstantsBuffer::write of this frame
-    // How far the jitter moved the image of this frame, in pixels (jitterOffset): the pass rebuilds the frame
-    // at the centers of the pixels.
-    math::Vec2 jitter{0.0f};
-    // From the clip space of this frame, with the jitter, to that of the frame before, without it:
-    // previousClipFromWorld * inverse(clipFromWorld). Where the velocity holds kVelocityFromDepth the pass
-    // computes it with this matrix from the depth. nullopt when the camera has not moved: what stands still
-    // has no velocity, and the pass computes nothing.
-    std::optional<math::Mat4> previousClipFromClip;
-    // The exposure that brings the image to the screen, about that of the frame before: the colors are
-    // blended with weights that depend on how bright they are there.
-    f32 exposure = 1.0f;
-    // Starts the history over: after a cut to another camera or another scene.
-    bool resetHistory = false;
-};
-
 // The filter that rebuilds a frame drawn with `jitter` (pixels, as jitterOffset) at the centers of the
 // pixels: the neighbor at (x, y), each from -1 to 1, weighs x[x + 1] * y[y + 1], that is exp(-sharpness d^2),
 // with d the distance in pixels between where the neighbor was drawn and the center; the nine weights add up
@@ -76,11 +47,12 @@ struct TaaFilterWeights
 // blends hdr with the history, the image it wrote in the frame before, read where each pixel's surface was
 // then (the velocity), after bringing the history within the colors around the pixel in this frame. What it
 // writes is the image the frame shows and the history of the next frame. The history is two images that stay
-// between frames, in kHistoryFormat and of TaaParams::outputSize, so it goes on when the 3D image changes
-// size: one is read and the other written, and they swap at every frame; the alpha of the history holds the
-// locks of the details thinner than a pixel, which keep them from flickering (shaders/taa.slang). A compute
-// shader, with groups of kGroupSize x kGroupSize pixels. Created after the Device and destroyed before it.
-class TaaPass
+// between frames, in kHistoryFormat and of UpscalerParams::outputSize, so it goes on when the 3D image
+// changes size: one is read and the other written, and they swap at every frame; the alpha of the history
+// holds the locks of the details thinner than a pixel, which keep them from flickering (shaders/taa.slang). A
+// compute shader, with groups of kGroupSize x kGroupSize pixels. Created after the Device and destroyed
+// before it.
+class TaaPass final : public Upscaler
 {
 public:
     // The pass's name in the graph, in the debug panel and in the statistics.
@@ -101,7 +73,7 @@ public:
     // the first addPass.
     [[nodiscard]] static std::optional<TaaPass> create(rhi::Device& device, const TaaPassDesc& desc);
     // Destroys the pipeline and the history; the device lets them go once the GPU has finished with them.
-    ~TaaPass();
+    ~TaaPass() override;
     TaaPass(TaaPass&& other) noexcept;
     TaaPass& operator=(TaaPass&& other) noexcept;
     TaaPass(const TaaPass&) = delete;
@@ -113,12 +85,12 @@ public:
     // ones count it less and less, down to kCurrentWeight. Returns an invalid texture (logged) when the
     // images of the history cannot be created. Call it once per frame; `graph` must live until it has
     // executed.
-    [[nodiscard]] GraphTexture addPass(RenderGraph& graph, const TaaParams& params);
+    [[nodiscard]] GraphTexture addPass(RenderGraph& graph, const UpscalerParams& params) override;
     // Starts the history over at the next addPass: after frames without the pass, which leave it stale.
-    void reset();
+    void reset() override;
     // How many frames the image of the last addPass blends: 1 when the history has just started over, then
     // one more at every frame. For the tests and the panel.
-    [[nodiscard]] u32 historyFrames() const;
+    [[nodiscard]] u32 historyFrames() const override;
 
 private:
     TaaPass(rhi::Device& device, rhi::PipelineHandle pipeline, rhi::PipelineHandle upscalePipeline,

@@ -183,9 +183,9 @@ public:
     [[nodiscard]] std::optional<math::Mat4> shadowClipFromWorld() const;
     // The parts the last addFrame drew into the shadow map; 0 without one.
     [[nodiscard]] u32 shadowDrawCount() const;
-    // How many frames the image of the last addFrame blends, with the TAA (TaaPass::historyFrames): 1 when
-    // its history has just started over. 0 when the frame had no TAA.
-    [[nodiscard]] u32 taaHistoryFrames() const;
+    // How many frames the image of the last addFrame blends, with a temporal antialiasing
+    // (Upscaler::historyFrames): 1 when its history has just started over. 0 when the frame had none.
+    [[nodiscard]] u32 historyFrames() const;
     // The samples per pixel of the G-buffer of the last addFrame: 1 without MSAA, otherwise the count of
     // MsaaSettings::samples or, when the GPU does not support it, the nearest one it supports.
     [[nodiscard]] u32 msaaSamples() const;

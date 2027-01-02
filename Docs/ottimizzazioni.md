@@ -74,6 +74,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Occlusione ambientale](#occlusione-ambientale) | I pass del GTAO | Le soluzioni 1 e 3 fatte in M7.0 (metà del costo a 1080p sulla 610M); restano la 2, la 5 e la 6 | Da piccolo a medio | Quando si vuole |
 | [Gli antialiasing dell'immagine finita e l'SSAA](#gli-antialiasing-dellimmagine-finita-e-lssaa) | "SmaaWeights", "SMAA", "Tonemap" con l'SSAA | Da misurare: fino a mezzo millisecondo con SMAA a 1280×720 | Medio | Deciso: dopo le tappe |
 | [La TAA in movimento](#la-taa-in-movimento) | La nitidezza dell'immagine mentre si cammina | Un quarto dell'errore in meno, a costo zero | Piccolo | Da decidere |
+| [FSR 3.1 con numeri a 16 bit](#fsr-31-con-numeri-a-16-bit) | GPU del frame, con `--aa fsr3` | Da misurare: AMD li usa dove ci sono | Medio | Con la RTX 4060 |
 | [Il pass della TAA](#il-pass-della-taa) | "TAA", soprattutto sulla 610M | Una parte dei 2,3–2,6 ms che il pass costa sulla 610M dopo il passaggio al compute | Medio | Quando si vuole |
 | [Shadow map ridisegnata a ogni frame](#la-shadow-map-ridisegnata-a-ogni-frame) | "Shadow" | Tutto il pass quando nulla si muove: 2,6–2,8 ms sulla 610M, 0,19 sulla RTX 4060 | Medio | Quando si vuole, al più tardi con M10.5 |
 | [Texture compresse](#texture-compresse) | Memoria video, banda | Fatte in M8.3: le texture della stanza da 144 a 88 MiB, con quattro volte i pixel | Piccolo: i preset | M17.3 |
@@ -439,6 +440,12 @@ La causa è il peso del frame nuovo, 5%: in movimento la storia si rifiltra a og
 | 40% | 2,54 | 3,29 |
 
 **Guadagno:** con il 20% un quarto dell'errore in meno e meno tremolio, a costo zero; da fermi non cambia niente. **Lavoro:** una riga dello shader, poi le prove di `tests/render/TaaTests.cpp` e uno sguardo in movimento.
+
+### FSR 3.1 con numeri a 16 bit
+
+Gli shader di AMD hanno due versioni, con numeri a 32 e a 16 bit (`FFX_HALF`). Noi compiliamo la prima, che gira ovunque. Oggi, sulla Radeon di workstation1 a 1280×720 dal 50%, costano 4,3 ms, e 3,0 sono di "FSR accumulate".
+
+**Soluzione:** compilare anche la seconda e sceglierla quando la GPU dichiara `shaderFloat16`, che `rhi` oggi non chiede. Serve un secondo SPIR-V per ogni pass, e le prove di `tests/render/Fsr3UpscalerTests.cpp` su tutti e due.
 
 ### Il tremolio della TAA
 

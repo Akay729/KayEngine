@@ -110,7 +110,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M16.2 SMAA | fatta il 2 gennaio 2027 |
 | | M16.3 SSAA | fatta il 2 gennaio 2027 |
 | | M16.4 Risoluzione dinamica | fatta il 2 gennaio 2027 |
-| M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | da fare |
+| M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | fatta il 2 gennaio 2027 |
 | | M17.2 SGSR 2 per le GPU deboli | da fare |
 | | M17.3 Preset di qualità e riconoscimento dell'hardware | da fare |
 | | M17.4 Attesa della presentazione e latenza | da fare |
@@ -6487,7 +6487,7 @@ Prima di cominciare servono la decisione D23 (upscaler e latenza) e l'approvazio
 
 ### M17.1 · Interfaccia degli upscaler e FSR 3.1
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Un'interfaccia unica per salire dalla risoluzione dell'immagine 3D a quella dello schermo, con due implementazioni: la TAA di M6.5 e FSR 3.1.
 
@@ -6505,8 +6505,8 @@ Prima di cominciare servono la decisione D23 (upscaler e latenza) e l'approvazio
 
 **Lavoro**
 
-- [ ] `render::Upscaler`; la TAA passa dietro l'interfaccia.
-- [ ] FSR 3.1: shader in `shaders/thirdparty/fsr3/`, licenza in `bin/licenses/`.
+- [x] `render::Upscaler`; la TAA passa dietro l'interfaccia.
+- [x] FSR 3.1: shader in `shaders/thirdparty/fsr3/`, licenza in `bin/licenses/`.
 
 **Test**
 
@@ -6521,7 +6521,20 @@ Prima di cominciare servono la decisione D23 (upscaler e latenza) e l'approvazio
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- L'upscaler si sceglie come un antialiasing (`AntiAliasing::Fsr3`, `--aa fsr3`), e la scala è quella di sempre: niente secondo selettore.
+- Gli header di AMD stanno nel repository, senza modifiche, e `slangc` li compila così come sono. Un file nostro, `shaders/fsr3/callbacks.slang`, li collega alle texture dell'engine.
+- Lo sharpening di AMD non c'è: lo fa già "Tonemap".
+
+Cosa hanno detto le prove, sulla Radeon di workstation1:
+
+- **FSR 3.1 non batte la TAA ingrandita**, né ferma (2,8 gradini di errore contro 2,5 dal 50%) né in movimento (4,0 contro 3,8). È migliore solo al 100% in movimento, 2,8 contro 3,6. Le quattro combinazioni di segno del jitter e il bias delle mipmap di AMD sono stati provati: quella scelta è la migliore, e il bias cambia il 2%.
+- **Su questa GPU costa troppo:** da 4,3 a 8,4 ms a 1280×720, contro 1,3–1,4 della TAA. Resta un'opzione per le GPU dedicate; il default non cambia.
+- Le tabelle sono in `render.md`, e i numeri a 16 bit, che la renderebbero più veloce, in `Docs/ottimizzazioni.md`.
+- Suite complete in debug e release, sulla Radeon e su llvmpipe: 1066 casi su 1066.
+
+Cosa resta da provare: la RTX 4060, dal 6 gennaio.
 
 ### M17.2 · SGSR 2 per le GPU deboli
 

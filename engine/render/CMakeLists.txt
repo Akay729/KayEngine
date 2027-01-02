@@ -17,6 +17,7 @@ target_sources(kay-render
         src/FrameHistory.cpp
         src/FrameUploadBuffer.cpp
         src/FrameUploadBuffer.h
+        src/Fsr3Upscaler.cpp
         src/FxaaPass.cpp
         src/GBufferPass.cpp
         src/GBufferViewPass.cpp

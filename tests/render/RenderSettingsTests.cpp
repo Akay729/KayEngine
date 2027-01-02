@@ -133,11 +133,12 @@ TEST_CASE("render::AntiAliasing: every technique once, by its name in any case")
     {
         CHECK(names(kay::render::toString(antiAliasing), antiAliasing));
     }
-    CHECK(kay::render::kAntiAliasings.size() == 5);
+    CHECK(kay::render::kAntiAliasings.size() == 6);
     CHECK(names("taa", AntiAliasing::Taa));
     CHECK(names("MSAA", AntiAliasing::Msaa));
     CHECK(names("fxaa", AntiAliasing::Fxaa));
     CHECK(names("smaa", AntiAliasing::Smaa));
+    CHECK(names("fsr3", AntiAliasing::Fsr3));
     CHECK(names("none", AntiAliasing::None));
     // The samples are the sandbox's option, not part of the name.
     CHECK_FALSE(kay::render::antiAliasingFromString("msaa4").has_value());

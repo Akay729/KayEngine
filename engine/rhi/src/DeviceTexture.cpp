@@ -46,6 +46,7 @@ FormatBlock formatBlock(Format format)
         case Format::Rg16Snorm:
         case Format::Rg16Float:
         case Format::R32Float:
+        case Format::R32Uint:
         case Format::D32Float:
             return {1, 4};
         case Format::Rgba16Float:
@@ -106,6 +107,8 @@ VkFormat toVkFormat(Format format)
             return VK_FORMAT_R16_SFLOAT;
         case Format::R32Float:
             return VK_FORMAT_R32_SFLOAT;
+        case Format::R32Uint:
+            return VK_FORMAT_R32_UINT;
         case Format::D32Float:
             return VK_FORMAT_D32_SFLOAT;
         case Format::Bc4Unorm:

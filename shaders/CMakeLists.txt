@@ -23,3 +23,21 @@ kay_add_shaders(kay-shaders
         smaa.slang
         taa.slang
         tonemap.slang)
+
+# FSR 3.1: our passes around AMD's headers of thirdparty/fsr3/. Warning 39001: fsr3/callbacks.slang declares the
+# binding of the storage textures once for each format.
+kay_add_shaders(kay-fsr3-shaders
+    OUTPUT_DIR "${KAY_SHADER_OUTPUT_DIR}"
+    INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/fsr3"
+    DISABLED_WARNINGS 39001
+    SOURCES
+        fsr3/fsr3_accumulate.slang
+        fsr3/fsr3_clear.slang
+        fsr3/fsr3_luma_instability.slang
+        fsr3/fsr3_luma_pyramid.slang
+        fsr3/fsr3_prepare_inputs.slang
+        fsr3/fsr3_prepare_reactivity.slang
+        fsr3/fsr3_shading_change.slang
+        fsr3/fsr3_shading_change_pyramid.slang)
+# Whoever needs the shaders (the programs, and F5 in the sandbox) builds kay-shaders.
+add_dependencies(kay-shaders kay-fsr3-shaders)

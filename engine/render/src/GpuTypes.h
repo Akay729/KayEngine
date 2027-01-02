@@ -587,10 +587,10 @@ struct TaaPushConstants
     f32 currentWeight = 1.0f;           // how much the current frame counts: 1 without a history
     std::array<f32, 9> filterWeights{}; // taaFilterWeights of the jitter of this frame
     // Three rows, of 4 numbers each, that take a point of this frame's clip space to where the history has
-    // it: u, v and w, with uv = (u, v) / w. From TaaParams::previousClipFromClip.
+    // it: u, v and w, with uv = (u, v) / w. From UpscalerParams::previousClipFromClip.
     std::array<f32, 12> historyFromClip{};
     u32 cameraMoved = 0;              // 0: what stands still has no velocity
-    u32 reactiveTexture = kNoTexture; // of TaaParams::reactive, if there is one
+    u32 reactiveTexture = kNoTexture; // of UpscalerParams::reactive, if there is one
 };
 static_assert(sizeof(TaaPushConstants) == 128, "must match PushConstants in shaders/taa.slang");
 static_assert(
@@ -601,6 +601,92 @@ static_assert(
         offsetof(TaaPushConstants, historyFromClip) == 72 && offsetof(TaaPushConstants, cameraMoved) == 120 &&
         offsetof(TaaPushConstants, reactiveTexture) == 124,
     "must match PushConstants in shaders/taa.slang");
+
+// The levels of the pyramid of FSR 3.1: kMipLevels in shaders/fsr3/callbacks.slang.
+inline constexpr u32 kFsr3MipLevels = 6;
+
+// Fsr3Constants in shaders/fsr3/callbacks.slang: what the passes of Fsr3Upscaler read of the frame. The first
+// 148 bytes, and their defaults, are those of AMD's Fsr3UpscalerConstants.
+struct Fsr3Constants
+{
+    std::array<i32, 2> renderSize{}; // the 3D image, in pixels
+    std::array<i32, 2> previousRenderSize{};
+    std::array<i32, 2> upscaleSize{}; // the output
+    std::array<i32, 2> previousUpscaleSize{};
+    std::array<i32, 2> maxRenderSize{}; // the textures that hold the 3D image: renderSize or more
+    std::array<i32, 2> maxUpscaleSize{};
+    // A depth d is at y / (d - x) meters; z and w, the tangents of half the angles that the camera sees.
+    std::array<f32, 4> deviceToViewDepth{};
+    std::array<f32, 2> jitter{}; // in pixels of the 3D image
+    std::array<f32, 2> previousJitter{};
+    std::array<f32, 2> motionVectorScale{1.0f, 1.0f}; // the velocity is already in parts of the image
+    std::array<f32, 2> downscaleFactor{1.0f, 1.0f};   // renderSize / upscaleSize
+    std::array<f32, 2> jitterCancellation{};          // the velocity has no jitter
+    f32 tanHalfFov = 1.0f;
+    f32 jitterSequenceLength = 8.0f;
+    f32 deltaTime = 0.0f;        // seconds
+    f32 deltaPreExposure = 1.0f; // the colors are not exposed
+    f32 viewSpaceToMeters = 1.0f;
+    f32 frameIndex = 0.0f; // of the history: 0 when it starts over
+    f32 velocityFactor = 1.0f;
+    f32 reactivenessScale = 1.0f;
+    f32 shadingChangeScale = 1.0f;
+    f32 accumulationAddedPerFrame = 1.0f / 3.0f;
+    f32 minDisocclusionAccumulation = -1.0f / 3.0f;
+    f32 exposure = 1.0f; // UpscalerParams::exposure
+    u32 mipCount = 0;    // of AMD's downsampler
+    u32 workGroupCount = 0;
+    std::array<f32, 12> historyFromClip{}; // historyFromClip in HistoryFromClip.h
+    u32 cameraMoved = 0;                   // 0: what stands still has no velocity
+};
+static_assert(sizeof(Fsr3Constants) == 212, "must match Fsr3Constants in shaders/fsr3/callbacks.slang");
+static_assert(offsetof(Fsr3Constants, deviceToViewDepth) == 48 && offsetof(Fsr3Constants, jitter) == 64 &&
+                  offsetof(Fsr3Constants, downscaleFactor) == 88 &&
+                  offsetof(Fsr3Constants, tanHalfFov) == 104 && offsetof(Fsr3Constants, deltaTime) == 112 &&
+                  offsetof(Fsr3Constants, frameIndex) == 124 &&
+                  offsetof(Fsr3Constants, velocityFactor) == 128 &&
+                  offsetof(Fsr3Constants, exposure) == 148 && offsetof(Fsr3Constants, mipCount) == 152 &&
+                  offsetof(Fsr3Constants, historyFromClip) == 160 &&
+                  offsetof(Fsr3Constants, cameraMoved) == 208,
+              "must match Fsr3Constants in shaders/fsr3/callbacks.slang");
+
+// Fsr3PushConstants in shaders/fsr3/callbacks.slang, whose comments say what each texture holds: the same for
+// every pass.
+struct Fsr3PushConstants
+{
+    u64 constants = 0; // the address of an Fsr3Constants
+    // Device::textureIndex of each texture, or kNoTexture where there is none.
+    u32 color = kNoTexture;
+    u32 depth = kNoTexture;
+    u32 velocity = kNoTexture;
+    u32 reactive = kNoTexture;
+    u32 dilatedVelocity = kNoTexture;
+    u32 dilatedDepth = kNoTexture;
+    u32 reconstructedDepth = kNoTexture;
+    u32 farthestDepth = kNoTexture;
+    u32 farthestDepthHalf = kNoTexture;
+    u32 luma = kNoTexture;
+    u32 previousLuma = kNoTexture;
+    u32 lumaHistory = kNoTexture;
+    u32 previousLumaHistory = kNoTexture;
+    u32 accumulation = kNoTexture;
+    u32 previousAccumulation = kNoTexture;
+    u32 shadingChange = kNoTexture;
+    u32 newLocks = kNoTexture;
+    u32 reactiveMasks = kNoTexture;
+    u32 lumaInstability = kNoTexture;
+    u32 frameInfo = kNoTexture;
+    u32 counter = kNoTexture;
+    u32 output = kNoTexture;
+    u32 history = kNoTexture;
+    std::array<u32, kFsr3MipLevels> pyramid{};
+    u32 padding = 0; // the shader's struct ends at 124
+};
+static_assert(sizeof(Fsr3PushConstants) == 128 && offsetof(Fsr3PushConstants, color) == 8 &&
+                  offsetof(Fsr3PushConstants, luma) == 44 &&
+                  offsetof(Fsr3PushConstants, shadingChange) == 68 &&
+                  offsetof(Fsr3PushConstants, history) == 96 && offsetof(Fsr3PushConstants, pyramid) == 100,
+              "must match Fsr3PushConstants in shaders/fsr3/callbacks.slang");
 
 // DebugLine in debug_draw.slang: 28 bytes, one line of a DebugDraw.
 struct GpuDebugLine

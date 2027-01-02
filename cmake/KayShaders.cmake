@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Shader toolchain: finds slangc (required) and spirv-val (optional) and provides
 #
-#   kay_add_shaders(<target> OUTPUT_DIR <dir> SOURCES <file.slang>... [INCLUDE_DIRS <dir>...])
+#   kay_add_shaders(<target> OUTPUT_DIR <dir> SOURCES <file.slang>... [INCLUDE_DIRS <dir>...]
+#       [DISABLED_WARNINGS <number>...])
 #
 # which compiles each source to <dir>/<stem>.spv at build time, validates the result with spirv-val when it is
 # available, and rebuilds a shader when any module it imports changes (through slangc's depfile).
@@ -53,7 +54,7 @@ if(NOT KAY_SPIRV_VAL)
 endif()
 
 function(kay_add_shaders target)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "OUTPUT_DIR" "SOURCES;INCLUDE_DIRS")
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "OUTPUT_DIR" "SOURCES;INCLUDE_DIRS;DISABLED_WARNINGS")
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "kay_add_shaders(${target}): unknown arguments: ${ARG_UNPARSED_ARGUMENTS}")
     endif()
@@ -66,6 +67,10 @@ function(kay_add_shaders target)
     set(warningArgs "")
     if(KAY_WARNINGS_AS_ERRORS)
         set(warningArgs -warnings-as-errors all)
+    endif()
+    if(ARG_DISABLED_WARNINGS)
+        list(JOIN ARG_DISABLED_WARNINGS "," disabledWarnings)
+        list(APPEND warningArgs -warnings-disable "${disabledWarnings}")
     endif()
 
     set(includeArgs "")

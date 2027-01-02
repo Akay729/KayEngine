@@ -507,7 +507,7 @@ void DebugPanel::drawSettings(const rhi::Device& device, RenderSettings& setting
         }
         ImGui::EndCombo();
     }
-    if (settings.antiAliasing == AntiAliasing::Taa)
+    if (isTemporal(settings.antiAliasing))
     {
         ImGui::SliderFloat("Sharpness", &settings.taa.sharpness, 0.0f, TaaSettings::kMaxSharpness, "%.2f",
                            ImGuiSliderFlags_AlwaysClamp);

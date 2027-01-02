@@ -201,6 +201,8 @@ std::string_view toString(AntiAliasing antiAliasing)
             return "FXAA";
         case AntiAliasing::Smaa:
             return "SMAA";
+        case AntiAliasing::Fsr3:
+            return "FSR3";
     }
     KAY_UNREACHABLE();
     return "Unknown";

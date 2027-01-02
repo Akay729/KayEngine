@@ -157,6 +157,10 @@ kay_add_license(NAME smaa VERSION "commit 71c806a" TERMS "MIT" SOURCE_DIR "${sma
 add_library(kay-smaa INTERFACE)
 target_include_directories(kay-smaa SYSTEM INTERFACE "${smaa_SOURCE_DIR}/Textures")
 
+# FSR 3.1: AMD's shaders, in the repository (shaders/thirdparty/fsr3/README.md says why and from where).
+kay_add_license(NAME FidelityFX-FSR3 VERSION "1.1.4 (commit c6efa6b)" TERMS "MIT"
+    SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../shaders/thirdparty/fsr3" FILES LICENSE.txt)
+
 # bc7enc_rdo: the encoders of the BC formats, their decoders (for the tests, and for the reduction of the
 # entropy, which looks at what it makes) and that reduction. Its CMake project builds a command-line program: it
 # stays out of the build (SOURCE_SUBDIR, as for GLM), and with it the sources under other licenses (LodePNG,

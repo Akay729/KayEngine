@@ -267,16 +267,27 @@ enum class AntiAliasing : u8
     // A filter that recognizes the shape of the edges (SmaaPass): sharper than FXAA, for some more work, with
     // the same limits.
     Smaa,
+    // AMD FidelityFX Super Resolution 3.1 (Fsr3Upscaler): as Taa, over time, but made to start from fewer
+    // pixels than those of the output (RenderSettings::resolutionScale): sharper than Taa there, for more
+    // work and memory.
+    Fsr3,
 };
 
 // Every AntiAliasing, in the order of the enum: for menus and for parsing.
-inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa, AntiAliasing::Msaa,
-                                              AntiAliasing::Fxaa, AntiAliasing::Smaa};
+inline constexpr std::array kAntiAliasings = {AntiAliasing::None, AntiAliasing::Taa,  AntiAliasing::Msaa,
+                                              AntiAliasing::Fxaa, AntiAliasing::Smaa, AntiAliasing::Fsr3};
 
-// "None", "TAA", "MSAA", "FXAA", "SMAA".
+// "None", "TAA", "MSAA", "FXAA", "SMAA", "FSR3".
 [[nodiscard]] std::string_view toString(AntiAliasing antiAliasing);
 // The antialiasing whose toString is `name`, ignoring case ("taa"); nullopt for any other text.
 [[nodiscard]] std::optional<AntiAliasing> antiAliasingFromString(std::string_view name);
+
+// Whether `antiAliasing` blends the frames over time (an Upscaler), and brings a 3D image smaller than the
+// output to its size.
+[[nodiscard]] constexpr bool isTemporal(AntiAliasing antiAliasing)
+{
+    return antiAliasing == AntiAliasing::Taa || antiAliasing == AntiAliasing::Fsr3;
+}
 
 // The settings of the multisampling (AntiAliasing::Msaa).
 struct MsaaSettings

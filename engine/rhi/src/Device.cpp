@@ -566,6 +566,9 @@ bool Device::Impl::createDevice()
     features10.shaderInt64 = VK_TRUE;
     // The color targets of a pipeline with different write masks (GraphicsPipelineDesc::keptColorTargets).
     features10.independentBlend = VK_TRUE;
+    // Storage textures of one and two channels (R8, R16 and RG16, Float and Unorm), for the passes of FSR.
+    // Every desktop GPU has it.
+    features10.shaderStorageImageExtendedFormats = VK_TRUE;
 
     VkPhysicalDeviceVulkan11Features features11{};
     features11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;

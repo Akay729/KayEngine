@@ -81,7 +81,7 @@ public:
     // finished image. `targets`, `frameConstants`, `geometry` and `assets` are those of GBufferPass::addPass
     // in the same frame, and must live, unchanged, until the graph has executed. When the camera sees nothing
     // transparent it adds nothing. With params.taa, when the camera or one of the parts has moved, it returns
-    // the mask for TaaParams::reactive; otherwise an invalid texture. Call it once per frame.
+    // the mask for UpscalerParams::reactive; otherwise an invalid texture. Call it once per frame.
     [[nodiscard]] GraphTexture addPass(RenderGraph& graph, const GBufferTargets& targets, u64 frameConstants,
                                        const FrameGeometry& geometry, const GpuAssets& assets,
                                        const TransparentPassParams& params);

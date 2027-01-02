@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "GpuTypes.h"
+#include "HistoryFromClip.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
 #include "kay/rhi/CommandList.h"
@@ -157,7 +158,7 @@ u32 TaaPass::historyFrames() const
     return m_frames;
 }
 
-GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
+GraphTexture TaaPass::addPass(RenderGraph& graph, const UpscalerParams& params)
 {
     KAY_ASSERT_MSG(m_pipeline, "TaaPass::addPass on a moved-from pass");
     KAY_ASSERT_MSG(params.current.isValid() && params.velocity.isValid() && params.depth.isValid(),
@@ -202,22 +203,9 @@ GraphTexture TaaPass::addPass(RenderGraph& graph, const TaaParams& params)
             constants.filterWeights[y * 3 + x] = filter.x[x] * filter.y[y];
         }
     }
-    // The history of a still point of this frame's clip space: in the frame before's normalized device
-    // coordinates, then in texture coordinates (+Y down), moved by the jitter of this frame, which the
-    // velocity does not count. The rows of u and v carry w, so the shader divides once.
     if (params.previousClipFromClip)
     {
-        const math::Mat4& clip = *params.previousClipFromClip;
-        const math::Vec2 offset =
-            math::Vec2(0.5f) + params.jitter / math::Vec2(static_cast<f32>(params.size.width),
-                                                          static_cast<f32>(params.size.height));
-        for (u32 column = 0; column < 4; ++column)
-        {
-            const math::Vec4 previous = clip[static_cast<math::Mat4::length_type>(column)];
-            constants.historyFromClip[column] = 0.5f * previous.x + offset.x * previous.w;
-            constants.historyFromClip[4 + column] = -0.5f * previous.y + offset.y * previous.w;
-            constants.historyFromClip[8 + column] = previous.w;
-        }
+        constants.historyFromClip = historyFromClip(*params.previousClipFromClip, params.jitter, params.size);
         constants.cameraMoved = 1;
     }
     // The image written in this frame comes back as the history of the next one: the graph leaves it, like

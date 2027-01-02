@@ -29,6 +29,7 @@
 #include "kay/render/ExposurePass.h"
 #include "kay/render/FrameConstantsBuffer.h"
 #include "kay/render/FrameGeometry.h"
+#include "kay/render/Fsr3Upscaler.h"
 #include "kay/render/FxaaPass.h"
 #include "kay/render/GBufferPass.h"
 #include "kay/render/GBufferViewPass.h"
@@ -75,6 +76,7 @@ struct Renderer::Impl
     std::optional<DebugDrawPass> debugDrawPass;
     std::optional<ShadowPass> shadowPass;
     std::optional<TaaPass> taaPass;
+    std::optional<Fsr3Upscaler> fsr3;
     DynamicResolution dynamicResolution;
     platform::Extent2D imageSize{0, 0};     // of the last frame
     std::optional<PickingPass> pickingPass; // with RendererDesc::picking
@@ -107,6 +109,24 @@ struct Renderer::Impl
     u32 transparentDrawCount = 0;
     u64 transparentTriangleCount = 0;
     std::optional<ExposureReading> exposure;
+
+    // The one that `antiAliasing` uses; nullptr for those that do not blend frames.
+    [[nodiscard]] Upscaler* upscaler(AntiAliasing antiAliasing)
+    {
+        switch (antiAliasing)
+        {
+            case AntiAliasing::Taa:
+                return &*taaPass;
+            case AntiAliasing::Fsr3:
+                return &*fsr3;
+            case AntiAliasing::None:
+            case AntiAliasing::Msaa:
+            case AntiAliasing::Fxaa:
+            case AntiAliasing::Smaa:
+                break;
+        }
+        return nullptr;
+    }
 };
 
 std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc& desc)
@@ -238,6 +258,7 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
     taaDesc.shaderPath = taaPath;
     taaDesc.extraUsage = desc.extraUsage;
     impl->taaPass = TaaPass::create(device, taaDesc);
+    impl->fsr3 = Fsr3Upscaler::create(device, {desc.shaderFolder, desc.extraUsage});
     if (desc.picking)
     {
         PickingPassDesc pickingDesc;
@@ -256,7 +277,8 @@ std::optional<Renderer> Renderer::create(rhi::Device& device, const RendererDesc
         !impl->lightClustersPass || !impl->lightingPass || !impl->transparentPass || !impl->gbufferViewPass ||
         !impl->lightmapViewPass || !impl->exposurePass || !impl->tonemapPass || !impl->tonemapImagePass ||
         !impl->fxaaPass || !impl->smaaPass || (desc.capture && !impl->fxaaCapturePass) ||
-        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass || (desc.picking && !impl->pickingPass))
+        !impl->debugDrawPass || !impl->shadowPass || !impl->taaPass || !impl->fsr3 ||
+        (desc.picking && !impl->pickingPass))
     {
         return std::nullopt; // the device has logged why
     }
@@ -305,15 +327,15 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.dynamicResolution.reset();
     }
     impl.imageSize = result.imageSize;
-    // The jitter moves the image by a fraction of a pixel every frame, for the TAA; a view of the G-buffer
-    // stays still, without the TAA, and so does the MSAA, which needs neither. The velocity is computed with
-    // the jitter, and for its own view.
+    // The jitter moves the image by a fraction of a pixel every frame, for the upscalers; a view of the
+    // G-buffer stays still, without them, and so does the MSAA, which needs neither. The velocity is computed
+    // with the jitter, and for its own view.
     const bool viewShown = settings.gbufferView != GBufferView::Final;
-    const bool taa = settings.antiAliasing == AntiAliasing::Taa && !viewShown;
+    Upscaler* const upscaler = viewShown ? nullptr : impl.upscaler(settings.antiAliasing);
     const bool msaa = settings.antiAliasing == AntiAliasing::Msaa;
     const bool fxaa = settings.antiAliasing == AntiAliasing::Fxaa && !viewShown;
     const bool smaa = settings.antiAliasing == AntiAliasing::Smaa && !viewShown;
-    const bool jitter = (settings.jitter || taa) && !viewShown && !msaa;
+    const bool jitter = (settings.jitter || upscaler != nullptr) && !viewShown && !msaa;
     const bool velocity = jitter || settings.gbufferView == GBufferView::Velocity;
     impl.samples = 1;
     if (msaa)
@@ -344,14 +366,13 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         std::ranges::remove_copy_if(lights, std::back_inserter(impl.lightsWithoutBaked), isBaked);
         lights = impl.lightsWithoutBaked;
     }
-    // A 3D image smaller than the output: the TAA brings it there, from the detail that successive frames
-    // see.
-    const bool upscales = taa && result.imageSize.width <= output.size.width &&
+    // A 3D image smaller than the output: the upscaler brings it there, from the detail that successive
+    // frames see.
+    const bool upscales = upscaler != nullptr && result.imageSize.width <= output.size.width &&
                           result.imageSize.height <= output.size.height && result.imageSize != output.size;
     result.shownSize = upscales ? output.size : result.imageSize;
-    result.jitter =
-        jitter ? jitterOffset(impl.frameNumber, jitterSampleCount(result.imageSize, result.shownSize))
-               : math::Vec2(0.0f);
+    const u32 jitterSamples = jitterSampleCount(result.imageSize, result.shownSize);
+    result.jitter = jitter ? jitterOffset(impl.frameNumber, jitterSamples) : math::Vec2(0.0f);
     // The textures as sharp as the output can show them.
     const f32 mipBias =
         upscales ? std::log2(static_cast<f32>(result.imageSize.height) / static_cast<f32>(output.size.height))
@@ -403,8 +424,9 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.detailView.maxError = *maxDetailError;
         gbufferParams.detail = impl.detailView;
     }
-    // The TAA computes from the depth the velocity of what stands still; the view Velocity shows the target.
-    gbufferParams.velocityOfMovingPartsOnly = taa;
+    // The upscalers compute from the depth the velocity of what stands still; the view Velocity shows the
+    // target.
+    gbufferParams.velocityOfMovingPartsOnly = upscaler != nullptr;
     gbufferParams.lightmaps = lightmaps;
     impl.gbufferPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets, gbufferParams);
     impl.cullingMilliseconds = cullingStopwatch.elapsedMilliseconds();
@@ -516,7 +538,7 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         transparentParams.emissiveScale = gbufferParams.emissiveScale;
         transparentParams.frustum = gbufferParams.frustum;
         transparentParams.detail = gbufferParams.detail;
-        transparentParams.taa = taa;
+        transparentParams.taa = upscaler != nullptr;
         transparentParams.cameraMoved = cameraMoved;
         reactive = impl.transparentPass->addPass(graph, gbuffer, frameConstants, *impl.geometry, assets,
                                                  transparentParams);
@@ -524,30 +546,43 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
         impl.transparentTriangleCount = impl.transparentPass->triangleCount();
     }
 
-    // The temporal antialiasing blends hdr with the frames before. Frames without it leave its history stale.
+    // The upscaler blends hdr with the frames before. Frames without it leave its history stale.
     result.image = gbuffer.hdr;
     bool antialiased = false;
-    if (taa)
+    for (const AntiAliasing other : kAntiAliasings)
     {
-        TaaParams taaParams;
-        taaParams.current = gbuffer.hdr;
-        taaParams.velocity = gbuffer.velocity;
-        taaParams.depth = gbuffer.depth;
-        taaParams.reactive = reactive;
-        taaParams.size = result.imageSize;
-        taaParams.outputSize = result.shownSize;
-        taaParams.frameConstants = frameConstants;
-        taaParams.jitter = result.jitter;
-        // The camera has moved: what stands still has a velocity, which the TAA computes from the depth with
-        // the matrices of FrameConstantsBuffer::write.
+        Upscaler* const unused = impl.upscaler(other);
+        if (unused != nullptr && unused != upscaler)
+        {
+            unused->reset();
+        }
+    }
+    if (upscaler != nullptr)
+    {
+        UpscalerParams upscalerParams;
+        upscalerParams.current = gbuffer.hdr;
+        upscalerParams.velocity = gbuffer.velocity;
+        upscalerParams.depth = gbuffer.depth;
+        upscalerParams.reactive = reactive;
+        upscalerParams.size = result.imageSize;
+        upscalerParams.outputSize = result.shownSize;
+        upscalerParams.frameConstants = frameConstants;
+        upscalerParams.jitter = result.jitter;
+        upscalerParams.jitterSampleCount = jitterSamples;
+        // The camera has moved: what stands still has a velocity, which the upscaler computes from the depth
+        // with the matrices of FrameConstantsBuffer::write.
         if (cameraMoved)
         {
-            taaParams.previousClipFromClip = *view.camera.previousClipFromWorld *
-                                             glm::inverse(view.camera.view) * glm::inverse(projection);
+            upscalerParams.previousClipFromClip = *view.camera.previousClipFromWorld *
+                                                  glm::inverse(view.camera.view) * glm::inverse(projection);
         }
-        taaParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
-        taaParams.resetHistory = view.cameraCut;
-        const GraphTexture image = impl.taaPass->addPass(graph, taaParams);
+        upscalerParams.nearPlane = view.camera.nearPlane;
+        upscalerParams.tanHalfView = {1.0f / view.camera.projection[0][0],
+                                      1.0f / view.camera.projection[1][1]};
+        upscalerParams.deltaSeconds = view.deltaSeconds;
+        upscalerParams.exposure = impl.lastExposure.value_or(exposureFromEv100(view.camera.ev100));
+        upscalerParams.resetHistory = view.cameraCut;
+        const GraphTexture image = upscaler->addPass(graph, upscalerParams);
         if (image.isValid())
         {
             result.image = image;
@@ -558,15 +593,11 @@ std::optional<FrameResult> Renderer::addFrame(RenderGraph& graph, const FrameOut
             result.shownSize = result.imageSize;
         }
     }
-    else
-    {
-        impl.taaPass->reset();
-    }
 
-    // The image the frame shows: hdr or the TAA's, exposed and tonemapped, or a target of the G-buffer or the
-    // ambient occlusion as the pass "GBufferView" draws them, or the meshes again as "LightmapView" does,
-    // which are already what the screen must show. The view of the lightmaps' light is a light, and goes on
-    // as hdr does.
+    // The image the frame shows: hdr or the upscaler's, exposed and tonemapped, or a target of the G-buffer
+    // or the ambient occlusion as the pass "GBufferView" draws them, or the meshes again as "LightmapView"
+    // does, which are already what the screen must show. The view of the lightmaps' light is a light, and
+    // goes on as hdr does.
     TonemapParams tonemapParams;
     impl.exposure.reset();
     if (settings.gbufferView == GBufferView::LightmapUv)
@@ -776,10 +807,10 @@ std::optional<math::Mat4> Renderer::shadowClipFromWorld() const
     return m_impl->shadowClipFromWorld;
 }
 
-u32 Renderer::taaHistoryFrames() const
+u32 Renderer::historyFrames() const
 {
     KAY_ASSERT(m_impl != nullptr);
-    return m_impl->taaPass->historyFrames();
+    return std::max(m_impl->taaPass->historyFrames(), m_impl->fsr3->historyFrames());
 }
 
 u32 Renderer::msaaSamples() const

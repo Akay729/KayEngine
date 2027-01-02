@@ -40,6 +40,7 @@ La v0.1 **non** comprende fisica, audio, animazioni, editor, lightmap, sonde, lu
 | Mesh | meshoptimizer (da M8.2) | 1.0 | Ordine dei triangoli, livelli di dettaglio e codec per vertici e indici; scritta in C++, senza dipendenze |
 | UV delle lightmap | xatlas (da M14.1) | commit `f700c77` | Stende le mesh senza sovrapposizioni dove il file non ha seconde UV buone; sta in `import`, solo nel cooker |
 | SMAA | Implementazione di riferimento degli autori (da M16.2) | commit `71c806a` | Uno shader da includere e due tabelle, MIT; la usa solo `render`. Dopo le tappe la sostituisce una versione nostra |
+| Upscaler | Shader di FidelityFX Super Resolution 3.1, nel repository in `shaders/thirdparty/fsr3/` (da M17.1) | SDK 1.1.4, commit `c6efa6b` | Gli header HLSL di AMD senza modifiche, MIT; li compila Slang e li lancia `render`. La libreria per la CPU non serve: chiamerebbe Vulkan fuori da `rhi` |
 | Denoiser delle lightmap | Open Image Denoise, dietro `kay::bake::Denoiser` (da M14.3) | 2.5.1 | Ha una rete fatta per le lightmap. È l'unica dipendenza che non si compila dai sorgenti: la build scarica il pacchetto ufficiale, 67 MB, con TBB dentro. Solo negli strumenti |
 | Profiler | Tracy, solo nel preset `profile` (da M7.3) | 0.15.0 | Zone della CPU e della GPU sulla stessa linea del tempo; raccoglie dati solo mentre è collegato, e solo da questa macchina |
 | Test | doctest | 2.5.3 | Leggero da compilare |
@@ -57,7 +58,7 @@ Con Tracy (`KAY_TRACY=ON`, il preset `profile`) il suo client definisce `dlclose
 - xatlas (le UV delle lightmap, solo nel cooker) è arrivata in M14.1;
 - Open Image Denoise (il denoiser delle lightmap, solo negli strumenti) è arrivata in M14.3, come pacchetto binario ufficiale;
 - gli shader di SMAA (antialiasing) sono arrivati in M16.2;
-- gli shader di FSR 3.1 e di SGSR 2 (upscaler): M17;
+- gli shader di FSR 3.1 (upscaler) sono arrivati in M17.1; quelli di SGSR 2: M17.2;
 - NVIDIA FLIP (test a immagini): M19;
 - dalla v0.5, quelle della proposta (interfaccia, font, animazione, navigazione e altre), elencate in TODO.md.
 
@@ -170,6 +171,7 @@ Implementato in M3.2: `kay::render::RenderGraph`, con le texture temporanee di `
 | 4 | Illuminazione (triangolo a schermo intero, fino a 1024 luci; ogni pixel calcola solo quelle del suo cluster, che un pass compute elenca subito prima); con l'MSAA due pass, il secondo solo sui bordi | si somma a `hdr`; con l'MSAA lo scrive |
 | 4b | Trasparenti (forward), dal più lontano al più vicino, con le luci e l'ombra del pass 4 | si fondono con `hdr` |
 | 5 | TAA, l'antialiasing di default; porta alla misura dello schermo un'immagine 3D più piccola (risoluzione dinamica, M16.4) | un'immagine della storia, che prende il posto di `hdr` |
+| 5b | FSR 3.1 (M17.1, otto pass), solo quando è scelto, al posto della TAA | un'immagine della storia |
 | 6 | Esposizione e tonemapping; riduce l'immagine 3D quando è più grande dello schermo (SSAA, M16.3) | swapchain |
 | 6b | FXAA (M16.1) o SMAA (M16.2, tre pass), solo quando uno dei due è scelto: il pass 6 scrive allora un'immagine `RGBA8_SRGB` con la luminanza nell'alpha | swapchain |
 | 7 | ImGui | swapchain |
@@ -195,7 +197,8 @@ Occlusione e antialiasing, decisi il 14 dicembre 2026 (sezione 8):
   - il pass 4 calcola la luce per campione solo nei pixel sui bordi, in un pass a parte;
   - la profondità si risolve con il campione 0 per i pass che la leggono, e chi legge la normale prende il campione 0.
 - FXAA e SMAA (pass 6b, M16.1 e M16.2) filtrano l'immagine finita. L'SSAA (M16.3) è la scala della risoluzione sopra il 100%, fino al 200%: la media la fa "Tonemap".
-- TAA, MSAA, FXAA e SMAA si escludono; l'SSAA si combina con tutti.
+- TAA, MSAA, FXAA, SMAA e FSR 3.1 si escludono; l'SSAA si combina con tutti.
+- **Upscaler.** TAA e FSR 3.1 stanno dietro `render::Upscaler`: stessi ingressi, e un'immagine grande come lo schermo in uscita (M17.1).
 
 Da M3.4 il frame ha la sua forma finale: l'immagine 3D si disegna in una texture `hdr` (`RGBA16_SFLOAT`), alla risoluzione scelta nelle impostazioni, e un triangolo a schermo intero la porta sulla swapchain, stirandola con un filtro bilineare. Fino a M5.3 era il pass "Output", che copiava e basta; oggi è il pass 6, "Tonemap".
 
@@ -307,6 +310,7 @@ Non rimetterle in discussione senza un motivo nuovo.
 
 | Data | Decisione | Motivo |
 | --- | --- | --- |
+| 2027-01-02 | M17.1, gli upscaler stanno dietro `render::Upscaler`, e si scelgono come gli antialiasing. Di FSR 3.1 si usano gli shader di AMD senza toccarli, nel repository: `shaders/fsr3/callbacks.slang` dice dove leggono e scrivono | Ogni pass ha il suo costo nel pannello, e nessuna chiamata Vulkan esce da `rhi`. Gli header stanno nel repository perché dell'SDK di AMD ne servono solo diciotto |
 | 2027-01-02 | M16.4, con la risoluzione dinamica le texture del frame restano grandi quanto il massimo e il frame ne usa l'angolo in alto a sinistra (`TransientTextureDesc::reservedWidth`, `RenderingDesc::width`). La storia della TAA è grande come lo schermo, e la TAA ingrandisce l'immagine con un secondo entry point. La scala si sceglie sulla CPU dalla mediana dei tempi della GPU | Cambiare scala non crea texture e non fa scatti; la memoria non scende, ma deve comunque bastare per il massimo. Un pass di upscaling separato rifarebbe il lavoro della TAA, e arriva con FSR e SGSR (M17) |
 | 2027-01-02 | M16.4, il blocco dei dettagli sottili della TAA ricorda la luminosità del dettaglio, e vale solo finché la storia sta tra quella e ciò che il pixel mostra | Un'ombra che si muoveva su un pavimento fermo lasciava puntini per 16 frame, da M6.5 |
 | 2027-01-02 | M16.3, l'SSAA si riduce nel pass "Tonemap" con una seconda pipeline: una media di 2 × 2 pixel al 200% esatto, Mitchell-Netravali alle altre scale, con i pixel pesati dall'inverso della luminanza dopo l'esposizione | Un pass a parte costerebbe un'altra immagine grande quanto lo schermo, e chi non usa l'SSAA non deve pagare un ramo in più. I pesi sono quelli della TAA e dell'MSAA |
