@@ -189,6 +189,17 @@ void Character::setPosition(const math::Vec3& position)
     m_impl->updateGround();
 }
 
+void Character::restore(const math::Vec3& position, bool followsGround)
+{
+    setPosition(position);
+    m_impl->followsGround = followsGround;
+}
+
+bool Character::followsGround() const
+{
+    return m_impl->followsGround;
+}
+
 bool Character::setHeight(f32 height)
 {
     if (height == m_impl->height)

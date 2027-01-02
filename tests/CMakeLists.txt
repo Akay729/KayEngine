@@ -60,6 +60,7 @@ add_executable(kay-tests
     game/FixedStepClockTests.cpp
     game/FlyCameraTests.cpp
     game/GameCVarsTests.cpp
+    game/HostClockTests.cpp
     game/InputBindingTests.cpp
     game/InputSettingsTests.cpp
     game/LevelLightTests.cpp
@@ -67,6 +68,7 @@ add_executable(kay-tests
     game/QualityControlTests.cpp
     game/SceneBodiesTests.cpp
     game/SceneViewTests.cpp
+    game/SessionCharactersTests.cpp
     game/SoundEmitterTests.cpp
     game/TextureStreamerTests.cpp
     import/CellsTests.cpp

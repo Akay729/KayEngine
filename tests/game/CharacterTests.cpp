@@ -138,9 +138,24 @@ TEST_CASE("game::Character: it walks where it looks, runs, crouches and stops")
     CHECK(glm::distance(speed(), Vec3(-1.5f, 0.0f, 0.0f)) < 0.02f);
     CHECK(walk.character().isCrouched());
     // It has turned towards where it goes, on the shorter side.
-    const kay::math::Quat rotation =
-        walk.scene.world().get<kay::game::Motion>(walk.player)->current().rotation;
-    CHECK(glm::distance(rotation * Vec3(0.0f, 0.0f, -1.0f), Vec3(-1.0f, 0.0f, 0.0f)) < 1e-3f);
+    const auto ahead = [&walk]
+    {
+        return walk.scene.world().get<kay::game::Motion>(walk.player)->current().rotation *
+               Vec3(0.0f, 0.0f, -1.0f);
+    };
+    input.move = {1.0f, 0.0f};
+    walk.run(input, 30);
+    CHECK(glm::distance(ahead(), Vec3(0.0f, 0.0f, -1.0f)) < 1e-3f);
+    // Who sees through its eyes is turned where it looks, walking sideways or standing still.
+    input.faceForward = true;
+    walk.run(input, 30);
+    CHECK(glm::distance(ahead(), Vec3(-1.0f, 0.0f, 0.0f)) < 1e-3f);
+    input = {};
+    walk.run(input, 30);
+    CHECK(glm::distance(ahead(), Vec3(-1.0f, 0.0f, 0.0f)) < 1e-3f);
+    input.faceForward = true;
+    walk.run(input, 30);
+    CHECK(glm::distance(ahead(), Vec3(0.0f, 0.0f, -1.0f)) < 1e-3f);
 }
 
 TEST_CASE("game::Character: it jumps as high as it should, and only from the ground")

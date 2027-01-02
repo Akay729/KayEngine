@@ -267,7 +267,7 @@ void WorldHost::lose(Guest& guest, Packet& packet)
     }
 }
 
-void WorldHost::update(f64 seconds)
+void WorldHost::update(f64 seconds, u32 moment)
 {
     m_statisticsTime += seconds;
     if (m_statisticsTime >= 1.0)
@@ -290,7 +290,7 @@ void WorldHost::update(f64 seconds)
     m_statistics.waiting = 0;
     for (Guest& guest : m_guests)
     {
-        sendTo(guest);
+        sendTo(guest, moment);
     }
     m_tick += 1;
     m_statistics.milliseconds = static_cast<f32>(stopwatch.elapsedMilliseconds());
@@ -416,7 +416,7 @@ bool WorldHost::isBehind(const Guest& guest, u32 place) const
     return replica.destroyed == 0 || replica.fromStart || known.everSent;
 }
 
-void WorldHost::sendTo(Guest& guest)
+void WorldHost::sendTo(Guest& guest, u32 moment)
 {
     const f64 share = static_cast<f64>(m_desc.bytesPerSecond) / static_cast<f64>(m_desc.sendsPerSecond);
     guest.budget = std::min(guest.budget + share, 2.0 * share);
@@ -471,6 +471,7 @@ void WorldHost::sendTo(Guest& guest)
         writer.boolean(true);
         writer.bits(sequence, 16);
         writer.bits(m_tick, 32);
+        writer.bits(moment, 32);
         while (next < m_order.size())
         {
             const u32 place = m_order[next].second;
@@ -610,6 +611,7 @@ scene::Entity WorldGuest::entityOf(SharedId id) const
 
 bool WorldGuest::take(const SessionEvent& event)
 {
+    m_takenMoment.reset();
     if (event.kind != SessionEvent::Kind::Message || event.channel != kWorldChannel)
     {
         return false;
@@ -633,6 +635,8 @@ bool WorldGuest::takePacket(BitReader& reader)
 {
     const auto sequence = static_cast<u16>(reader.bits(16));
     const auto tick = static_cast<u32>(reader.bits(32));
+    const auto moment = static_cast<u32>(reader.bits(32));
+    m_types->setMoment(moment);
     while (reader.boolean())
     {
         if (!takeReplica(reader, tick))
@@ -645,6 +649,7 @@ bool WorldGuest::takePacket(BitReader& reader)
         return false;
     }
     m_newestTick = std::max(m_newestTick, tick);
+    m_takenMoment = moment;
     findParents();
 
     if (!m_anyReceived || isLater(sequence, m_newest))

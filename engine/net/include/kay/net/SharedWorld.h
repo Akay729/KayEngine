@@ -74,8 +74,10 @@ public:
 
     // Every event of the session passes here. True when it was for the world alone.
     bool take(const SessionEvent& event);
-    // After the steps of a frame: looks at what has changed and sends it, when it is time.
-    void update(f64 seconds);
+    // After the steps of a frame: looks at what has changed and sends it, when it is time. `moment` is that
+    // of the game, such as the number of its steps, for the guests to know how far apart two states are
+    // (SharedTypes::moment).
+    void update(f64 seconds, u32 moment = 0);
 
     // Where that player looks from: each of those who share a screen has its own. Nothing happens for who is
     // not on a guest.
@@ -137,7 +139,7 @@ private:
 
     void look();
     void lookAt(Replica& replica, u32 place, u32 tick);
-    void sendTo(Guest& guest);
+    void sendTo(Guest& guest, u32 moment);
     void writeReplica(BitWriter& writer, const Replica& replica, u32 place, u32 since);
     [[nodiscard]] bool takeConfirmation(Guest& guest, BitReader& reader);
     void lose(Guest& guest, Packet& packet);
@@ -193,6 +195,8 @@ public:
     void shareFromStart(std::span<const scene::Entity> entities);
     // True when the event was for the world alone.
     bool take(const SessionEvent& event);
+    // Of the state that the last take has read: nothing when it was something else.
+    [[nodiscard]] std::optional<u32> takenMoment() const { return m_takenMoment; }
     // Tells the host what has arrived.
     void update(f64 seconds);
 
@@ -236,6 +240,7 @@ private:
     bool m_anyReceived = false;
     bool m_toConfirm = false;
     bool m_complete = false;
+    std::optional<u32> m_takenMoment;
     std::vector<std::byte> m_bytes;
 };
 

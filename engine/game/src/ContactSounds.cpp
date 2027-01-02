@@ -51,25 +51,25 @@ ContactSounds::ContactSounds(audio::SoundPlayer& player) : m_player(&player)
 void ContactSounds::play(const scene::World& world, const physics::PhysicsWorld& physics)
 {
     KAY_PROFILE_ZONE("Contact sounds");
-    world.each<const Character>(
-        [this](const Character& character)
-        {
-            if (const std::optional<Footstep>& step = character.footstep())
-            {
-                play(find(step->landing ? Kind::Landing : Kind::Footstep, step->surface), step->position,
-                     step->landing ? landingVolume(step->speed) : footstepVolume(step->speed));
-            }
-        });
-    for (const physics::Impact& impact : physics.impacts())
+    forEach(world, physics, [this](const Contact& contact) { play(contact); });
+}
+
+void ContactSounds::play(const Contact& contact)
+{
+    const std::optional<audio::SoundEventId> first = find(contact.kind, contact.surfaces[0]);
+    if (contact.kind != Kind::Hit)
     {
-        const std::optional<audio::SoundEventId> first = find(Kind::Hit, impact.surfaces[0]);
-        const std::optional<audio::SoundEventId> second = find(Kind::Hit, impact.surfaces[1]);
-        const f32 volume = hitVolume(impact.impulse);
-        play(first, impact.position, volume);
-        if (second != first)
-        {
-            play(second, impact.position, volume);
-        }
+        play(first, contact.position,
+             contact.kind == Kind::Landing ? landingVolume(contact.strength)
+                                           : footstepVolume(contact.strength));
+        return;
+    }
+    const std::optional<audio::SoundEventId> second = find(Kind::Hit, contact.surfaces[1]);
+    const f32 volume = hitVolume(contact.strength);
+    play(first, contact.position, volume);
+    if (second != first)
+    {
+        play(second, contact.position, volume);
     }
 }
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -11,10 +12,23 @@
 #include "kay/game/Body.h"
 #include "kay/game/FixedStepClock.h"
 #include "kay/math/Pose.h"
+#include "kay/math/Reflection.h"
 #include "kay/scene/Components.h"
 
 namespace kay::game
 {
+
+KAY_REFLECT(CharacterMovement, "game.CharacterMovement", 1, KAY_FIELD(walkSpeed, .unit = "m/s"),
+            KAY_FIELD(runSpeed, .unit = "m/s"), KAY_FIELD(crouchSpeed, .unit = "m/s"),
+            KAY_FIELD(acceleration), KAY_FIELD(airAcceleration), KAY_FIELD(jumpHeight, .unit = "m"))
+// What a stick and a mouse can tell apart, and no more: a guest sends 60 of them a second.
+KAY_REFLECT(CharacterInput, "game.CharacterInput", 1,
+            KAY_FIELD(move, .min = -1, .max = 1, .step = 1.0 / 128.0), KAY_FIELD(yaw, .step = 0.0005),
+            KAY_FIELD(faceForward), KAY_FIELD(run), KAY_FIELD(crouch), KAY_FIELD(jump))
+KAY_REFLECT(CharacterState, "game.CharacterState", 1, KAY_FIELD(position), KAY_FIELD(velocity),
+            KAY_FIELD(yaw), KAY_FIELD(height), KAY_FIELD(onGround), KAY_FIELD(followsGround),
+            KAY_FIELD(canJump), KAY_FIELD(airSeconds), KAY_FIELD(jumpSeconds), KAY_FIELD(fallSpeed),
+            KAY_FIELD(stride))
 namespace
 {
 
@@ -112,9 +126,9 @@ void Character::walk(const physics::Ground& ground)
     {
         wanted /= length;
     }
-    if (wanted != Vec2(0.0f))
+    if (m_input.faceForward || wanted != Vec2(0.0f))
     {
-        const f32 towards = std::atan2(-wanted.x, -wanted.y);
+        const f32 towards = m_input.faceForward ? m_input.yaw : std::atan2(-wanted.x, -wanted.y);
         const f32 turn = std::remainder(towards - m_yaw, 2.0f * math::kPi);
         const f32 most = kTurnSpeed * kStepSeconds;
         m_yaw = std::remainder(m_yaw + std::clamp(turn, -most, most), 2.0f * math::kPi);
@@ -207,7 +221,69 @@ void Character::keepVelocity(const Vec3& asked)
     }
 }
 
+void Character::setInputs(std::span<const CharacterInput> inputs)
+{
+    KAY_ASSERT_MSG(inputs.size() <= kMaxInputs, "{} inputs for one step", inputs.size());
+    std::ranges::copy(inputs, m_inputs.begin());
+    m_inputCount = inputs.size();
+}
+
+CharacterState Character::state() const
+{
+    return {.position = m_body.position(),
+            .velocity = m_velocity,
+            .yaw = m_yaw,
+            .height = m_body.height(),
+            .onGround = m_onGround,
+            .followsGround = m_body.followsGround(),
+            .canJump = m_canJump,
+            .airSeconds = m_airSeconds,
+            .jumpSeconds = m_jumpSeconds,
+            .fallSpeed = m_fallSpeed,
+            .stride = m_stride};
+}
+
+void Character::restore(const CharacterState& state, Motion& motion)
+{
+    // Down first: where it was crouched there may be no room to stand.
+    static_cast<void>(m_body.setHeight(std::min(state.height, m_body.height())));
+    m_body.restore(state.position, state.followsGround);
+    static_cast<void>(m_body.setHeight(std::clamp(state.height, m_crouchedHeight, m_standingHeight)));
+    m_velocity = state.velocity;
+    m_yaw = state.yaw;
+    m_onGround = state.onGround;
+    m_canJump = state.canJump;
+    m_airSeconds = state.airSeconds;
+    m_jumpSeconds = state.jumpSeconds;
+    m_fallSpeed = state.fallSpeed;
+    m_stride = state.stride;
+    m_eyes = state.position + Vec3(0.0f, m_eyeHeight + m_eyeOffset, 0.0f);
+    m_previousEyes = m_eyes;
+    motion.move({state.position, turnedBy(m_yaw), motion.current().scale});
+}
+
+void Character::simulate(Motion& motion, const CharacterInput& input, f32 gravity)
+{
+    m_input = input;
+    stepOnce(motion, gravity);
+}
+
 void Character::step(Motion& motion, f32 gravity)
+{
+    m_footstep.reset();
+    std::optional<Footstep> heard;
+    const Vec3 eyes = m_eyes;
+    for (CharacterInput& input : std::span(m_inputs).first(m_inputCount))
+    {
+        simulate(motion, input, gravity);
+        input.jump = false; // once, if the same is done again
+        heard = m_footstep ? m_footstep : heard;
+    }
+    m_footstep = heard;
+    m_previousEyes = eyes;
+}
+
+void Character::stepOnce(Motion& motion, f32 gravity)
 {
     const physics::Ground ground = m_body.ground();
     const bool wasOnGround = m_onGround;

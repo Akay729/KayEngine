@@ -94,6 +94,7 @@ Misurato il 15 dicembre 2026 sulla RTX 4060 e il 16 sulla Radeon 610M, nella sta
 | [Ciò che è nascosto](#ciò-che-è-nascosto) | "GBuffer" | Le stanze nascoste non si disegnano più (M9.2); il resto è da misurare | Grande, già pianificato | M24 |
 | [Dati delle istanze](#dati-delle-istanze-a-ogni-frame) e [disegni uno per uno](#disegni-registrati-uno-per-uno) | CPU del frame | Niente oggi; conta da qualche migliaio di parti | Medio | M7, M24 |
 | [Copia della scena](#la-copia-della-scena) | CPU del frame, nei livelli con decine di migliaia di oggetti | 0,05 ms con 900 oggetti, 0,4 con 34.000 | Piccolo | Se servono livelli così grandi |
+| [La fisica su un computer occupato](#la-fisica-su-un-computer-occupato) | CPU del frame, quando girano anche altri programmi | 3 ms in media e fino a 12 nei frame peggiori, su 8 thread occupati | Piccolo | Da decidere |
 | [Quando si muove tutto](#quando-si-muove-tutto) | CPU del frame, con decine di migliaia di entità in movimento | 1,2 ms ogni 30.000 | Medio | Con gli oggetti dinamici (M10.5), se sono così tanti |
 | [L'interpolazione di ciò che si muove](#linterpolazione-di-ciò-che-si-muove) | CPU del frame, con migliaia di oggetti in movimento | 1,3 ms ogni 20.000 | Piccolo | Con gli oggetti dinamici (M10.5), se sono così tanti |
 | [Celle degli oggetti che si muovono](#le-celle-degli-oggetti-che-si-muovono) | CPU del frame, nei livelli con centinaia di stanze | Niente con una ventina di celle; 2 ms ogni mille oggetti in movimento con 900 | Piccolo | Con gli oggetti dinamici (M10.5), se servono livelli così grandi |
@@ -623,6 +624,25 @@ Il frame costa alla CPU 0,14 ms in `release` sul Ryzen 7 2700 (misurato il 15 di
 
 1. **Un lavoro per gruppo di rami:** due rami non hanno entità in comune, quindi si calcolano su più thread. Un sistema da quattro prodotti di matrici per entità, su 8 thread, va circa quattro volte più veloce (misurato).
 2. **Entità ordinate per profondità:** i genitori prima dei figli nell'array, come in M9. Va rifatto a ogni cambio di genitore.
+
+### La fisica su un computer occupato
+
+**Oggi.** Ogni passo della fisica si divide tra tutti i thread, anche quando si muove solo un personaggio, e il frame aspetta che finiscano tutti. Se un altro programma tiene occupato un processore, il thread che stava lì resta in coda e il frame aspetta anche lui. Misurato camminando, a 60 fps, con una build a 8 processi in corso (Ryzen 3 5300U, 8 thread, `release`, 2 gennaio 2027):
+
+| Scena | Un thread (`--threads 1`) | Otto thread |
+| --- | --- | --- |
+| Il livello di prova | 0,09 ms, al più 0,2 | 2,9 ms, p95 5,8, al più 12,2 |
+| La stanza | 0,18 ms, al più 3,2 | 2,2 ms, p95 5,9, al più 9,3 |
+| Il livello di prova con la camera libera, niente di sveglio | 0,016 ms | 0,016 ms |
+
+A computer fermo la differenza è piccola, ma un thread solo resta più veloce: nel livello 0,08 ms contro 0,13, nella stanza 0,16 contro 0,20.
+
+Conta per chi prova una partita con due sandbox sullo stesso computer, e per chi gioca con un browser o un programma di registrazione aperti.
+
+**Soluzioni.**
+
+1. **Un thread solo finché c'è poco da fare:** prima di ogni passo si guarda quanti corpi sono svegli, e sotto una soglia Jolt lavora solo sul thread che chiama. La soglia si trova con la scena della fisica e con il livello in cui si muove tutto. Il risultato dei passi non cambia: Jolt dà lo stesso con qualsiasi numero di thread.
+2. **Meno thread per la fisica**, anche quando c'è molto da fare: lasciarne liberi due aiuta gli altri programmi e il driver.
 
 ### L'interpolazione di ciò che si muove
 

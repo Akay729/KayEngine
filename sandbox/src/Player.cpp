@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include "Player.h"
 
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
 
 #include <imgui.h>
 
+#include "SharedGame.h"
 #include "kay/assets/Mesh.h"
 #include "kay/core/Assert.h"
 #include "kay/core/Log.h"
@@ -20,8 +22,6 @@ namespace
 
 using math::Vec3;
 
-// How far below the start is out of the scene: who falls there goes back.
-constexpr f32 kFallDepth = 20.0f; // meters
 // From the middle of the character to its hand.
 constexpr f32 kArm = 0.55f; // meters
 constexpr f32 kHandBelowEyes = 0.1f;
@@ -84,26 +84,31 @@ assets::SceneAsset makePlayerAsset()
 {
     const physics::CharacterDesc size;
     assets::SceneAsset asset;
-    const u32 suit = addMaterial(asset, "Suit", {0.85f, 0.30f, 0.04f}, 0.55f);
     const u32 glass = addMaterial(asset, "Visor", {0.02f, 0.03f, 0.05f}, 0.1f);
-    assets::SceneMesh& mesh = asset.meshes.emplace_back();
-    mesh.name = "Player";
     assets::Mesh capsule = assets::makeSphere(size.radius, kSlices, kStacks);
     const f32 halfSide = 0.5f * size.height - size.radius;
     for (assets::MeshVertex& vertex : capsule.vertices)
     {
         vertex.position[1] += vertex.position[1] > 0.0f ? halfSide : -halfSide;
     }
-    append(mesh, capsule, {0.0f, 0.5f * size.height, 0.0f}, Vec3(1.0f), suit);
-    append(mesh, assets::makeCube(1.0f), kVisorPlace, kVisorSize, glass);
-    assets::computeBounds(mesh);
+    constexpr std::array<Vec3, kPlayerColors> kSuits = {
+        {{0.85f, 0.30f, 0.04f}, {0.05f, 0.35f, 0.80f}, {0.15f, 0.60f, 0.10f}, {0.70f, 0.60f, 0.08f}}};
+    for (const Vec3& color : kSuits)
+    {
+        const u32 suit = addMaterial(asset, "Suit", color, 0.55f);
+        assets::SceneMesh& mesh = asset.meshes.emplace_back();
+        mesh.name = "Player";
+        append(mesh, capsule, {0.0f, 0.5f * size.height, 0.0f}, Vec3(1.0f), suit);
+        append(mesh, assets::makeCube(1.0f), kVisorPlace, kVisorSize, glass);
+        assets::computeBounds(mesh);
+    }
     return asset;
 }
 
-Player::Player(scene::Scene& scene, physics::PhysicsWorld& physics, PlayerInput& input,
+Player::Player(SharedGame& game, scene::Scene& scene, physics::PhysicsWorld& physics, PlayerInput& input,
                game::CharacterSettings& settings, u32 mesh)
-    : m_scene(&scene), m_physics(&physics), m_input(&input), m_settings(&settings), m_mesh(mesh),
-      m_meshBounds(makePlayerAsset().meshes.front().bounds)
+    : m_game(&game), m_scene(&scene), m_physics(&physics), m_input(&input), m_settings(&settings),
+      m_mesh(mesh), m_meshBounds(makePlayerAsset().meshes.front().bounds)
 {
 }
 
@@ -114,46 +119,49 @@ game::Character& Player::character() const
     return *character;
 }
 
-void Player::create(const Vec3& feet)
-{
-    scene::EntityDesc desc;
-    desc.name = "Player";
-    desc.transform =
-        glm::rotate(glm::translate(math::Mat4(1.0f), feet), m_scene->camera().yaw, Vec3(0.0f, 1.0f, 0.0f));
-    m_entity = m_scene->createEntity(desc);
-    game::addCharacter(m_scene->world(), *m_physics, m_entity, m_desc);
-    m_eyes = character().eyes(1.0f);
-}
-
 bool Player::enter(PlayerView view)
 {
     KAY_ASSERT_MSG(!isWalking(), "Somebody walks already");
-    const scene::Camera& camera = m_scene->camera();
-    const std::optional<Vec3> feet = game::findStandingPlace(*m_physics, m_desc.body, camera.position);
-    if (!feet)
+    m_view = view;
+    if (!m_game->walk(m_scene->camera()))
     {
-        logWarn("Nobody can stand under the camera, at {:.2f},{:.2f},{:.2f}", camera.position.x,
-                camera.position.y, camera.position.z);
-        return false;
+        return false; // already logged why
     }
-    m_start = *feet;
-    m_freeFieldOfView = camera.verticalFov;
-    m_mouseFree = false;
-    create(*feet);
-    show(view);
-    m_input->enablePlayer(true);
+    find();
     return true;
 }
 
 void Player::leave()
 {
-    m_scene->world().destroy(m_entity); // with its body and its mesh
-    m_entity = {};
-    m_body = {};
-    m_mouseFree = false;
-    m_scene->camera().verticalFov = m_freeFieldOfView;
-    m_input->enablePlayer(false);
-    m_reached.reset();
+    m_game->stopWalking();
+    find();
+}
+
+void Player::find()
+{
+    const scene::Entity found = m_game->character();
+    if (found == m_entity)
+    {
+        return;
+    }
+    const bool wasWalking = isWalking();
+    m_entity = found;
+    if (!isWalking())
+    {
+        m_mouseFree = false;
+        m_scene->camera().verticalFov = m_freeFieldOfView;
+        m_input->enablePlayer(false);
+        m_reached.reset();
+        return;
+    }
+    m_eyes = character().eyes(1.0f);
+    m_behind.restart();
+    if (!wasWalking)
+    {
+        m_freeFieldOfView = m_scene->camera().verticalFov;
+        m_mouseFree = false;
+        m_input->enablePlayer(true);
+    }
 }
 
 void Player::reach()
@@ -175,23 +183,62 @@ void Player::show(PlayerView view)
 {
     m_view = view;
     m_behind.restart();
-    if (m_body.isValid())
+}
+
+void Player::showCharacters(f32 alpha)
+{
+    scene::World& world = m_scene->world();
+    m_toShow.clear();
+    world.each<const game::PlayerCharacter>([&](scene::Entity entity, const game::PlayerCharacter&)
+                                            { m_toShow.push_back(entity); });
+    for (const scene::Entity entity : m_toShow)
     {
-        m_scene->world().destroy(m_body);
-        m_body = {};
-    }
-    if (view == PlayerView::ThirdPerson)
-    {
-        scene::EntityDesc desc;
-        desc.name = "Player body";
-        desc.parent = m_entity;
-        m_body = m_scene->createEntity(desc);
-        m_scene->world().add(m_body, scene::MeshInstance(m_mesh, m_meshBounds));
+        const bool isOwn = entity == m_entity;
+        const bool isShown = !isOwn || m_view == PlayerView::ThirdPerson;
+        auto* look = world.get<PlayerLook>(entity);
+        if (!isShown)
+        {
+            if (look != nullptr)
+            {
+                world.destroy(look->body);
+                world.remove<PlayerLook>(entity);
+            }
+            continue;
+        }
+        const game::PlayerCharacter player = *world.get<game::PlayerCharacter>(entity);
+        if (look == nullptr)
+        {
+            scene::EntityDesc desc;
+            desc.name = "Player body";
+            desc.parent = entity;
+            const scene::Entity body = m_scene->createEntity(desc);
+            world.add(body, scene::MeshInstance(m_mesh + m_game->slotOf(player.id()) % kPlayerColors,
+                                                m_meshBounds));
+            world.add(entity, PlayerLook{body});
+            look = world.get<PlayerLook>(entity);
+        }
+        // Until it can bend its knees, it gets shorter.
+        const f32 squeeze = player.height / m_game->characterDesc().body.height;
+        Vec3 place(0.0f);
+        if (isOwn)
+        {
+            const auto* const motion = world.get<game::Motion>(entity);
+            const math::Pose pose = math::interpolate(motion->previous(), motion->current(), alpha);
+            place = glm::inverse(pose.rotation) * m_game->characterOffset();
+        }
+        const math::Mat4 matrix =
+            glm::scale(glm::translate(math::Mat4(1.0f), place), Vec3(1.0f, squeeze, 1.0f));
+        auto* const transform = world.get<scene::Transform>(look->body);
+        if (transform->matrix() != matrix)
+        {
+            transform->set(matrix);
+        }
     }
 }
 
 void Player::beginFrame()
 {
+    find();
     if (m_input->togglesWalking())
     {
         if (isWalking())
@@ -230,16 +277,9 @@ void Player::step()
     {
         return;
     }
-    if (character().body().position().y < m_start.y - kFallDepth)
-    {
-        const PlayerView view = m_view;
-        m_scene->world().destroy(m_entity);
-        m_body = {};
-        create(m_start);
-        show(view);
-    }
     const f32 yaw = m_scene->camera().yaw;
     game::CharacterInput input = m_input->character(yaw);
+    input.faceForward = m_view == PlayerView::FirstPerson;
     if (m_towards != math::Vec2(0.0f))
     {
         const math::Vec2 forward(-std::sin(yaw), -std::cos(yaw));
@@ -247,8 +287,7 @@ void Player::step()
         const math::Vec2 towards = glm::normalize(m_towards);
         input.move += math::Vec2(glm::dot(towards, right), glm::dot(towards, forward));
     }
-    character().setInput(input);
-    character().movement() = m_settings->movement;
+    m_game->setInput(input, m_settings->movement);
 }
 
 void Player::skipSteps()
@@ -258,13 +297,15 @@ void Player::skipSteps()
 
 void Player::endFrame(f32 alpha, f32 seconds)
 {
+    find(); // who has fallen out of the scene is another by now
+    showCharacters(alpha);
     if (!isWalking())
     {
         return;
     }
     scene::Camera& camera = m_scene->camera();
     camera.verticalFov = math::radians(m_settings->fieldOfView);
-    m_eyes = character().eyes(alpha);
+    m_eyes = character().eyes(alpha) + m_game->characterOffset();
     m_reachedSeconds -= seconds;
     if (m_reachedSeconds <= 0.0f)
     {
@@ -276,14 +317,6 @@ void Player::endFrame(f32 alpha, f32 seconds)
         return;
     }
     m_behind.update(camera, m_eyes, *m_physics, m_settings->thirdPerson, seconds);
-    // Until it can bend its knees, it gets shorter.
-    const f32 squeeze = character().body().height() / m_desc.body.height;
-    auto* const transform = m_scene->world().get<scene::Transform>(m_body);
-    const math::Mat4 matrix = glm::scale(math::Mat4(1.0f), Vec3(1.0f, squeeze, 1.0f));
-    if (transform->matrix() != matrix)
-    {
-        transform->set(matrix);
-    }
 }
 
 Vec3 Player::hand(f32 radius) const

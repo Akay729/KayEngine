@@ -114,6 +114,10 @@ public:
     }
 
     [[nodiscard]] std::span<const std::unique_ptr<SharedType>> types() const { return m_types; }
+    // On a guest, within a `write`: the moment of the host's game that the value is of (WorldHost::update).
+    [[nodiscard]] u32 moment() const { return m_moment; }
+    void setMoment(u32 moment) { m_moment = moment; }
+
     // Of all the types, and of their order: for SessionDesc::contentHash, so that only who shares the same
     // enters.
     [[nodiscard]] u64 hash() const;
@@ -176,6 +180,7 @@ private:
     };
 
     std::vector<std::unique_ptr<SharedType>> m_types;
+    u32 m_moment = 0;
 };
 
 } // namespace kay::net

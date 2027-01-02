@@ -1,6 +1,6 @@
 # net
 
-> **Stato: parziale.** Ci sono le partite (MR.2) e il mondo condiviso (MR.3): le entità e i componenti di chi ospita compaiono, cambiano e spariscono negli altri computer, e comandi ed eventi passano da uno all'altro come struct. Il movimento senza ritardo arriva in MR.4.
+> **Stato: parziale.** Ci sono le partite (MR.2) e il mondo condiviso (MR.3): le entità e i componenti di chi ospita compaiono, cambiano e spariscono negli altri computer, e comandi ed eventi passano da uno all'altro come struct. Con MR.4 il proprio personaggio risponde subito anche su una rete lenta: questa parte sta in [game](game.md#i-personaggi-in-una-partita).
 
 | | |
 | --- | --- |
@@ -137,12 +137,13 @@ WorldHost shared(session, world, types);
 shared.shareFromStart(levelEntities);           // ciò che ogni computer ha già, dallo stesso livello
 const SharedId door = shared.share(doorEntity); // ciò che nasce dopo: gli altri lo creano
 // a ogni frame: shared.take(*event) per ogni evento della partita, poi, dopo i passi del gioco,
-shared.update(seconds);
+shared.update(seconds, step); // step: i passi fatti dal gioco, perché gli altri sappiano di quando è ogni stato
 
 // Chi è ospite, quando arriva l'evento Joined:
 WorldGuest shared(session, world, types);
 shared.shareFromStart(levelEntities); // le stesse, nello stesso ordine
 // a ogni frame: shared.take(*event), poi shared.update(seconds)
+// dopo take, shared.takenMoment() è il passo di chi ospita a cui era così: lo usa game::HostClock
 ```
 
 - **Decide chi ospita.** Se un ospite cambia un componente condiviso, il cambiamento sparisce al prossimo che arriva. Per cambiare qualcosa si manda un comando.
@@ -277,7 +278,7 @@ Vale per tutte e due le reti, per ciò che si manda da quel momento. Il ritardo 
 
 ## Cosa manca
 
-- Il movimento senza ritardo: oggi un ospite vede muoversi le cose 30 volte al secondo, e in ritardo (MR.4).
+- Una partita che continua quando chi ospita esce (MR.5).
 - Un secondo giocatore che si aggiunge a metà partita sullo stesso computer (MR.6).
 - La ricerca in rete locale con indirizzi IPv6.
 - I nomi dei computer al posto dell'indirizzo, come `pc-di-marco.local`.

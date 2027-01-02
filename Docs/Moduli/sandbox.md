@@ -259,10 +259,13 @@ I suoni li genera `python3 content/sounds/make_sounds.py`; con `--vorbis` rifà 
 
 ### La sezione "Network"
 
-Qui si gioca insieme, con il modulo [net](net.md). Si condividono l'elenco dei giocatori e ciò che si muove: gli oggetti con una massa del livello, e tutto quello di `--scene physics`. Chi è ospite può lanciare una palla (F) e rimettere tutto a posto (R): lo chiede a chi ospita, che lo fa per tutti. I personaggi arrivano con MR.4.
+Qui si gioca insieme, con il modulo [net](net.md). Si condividono i giocatori, con i loro personaggi, e ciò che si muove: gli oggetti con una massa del livello, e tutto quello di `--scene physics`. Chi è ospite può lanciare una palla (F) e rimettere tutto a posto (R): lo chiede a chi ospita, che lo fa per tutti.
+
+**Gli altri vedono solo chi cammina.** La camera libera non ha un corpo: P, o `--player first`, fa comparire una capsula con una visiera, di un colore diverso per ogni giocatore, girata dove guarda chi la muove in prima persona. Dei loro passi e degli urti si sente il suono.
 
 - **Da soli**: il proprio nome, il pulsante "Host a session", un indirizzo in cui entrare, e l'elenco delle partite trovate in rete locale. Quelle con un'altra scena o un'altra versione si vedono ma non si possono scegliere: passandoci sopra si legge il perché.
 - **In una partita**: la porta aperta, per chi ospita; i giocatori con ritardo, pacchetti persi e KiB al secondo; "Put out" per allontanare qualcuno; "Close the session" o "Leave" per tornare da soli.
+- **Chi è ospite** legge anche di quanto vede gli altri in ritardo ("Shown") e quante volte chi ospita ha corretto il suo personaggio ("Put right"), di quanto e a che costo. Camminando in un posto in cui niente si muove il numero resta fermo.
 - **"Simulate a bad network"**: ritardo, variazione del ritardo, pacchetti persi e fuori ordine, per vedere il gioco come lo vede chi ha una rete peggiore. Sono anche le variabili `net.simulated.delay`, `net.simulated.jitter`, `net.simulated.loss` e `net.simulated.reordered`.
 
 Il nome è la variabile `net.playerName`, e si ricorda tra una volta e l'altra.
@@ -270,9 +273,11 @@ Il nome è la variabile `net.playerName`, e si ricorda tra una volta e l'altra.
 Per provare con due sandbox sullo stesso computer, in due terminali:
 
 ```sh
-./build/release/bin/kay-sandbox --level room --host
-./build/release/bin/kay-sandbox --level room --join lan --set net.playerName=Bruno
+./build/release/bin/kay-sandbox --level room --player third --host --set net.playerName=Anna
+./build/release/bin/kay-sandbox --level room --player third --join lan --set net.playerName=Bruno
 ```
+
+Chi cammina quando la partita comincia, o finisce, continua a camminare da dov'era.
 
 ### La sezione "Input"
 

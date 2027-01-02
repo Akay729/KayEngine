@@ -2,10 +2,12 @@
 // Who walks in the sandbox (sandbox/src/Player.h, compiled into the tests): from the keys to the camera, in
 // first and in third person, and back to the free camera.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <initializer_list>
 #include <optional>
+#include <set>
 
 #include <doctest/doctest.h>
 #include <imgui.h>
@@ -17,6 +19,7 @@
 #include "PlayerInput.h"
 #include "ScopedLogLevel.h"
 #include "ScratchDirectory.h"
+#include "SharedGame.h"
 #include "kay/core/CVar.h"
 #include "kay/core/Types.h"
 #include "kay/game/Body.h"
@@ -53,7 +56,8 @@ struct Sandbox
     kay::sandbox::GameLoop game{scene, time, &physics.world};
     kay::sandbox::PlayerInput input{files, false};
     kay::game::CharacterSettings settings;
-    Player player{scene, physics.world, input, settings, 7};
+    kay::sandbox::SharedGame shared{scene, physics.world, game, nullptr};
+    Player player{shared, scene, physics.world, input, settings, 7};
     kay::platform::Input devices;
     kay::game::InputAccess access;
 
@@ -307,14 +311,20 @@ TEST_CASE("sandbox::makePlayerAsset: a body as tall as the character, with its f
 {
     const kay::assets::SceneAsset asset = kay::sandbox::makePlayerAsset();
     CHECK(asset.nodes.empty());
-    REQUIRE(asset.meshes.size() == 1u);
-    const kay::assets::SceneMesh& mesh = asset.meshes.front();
-    CHECK(mesh.bounds.min.y == doctest::Approx(0.0f));
-    CHECK(mesh.bounds.max.y == doctest::Approx(1.8f));
-    CHECK(mesh.bounds.min.z < -mesh.bounds.max.z); // the visor is in front, towards -Z
-    REQUIRE(mesh.parts.size() == 2u);
-    CHECK(mesh.parts[1].firstIndex == mesh.parts[0].indexCount);
-    CHECK(mesh.parts[0].indexCount + mesh.parts[1].indexCount == mesh.indices.size());
+    // One for each player, and no two of the same color.
+    REQUIRE(asset.meshes.size() == kay::sandbox::kPlayerColors);
+    std::set<std::array<kay::f32, 4>> colors;
+    for (const kay::assets::SceneMesh& mesh : asset.meshes)
+    {
+        CHECK(mesh.bounds.min.y == doctest::Approx(0.0f));
+        CHECK(mesh.bounds.max.y == doctest::Approx(1.8f));
+        CHECK(mesh.bounds.min.z < -mesh.bounds.max.z); // the visor is in front, towards -Z
+        REQUIRE(mesh.parts.size() == 2u);
+        CHECK(mesh.parts[1].firstIndex == mesh.parts[0].indexCount);
+        CHECK(mesh.parts[0].indexCount + mesh.parts[1].indexCount == mesh.indices.size());
+        colors.insert(asset.materials[mesh.parts[0].material].baseColorFactor);
+    }
+    CHECK(colors.size() == asset.meshes.size());
 
     CHECK((kay::sandbox::parsePlayerView("first") == PlayerView::FirstPerson));
     CHECK((kay::sandbox::parsePlayerView("third") == PlayerView::ThirdPerson));

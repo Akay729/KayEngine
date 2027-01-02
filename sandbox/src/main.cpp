@@ -1929,10 +1929,11 @@ void applyOptions(const Options& options, RenderSettings& settings)
         movableBodies + meshBodies, movableBodies, bodiesStopwatch.elapsedMilliseconds(), shapesMilliseconds,
         static_cast<f64>(physicsLibrary.memoryBytes()) / kBytesPerMiB);
     // Who walks, in place of the free camera, when the key P or --player says so.
-    Player player(scene, physicsWorld, playerInput, characterSettings, *playerMesh);
+    Player player(sharedGame, scene, physicsWorld, playerInput, characterSettings, *playerMesh);
     game.setPlayer(&player);
     // What it all sounds like, and the same for the panel.
     game.setSounds(&audio.contacts());
+    sharedGame.setSounds(&audio.contacts());
     kay::sandbox::GameEvents gameEvents(setup->asset.materials);
     game.setEvents(&gameEvents);
     if (const u32 sources = kay::sandbox::addSceneSounds(scene.world(), audio.player()); sources > 0)

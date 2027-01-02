@@ -4,8 +4,11 @@
 // (kay/game/CharacterCameras.h).
 #pragma once
 
+#include <array>
 #include <optional>
+#include <span>
 
+#include "kay/core/Reflection.h"
 #include "kay/core/Types.h"
 #include "kay/game/ActionMap.h"
 #include "kay/game/Motion.h"
@@ -44,10 +47,34 @@ struct CharacterInput
 {
     math::Vec2 move{0.0f}; // to the right and forward, at most 1 long
     f32 yaw = 0.0f;        // where forward is, as scene::Camera::yaw
+    // Its body turns to `yaw`, also when it stands still, and not to where it goes: for who sees through its
+    // eyes, so that the others see where it looks.
+    bool faceForward = false;
     bool run = false;
     bool crouch = false; // it stands up again where there is room
     bool jump = false;   // true in the step in which it is asked for
 };
+
+KAY_DESCRIBED(CharacterMovement);
+KAY_DESCRIBED(CharacterInput);
+
+// All that a character goes on from: two that have the same one, with the same inputs and the same things
+// around, do the same.
+struct CharacterState
+{
+    math::Vec3 position{0.0f}; // of the feet
+    math::Vec3 velocity{0.0f};
+    f32 yaw = 0.0f;
+    f32 height = 0.0f;
+    bool onGround = false;
+    bool followsGround = false;
+    bool canJump = false;
+    f32 airSeconds = 0.0f;
+    f32 jumpSeconds = 0.0f;
+    f32 fallSpeed = 0.0f;
+    f32 stride = 0.0f;
+};
+KAY_DESCRIBED(CharacterState);
 
 // A foot that a character puts on the ground: for the sounds, and for who listens to them.
 struct Footstep
@@ -86,9 +113,19 @@ public:
     Character(physics::PhysicsWorld& world, const CharacterDesc& desc, f32 yaw = 0.0f);
 
     // Before stepPhysics, in each step: what it was asked for before goes on otherwise, but for the jump.
-    void setInput(const CharacterInput& input) { m_input = input; }
+    void setInput(const CharacterInput& input) { setInputs({&input, 1}); }
+    // The next step does all of these, one after the other, as so many steps would: none, and it stays where
+    // it is. For who receives the inputs from elsewhere (CharacterCommands), and not always in time.
+    void setInputs(std::span<const CharacterInput> inputs);
+    static constexpr usize kMaxInputs = 4;
     // To be changed at any time.
     [[nodiscard]] CharacterMovement& movement() { return m_movement; }
+
+    [[nodiscard]] CharacterState state() const;
+    // It is as it was then. The eyes are at once where they belong.
+    void restore(const CharacterState& state, Motion& motion);
+    // One more step, outside of stepPhysics: nothing else moves. `gravity` is downwards, in m/s².
+    void simulate(Motion& motion, const CharacterInput& input, f32 gravity);
 
     // Where it sees from, at `alpha` (FixedStepClock::alpha) between the last two steps. It goes smoothly
     // over the steps that the feet climb at once.
@@ -104,6 +141,7 @@ private:
     friend void stepPhysics(scene::World& world, physics::PhysicsWorld& physics);
 
     void step(Motion& motion, f32 gravity);
+    void stepOnce(Motion& motion, f32 gravity);
     // The velocity to go on with, before gravity: along the ground, or in the air.
     void walk(const physics::Ground& ground);
     [[nodiscard]] bool startsJump(const physics::Ground& ground);
@@ -115,7 +153,9 @@ private:
 
     physics::Character m_body;
     CharacterMovement m_movement;
-    CharacterInput m_input;
+    std::array<CharacterInput, kMaxInputs> m_inputs{};
+    usize m_inputCount = 1;
+    CharacterInput m_input; // the one that is being done
     f32 m_standingHeight;
     f32 m_crouchedHeight;
     f32 m_eyesBelowTop;

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
+#include <optional>
+
 #include "kay/core/Reflection.h"
 #include "kay/core/Types.h"
 #include "kay/math/Math.h"
@@ -18,8 +21,11 @@ namespace kay::game
 //
 //     net::SharedTypes types;
 //     game::shareMotion(types); // on every computer
-//     // on a guest, in each fixed step, after beginStep, in place of the systems that move what is shared:
-//     game::followHost(world, physics);
+//     // on a guest, when a state of the world arrives:
+//     if (guest.take(event) && guest.takenMoment()) { clock.arrived(*guest.takenMoment()); }
+//     // and in each fixed step, after beginStep and in place of the systems that move what is shared:
+//     clock.step();
+//     game::followHost(world, physics, clock.shown()); // HostClock.h
 //     // on a guest, once its session is over and it decides again:
 //     game::stopFollowing(world);
 
@@ -35,19 +41,38 @@ struct MotionState
 };
 KAY_DESCRIBED(MotionState);
 
-// The component of an entity of a guest whose movement comes from the host.
-struct ReceivedMotion
+// The component of an entity of a guest whose movement comes from the host: the last states that have
+// arrived.
+class ReceivedMotion
 {
-    MotionState state;
-    u8 jumps = 0; // the last that followHost has seen
+public:
+    // `moment` is when it was so, in steps of the host's game: later than those before.
+    void add(u32 moment, const MotionState& state);
+    // Where it was at that moment, between two states. After the last one it is still there: nothing goes on
+    // by itself.
+    [[nodiscard]] MotionState at(f64 moment) const;
+
+    // The jumps of the last state that followHost has shown; none before the first.
+    std::optional<u8> shownJumps;
+
+private:
+    struct State
+    {
+        u32 moment = 0;
+        MotionState state;
+    };
+    static constexpr usize kStates = 12; // of 30 a second: what it takes with 300 ms of irregularity
+    std::array<State, kStates> m_states; // the oldest first
+    usize m_count = 0;
 };
 
 // Shares Motion, for the entities that have one. On a guest one that the host has made gets a Motion and a
 // Transform with it.
 void shareMotion(net::SharedTypes& types);
 
-// The system of a guest's step.
-void followHost(scene::World& world, physics::PhysicsWorld& physics);
+// The system of a guest's step: everything goes where the host had it at `moment` (HostClock::shown). The
+// characters of this computer's players go by themselves (SessionCharacters).
+void followHost(scene::World& world, physics::PhysicsWorld& physics, f64 moment);
 
 // From now on this computer moves them, from where they are: the bodies are again what they were.
 void stopFollowing(scene::World& world);

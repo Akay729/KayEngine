@@ -32,6 +32,7 @@ struct Spin
 
 class GameEvents;
 class Player;
+class SharedGame;
 
 // Runs the fixed steps of each frame and places what they move. The free camera is not part of the game: it
 // flies around it on its own (game::FlyCamera).
@@ -50,9 +51,8 @@ public:
     // What plays them (game::ContactSounds::play), until the last update; silence without it.
     void setSounds(game::ContactSounds* sounds) { m_sounds = sounds; }
 
-    // On a guest of a session: what moves is what the host moves (game::followHost), and only the player and
-    // the physics of this computer go on.
-    void setFollowsHost(bool follows) { m_followsHost = follows; }
+    // The characters, and on a guest what the host moves (SharedGame): nobody walks without it.
+    void setShared(SharedGame* shared) { m_shared = shared; }
 
     // --spin: every mesh that the scene has now begins to turn on itself. The transforms must be up to date
     // (Scene::updateTransforms).
@@ -94,7 +94,7 @@ private:
     Player* m_player = nullptr;
     GameEvents* m_events = nullptr;
     game::ContactSounds* m_sounds = nullptr;
-    bool m_followsHost = false;
+    SharedGame* m_shared = nullptr;
     game::FixedStepClock m_clock;
     f64 m_milliseconds = 0.0;
     f64 m_physicsMilliseconds = 0.0;

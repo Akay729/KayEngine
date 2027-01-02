@@ -69,6 +69,11 @@ public:
     void move(const math::Vec3& velocity, f32 seconds);
     // The character is at `position` without having gone there.
     void setPosition(const math::Vec3& position);
+    // As if it had gone there and then done what it has: whether it followsGround too, which setPosition
+    // cannot know.
+    void restore(const math::Vec3& position, bool followsGround);
+    // It has been on the ground since it could last stand there: going down it stays on it.
+    [[nodiscard]] bool followsGround() const;
     // Bends down, or stands up again, with its feet where they are. False when there is no room for the new
     // height: it stays as it is.
     [[nodiscard]] bool setHeight(f32 height);

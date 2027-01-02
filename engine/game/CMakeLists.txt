@@ -9,10 +9,12 @@ target_sources(kay-game
         src/Body.cpp
         src/Character.cpp
         src/CharacterCameras.cpp
+        src/CharacterSync.cpp
         src/ContactSounds.cpp
         src/FixedStepClock.cpp
         src/FlyCamera.cpp
         src/GameCVars.cpp
+        src/HostClock.cpp
         src/InputBinding.cpp
         src/InputSettings.cpp
         src/LevelLight.cpp
@@ -21,6 +23,7 @@ target_sources(kay-game
         src/QualityControl.cpp
         src/SceneBodies.cpp
         src/SceneView.cpp
+        src/SessionCharacters.cpp
         src/SharedMotion.cpp
         src/SoundEmitter.cpp
         src/TextureStreamer.cpp
@@ -34,10 +37,12 @@ target_sources(kay-game
             include/kay/game/Character.h
             include/kay/game/CharacterCameras.h
             include/kay/game/CharacterSettings.h
+            include/kay/game/CharacterSync.h
             include/kay/game/ContactSounds.h
             include/kay/game/FixedStepClock.h
             include/kay/game/FlyCamera.h
             include/kay/game/GameCVars.h
+            include/kay/game/HostClock.h
             include/kay/game/InputBinding.h
             include/kay/game/InputSettings.h
             include/kay/game/LevelLight.h
@@ -46,6 +51,7 @@ target_sources(kay-game
             include/kay/game/QualityControl.h
             include/kay/game/SceneBodies.h
             include/kay/game/SceneView.h
+            include/kay/game/SessionCharacters.h
             include/kay/game/SharedMotion.h
             include/kay/game/SoundEmitter.h
             include/kay/game/TextureStreamer.h)

@@ -8,11 +8,11 @@
 #include "GameEvents.h"
 #include "PhysicsScene.h"
 #include "Player.h"
+#include "SharedGame.h"
 #include "kay/core/Profile.h"
 #include "kay/core/Time.h"
 #include "kay/game/Body.h"
 #include "kay/game/Motion.h"
-#include "kay/game/SharedMotion.h"
 #include "kay/scene/CommandBuffer.h"
 #include "kay/scene/Components.h"
 
@@ -51,6 +51,7 @@ GameLoop::GameLoop(scene::Scene& scene, game::TimeControl& time, physics::Physic
     scene.world().registerComponent<Spin>("Spin");
     scene.world().registerComponent<Shuttle>("Shuttle");
     scene.world().registerComponent<PlaygroundObject>("PlaygroundObject");
+    scene.world().registerComponent<PlayerLook>("PlayerLook");
 }
 
 void GameLoop::spinMeshes(f32 degreesPerSecond)
@@ -119,11 +120,8 @@ void GameLoop::step()
     {
         m_player->step();
     }
-    if (m_followsHost && m_physics != nullptr)
-    {
-        game::followHost(world, *m_physics);
-    }
-    else
+    // On a guest the host moves the rest.
+    if (m_shared == nullptr || !m_shared->beginStep())
     {
         updateSpin(world);
         updateShuttles(world);
@@ -133,6 +131,10 @@ void GameLoop::step()
         const Stopwatch stopwatch;
         game::stepPhysics(world, *m_physics);
         m_physicsMilliseconds += stopwatch.elapsedMilliseconds();
+        if (m_shared != nullptr)
+        {
+            m_shared->endStep();
+        }
         if (m_events != nullptr)
         {
             m_events->collect(world, *m_physics);

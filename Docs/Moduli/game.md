@@ -1,11 +1,11 @@
 # game
 
-> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Da M10.5 fa camminare un personaggio, visto in prima o in terza persona. Da M11.3 fa sentire i passi, gli urti e le entità che suonano. Da M15.1 dà a ciò che si muove la luce delle sonde del livello.
+> **Stato: parziale.** È il modulo in cui si incontrano quelli che non si conoscono. Da M10.2 fa avanzare il gioco a passo fisso, disegna ciò che si muove tra un passo e l'altro, muove la camera libera e copia la scena per [render](render.md). Da M10.3 traduce tasti, mouse e gamepad nelle azioni del giocatore. Da M10.4 dà un corpo fisico alle entità. Da M10.5 fa camminare un personaggio, visto in prima o in terza persona. Da M11.3 fa sentire i passi, gli urti e le entità che suonano. Da M15.1 dà a ciò che si muove la luce delle sonde del livello. Da MR.4 fa camminare insieme chi gioca su computer diversi.
 
 | | |
 | --- | --- |
 | Target CMake | `kay::game` (porta con sé `kay::render`, `kay::scene`, `kay::physics`, `kay::audio`, `kay::net`, `kay::assets`, `kay::io`, `kay::platform`, `kay::math` e `kay::core`) |
-| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `SharedMotion.h`, `Character.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `LevelLight.h`, `GameCVars.h` |
+| Header | `kay/game/FixedStepClock.h`, `Motion.h`, `Body.h`, `SceneBodies.h`, `ActionMap.h`, `InputBinding.h`, `InputSettings.h`, `BindingsFile.h`, `FlyCamera.h`, `SharedMotion.h`, `HostClock.h`, `Character.h`, `SessionCharacters.h`, `CharacterSync.h`, `CharacterCameras.h`, `CharacterSettings.h`, `ContactSounds.h`, `SoundEmitter.h`, `SceneView.h`, `LevelLight.h`, `GameCVars.h` |
 | Namespace | `kay::game` |
 | Dipende da | tutti i moduli dell'engine, tranne `import` |
 
@@ -26,6 +26,7 @@
 - **`InputSettings`:** sensibilità, inversione, zona morta e curva degli stick.
 - **`FlyCamera`:** la camera libera, per gli strumenti e il debug.
 - **`Character`:** il componente di chi cammina: velocità, corsa, salto, accovacciamento, e i suoi passi. Lo muove `stepPhysics`.
+- **`SessionCharacters`:** i personaggi di chi gioca nella stessa partita. Il proprio si muove subito, gli altri in modo continuo.
 - **`ThirdPersonCamera`:** la camera dietro il personaggio, che i muri avvicinano. In prima persona basta `Character::eyes`.
 - **`ContactSounds`:** i suoni di ciò che si tocca, cioè passi, atterraggi e urti, scelti dalla superficie.
 - **`SoundEmitter`:** il componente di ciò che suona, con il sistema `updateSounds`.
@@ -144,18 +145,25 @@ if (const auto hit = physics.castRay(eye, forward, 3.0f))
 ### Ciò che si muove in una partita
 
 ```cpp
+#include "kay/game/HostClock.h"
 #include "kay/game/SharedMotion.h"
 
 net::SharedTypes types;
 game::shareMotion(types); // su ogni computer: i Motion viaggiano, al millimetro
+game::HostClock clock;    // su ogni ospite, uno per partita
 
-// Chi è ospite, a ogni passo, dopo beginStep e al posto dei sistemi che muovono ciò che è condiviso:
-game::followHost(world, physics);
+// Chi è ospite, per ogni evento della partita (worldGuest è un net::WorldGuest):
+if (worldGuest.take(*event) && worldGuest.takenMoment()) { clock.arrived(*worldGuest.takenMoment()); }
+// e a ogni passo, dopo beginStep e al posto dei sistemi che muovono ciò che è condiviso:
+clock.step();
+game::followHost(world, physics, clock.shown());
 // quando la partita è finita:
 game::stopFollowing(world);
 ```
 
 Su chi ospita non cambia niente: la fisica e i sistemi muovono le entità come sempre. Su un ospite la fisica di chi ospita decide anche per i suoi corpi: quelli dinamici diventano cinematici (`Body::setLed`), seguono la loro entità e non cadono. Con `stopFollowing` tornano com'erano.
+
+**Un ospite vede il mondo com'era poco prima.** Gli stati arrivano 30 volte al secondo, e non a intervalli regolari. `HostClock` sceglie un momento un po' indietro, così c'è quasi sempre uno stato prima e uno dopo, e `followHost` mette ogni cosa tra i due. Il margine è di circa 70 ms su una rete regolare: cresce da solo quando gli stati arrivano tardi o si perdono, e torna piccolo piano, senza scatti.
 
 `teleport(world, physics, entity, place)` mette un'entità e il suo corpo in un posto senza farceli passare. Anche gli ospiti la vedono sparire da una parte e comparire dall'altra.
 
@@ -326,11 +334,45 @@ behind.update(camera, character.eyes(clock.alpha()), physics, view, seconds);
 - **Salta anche un attimo dopo il bordo**, e un salto chiesto un attimo prima di atterrare aspetta il terreno: un decimo di secondo in tutti e due i casi.
 - **Chi è accovacciato si rialza quando c'è posto.** Sotto un soffitto basso resta giù, e riprova a ogni passo.
 - **Gli occhi salgono con dolcezza** quando i piedi salgono un gradino di colpo. Non oscillano camminando.
-- L'entità gira verso dove va. Il suo `Motion` ha i piedi.
+- L'entità gira verso dove va. Con `CharacterInput::faceForward` gira dove guarda, anche da ferma: per chi gioca in prima persona, così gli altri vedono dove guarda. Il suo `Motion` ha i piedi.
 - **I suoi passi sono eventi.** Dopo ogni passo del gioco `character.footstep()` dice se ha messo giù un piede: dove, su quale [superficie](fisica.md#le-superfici) e a che velocità. Il tratto tra un piede e l'altro cresce con la velocità: 1,3 m camminando, 2 di corsa. Dopo un salto o una caduta di almeno 11 cm è un atterraggio (`landing`), con la velocità della caduta; scendendo le scale no.
 - `findStandingPlace` cerca dove può stare in piedi sotto un punto, o lì vicino.
 - **In terza persona** una sfera va dagli occhi indietro: se incontra qualcosa la camera si avvicina subito, e quando la strada è libera torna indietro piano. `restart` la mette alla distanza giusta quando la vista cambia.
 - `CharacterSettings` riunisce ciò che si regola, con i suoi limiti: `registerCVars` ne fa le variabili `player.*`. Il campo visivo e la posizione della camera si ricordano, le velocità no.
+
+### I personaggi in una partita
+
+```cpp
+#include "kay/game/SessionCharacters.h"
+
+// Su ogni computer, con gli altri tipi condivisi:
+game::SessionCharacters characters(world, physics, types);
+
+characters.begin(&session);     // quando si ospita o si entra; nullptr quando la partita è finita
+characters.add(player, entity); // chi ospita dà un personaggio a un giocatore; l'entità è da condividere
+characters.take(*event);        // per ogni evento della partita
+
+// In ogni passo, tra beginStep e stepPhysics, e su un ospite dopo followHost:
+characters.setInput(localPlayer, game::characterInput(actions, player, camera.yaw));
+characters.beginStep();
+game::stepPhysics(world, physics);
+characters.endStep();
+
+characters.send(); // a ogni frame, dopo i passi
+// Dove disegnare il proprio: dov'è la sua entità, più questo.
+const math::Vec3 shown = position + characters.offset(localPlayer);
+```
+
+- **Il proprio personaggio non aspetta.** Su un ospite fa subito ciò che gli si chiede, e manda gli stessi comandi a chi ospita, che li rifà uno per uno e risponde dov'è arrivato. Se il posto è un altro, l'ospite riparte da lì e rifà i comandi a cui manca la risposta. Nel gioco non cambia niente: il codice è uguale per chi ospita, per un ospite e per chi è solo.
+- **Una correzione non si vede di colpo.** `offset` è la distanza tra dove il personaggio era disegnato e dov'è: scende a zero in circa un decimo di secondo. Oltre i 2 m è un salto.
+- **Quando succede:** non camminando in un posto in cui niente si muove, neanche con una rete lenta. Succede quando si tocca ciò che muove un altro, come una cassa spinta o una porta, perché l'ospite la vede com'era poco prima.
+- **Un comando perso non ferma nessuno.** Ogni pacchetto porta tutti quelli ancora senza risposta, fino a 32, cioè mezzo secondo.
+- **Chi ne manda troppi non corre di più:** chi ospita fa un comando per passo, e recupera solo quelli arrivati in ritardo.
+- **Gli altri** su un ospite sono entità con `FollowedCharacter`: un corpo solido che segue la rete, senza comandi.
+- **Come si vede un personaggio** lo decide il gioco: `PlayerCharacter` dice di chi è e quanto è alto adesso. La sandbox disegna una capsula.
+- `find` dà l'entità di un giocatore. `give` la passa a un altro numero, quando la stessa persona cambia partita.
+
+`CharacterSync.h` ha le due metà, `CharacterPrediction` e `CharacterCommands`, per chi vuole collegarle in un altro modo.
 
 ### I suoni del gioco
 
@@ -527,11 +569,22 @@ Le texture in streaming (Ryzen 3 5300U, `release`, 1280×720, tempi del thread p
 
 Nella stanza le texture passano da 98,9 a 23,5 MiB di memoria video. Sono al livello giusto 0,3 s dopo l'avvio.
 
+I personaggi in una partita (Ryzen 3 5300U, `release`, 2 gennaio 2027, due sandbox che camminano per 15 secondi):
+
+| Caso | Correzioni | Quanto costa una | Di quanto sposta |
+| --- | --- | --- | --- |
+| La stanza, in rete locale o con 150 ms di andata e ritorno e il 2% di perdita | nessuna | | |
+| La scena della fisica, contro le casse, in rete locale | 22 | 0,03 ms | 3 cm in media |
+| La scena della fisica, con 150 ms e il 2% di perdita, 12 passi da rifare | 22 | 0,07 ms, al più 0,09 | 8 cm in media |
+
+Il gioco intero costa in media da 0,2 a 0,4 ms per frame, a chi ospita e a un ospite.
+
 ## Cosa manca
 
 | Funzione | Quando | Note |
 | --- | --- | --- |
 | Un personaggio animato | v0.6 | Oggi una capsula |
+| Spingere gli oggetti senza ritardo, da ospiti | Non pianificato | Li muove chi ospita: la cassa parte dopo un'andata e ritorno, e il personaggio viene corretto di qualche centimetro |
 | Il suono di ciò che striscia o rotola | Non pianificato | Un urto suona solo quando due oggetti si incontrano |
 | Suoni che si fermano con la pausa e rallentano con il tempo | v0.5 *(proposta)* | Oggi in pausa non ne nascono di nuovi, e quelli che ci sono continuano |
 | Usare ciò che si ha davanti | M20.2 | L'azione `Interact` c'è; oggi la [sandbox](sandbox.md#la-sezione-player) mostra soltanto che cosa si toccherebbe |

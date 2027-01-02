@@ -6,10 +6,15 @@
 // host for what it wants to do to them. Compiled into the tests too (tests/sandbox/).
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "kay/core/Reflection.h"
 #include "kay/core/Types.h"
+#include "kay/game/Character.h"
+#include "kay/game/ContactSounds.h"
+#include "kay/game/HostClock.h"
+#include "kay/game/SessionCharacters.h"
 #include "kay/math/Math.h"
 #include "kay/math/Pose.h"
 #include "kay/net/Session.h"
@@ -17,6 +22,7 @@
 #include "kay/net/SharedTypes.h"
 #include "kay/net/SharedWorld.h"
 #include "kay/physics/PhysicsWorld.h"
+#include "kay/scene/Camera.h"
 #include "kay/scene/Entity.h"
 #include "kay/scene/Scene.h"
 
@@ -35,6 +41,26 @@ struct ThrowBall
 struct ResetPlayground
 {
 };
+// A character for the player, on the floor under `from`, in place of the one it may have; or none.
+struct Walk
+{
+    math::Vec3 from{0.0f};
+    f32 yaw = 0.0f; // as scene::Camera::yaw
+};
+struct StopWalking
+{
+};
+// An event: something has been heard, in that step of the host's game (game::ContactSounds).
+struct Heard
+{
+    u32 moment = 0;
+    u32 kind = 0;
+    u32 surface = 0;
+    u32 otherSurface = 0;
+    math::Vec3 position{0.0f};
+    f32 strength = 0.0f;
+    u32 player = 0; // who walks: it has heard it already
+};
 // Where the player looks from, for what the host sends first.
 struct LookFrom
 {
@@ -43,6 +69,9 @@ struct LookFrom
 KAY_DESCRIBED(ThrowBall);
 KAY_DESCRIBED(ResetPlayground);
 KAY_DESCRIBED(LookFrom);
+KAY_DESCRIBED(Walk);
+KAY_DESCRIBED(StopWalking);
+KAY_DESCRIBED(Heard);
 
 class SharedGame
 {
@@ -64,7 +93,7 @@ public:
     // What a guest had moved goes back to where it was loaded, and what the host has comes in its place.
     void begin(net::Session& session);
     // Alone, without a session. After one of somebody else, what it has brought goes away, and the
-    // playground begins again; the rest stays where it is.
+    // playground begins again; the rest stays where it is, and who walks goes on.
     void end();
 
     // Every event of the session passes here.
@@ -76,6 +105,28 @@ public:
     // What this computer's player does: at once when it is the host, or alone.
     void throwBall(const math::Vec3& from, const math::Vec3& direction);
     void resetPlayground();
+
+    // Somebody walks in place of the camera. false, after logging why, when nobody can stand there; on a
+    // guest the host says so, and its character comes some time after.
+    bool walk(const scene::Camera& camera);
+    void stopWalking();
+    // Of this computer's player: invalid while the camera is free.
+    [[nodiscard]] scene::Entity character() const;
+    // What it is asked in the next step, and how characters move: that is of everybody, and up to the host.
+    void setInput(const game::CharacterInput& input, const game::CharacterMovement& movement);
+    // How far from its entity it must be shown (game::SessionCharacters::offset).
+    [[nodiscard]] math::Vec3 characterOffset() const;
+    [[nodiscard]] const game::CharacterDesc& characterDesc() const { return m_characterDesc; }
+
+    // Of each step of the GameLoop, before the systems that move something: true when the host moves
+    // everything, and they have nothing to do. endStep comes after the physics.
+    bool beginStep();
+    void endStep();
+    // What plays what is heard elsewhere, until the last step; silence without it.
+    void setSounds(game::ContactSounds* sounds) { m_sounds = sounds; }
+
+    // The place of a player in the session, from 0, for its color.
+    [[nodiscard]] u32 slotOf(net::PlayerId player) const;
 
     [[nodiscard]] PhysicsPlayground* playground() const { return m_playground; }
     [[nodiscard]] const net::WorldHost* host() const { return m_host.get(); }
@@ -92,7 +143,15 @@ private:
     };
 
     void shareNew();
-    [[nodiscard]] net::PlayerId localPlayer() const;
+    bool create(net::PlayerId player, const math::Vec3& from, f32 yaw);
+    void destroyCharacter(net::PlayerId player);
+    void destroyCharacters();
+    void respawnFallen();
+    void tellContacts();
+    // This computer's player is this one from now on, and so is who walks for it.
+    void setLocalPlayer(net::PlayerId player);
+    // Where its character is, to have another one there; nothing when nobody walks.
+    [[nodiscard]] std::optional<Walk> ownPlace() const;
 
     scene::Scene* m_scene;
     physics::PhysicsWorld* m_physics;
@@ -100,10 +159,25 @@ private:
     PhysicsPlayground* m_playground;
     net::SharedTypes m_types;
     net::SharedEvents m_events;
+    game::CharacterDesc m_characterDesc;
+    game::SessionCharacters m_characters;
+    game::HostClock m_clock;
+    game::ContactSounds* m_sounds = nullptr;
+    struct Start // of a character, for when it falls out of the scene
+    {
+        net::PlayerId player = net::PlayerId::None;
+        math::Vec3 feet{0.0f};
+        f32 yaw = 0.0f;
+    };
+    std::vector<Start> m_starts;
+    std::vector<Heard> m_heard;        // on a guest, not shown yet
+    std::vector<scene::Entity> m_gone; // working memory of destroyCharacters
+    u32 m_step = 0;
     std::vector<Loaded> m_loaded;          // in the same order on every computer
     std::vector<scene::Entity> m_entities; // of m_loaded
     std::vector<scene::Entity> m_new;      // working memory of shareNew
     net::Session* m_session = nullptr;
+    net::PlayerId m_localPlayer = net::PlayerId::None; // a session that has ended does not know it any more
     std::unique_ptr<net::WorldHost> m_host;
     std::unique_ptr<net::WorldGuest> m_guest;
     bool m_asLoaded = true;

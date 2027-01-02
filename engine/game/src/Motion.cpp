@@ -4,6 +4,7 @@
 #include "kay/core/Profile.h"
 #include "kay/game/Body.h"
 #include "kay/game/Character.h"
+#include "kay/game/SessionCharacters.h"
 #include "kay/game/SharedMotion.h"
 #include "kay/game/SoundEmitter.h"
 #include "kay/scene/Components.h"
@@ -18,6 +19,8 @@ void registerComponents(scene::World& world)
     world.registerComponent<Character>("Character");
     world.registerComponent<SoundEmitter>("SoundEmitter");
     world.registerComponent<ReceivedMotion>("ReceivedMotion");
+    world.registerComponent<PlayerCharacter>("PlayerCharacter");
+    world.registerComponent<FollowedCharacter>("FollowedCharacter");
 }
 
 void beginStep(scene::World& world)

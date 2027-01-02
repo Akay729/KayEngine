@@ -7,7 +7,7 @@ Piano di lavoro dettagliato. [ARCHITECTURE.md](ARCHITECTURE.md) dice *cosa* si c
 - Le tappe da M7 a M19, fino alla v0.4 che chiude la fase 1 della roadmap, sono pianificate in sotto-tappe. La panoramica, le decisioni da prendere e le dipendenze da approvare sono in [Piano da M5 a M39](#piano-da-m5-a-m39).
 - Le tappe da M20 a M39, dalla v0.5 alla v1.0, sono una proposta con obiettivi e criteri. Si dettagliano prima della v0.5, dopo le decisioni sul tipo di gioco: [Oltre la fase 1](#oltre-la-fase-1-dalla-v05-alla-v10-proposta).
 
-Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Il 2 gennaio ha deciso quelle della rete: la tappa MR viene prima di M20, con MR.1 due programmi si collegano e si mandano messaggi, con MR.2 due sandbox si trovano in rete locale e hanno gli stessi giocatori, e con MR.3 gli oggetti si muovono per tutti. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
+Ultimo aggiornamento: 2 gennaio 2027 (la v0.2 è chiusa: M7, M8, M9, M10 e M11 sono unite a `main`, con i tag `v0.1.1`, `v0.1.2`, `v0.1.3` e `v0.2.0`. Con M11 il gioco si sente: eventi sonori descritti in un file, suoni con una direzione, musica in streaming, passi, urti e macchine. M12 è chiusa: i livelli sono file nostri, in JSON e cotti, letti e scritti dalla reflection. M13 è chiusa: in `kay-editor` si apre un livello, si modifica, si annulla, si salva e si gioca. Restano fuori i materiali, che chiedono una scelta sul formato. M14 è chiusa, e unita a `main`: `kay-bake` calcola le lightmap di un livello, da riga di comando o dall'editor, e il gioco le mostra. Restano le prove sulla RTX 4060, non prima del 6 gennaio 2027. Anche M15 è chiusa: con M15.1 ciò che si muove prende la luce dalle sonde che `kay-bake` calcola, con M15.2 ciò che è lucido riflette la sua stanza, e con M15.3 sulla GPU stanno solo i livelli delle texture che servono: chiusa il 2 gennaio, è unita a `main` senza tag, e `v0.3.0` aspetta il progetto. M16 è chiusa il 2 gennaio, unita a `main` senza tag: ci sono FXAA, SMAA e SSAA, e la risoluzione scende da sola quando la GPU non tiene i 60 fps. M17 è chiusa lo stesso giorno, anche lei senza tag: FSR 3.1 e SGSR 2, un preset per ogni GPU, e a 60 fps 33 ms dall'input allo schermo invece di 83. Di M19 sono fatti il test di prestazioni e quello a immagini; resta la chiusura della fase 1, che chiede la RTX 4060. La sera del 1º gennaio 2027 il progetto ha deciso le scelte di M15–M17 e M19–M21: l'engine si pensa per il multiplayer, M18 è sospesa. Il 2 gennaio ha deciso quelle della rete: la tappa MR viene prima di M20, con MR.1 due programmi si collegano e si mandano messaggi, con MR.2 due sandbox si trovano in rete locale e hanno gli stessi giocatori, con MR.3 gli oggetti si muovono per tutti, e con MR.4 ognuno vede camminare gli altri, mentre il proprio personaggio risponde subito. Le decisioni di M12 e M13 e le dipendenze dell'editor sono approvate dal 1º gennaio 2027).
 
 ## Come si usa
 
@@ -123,7 +123,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | MR | MR.1 Modulo net e trasporto | fatta il 2 gennaio 2027; resta la prova tra due computer |
 | | MR.2 Partite: chi ospita, chi entra, rete locale | fatta il 2 gennaio 2027; resta la prova tra due computer |
 | | MR.3 Il mondo condiviso | fatta il 2 gennaio 2027 |
-| | MR.4 Movimento senza ritardo | da fare |
+| | MR.4 Movimento senza ritardo | fatta il 2 gennaio 2027 |
 | | MR.5 Quando chi ospita esce | da fare |
 | | MR.6 Schermo diviso | da fare |
 | | MR.7 Pronti per i negozi, e chiusura della tappa | da fare |
@@ -7078,7 +7078,7 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 
 ### MR.4 · Movimento senza ritardo
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Il proprio personaggio risponde subito ai tasti anche con 150 ms di ritardo, e gli altri si muovono in modo continuo.
 
@@ -7093,9 +7093,9 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 
 **Lavoro**
 
-- [ ] Comandi numerati per passo; stato del personaggio che si salva e si rimette.
-- [ ] Correzione e ripetizione; interpolazione degli altri.
-- [ ] Una pillola visibile per ogni giocatore; passi e urti degli altri che si sentono.
+- [x] Comandi numerati per passo; stato del personaggio che si salva e si rimette.
+- [x] Correzione e ripetizione; interpolazione degli altri.
+- [x] Una pillola visibile per ogni giocatore; passi e urti degli altri che si sentono.
 
 **Test:** con 150 ms e il 5% di perdita, chi cammina nella stanza finisce dove dice chi ospita; senza perdita e senza ostacoli mobili non c'è nessuna correzione.
 
@@ -7104,6 +7104,19 @@ Dipendenze: GameNetworkingSockets 1.6.1, protobuf 21.12 e OpenSSL, approvate il 
 **Documenti:** schede `net.md`, `game.md`, `sandbox.md`.
 
 **Commit:** `MR.4: movimento senza ritardo`
+
+**Note di lavoro (2 gennaio 2027)**
+
+- **Dove sta:** `game::SessionCharacters`, con le sue due metà in `CharacterSync.h`. Il gioco dà i comandi e non sa chi ospita. Il momento da mostrare lo sceglie `game::HostClock`.
+- **I comandi viaggiano arrotondati, e l'ospite usa per sé quelli arrotondati.** Altrimenti i due calcoli partirebbero da numeri diversi e ogni passo avrebbe un piccolo errore.
+- **Sopra una piattaforma** si confronta il posto sulla piattaforma, non quello nel mondo: un ospite la vede com'era poco prima. Con 150 ms il personaggio resta fermo su una che sale e scende, con 31 correzioni su 300 risposte, di 15 mm al più.
+- **Costo di una correzione** (Ryzen 3 5300U, `release`): 0,03 ms in rete locale, e 0,07 ms in media con 150 ms e 12 passi da rifare, al più 0,09. Nella stanza non ce n'è nessuna, neanche con il 2% di perdita.
+- **Gli oggetti spinti.** Nella scena della fisica, camminando contro le casse per 15 secondi, 22 correzioni: di 3 cm in media in rete locale, di 8 cm con 150 ms. Si assorbono in un decimo di secondo. Non si anticipano: farlo vorrebbe dire calcolare anche le casse due volte. Da riguardare se dà fastidio giocando.
+- **Chi cammina prima della partita cammina anche dentro, e dopo.** I primi test non lo provavano: il numero del giocatore cambia con la partita, e il personaggio di chi ospitava non era più il suo. Lo prova "who leaves is seen no more, and goes on walking alone".
+- **In prima persona il corpo gira dove si guarda** (`CharacterInput::faceForward`): prima gli altri vedevano fermo chi si guardava attorno.
+- **I passi e gli urti** arrivano agli ospiti come un evento, al più 8 per passo, e si sentono quando si vede ciò che li ha fatti. Un ospite i propri passi li sente subito.
+- **Il livello di prova non ha cali.** Il progetto ne ha visti, in `debug` e mentre giravano le suite di test. A computer fermo, passando per tutte le 25 celle in `release` con il preset medio, la GPU resta sotto 7,5 ms a 720p e sotto 16 a 1080p. Il percorso del test di prestazioni, `tests/perf/paths/test.json`, ne visita solo 5. Con il processore occupato da altri programmi si aggiunge [l'attesa della fisica](Docs/ottimizzazioni.md#la-fisica-su-un-computer-occupato), 3 ms in media: la soluzione è annotata e aspetta una decisione.
+- **Controlli:** sei build senza warning, le 11 viste identiche a prima, 1169 test su 1169 in `debug`, `release`, `profile`, con ASan e UBSan e con ThreadSanitizer, sulla Radeon e su llvmpipe. Due sandbox che camminano insieme nella stanza e nel livello, in `debug`, con e senza rete peggiorata: nessun messaggio della validation.
 
 ### MR.5 · Quando chi ospita esce
 

@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "PlayerInput.h"
 #include "kay/assets/SceneAsset.h"
@@ -22,6 +23,8 @@
 namespace kay::sandbox
 {
 
+class SharedGame;
+
 enum class PlayerView : u8
 {
     FirstPerson,
@@ -30,18 +33,25 @@ enum class PlayerView : u8
 // "first" and "third", as --player takes them; nullopt for anything else.
 [[nodiscard]] std::optional<PlayerView> parsePlayerView(std::string_view text);
 
-// The body that the third person shows, until there are models that move (v0.6): a capsule with a visor,
-// which tells where it looks, as tall as game::CharacterDesc and with its feet at the origin. An asset with
-// one mesh and no node.
+// The bodies of the players, until there are models that move (v0.6): a capsule with a visor, which tells
+// where it looks, as tall as game::CharacterDesc and with its feet at the origin. An asset with a mesh for
+// each color, and no node.
 [[nodiscard]] assets::SceneAsset makePlayerAsset();
+inline constexpr u32 kPlayerColors = 4;
+
+// The component of a character that is shown: the entity with its mesh, which is its child.
+struct PlayerLook
+{
+    scene::Entity body;
+};
 
 class Player
 {
 public:
-    // `mesh` is the number of the mesh of makePlayerAsset among those that the scene draws. The scene, which
-    // has the components of the GameLoop, the physics, the input and the settings, which can change at any
-    // time, must outlive the player.
-    Player(scene::Scene& scene, physics::PhysicsWorld& physics, PlayerInput& input,
+    // `mesh` is the number of the first mesh of makePlayerAsset among those that the scene draws. The game,
+    // which gives the characters, the scene, which has the components of the GameLoop, the physics, the input
+    // and the settings, which can change at any time, must outlive the player.
+    Player(SharedGame& game, scene::Scene& scene, physics::PhysicsWorld& physics, PlayerInput& input,
            game::CharacterSettings& settings, u32 mesh);
     // The GameLoop keeps its address.
     Player(const Player&) = delete;
@@ -51,7 +61,7 @@ public:
     ~Player() = default;
 
     // Starts walking from the floor under the camera, looking where it looks. False, after logging why, when
-    // nobody can stand there.
+    // nobody can stand there. On a guest of a session isWalking is true only once the host has answered.
     bool enter(PlayerView view);
     // The camera is free again, from where it is.
     void leave();
@@ -94,11 +104,15 @@ public:
     void drawPanelSection();
 
 private:
+    // Looks at who walks now: it may be another than in the last frame, or nobody.
+    void find();
     void show(PlayerView view);
+    // Gives a body to the characters that must have one, and takes it from the others.
+    void showCharacters(f32 alpha);
     [[nodiscard]] game::Character& character() const;
-    void create(const math::Vec3& feet);
     void reach();
 
+    SharedGame* m_game;
     scene::Scene* m_scene;
     physics::PhysicsWorld* m_physics;
     PlayerInput* m_input;
@@ -109,11 +123,10 @@ private:
     game::CharacterDesc m_desc;
     PlayerView m_view = PlayerView::FirstPerson;
     game::ThirdPersonCamera m_behind;
-    scene::Entity m_entity;       // of the character; invalid while the camera is free
-    scene::Entity m_body;         // its mesh, a child of m_entity, in third person
-    math::Vec3 m_start{0.0f};     // where its feet were at the beginning
-    math::Vec3 m_eyes{0.0f};      // in the last frame
-    f32 m_freeFieldOfView = 0.0f; // of the free camera, in radians
+    scene::Entity m_entity;              // of the character; invalid while the camera is free
+    std::vector<scene::Entity> m_toShow; // working memory of showCharacters
+    math::Vec3 m_eyes{0.0f};             // in the last frame
+    f32 m_freeFieldOfView = 0.0f;        // of the free camera, in radians
     bool m_mouseFree = false;
     math::Vec2 m_towards{0.0f}; // walkTowards, along X and Z
     std::optional<Reached> m_reached;
