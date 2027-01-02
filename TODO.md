@@ -6465,7 +6465,7 @@ Cosa hanno detto le prove, sulla Radeon di workstation1:
 - Con 32 luci in più a 1920×1080 il frame della GPU scende da 28,2 a 14,2 ms, con 64 da 45,1 a 15,8. Accesa e al 100% non costa niente di misurabile. Le tabelle sono in `render.md`.
 - **Un difetto della TAA trovato e corretto, lì da M6.5.** Un'ombra che si muove su una superficie ferma lasciava puntini per 16 frame: il blocco dei dettagli sottili prendeva il bordo dell'ombra per un dettaglio. Ora il blocco ricorda quanto era luminoso ciò che protegge. Cambia anche l'immagine al 100%: circa 4 pixel su 10.000 di più di 3 gradini. Un test nuovo fallisce con lo shader vecchio.
 - **Da decidere:** la stessa correzione del peso in movimento gioverebbe alla TAA a piena risoluzione, che il progetto ha escluso dalle ottimizzazioni. I numeri sono in [Docs/ottimizzazioni.md](Docs/ottimizzazioni.md#la-taa-in-movimento).
-- Suite complete in debug e release, sulla Radeon e su llvmpipe: 1062 casi su 1062, e 19 voci di ctest su 19.
+- Chiusura di M16: suite complete in debug, release, `profile`, ASan e ThreadSanitizer, sulla Radeon e su llvmpipe, 1062 casi su 1062. Il test del passo dei frame (`PresentTests.cpp`) è fallito due volte mentre altre quattro parti della suite usavano la stessa GPU; da solo passa 20 volte su 20, in 0,20 s contro un limite di 0,35.
 
 Cosa resta da provare:
 
