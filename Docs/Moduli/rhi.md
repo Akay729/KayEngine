@@ -67,7 +67,7 @@ kay::logInfo("GPU: {}", device->gpuInfo().name);
 | `enableValidation` | `true` nel preset `debug`, `false` in `profile` e `release` | Validation layer. Se non è installato, `create` fallisce; con la variabile d'ambiente `KAY_ALLOW_NO_VALIDATION=1` il device parte senza, dopo un avviso |
 | `pipelineCachePath` | vuoto | File della [cache delle pipeline](#cache-delle-pipeline); vuoto vuol dire nessuna cache |
 
-`gpuInfo()` restituisce nome, driver, tipo, versione di Vulkan e memoria video della GPU scelta, utili per il log e per l'interfaccia di debug.
+`gpuInfo()` restituisce nome, driver, tipo, identificatori PCI (`vendorId` e `deviceId`, uguali su ogni sistema), versione di Vulkan e memoria video della GPU scelta, utili per il log e per l'interfaccia di debug.
 
 ### Il ciclo dei frame
 

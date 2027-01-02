@@ -154,13 +154,14 @@ Il registro dà un nome alle impostazioni di un programma, per leggerle e cambia
 | `addEnum` | un nome di una lista | `pbr-neutral`: per un'enum del programma, i nomi del suo `toString` in minuscolo, con il trattino al posto dello spazio |
 
 - **Nomi:** lettere, cifre, `.` e `_`; prima il modulo, poi l'impostazione. Maiuscole e minuscole non contano. Un nome già preso è un errore di programmazione (assert).
-- **Default:** il valore al momento della registrazione. Si registra quindi prima di applicare le scelte dell'utente.
+- **Default:** il valore al momento della registrazione, o quello dato poi con `setDefault`. Si registra quindi prima di applicare le scelte dell'utente.
 - **Intervalli:** un valore fuori diventa l'estremo più vicino, e la risposta lo dice. Un testo che non è un valore del tipo giusto viene rifiutato e non cambia nulla.
 - **Flag:** `Saved`, da ricordare tra un avvio e l'altro, con [`io::SettingsFile`](io.md#le-impostazioni-salvate); `ReadOnly`, si vede ma la cambia solo il programma; `Development`, solo per chi sviluppa il gioco. Con `CVarRegistry(false)` ciò che ha quest'ultimo flag non viene registrato: per il gioco come lo avranno i giocatori.
 - **Una riga** (`execute`): `NOME` mostra una variabile, `NOME VALORE` e `NOME = VALORE` la cambiano, `COMANDO ARGOMENTI` esegue un comando. Per un nome sconosciuto la risposta propone quelli simili.
 - **Comandi del registro:** `help [NOME]`, `list [TESTO]`, che elenca le variabili e i comandi con quel testo nel nome, e `reset NOME`, che rimette il default.
 - **`complete`** completa l'ultima parola di una riga, per il tasto Tab: i nomi, i valori di un booleano o di un'enum.
 - **Dal codice:** `find(nome)` dà la variabile con tipo, valore, default, intervallo e flag; `variables()` le dà tutte in ordine alfabetico; `setValue` cambia un valore già tipizzato e `setFromText` uno scritto, che per un testo è preso com'è. `remove` toglie una variabile o un comando prima che muoia ciò che usa.
+- **`setDefault`** cambia il default di una variabile, come fanno i [preset di qualità](render.md#i-preset-di-qualità): chi è al default lo segue, chi è stato cambiato resta com'è.
 - Un thread solo: quello che usa i valori.
 
 Le impostazioni di `render` si registrano con [`registerCVars`](render.md#le-variabili).

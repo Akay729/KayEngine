@@ -55,6 +55,7 @@
 #include "PhysicsScene.h"
 #include "Player.h"
 #include "PlayerInput.h"
+#include "QualitySection.h"
 #include "SceneLights.h"
 #include "SceneLoader.h"
 #include "ScenePhysics.h"
@@ -81,6 +82,7 @@
 #include "kay/game/GameCVars.h"
 #include "kay/game/LevelLight.h"
 #include "kay/game/ProbeSpheres.h"
+#include "kay/game/QualityControl.h"
 #include "kay/game/SceneBodies.h"
 #include "kay/game/SceneView.h"
 #include "kay/game/TextureStreamer.h"
@@ -164,6 +166,7 @@ using kay::render::GpuAssets;
 using kay::render::GraphTexture;
 using kay::render::ImGuiRenderer;
 using kay::render::MsaaSettings;
+using kay::render::Quality;
 using kay::render::Renderer;
 using kay::render::RenderGraph;
 using kay::render::RenderSettings;
@@ -205,6 +208,7 @@ constexpr const char* kUsage =
     "                   [--loading "
     "stream|wait]\n"
     "                   [--watch on|off] [--frames N]\n"
+    "                   [--preset NAME] [--measure-gpu]\n"
     "                   [--no-vsync] [--fps-limit N|display] [--no-interface] [--resolution PERCENT]\n"
     "                   [--dynamic-resolution on|off] [--view NAME]\n"
     "                   [--ambient-occlusion LEVEL] [--lights N] [--exposure auto|camera|EV] [--tonemapper "
@@ -248,6 +252,12 @@ constexpr const char* kUsage =
     "                  the GPU and CPU time of each pass; exit code 1 if Vulkan reported validation or\n"
     "                  loader messages, or the video memory went over the budget simulated with\n"
     "                  KAY_VRAM_BUDGET_MB\n"
+    "  --preset NAME   the quality of the image: low, medium, high or ultra, for this run only, or auto, "
+    "the\n"
+    "                  one for this GPU, which is the default without --frames: the list of the GPUs knows\n"
+    "                  it, or the sandbox tries them for a few seconds\n"
+    "  --measure-gpu   try every preset on this GPU, put the times and the preset that suits it in the list\n"
+    "                  of the GPUs, content/settings/gpus.json of the sources, and exit\n"
     "  --no-vsync      present as fast as possible instead of in step with the display\n"
     "  --fps-limit N|display\n"
     "                  begin at most N frames per second (10 to 1000), or as many as the refresh rate of\n"
@@ -427,6 +437,9 @@ struct Options
 {
     // The settings with an option of their own (applyOptions): empty where the option is not given, which
     // leaves the setting as it is.
+    std::optional<Quality> quality; // --preset low, medium, high or ultra
+    bool automaticQuality = false;  // --preset auto
+    bool measureGpu = false;
     std::optional<bool> vsync;
     std::optional<u64> resolutionPercent; // RenderSettings::resolutionScale, in percent
     std::optional<FrameRateLimit> frameRateLimit;
@@ -574,6 +587,30 @@ template <usize Size>
         {
             options.showVersion = true;
             return options;
+        }
+        if (argument == "--preset")
+        {
+            const std::string_view value = i + 1 < argc ? argv[i + 1] : "";
+            const auto named =
+                std::ranges::find_if(kay::render::kQualities, [value](Quality quality)
+                                     { return kay::cvarValueName(toString(quality)) == value; });
+            options.automaticQuality = value == "auto";
+            if (named != kay::render::kQualities.end())
+            {
+                options.quality = *named;
+            }
+            else if (!options.automaticQuality)
+            {
+                std::fputs("kay-sandbox: --preset needs low, medium, high, ultra or auto\n", stderr);
+                return std::nullopt;
+            }
+            ++i;
+            continue;
+        }
+        if (argument == "--measure-gpu")
+        {
+            options.measureGpu = true;
+            continue;
         }
         if (argument == "--no-vsync")
         {
@@ -1471,59 +1508,6 @@ void applyOptions(const Options& options, RenderSettings& settings)
     const bool rememberSettings = userMounted && options.rememberSettings.value_or(
                                                      options.frameLimit == std::numeric_limits<u64>::max());
 
-    // The settings, which the debug panel changes, and their variables, which the console and --set change by
-    // name. The defaults of the variables are those of the engine and of the scene: the options come after.
-    // First of all, so that a mistake in --set shows at once.
-    RenderSettings settings;
-    Renderer::declarePasses(settings);
-    // The scenes that the program makes leave much of the image to the dark background, which would set the
-    // automatic exposure.
-    const bool sceneFile = !options.level.empty() || kay::sandbox::namesSceneFile(options.scene);
-    settings.exposure.mode = sceneFile ? ExposureMode::Automatic : ExposureMode::Camera;
-    settings.emissiveScale = sceneFile ? kSceneEmissiveScale : 1.0f;
-    kay::JobSystemDesc jobSystemDesc;
-    bool gpuMarkers = true;
-    kay::game::TimeControl gameTime;
-    PlayerInput playerInput(files, rememberSettings);
-    kay::CVarRegistry variables;
-    kay::render::registerCVars(variables, settings);
-    variables.addInt({"jobs.maxThreads", "The most threads of the job system, read at the start only",
-                      kay::CVarFlags::Saved},
-                     jobSystemDesc.maxThreads, 1, static_cast<u32>(kMaxThreads));
-    variables.addBool({"rhi.gpuMarkers", "Notes which pass the GPU is in, for the log of a lost device; read "
-                                         "at the start only"},
-                      gpuMarkers);
-    bool portalCulling = true;
-    variables.addBool({"scene.portalCulling", "Leaves out the cells of a level that no portal shows",
-                       kay::CVarFlags::Development},
-                      portalCulling);
-    kay::game::registerCVars(variables, gameTime);
-    kay::game::CharacterSettings characterSettings;
-    kay::game::registerCVars(variables, characterSettings);
-    playerInput.registerCVars(variables);
-    GameAudio audio;
-    audio.registerCVars(variables);
-    // The variables that the user changed in the runs before; the options come after, for this run only.
-    SettingsFile settingsFile(files, variables, {"user:/settings.json", kSettingsVersion, {}});
-    if (rememberSettings)
-    {
-        settingsFile.load();
-    }
-    applyOptions(options, settings);
-    portalCulling = options.frustumCulling.value_or(portalCulling);
-    jobSystemDesc.threadCount = options.threads;
-    for (const auto& [name, value] : options.variables)
-    {
-        const kay::CVarReply reply = variables.setFromText(name, value);
-        if (!reply.succeeded)
-        {
-            kay::logError("--set {}={}: {}", name, value, reply.text);
-            return 1;
-        }
-        kay::logInfo("--set: {}", reply.text);
-    }
-    settingsFile.ignoreChanges();
-
     // Before SDL starts: until then Ctrl+C and SIGTERM end the program, later they become events that nobody
     // would read here.
     if (options.waitForProfiler)
@@ -1558,6 +1542,93 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::logInfo("Content: {}", options.content == ContentFrom::Source ? "the sources"
                                 : usePackage                           ? "the package content.kpak"
                                                                        : "the folder of the cooked files");
+    // The settings, which the debug panel changes, and their variables, which the console and --set change by
+    // name. The defaults of the variables are those of the engine, of the scene and of the quality preset:
+    // the file of the user and the options come after. Before the window, so that a mistake in --set shows at
+    // once.
+    RenderSettings settings;
+    Renderer::declarePasses(settings);
+    // The scenes that the program makes leave much of the image to the dark background, which would set the
+    // automatic exposure.
+    const bool sceneFile = !options.level.empty() || kay::sandbox::namesSceneFile(options.scene);
+    settings.exposure.mode = sceneFile ? ExposureMode::Automatic : ExposureMode::Camera;
+    settings.emissiveScale = sceneFile ? kSceneEmissiveScale : 1.0f;
+    kay::JobSystemDesc jobSystemDesc;
+    bool gpuMarkers = true;
+    kay::game::TimeControl gameTime;
+    PlayerInput playerInput(files, rememberSettings);
+    kay::CVarRegistry variables;
+    kay::render::registerCVars(variables, settings);
+    variables.addInt({"jobs.maxThreads", "The most threads of the job system, read at the start only",
+                      kay::CVarFlags::Saved},
+                     jobSystemDesc.maxThreads, 1, static_cast<u32>(kMaxThreads));
+    variables.addBool({"rhi.gpuMarkers", "Notes which pass the GPU is in, for the log of a lost device; read "
+                                         "at the start only"},
+                      gpuMarkers);
+    bool portalCulling = true;
+    variables.addBool({"scene.portalCulling", "Leaves out the cells of a level that no portal shows",
+                       kay::CVarFlags::Development},
+                      portalCulling);
+    kay::game::registerCVars(variables, gameTime);
+    kay::game::CharacterSettings characterSettings;
+    kay::game::registerCVars(variables, characterSettings);
+    playerInput.registerCVars(variables);
+    GameAudio audio;
+    audio.registerCVars(variables);
+    // The variables that the user changed in the runs before; the options come after, for this run only.
+    SettingsFile settingsFile(files, variables, {"user:/settings.json", kSettingsVersion, {}});
+    // The quality preset gives the variables their defaults, so it comes first: the one of the runs before,
+    // or of --preset. A program that ends by itself measures, or takes a capture: it has the defaults of the
+    // engine, the same on every GPU, unless it is told otherwise.
+    kay::game::QualityControlDesc qualityDesc;
+    if (!rememberSettings || options.quality || options.measureGpu)
+    {
+        qualityDesc.choice.clear();
+    }
+    kay::game::QualityControl quality(files, variables, qualityDesc);
+    const bool usePresets = options.quality || options.automaticQuality || options.measureGpu ||
+                            options.frameLimit == std::numeric_limits<u64>::max();
+    if (usePresets && !quality.load())
+    {
+        return 1; // already logged why
+    }
+    if (options.quality)
+    {
+        quality.use(*options.quality);
+    }
+    std::optional<SceneSetup> setup;
+    const auto applySettings = [&]
+    {
+        quality.apply();
+        if (rememberSettings)
+        {
+            settingsFile.load();
+        }
+        applyOptions(options, settings);
+        portalCulling = options.frustumCulling.value_or(portalCulling);
+        for (const auto& [name, value] : options.variables)
+        {
+            const kay::CVarReply reply = variables.setFromText(name, value);
+            if (!reply.succeeded)
+            {
+                kay::logError("--set {}={}: {}", name, value, reply.text);
+                return false;
+            }
+            kay::logInfo("--set: {}", reply.text);
+        }
+        if (setup && setup->level)
+        {
+            kay::scene::applySettings(*setup->level, variables);
+        }
+        settingsFile.ignoreChanges();
+        return true;
+    };
+    if (!applySettings())
+    {
+        return 1;
+    }
+    jobSystemDesc.threadCount = options.threads;
+
     if (!playerInput.load())
     {
         return 1; // already logged why
@@ -1592,11 +1663,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
     sceneFolders.source = KAY_CONTENT_DIR;
     sceneFolders.cooked = options.content != ContentFrom::Source ? &files : nullptr;
     sceneFolders.stream = options.streamScene.value_or(options.frameLimit == std::numeric_limits<u64>::max());
-    std::optional<SceneSetup> setup =
-        options.level.empty()
-            ? kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs, options.copies,
-                                       settings.textureMaxSize)
-            : kay::sandbox::setUpLevel(options.level, sceneFolders, &*jobs, settings.textureMaxSize);
+    setup = options.level.empty()
+                ? kay::sandbox::setUpScene(options.scene, sceneFolders, &*jobs, options.copies,
+                                           settings.textureMaxSize)
+                : kay::sandbox::setUpLevel(options.level, sceneFolders, &*jobs, settings.textureMaxSize);
     if (!setup)
     {
         return 1; // both have already logged why
@@ -1720,6 +1790,17 @@ void applyOptions(const Options& options, RenderSettings& settings)
     {
         kay::logWarn("--watch on: nothing is watched. It needs --content cooked, something to draw that "
                      "kay-cook has made, and the folder where the sandbox was built");
+    }
+    // The preset for this GPU, when nobody has chosen one. The measure starts once the scene is there.
+    bool chooseQuality = usePresets && !options.quality;
+    if (chooseQuality && !options.measureGpu)
+    {
+        const std::optional<Quality> before = quality.quality();
+        chooseQuality = !quality.chooseFor(device->gpuInfo());
+        if (!chooseQuality && quality.quality() != before && !applySettings())
+        {
+            return 1;
+        }
     }
     // The body of who walks, for the third person.
     const std::optional<u32> playerMesh = gpuAssets.addAsset(kay::sandbox::makePlayerAsset());
@@ -1919,6 +2000,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
     kay::Stopwatch timeStopwatch; // time since the previous iteration, for the game and the camera
     u64 frameCount = 0;
     u64 drawnFrames = 0;
+    bool measured = !options.measureGpu; // --measure-gpu has done its work
     u64 lastTimedFrame = 0; // FrameTimings::frameNumber of the last times taken into the statistics
     // With --frames, the times are kept for the statistics at exit.
     const bool collectStatistics = options.frameLimit != std::numeric_limits<u64>::max();
@@ -2033,6 +2115,18 @@ void applyOptions(const Options& options, RenderSettings& settings)
         // applies from the next iteration's wait. The display's refresh rate is asked every time: the window
         // can move to another display.
         kay::render::applyDeviceSettings(*device, settings, window->displayRefreshRate());
+        if (chooseQuality && !(sceneLoader && !sceneLoader->isDone()))
+        {
+            chooseQuality = false;
+            quality.startMeasure(device->gpuInfo(), options.measureGpu);
+        }
+        if (quality.measuring())
+        {
+            // The GPU goes as fast as it can, on the same image for every preset.
+            settings.dynamicResolution.enabled = false;
+            device->setVsync(false);
+            device->setFrameRateLimit(0.0);
+        }
         // beginFrame decides whether there is anything to draw into: not while the window is minimized or has
         // zero size. Calling it at every iteration also keeps the pauses out of the CPU times.
         const bool drawing = device->beginFrame(window->pixelSize());
@@ -2059,6 +2153,10 @@ void applyOptions(const Options& options, RenderSettings& settings)
                                           static_cast<f32>(imguiStopwatch.elapsedSeconds()), !mouseHeld});
                 imguiStopwatch.reset();
                 panel.draw(*device, settings, renderer->exposure(), renderer->imageSize());
+                if (quality.measuring())
+                {
+                    kay::sandbox::drawQualityMeasure();
+                }
                 if (ImGui::Begin(DebugPanel::kWindowName))
                 {
                     ImGui::TextUnformatted(sceneLabel.c_str());
@@ -2115,6 +2213,18 @@ void applyOptions(const Options& options, RenderSettings& settings)
                     if (contentReloader)
                     {
                         contentReloader->drawPanelSection();
+                    }
+                    const kay::sandbox::QualityRequest wanted = kay::sandbox::drawQualitySection(quality);
+                    if (wanted.quality)
+                    {
+                        quality.choose(*wanted.quality);
+                        chooseQuality = false;
+                    }
+                    else if (wanted.automatic)
+                    {
+                        quality.forget();
+                        chooseQuality = !quality.chooseFor(device->gpuInfo());
+                        quality.apply();
                     }
                     kay::sandbox::drawTexturesSection(textures ? &*textures : nullptr, settings);
                     game.drawPanelSection();
@@ -2296,6 +2406,20 @@ void applyOptions(const Options& options, RenderSettings& settings)
         if (timings.frameNumber != lastTimedFrame)
         {
             lastTimedFrame = timings.frameNumber;
+            if (quality.measuring() && !quality.addFrame(timings))
+            {
+                if (!applySettings())
+                {
+                    return 1;
+                }
+                if (options.measureGpu)
+                {
+                    measured = kay::sandbox::addToGpuList(
+                        KAY_CONTENT_DIR, device->gpuInfo(), quality,
+                        options.level.empty() ? options.scene : options.level, device->backbufferSize());
+                    window->requestClose();
+                }
+            }
             // The first frame also creates the swapchain: left out, like its frame time.
             if (collectStatistics && timings.frameNumber > 1 && statistics.cpuTimes.size() < kMaxFrameTimes)
             {
@@ -2317,13 +2441,14 @@ void applyOptions(const Options& options, RenderSettings& settings)
             window->setTitle(windowTitle(panel.figures(), camera.position));
             panel.setSystemMemory(systemMemory());
         }
-        if (rememberSettings)
+        // What a measure changes is not a choice of the user.
+        if (rememberSettings && !quality.measuring())
         {
             settingsFile.update(kay::monotonicNanoseconds());
         }
         ++frameCount;
     }
-    if (rememberSettings)
+    if (rememberSettings && !quality.measuring())
     {
         settingsFile.save(); // a failure is in the log, and is not one of the program
     }
@@ -2440,7 +2565,7 @@ void applyOptions(const Options& options, RenderSettings& settings)
         kay::logError("Video memory went over the simulated budget {} times: see the log above", overruns);
         exitCode = 1;
     }
-    if (captureFailed || (sceneLoader && sceneLoader->progress().failed > 0))
+    if (!measured || captureFailed || (sceneLoader && sceneLoader->progress().failed > 0))
     {
         exitCode = 1; // logged already
     }

@@ -64,6 +64,7 @@ add_executable(kay-tests
     game/InputSettingsTests.cpp
     game/LevelLightTests.cpp
     game/MotionTests.cpp
+    game/QualityControlTests.cpp
     game/SceneBodiesTests.cpp
     game/SceneViewTests.cpp
     game/SoundEmitterTests.cpp
@@ -126,6 +127,7 @@ add_executable(kay-tests
     render/ReflectionsTests.cpp
     render/LightmapViewTests.cpp
     render/MsaaTests.cpp
+    render/QualityPresetsTests.cpp
     render/RenderCVarsTests.cpp
     render/RenderGraphGpuTests.cpp
     render/RenderGraphTests.cpp
@@ -223,6 +225,7 @@ target_sources(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src/ContentReloa
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSetup.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneSounds.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/SceneWindow.cpp"
+                                 "${PROJECT_SOURCE_DIR}/sandbox/src/QualitySection.cpp"
                                  "${PROJECT_SOURCE_DIR}/sandbox/src/TextureSection.cpp")
 target_include_directories(kay-tests PRIVATE "${PROJECT_SOURCE_DIR}/sandbox/src")
 # And everything of kay-cook but its command line (tests/cook/).
@@ -274,12 +277,14 @@ kay_add_shaders(kay-test-shaders
             shaders/timer_test.slang shaders/tonemap_test.slang)
 
 # Absolute paths of the compiled shaders, the engine's and the tests', of this folder, whose data/
-# subfolders hold the test files, of cmake, the program the platform::Process tests run, of kay-cook, which the
-# sandbox runs when the content changes, and of kay-bake, which the editor runs; the version of project(), which kay/core/Version.h must give.
+# subfolders hold the test files, of the content of the repository, of cmake, the program the platform::Process
+# tests run, of kay-cook, which the sandbox runs when the content changes, and of kay-bake, which the editor
+# runs; the version of project(), which kay/core/Version.h must give.
 target_compile_definitions(kay-tests PRIVATE
     "KAY_SHADER_DIR=\"${KAY_SHADER_OUTPUT_DIR}\""
     "KAY_TEST_SHADER_DIR=\"${kay_test_shader_dir}\""
     "KAY_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
+    "KAY_TEST_CONTENT_DIR=\"${PROJECT_SOURCE_DIR}/content\""
     "KAY_CMAKE_COMMAND=\"${CMAKE_COMMAND}\""
     "KAY_COOK_COMMAND=\"$<TARGET_FILE:kay-cook>\""
     "KAY_BAKE_COMMAND=\"$<TARGET_FILE:kay-bake>\""

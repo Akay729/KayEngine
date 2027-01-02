@@ -443,6 +443,25 @@ TEST_CASE("CVarRegistry: help, list and reset")
     CHECK_FALSE(registry.execute("reset r.nothing").succeeded);
 }
 
+TEST_CASE("CVarRegistry: a new default is followed by the variables at their default only")
+{
+    Program program;
+    CVarRegistry& registry = program.registry;
+
+    CHECK(registry.setDefault("r.scale", "0.5").text == "r.scale is 0.5 by default");
+    CHECK(program.settings.scale == 0.5f);
+    program.settings.scale = 0.75f; // somebody changes it
+    CHECK(registry.setDefault("r.scale", "0.25").succeeded);
+    CHECK(program.settings.scale == 0.75f);
+    CHECK(run(registry, "reset r.scale") == "r.scale = 0.25");
+
+    CHECK_FALSE(registry.setDefault("r.nothing", "1").succeeded);
+    CHECK_FALSE(registry.setDefault("r.gpu", "other").succeeded); // read-only
+    CHECK_FALSE(registry.setDefault("r.scale", "much").succeeded);
+    CHECK(program.settings.scale == 0.25f);
+    CHECK(run(registry, "reset r.scale") == "r.scale = 0.25");
+}
+
 TEST_CASE("CVarRegistry: a line is completed as far as the names agree")
 {
     const Program program;

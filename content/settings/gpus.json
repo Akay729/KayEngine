@@ -1,0 +1,39 @@
+{
+    "$type": "render.KnownGpus",
+    "$version": 1,
+    "gpus": [
+        {
+            "name": "llvmpipe",
+            "vendorId": 0,
+            "deviceId": 0,
+            "quality": "low",
+            "driver": "",
+            "scene": "",
+            "width": 0,
+            "height": 0,
+            "milliseconds": []
+        },
+        {
+            "name": "Radeon 610M",
+            "vendorId": 0,
+            "deviceId": 0,
+            "quality": "low",
+            "driver": "",
+            "scene": "",
+            "width": 0,
+            "height": 0,
+            "milliseconds": []
+        },
+        {
+            "name": "AMD Radeon Graphics (RADV RENOIR)",
+            "vendorId": 4098,
+            "deviceId": 5708,
+            "quality": "medium",
+            "driver": "radv Mesa 26.3.2",
+            "scene": "room",
+            "width": 1920,
+            "height": 1080,
+            "milliseconds": [9.17356, 13.65432, 17.1781, 31.18513]
+        }
+    ]
+}

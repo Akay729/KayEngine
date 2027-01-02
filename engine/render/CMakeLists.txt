@@ -29,6 +29,7 @@ target_sources(kay-render
         src/LightClustersPass.cpp
         src/LightingPass.cpp
         src/LightmapViewPass.cpp
+        src/QualityPresets.cpp
         src/Reflection.cpp
         src/RenderCVars.cpp
         src/RenderGraph.cpp
@@ -69,6 +70,7 @@ target_sources(kay-render
             include/kay/render/LightClustersPass.h
             include/kay/render/LightingPass.h
             include/kay/render/LightmapViewPass.h
+            include/kay/render/QualityPresets.h
             include/kay/render/Reflection.h
             include/kay/render/RenderCVars.h
             include/kay/render/RenderGraph.h
@@ -90,5 +92,5 @@ target_sources(kay-render
 # with Vulkan directly. platform brings the input for ImGui, and kay-imgui is public: the program builds its
 # interface with ImGui's own functions.
 target_link_libraries(kay-render
-    PUBLIC kay::core kay::math kay::platform kay::rhi kay::assets kay-imgui
+    PUBLIC kay::core kay::math kay::io kay::platform kay::rhi kay::assets kay-imgui
     PRIVATE kay-smaa kay-engine-options)

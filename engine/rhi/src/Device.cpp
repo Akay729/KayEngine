@@ -284,6 +284,8 @@ template <usize N>
     GpuInfo info;
     info.name = fixedString(properties.properties.deviceName);
     info.type = toGpuType(properties.properties.deviceType);
+    info.vendorId = properties.properties.vendorID;
+    info.deviceId = properties.properties.deviceID;
     info.apiVersionMajor = apiVersionMajor(properties.properties.apiVersion);
     info.apiVersionMinor = apiVersionMinor(properties.properties.apiVersion);
     info.apiVersionPatch = apiVersionPatch(properties.properties.apiVersion);

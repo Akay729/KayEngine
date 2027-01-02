@@ -22,6 +22,7 @@ Trasformare ciò che il programma vuole vedere in un'immagine. A ogni frame il `
 - **Impostazioni** (`RenderSettings`): vsync, anisotropia, risoluzione dell'immagine 3D e interruttori dei pass, dati semplici che il codice del frame legge. Vsync e anisotropia arrivano al device con `applyDeviceSettings`.
 - **Pannello di debug** (`DebugPanel`): una finestra ImGui con gli fps a schermo e quelli possibili, i grafici degli ultimi 600 frame, i tempi di CPU e GPU del frame e di ogni pass, la memoria video, la GPU e il driver; i suoi controlli cambiano le impostazioni. Le medie al secondo le calcola `TimingAverages`, gli ultimi frame li tiene `FrameHistory`: logica pura, provata senza GPU.
 - **Variabili e console** (`registerCVars`, `Console`): ogni impostazione ha un nome, come `r.resolutionScale`; una finestra ImGui con le ultime righe del log le legge e le cambia (M7.5).
+- **Preset di qualità** (`QualityPresets`): Low, Medium, High e Ultra regolano insieme le variabili, e [l'engine sceglie](#i-preset-di-qualità) quello giusto per la GPU.
 - **Mesh e materiali sulla GPU** (`GpuAssets`): le mesh, i materiali e le immagini di una `assets::SceneAsset` in buffer e texture della GPU, con le mesh numerate come le istanze della scena.
 - **Solo i livelli di mipmap che servono** (`TextureResidency`): decide quali livelli di ogni texture tenere sulla GPU, da quanto sono grandi gli oggetti nell'immagine e da quanta memoria c'è. Chi guarda la scena e legge i file è [game](game.md#le-texture-che-servono).
 - **Lightmap sulla GPU** (`GpuLightmaps`): le pagine delle [lightmap](bake.md) di un livello, e dove ogni oggetto ha la sua. Arrivano mentre i frame vanno avanti, e si possono cambiare con altre.
@@ -433,6 +434,48 @@ registry.execute("r.antiAliasing msaa"); // settings.antiAliasing è Msaa, e il 
 
 - Un campo nuovo di `RenderSettings` va [descritto](core.md#descrivere-un-tipo) in `engine/render/src/Reflection.cpp`, con nome, intervallo e una frase: la variabile nasce da lì.
 - `r.anisotropy`, `r.textureMaxSize`, `r.msaa.samples` e `r.shadow.resolution` accettano solo i numeri della loro lista (`help NOME` la mostra).
+
+### I preset di qualità
+
+Un preset è un elenco di variabili con il loro valore. Ce ne sono quattro, e sono dati: stanno in `content/settings/presets.json`, e un gioco ne scrive di suoi senza toccare il codice.
+
+| Variabile | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| `r.antiAliasing` | `taa` | `taa` | `taa` | `taa` |
+| `r.resolutionScale` | `0.67` | `0.85` | `1` | `1` |
+| `r.dynamicResolution.enabled` | `on` | `on` | `on` | `on` |
+| `r.dynamicResolution.minScale` | `0.5` | `0.5` | `0.5` | `0.67` |
+| `r.pass.AmbientOcclusion` | `off` | `on` | `on` | `on` |
+| `r.ambientOcclusion.quality` | `low` | `medium` | `high` | `ultra` |
+| `r.ambientOcclusion.halfResolution` | `on` | `on` | `on` | `off` |
+| `r.shadow.resolution` | `512` | `1024` | `2048` | `2048` |
+| `r.shadow.filter` | `single` | `pcf-3x3` | `pcf-3x3` | `pcf-3x3` |
+| `r.anisotropy` | `2` | `4` | `8` | `16` |
+| `r.textureMaxSize` | `1024` | `2048` | `2048` | `2048` |
+
+- **High è ciò che l'engine fa da solo**, con i default di `RenderSettings`. Un test lo controlla.
+- **Low e Medium disegnano l'immagine 3D più piccola**, e la TAA la riporta alla misura dello schermo ([la risoluzione dinamica](#la-risoluzione-dinamica) può scendere ancora).
+- **Un preset cambia i default** delle sue variabili (`applyPreset`, con [`CVarRegistry::setDefault`](core.md#variabili-e-comandi)). Così `settings.json` continua a ricordare solo ciò che il giocatore ha cambiato, e `reset NOME` torna al valore del preset.
+- **Tutti hanno le stesse variabili**, e solo variabili `Saved`: passando da uno all'altro non resta niente del primo. `problemsIn` lo controlla, e dice cosa non va.
+
+Quanto costa un frame della GPU, nel livello `room` sulla Radeon di workstation1 (2 gennaio 2027, build release, mediana di 30 frame, in ms):
+
+| | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| 1280×720 | 4,8 | 6,9 | 9,5 | 15,8 |
+| 1920×1080 | 9,2 | 13,7 | 17,2 | 31,2 |
+
+Ultra costa tanto qui per l'occlusione ambientale a piena risoluzione, 15 ms da sola: è fatto per le GPU dedicate.
+
+**Quale preset per quale GPU.** Lo sceglie [`game::QualityControl`](game.md#la-qualità-dellimmagine), che mette insieme tre pezzi di `render`:
+
+- `KnownGpus` è l'elenco delle GPU provate, in `content/settings/gpus.json`. Riconosce una GPU dagli identificatori PCI, oppure, se non ci sono, da una parte del nome.
+- `QualityMeter` prova i preset dal più leggero, 20 frame per scaldare la GPU e 30 da misurare, e tiene l'ultimo che sta in 14,2 ms: i 60 fps con il 15% di margine, perché la scena della prova non è la più pesante del gioco. Con una GPU lentissima si ferma prima, dopo un secondo e mezzo per parte.
+- `QualityChoice` è la scelta fatta, da ricordare. Vale finché non cambiano la GPU o il driver; quella del giocatore vale sempre.
+
+L'elenco dice il preset a 1920×1080, qualunque sia la finestra. A 1280×720 la Radeon di workstation1 terrebbe anche High: chi vuole lo sceglie dal pannello.
+
+L'elenco cresce con ogni macchina provata: [come si aggiunge la tua](sandbox.md#provare-i-preset-sulla-tua-gpu).
 
 ### La console
 

@@ -17,6 +17,8 @@ add_executable(kay-sandbox
     src/Player.h
     src/PlayerInput.cpp
     src/PlayerInput.h
+    src/QualitySection.cpp
+    src/QualitySection.h
     src/SceneLights.cpp
     src/SceneLights.h
     src/SceneLoader.cpp

@@ -10,7 +10,7 @@
 
 ## Cosa fa
 
-1. Apre il [log su file](#file-che-scrive) e scrive versione e commit della build. Prepara le impostazioni, prima i default dell'engine e della scena, poi quelle [ricordate](#le-impostazioni-ricordate), poi le opzioni, poi `--set`: un errore in `--set` ferma tutto qui. Poi legge `shaders/imgui.spv` e prepara la scena (`sandbox::setUpScene`): il file glTF di `--scene`, con il suo [file delle luci](#il-file-delle-luci) se c'è, la griglia di sfere con `--scene spheres` o, senza `--scene`, il cubo, con `content/textures/checker.png`. Scena e scacchiera si leggono come le ha preparate [kay-cook](cook.md): in `release` dal pacchetto `bin/content.kpak`, negli altri preset da `bin/content/.cooked`, due collegamenti a `content/.cooked/`; con `--content source`, o se non sono state cotte, dai sorgenti, che la build copia accanto all'eseguibile. Una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
+1. Apre il [log su file](#file-che-scrive) e scrive versione e commit della build. Prepara le impostazioni, prima i default dell'engine e della scena, poi il [preset di qualità](render.md#i-preset-di-qualità), poi quelle [ricordate](#le-impostazioni-ricordate), poi le opzioni, poi `--set`: un errore in `--set` ferma tutto qui. Poi legge `shaders/imgui.spv` e prepara la scena (`sandbox::setUpScene`): il file glTF di `--scene`, con il suo [file delle luci](#il-file-delle-luci) se c'è, la griglia di sfere con `--scene spheres` o, senza `--scene`, il cubo, con `content/textures/checker.png`. Scena e scacchiera si leggono come le ha preparate [kay-cook](cook.md): in `release` dal pacchetto `bin/content.kpak`, negli altri preset da `bin/content/.cooked`, due collegamenti a `content/.cooked/`; con `--content source`, o se non sono state cotte, dai sorgenti, che la build copia accanto all'eseguibile. Una build incompleta o una scena che non si legge si fermano qui, prima di aprire la finestra. Gli shader del frame li legge il `Renderer` dalla stessa cartella, dopo. Le pipeline ricordano il file del loro shader, per F5.
 2. Apre una finestra 1280×720, o grande come dice `--window`, e crea il device Vulkan, con la validation nel preset `debug`, la [cache delle pipeline](#file-che-scrive), il vsync e l'anisotropia delle impostazioni (`render::RenderSettings`).
 3. Carica la scena sulla GPU con `render::GpuAssets` e la aggiunge alla `scene::Scene`, che tiene anche la camera, con il numero di mesh che `GpuAssets` le ha dato. Una scena cotta si carica [mentre i frame vanno avanti](#il-caricamento-della-scena), se non c'è `--frames`. Anche il cubo e le sfere sono `assets::SceneAsset`, come se venissero da un file glTF: il cubo è la mesh di `assets::makeCube`, con la scacchiera come colore di base e un nodo nell'origine. Poi mette le [luci](#le-luci), ognuna su un nodo suo, e libera la copia della scena nella memoria della CPU. Crea il `render::Renderer` ([render](render.md#il-frame-standard)), che legge da `shaders/` gli shader dei suoi pass (`gbuffer.spv`, `shadow.spv`, `ambient_occlusion.spv`, `lighting.spv`, `taa.spv`, `exposure.spv`, `gbuffer_view.spv`, `tonemap.spv`, `debug_draw.spv`) e dichiara nelle impostazioni gli interruttori dei pass "GBuffer", "Shadow", "AmbientOcclusion", "Lighting" e "DebugDraw"; poi il renderer di ImGui ([render](render.md#imgui)) e il [pannello di debug](#il-pannello-di-debug).
 4. A ogni frame aspetta il limite agli fps, se c'è (`waitForFrameRateLimit`, prima di leggere l'input), legge gli eventi, esegue i [passi fissi](game.md#il-ciclo-di-un-frame) del gioco e mette ciò che si muove tra gli ultimi due (`GameLoop::update`), muove la [camera libera](game.md#la-camera-libera), passa al device le impostazioni cambiate dal pannello (`applyDeviceSettings`, con la frequenza del monitor), aggiorna le trasformazioni della scena e la copia nella `RenderView` ([`game::fillRenderView`](game.md#la-copia-per-render): camera, istanze e luci nel mondo, ogni istanza con la trasformazione del frame prima), le aggiunge la vista e la proiezione della camera del frame prima (`RenderCamera::previousClipFromWorld`, per la [velocity](render.md#il-jitter-e-la-velocity)), poi disegna la scena sopra uno sfondo che cambia lentamente colore (fermo con `--capture`, così due catture si confrontano): lo mette nella `RenderView` (`background`), insieme al tempo passato dal frame precedente (`deltaSeconds`), che serve all'esposizione automatica. Per il cubo la camera parte da un punto da cui si vedono tre facce; per le sfere, di fronte; in una scena caricata, dalla [vista iniziale](#la-vista-iniziale) calcolata sul box della scena; con `--camera`, da dove dice l'opzione. Il [titolo della finestra](#il-titolo-della-finestra) e il pannello mostrano fps e tempi.
@@ -86,6 +86,8 @@ Ridimensionamento e riduzione a icona sono gestiti. Quando non c'è niente da di
 | Opzione | Effetto |
 | --- | --- |
 | `--frames N` | Esce da sola dopo N frame e scrive nel log le statistiche dei tempi dei frame, della CPU, della GPU e di ogni pass, sulla GPU e sulla CPU: utile per una prova automatica e per misurare |
+| `--preset NAME` | Il [preset di qualità](render.md#i-preset-di-qualità) per questa volta: `low`, `medium`, `high` o `ultra`; con `auto`, il default senza `--frames`, quello per la GPU. Con `--frames`, senza questa opzione, valgono i default dell'engine, così ogni macchina disegna la stessa immagine |
+| `--measure-gpu` | Prova tutti i preset, [mette la GPU nell'elenco](#provare-i-preset-sulla-tua-gpu) ed esce |
 | `--no-vsync` | Parte con il vsync spento: presenta il più in fretta possibile invece di seguire il refresh dello schermo. Il pannello lo riaccende |
 | `--fps-limit N` o `--fps-limit display` | Parte con un limite agli fps: N da 10 a 1000, oppure la frequenza del monitor su cui sta la finestra, che segue la finestra quando cambia monitor. Con `--no-vsync --fps-limit display` i frame seguono il monitor anche mentre lo schermo è condiviso (vedi [Vsync e cattura dello schermo](#vsync-e-cattura-dello-schermo)). Il pannello lo cambia |
 | `--no-interface` | Parte con il pannello nascosto, come dopo F1: confrontando due prove si misura quanto costa |
@@ -175,6 +177,10 @@ La finestra "KayEngine", in alto a sinistra, è il pannello di debug dell'engine
 
 Le impostazioni valgono dal frame successivo. Quelle della qualità, dell'esposizione, del vsync e degli fps si ricordano da un avvio all'altro ([sotto](#le-impostazioni-ricordate)); le altre tornano ai valori di default. La finestra si sposta trascinandola; posizione e dimensione delle finestre restano da un avvio all'altro (vedi [File che scrive](#file-che-scrive)).
 
+### La sezione "Quality"
+
+Il preset in uso, e se l'ha scelto il programma ("automatic") o se ne hai cambiato qualcosa ("changed"). Sceglierne un altro mette tutti i suoi valori; "The one for this GPU" torna alla scelta del programma. Al primo avvio su una GPU che non è nell'elenco una finestrella dice che la sandbox sta cercando quello giusto: due o tre secondi.
+
 ### La sezione "Game"
 
 Ferma e rallenta ciò che si muove, per guardarlo. Si muovono gli oggetti di `--spin` e quelli della [scena della fisica](#la-scena-della-fisica).
@@ -261,7 +267,8 @@ Ciò che cambi dal pannello o dalla console, se la variabile ha il flag [`Saved`
 - **Con `--frames`** il file non si legge e non si scrive, perché una misura o una cattura deve partire sempre dagli stessi valori. `--settings on` e `--settings off` decidono diversamente.
 - **L'esposizione** ha un default diverso per scena: automatica per un file, quella della camera per il cubo e le sfere. Una volta scelta vale per tutte; `reset r.exposure.mode` nella console la rimette al default.
 - **I tasti cambiati** con `input.bind` stanno in un file loro, `input.json`, con le stesse regole: con `--frames` valgono quelli del gioco.
-- Per ripartire da zero si cancellano `settings.json` e `input.json`.
+- **Il preset di qualità** sta in un file suo, `quality.json`. `settings.json` tiene solo ciò che hai cambiato rispetto al preset.
+- Per ripartire da zero si cancellano `settings.json`, `quality.json` e `input.json`.
 
 ### La console
 
@@ -379,6 +386,17 @@ Con `--frames N`, all'uscita il log riporta le serie di millisecondi del frame, 
 - I pass, sulla RTX 4060 in `release`: "Cube" 0,010 ms di GPU e 0,020 di CPU, "Output" 0,010 e 0,004, "ImGui" 0,005 e 0,004. Con la risoluzione al 50% "Cube" scende a 0,006 ms e al 25% a 0,005; "Output" resta a 0,010, perché scrive comunque tutti i pixel della finestra.
 - Su llvmpipe, che fa il lavoro della GPU sul processore e dà un'idea di una GPU debole, in `release`: "Cube" 1,9 ms al 100%, 1,06 al 50%, 0,78 al 25%; "Output" circa 2,1 ms a ogni risoluzione; "ImGui" 1,3 ms.
 - Sulla Radeon 610M, in `release`, il 14 dicembre 2026: 0,13 ms di CPU e 0,32 di GPU per frame, circa 2500 fps a schermo, e qui il limite è la GPU. "Cube" costa 0,13 ms al 100%, 0,07 al 50% e 0,02 al 25%; "Output" 0,15 ms al 100%, 0,13 al 50% e 0,11 al 25%; "ImGui" 0,03. "Output" era il costo minimo di ogni pass a schermo intero: a 1280×720 vale 0,15 ms, a 2560×1440 si può stimare quattro volte tanto, circa 0,6 ms. Le misure complete sono nelle note di lavoro di M3.6 in [TODO.md](../../TODO.md).
+
+### Provare i preset sulla tua GPU
+
+```sh
+SDL_VIDEO_DRIVER=offscreen ./build/release/bin/kay-sandbox --level room --window 1920x1080 --measure-gpu
+```
+
+In cinque secondi prova i quattro preset e scrive in `content/settings/gpus.json`, tra i sorgenti, i millisecondi di ognuno, la GPU, il driver e il preset giusto. Una GPU che c'è già prende la misura nuova. Poi il file va nel repository con un commit: da lì in avanti chi ha quella GPU parte subito con il suo preset. Niente viene mandato via internet.
+
+- Scena e dimensione della finestra sono sempre quelle del comando, altrimenti i numeri non si confrontano.
+- Con i programmi aperti che usano la GPU la misura viene più lenta: meglio chiuderli.
 
 ### Misurare senza disturbare il desktop
 
@@ -576,9 +594,10 @@ La sandbox salva i suoi file nella cartella dei dati utente (`Platform::userData
 - `pipeline-cache.bin`, la cache delle pipeline. Al secondo avvio la pipeline del cubo si crea in 0,3 ms invece di 30: il log, a livello debug, riporta entrambe le cose.
 - `input.json`, i [collegamenti cambiati](game.md#il-file-dei-collegamenti), e `input.json.bad`, una copia del file se era rovinato;
 - `settings.json`, le [impostazioni ricordate](#le-impostazioni-ricordate), e `settings.json.bad`, una copia del file se era rovinato.
+- `quality.json`, il [preset di qualità](render.md#i-preset-di-qualità) scelto, e per quale GPU e driver.
 - `imgui.ini`, posizione e dimensione delle finestre di ImGui, scritto da ImGui stessa.
 
-Solo quando lo si chiede scrive anche altrove: "Save lights" il [file delle luci](#il-file-delle-luci), `--capture` l'immagine.
+Solo quando lo si chiede scrive anche altrove: "Save lights" il [file delle luci](#il-file-delle-luci), `--capture` l'immagine, `--measure-gpu` l'elenco delle GPU.
 
 I file della cartella si possono cancellare in ogni momento; se la cartella non si può creare, la sandbox gira senza log su file e senza cache, e le finestre di ImGui ripartono ogni volta dalla loro posizione iniziale.
 

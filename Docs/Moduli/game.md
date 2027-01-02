@@ -32,6 +32,7 @@
 - **`fillRenderView`:** la copia della scena nella `RenderView`.
 - **`LevelLight`:** la [luce calcolata](bake.md) di un livello, cioè le lightmap sulla GPU, le sonde per chi non ne ha e quelle per i riflessi.
 - **`TextureStreamer`:** tiene sulla GPU solo i livelli delle texture che l'immagine usa, e legge gli altri quando la camera si avvicina.
+- **`QualityControl`:** sceglie il [preset di qualità](render.md#i-preset-di-qualità) per la GPU al primo avvio, e ricorda quello del giocatore.
 - **`registerCVars` e `registerCommands`:** `game.paused`, `game.speed`, `game.step`, le variabili e i comandi `input.*`, le variabili `player.*`, per la [console](render.md#la-console) e `--set`.
 
 ## Come si usa
@@ -431,6 +432,43 @@ texture.follow(scene, view.camera, altezzaImmagine3D, settings, &visibili);
 - **`reloadImage` e `setMaterials`** servono a chi [ricarica i contenuti](sandbox.md#la-ricarica-dei-contenuti) mentre si lavora.
 - **`isSettled`** dice che non c'è più niente da leggere, `stats` e `residentLevel` a che punto sono le texture.
 - **Un file che non si legge** lascia la texture che c'è, e il log dice quale. Dopo che un file è cambiato, i livelli nuovi si leggono solo passando da `reloadImage`: quelli di un file diverso da quello aperto si rifiutano.
+
+### La qualità dell'immagine
+
+```cpp
+#include "kay/game/QualityControl.h"
+
+kay::game::QualityControl qualita(files, variabili);
+if (!qualita.load()) // presets.json, gpus.json e la scelta degli avvii prima
+{
+    return 1;
+}
+const auto applica = [&]
+{
+    qualita.apply();       // i default del preset
+    impostazioni.load();   // poi ciò che il giocatore ha cambiato
+};
+applica();
+
+// Quando il device c'è:
+if (!qualita.chooseFor(device->gpuInfo()))
+{
+    qualita.startMeasure(device->gpuInfo()); // una GPU che nessuno ha ancora provato
+}
+applica();
+
+// A ogni frame, finché misura:
+if (qualita.measuring() && !qualita.addFrame(device->frameTimings()))
+{
+    applica(); // la misura è finita, e il preset è scelto
+}
+```
+
+- **Nell'ordine, decide:** la scelta degli avvii prima, in `user:/quality.json`; l'elenco delle GPU; la misura, che dura due o tre secondi.
+- **`choose`** è la scelta del giocatore, dal menu delle opzioni: mette tutte le variabili del preset, anche quelle che aveva cambiato, e vale anche con un'altra GPU. `forget`, e poi `chooseFor`, torna a quella del programma.
+- **`use`** è lo stesso per un avvio solo, e non scrive niente.
+- **`customized`** dice se il giocatore ha poi cambiato qualcosa del preset.
+- **Mentre misura** niente vsync, limite agli fps o risoluzione dinamica, e niente scritto in `settings.json`: i valori di quei frame non sono del giocatore.
 
 ## Regole
 

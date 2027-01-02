@@ -112,7 +112,7 @@ Poi leggi per intero la sotto-tappa in corso, comprese le Note di lavoro.
 | | M16.4 Risoluzione dinamica | fatta il 2 gennaio 2027 |
 | M17 | M17.1 Interfaccia degli upscaler e FSR 3.1 | fatta il 2 gennaio 2027 |
 | | M17.2 SGSR 2 per le GPU deboli | fatta il 2 gennaio 2027 |
-| | M17.3 Preset di qualità e riconoscimento dell'hardware | da fare |
+| | M17.3 Preset di qualità e riconoscimento dell'hardware | fatta il 2 gennaio 2027 |
 | | M17.4 Attesa della presentazione e latenza | da fare |
 | M18 | M18.1 Compilazione con MSVC e CI | da fare |
 | | M18.2 Piattaforma Windows | da fare |
@@ -6582,7 +6582,7 @@ Cosa resta da provare: la 610M, che è guasta (il criterio dei 30 fps resta aper
 
 ### M17.3 · Preset di qualità e riconoscimento dell'hardware
 
-**Stato:** da fare
+**Stato:** fatta il 2 gennaio 2027
 
 **Obiettivo.** Preset Basso, Medio, Alto e Ultra, che regolano insieme tutte le tecniche. Al primo avvio l'engine riconosce la GPU e sceglie il preset; il giocatore può cambiarlo.
 
@@ -6603,7 +6603,7 @@ Cosa resta da provare: la 610M, che è guasta (il criterio dei 30 fps resta aper
 
 **Lavoro**
 
-- [ ] Tabella, misura, preset, scelta nel pannello e nel menu delle opzioni.
+- [x] Tabella, misura, preset, scelta nel pannello. Il menu delle opzioni del gioco arriva con M22.4: `QualityControl` è fatto per servirlo.
 
 **Test**
 
@@ -6619,7 +6619,22 @@ Cosa resta da provare: la 610M, che è guasta (il criterio dei 30 fps resta aper
 
 **Note di lavoro**
 
-—
+Dettagli scelti da Claude, da rivedere se non convincono:
+
+- **I valori dei preset** sono in `content/settings/presets.json`. Low disegna al 67% della finestra, senza occlusione ambientale; Medium all'85%; High è ciò che l'engine fa da solo; Ultra ha l'occlusione migliore, a piena risoluzione.
+- **Nessun preset usa FSR, SGSR o SSAA:** la TAA costa meno, e sulle GPU integrate è la più vicina al riferimento quando la camera si muove. Le luci con l'ombra e le sonde non hanno ancora una versione economica: una sola luce fa ombra, e le sonde costano meno di mezzo millisecondo.
+- **Il margine** è il 15% dei 16,7 ms: la stanza non è la scena più pesante di un gioco.
+- **Un preset scelto dal giocatore** vale su ogni GPU, finché non torna a "The one for this GPU".
+
+Cosa hanno detto le prove, sulla Radeon di workstation1:
+
+- Low, Medium, High e Ultra costano 9,2, 13,7, 17,2 e 31,2 ms a 1920×1080: il preset è Medium. Con il primo Medium, a piena risoluzione, erano 15,8 ms, appena fuori: per questo ora disegna all'85%.
+- A 1280×720 costano 4,8, 6,9, 9,5 e 15,8 ms, e ci starebbe High. L'elenco però ha un preset solo per GPU, quello a 1920×1080: distinguere per risoluzione si può fare, se serve.
+- Con l'elenco vuoto il primo avvio prova tre preset in 2,5 secondi e sceglie Medium; il secondo avvio lo ricorda.
+- llvmpipe, a 700 ms per frame, avrebbe tenuto fermo il giocatore un minuto. Ora la misura si ferma dopo un secondo e mezzo per parte: 5 secondi in tutto.
+- Suite complete in debug e release, sulla Radeon e su llvmpipe: 1080 casi su 1080 ovunque, e 19 voci di ctest su 19.
+
+Cosa resta da provare: la RTX 4060, dal 6 gennaio. Non è nell'elenco, perché nessuno ci ha ancora misurato i preset: al primo avvio si misura da sola, poi `--measure-gpu` ce la mette. La 610M è nell'elenco per nome, come Low, dalle misure di dicembre.
 
 ### M17.4 · Attesa della presentazione e latenza (chiude M17)
 

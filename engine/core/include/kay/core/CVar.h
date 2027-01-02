@@ -82,7 +82,7 @@ public:
     [[nodiscard]] CVarFlags flags() const { return m_flags; }
     /// The value now, read from the program's own variable.
     [[nodiscard]] CVarValue value() const { return m_read(); }
-    /// The value it had when it was registered.
+    /// The value it had when it was registered, or the one of CVarRegistry::setDefault.
     [[nodiscard]] const CVarValue& defaultValue() const { return m_default; }
     /// The range of an Int or a Real, ends included, as values of the same type.
     [[nodiscard]] const CVarValue& minimum() const { return m_minimum; }
@@ -199,6 +199,11 @@ public:
     /// The same with the value written as one types it: on, off, true, false, 1 or 0 for a Bool, one of the
     /// names, in upper or lower case, for an Enum, the text as it is for a String.
     CVarReply setFromText(std::string_view name, std::string_view text);
+
+    /// Changes the default of a variable, as the quality presets do: what `reset` goes back to, and what the
+    /// settings file leaves out. A variable that is at its default follows it, one that has been changed
+    /// stays as it is. It fails as setFromText does.
+    CVarReply setDefault(std::string_view name, std::string_view text);
 
     /// Runs a line as typed in a console:
     /// - `NAME` shows a variable; `NAME VALUE` and `NAME = VALUE` change it;

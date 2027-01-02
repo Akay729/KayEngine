@@ -771,6 +771,31 @@ CVarReply CVarRegistry::list(std::span<const std::string> arguments) const
     return success(std::move(text));
 }
 
+CVarReply CVarRegistry::setDefault(std::string_view name, std::string_view text)
+{
+    const CVar* const found = find(name);
+    if (found == nullptr)
+    {
+        return unknownName(name);
+    }
+    // Written and read back: the variable itself says what it makes of the text, its range included.
+    const CVarValue before = found->value();
+    const bool follows = before == found->defaultValue();
+    CVarReply reply = setFromText(name, text);
+    if (!reply.succeeded)
+    {
+        return reply;
+    }
+    CVar* const variable = findVariable(name);
+    variable->m_default = variable->value();
+    if (!follows)
+    {
+        variable->m_write(before);
+    }
+    return success(
+        std::format("{} is {} by default", variable->name(), variable->textOf(variable->defaultValue())));
+}
+
 CVarReply CVarRegistry::reset(std::span<const std::string> arguments)
 {
     if (arguments.size() != 1)

@@ -1,0 +1,70 @@
+{
+    "$type": "render.QualityPresets",
+    "$version": 1,
+    "presets": [
+        {
+            "quality": "low",
+            "variables": [
+                { "name": "r.antiAliasing", "value": "taa" },
+                { "name": "r.resolutionScale", "value": "0.67" },
+                { "name": "r.dynamicResolution.enabled", "value": "on" },
+                { "name": "r.dynamicResolution.minScale", "value": "0.5" },
+                { "name": "r.pass.AmbientOcclusion", "value": "off" },
+                { "name": "r.ambientOcclusion.quality", "value": "low" },
+                { "name": "r.ambientOcclusion.halfResolution", "value": "on" },
+                { "name": "r.shadow.resolution", "value": "512" },
+                { "name": "r.shadow.filter", "value": "single" },
+                { "name": "r.anisotropy", "value": "2" },
+                { "name": "r.textureMaxSize", "value": "1024" }
+            ]
+        },
+        {
+            "quality": "medium",
+            "variables": [
+                { "name": "r.antiAliasing", "value": "taa" },
+                { "name": "r.resolutionScale", "value": "0.85" },
+                { "name": "r.dynamicResolution.enabled", "value": "on" },
+                { "name": "r.dynamicResolution.minScale", "value": "0.5" },
+                { "name": "r.pass.AmbientOcclusion", "value": "on" },
+                { "name": "r.ambientOcclusion.quality", "value": "medium" },
+                { "name": "r.ambientOcclusion.halfResolution", "value": "on" },
+                { "name": "r.shadow.resolution", "value": "1024" },
+                { "name": "r.shadow.filter", "value": "pcf-3x3" },
+                { "name": "r.anisotropy", "value": "4" },
+                { "name": "r.textureMaxSize", "value": "2048" }
+            ]
+        },
+        {
+            "quality": "high",
+            "variables": [
+                { "name": "r.antiAliasing", "value": "taa" },
+                { "name": "r.resolutionScale", "value": "1" },
+                { "name": "r.dynamicResolution.enabled", "value": "on" },
+                { "name": "r.dynamicResolution.minScale", "value": "0.5" },
+                { "name": "r.pass.AmbientOcclusion", "value": "on" },
+                { "name": "r.ambientOcclusion.quality", "value": "high" },
+                { "name": "r.ambientOcclusion.halfResolution", "value": "on" },
+                { "name": "r.shadow.resolution", "value": "2048" },
+                { "name": "r.shadow.filter", "value": "pcf-3x3" },
+                { "name": "r.anisotropy", "value": "8" },
+                { "name": "r.textureMaxSize", "value": "2048" }
+            ]
+        },
+        {
+            "quality": "ultra",
+            "variables": [
+                { "name": "r.antiAliasing", "value": "taa" },
+                { "name": "r.resolutionScale", "value": "1" },
+                { "name": "r.dynamicResolution.enabled", "value": "on" },
+                { "name": "r.dynamicResolution.minScale", "value": "0.67" },
+                { "name": "r.pass.AmbientOcclusion", "value": "on" },
+                { "name": "r.ambientOcclusion.quality", "value": "ultra" },
+                { "name": "r.ambientOcclusion.halfResolution", "value": "off" },
+                { "name": "r.shadow.resolution", "value": "2048" },
+                { "name": "r.shadow.filter", "value": "pcf-3x3" },
+                { "name": "r.anisotropy", "value": "16" },
+                { "name": "r.textureMaxSize", "value": "2048" }
+            ]
+        }
+    ]
+}

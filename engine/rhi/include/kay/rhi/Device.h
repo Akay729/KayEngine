@@ -202,6 +202,10 @@ struct GpuInfo
     std::string name;
     std::string driver; // driver name and version, e.g. "radv Mesa 26.2.8"
     GpuType type = GpuType::Other;
+    // Who made it and which model it is, as its PCI identifiers: the same under every system, unlike the
+    // name.
+    u32 vendorId = 0;
+    u32 deviceId = 0;
     // Highest Vulkan version the driver supports (the engine requires 1.3).
     u32 apiVersionMajor = 0;
     u32 apiVersionMinor = 0;
